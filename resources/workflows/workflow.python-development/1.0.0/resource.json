@@ -1,0 +1,16 @@
+﻿{
+  "schema_version": 1,
+  "id": "workflow.python-development",
+  "type": "workflow",
+  "version": "1.0.0",
+  "description": "Baseline workflow for Python development projects.",
+  "content_path": "workflow.md",
+  "scope": "global",
+  "dependencies": [],
+  "compatibility": {
+    "frankenstein": ">=0.1.0"
+  },
+  "metadata": {
+    "maintainer": "frankenstein"
+  }
+}

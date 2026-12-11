@@ -1,0 +1,21 @@
+schema_version: 1
+id: axiomlab
+name: AxiomLab
+description: Local and hosted AI model benchmarking and evaluation.
+project_type: python-ai
+source_root: ..
+instructions:
+- AGENTS.md
+- README.md
+resource_lock: resource-lock.yaml
+roles_file: roles.yaml
+integrations:
+  hindsight:
+    enabled: true
+    config_ref: local:hindsight
+  openspec:
+    enabled: false
+settings:
+  execution_mode: manual
+  benchmark_config: config/benchmark.json
+  preserve_historical_results: true

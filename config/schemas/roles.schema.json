@@ -1,0 +1,104 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:frankenstein:schema:roles:2",
+  "title": "Frankenstein Project Role Assignments",
+  "type": "object",
+  "required": ["schema_version", "roles"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 2 },
+    "roles": {
+      "type": "object",
+      "propertyNames": {
+        "enum": ["orchestrator", "architect", "researcher", "executor", "debugger", "reviewer", "tester", "documentarian"]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean", "default": true },
+          "model": {
+            "type": "object",
+            "properties": {
+              "provider": { "type": "string" },
+              "model_id": { "type": "string" },
+              "endpoint_ref": { "type": "string" }
+            },
+            "additionalProperties": false
+          },
+          "harnesses": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": ["codex", "claude-code", "pi", "antigravity", "hermes", "direct"]
+                },
+                "profile": { "type": "string" },
+                "priority": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "default": 100
+                },
+                "task_types": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "uniqueItems": true
+                },
+                "required_capabilities": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "uniqueItems": true
+                },
+                "fallback": { "type": "boolean", "default": false }
+              },
+              "additionalProperties": false
+            }
+          },
+          "delegation": {
+            "type": "object",
+            "properties": {
+              "enabled": { "type": "boolean", "default": false },
+              "allowed_roles": {
+                "type": "array",
+                "items": {
+                  "enum": ["architect", "researcher", "executor", "debugger", "reviewer", "tester", "documentarian"]
+                },
+                "uniqueItems": true
+              },
+              "max_parallel": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32,
+                "default": 1
+              },
+              "max_depth": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8,
+                "default": 1
+              },
+              "require_approval": { "type": "boolean", "default": true }
+            },
+            "additionalProperties": false
+          },
+          "context_budget": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "execution_mode": {
+            "type": "string",
+            "enum": ["manual", "guided", "autonomous"]
+          },
+          "overrides": { "type": "object" }
+        },
+        "required": ["harnesses"],
+        "additionalProperties": false
+      }
+    },
+    "extensions": { "type": "object" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,17 @@
+﻿{
+  "schema_version": 1,
+  "id": "core.safety-baseline",
+  "type": "instruction",
+  "version": "1.0.0",
+  "description": "Mandatory baseline safety, authorization, engineering integrity, and reporting requirements.",
+  "content_path": "SAFETY.md",
+  "scope": "global",
+  "dependencies": [],
+  "compatibility": {
+    "frankenstein": ">=0.1.0"
+  },
+  "metadata": {
+    "maintainer": "frankenstein",
+    "mandatory": true
+  }
+}

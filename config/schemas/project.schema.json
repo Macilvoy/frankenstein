@@ -1,0 +1,43 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:frankenstein:schema:project:1",
+  "title": "Frankenstein Project Manifest",
+  "type": "object",
+  "required": ["schema_version", "id", "name", "project_type"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string" },
+    "project_type": {
+      "type": "string",
+      "enum": ["generic", "python", "python-ai", "web", "uefn-verse", "game-dev"]
+    },
+    "source_root": {
+      "type": "string",
+      "default": ".",
+      "description": "Portable path relative to the project manifest. Machine-specific roots belong in the local registry."
+    },
+    "instructions": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "resource_lock": { "type": "string", "default": "resource-lock.yaml" },
+    "roles_file": { "type": "string", "default": "roles.yaml" },
+    "integrations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "config_ref": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "settings": { "type": "object" },
+    "extensions": { "type": "object" }
+  },
+  "additionalProperties": false
+}
