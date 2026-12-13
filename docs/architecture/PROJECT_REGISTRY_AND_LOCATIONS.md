@@ -1,0 +1,267 @@
+﻿# Project Registry and Location Management
+
+## 1. Purpose
+
+Frankenstein manages logical project identities independently of their local source checkout locations.
+
+Users must be able to register existing repositories, select their folders, relocate checkouts, and register multiple clones or Git worktrees without creating duplicate logical projects.
+
+Project source code remains in its existing location. Frankenstein stores metadata and references, not copies of project source.
+
+## 2. Stable project identity
+
+The authoritative project ID is defined in:
+
+`<checkout-root>/.frankenstein/project.yaml`
+
+Example:
+
+```yaml
+schema_version: 1
+id: trendscope
+name: TrendScope
+project_type: python
+```
+
+The ID remains stable when a repository is renamed, moved, cloned, or checked out elsewhere.
+
+Folder names and absolute paths must never determine project identity.
+
+Changing a project ID is a separate migration operation.
+
+## 3. Storage
+
+Portable project configuration remains inside the project repository.
+
+The persistent local registry belongs outside project repositories:
+
+- Windows: `%LOCALAPPDATA%\Frankenstein\registry\projects.json`
+- Linux: `$XDG_DATA_HOME/frankenstein/registry/projects.json`, with the standard user data directory fallback.
+- macOS: `~/Library/Application Support/Frankenstein/registry/projects.json`
+
+The registry stores project IDs, checkout locations, location IDs, active checkout selection, and local verification metadata.
+
+It must not store credentials or duplicate project configuration.
+
+## 4. Multiple checkouts
+
+One logical project may have multiple registered checkout locations.
+
+Each location has its own stable location ID:
+
+- Generate a UUID when a location is first registered.
+- Persist the location ID in the registry.
+- Retain the same location ID when relocating that checkout.
+- Assign a new location ID when registering another clone or worktree, even when it has the same project ID.
+
+Registering another checkout requires:
+
+- An accessible directory.
+- A valid `.frankenstein/project.yaml`.
+- A matching project ID.
+- A path not already registered.
+
+The user explicitly selects the active checkout. Active checkout selection is maintained per logical project.
+
+When a task starts, it captures the selected location ID and resolved checkout path. Changing the active checkout must not redirect or otherwise alter an already-running task.
+
+Switching checkouts must preserve project identity, resources, memory associations, and execution history.
+
+Git remote information may support identification but must not replace manifest identity.
+
+## 5. Relocation
+
+Relocation updates an existing location's path.
+
+The destination must be validated and contain a manifest with the expected project ID.
+
+Relocation preserves both project ID and location ID.
+
+It must not automatically move, copy, rewrite, or delete source files.
+
+It must not delete project resources, execution history, or Hindsight data.
+
+A missing old path must not cause project deletion.
+
+## 6. Registration and lifecycle operations
+
+Support:
+
+- Registering an existing project.
+- Creating a new project.
+- Adding another checkout.
+- Selecting an active checkout.
+- Relocating a checkout.
+- Unregistering a checkout.
+- Removing a logical project.
+
+Unregistering a checkout removes only its registry entry. It does not delete the checkout directory or project data.
+
+Removing a logical project removes its registry record and associated checkout registrations only. It must never delete checkout directories, project resources, execution history, or memory.
+
+Removing a logical project with multiple registered checkouts requires explicit confirmation that all associated checkout registrations will be removed.
+
+## 7. Path handling
+
+The registry stores both:
+
+- The selected/display path, preserving the path chosen by the user.
+- A canonical path used for duplicate detection and filesystem validation.
+
+It must:
+
+- Resolve relative path segments.
+- Detect duplicate canonical paths.
+- Compare paths case-insensitively on Windows.
+- Account for symlinks and junctions where practical.
+- Support accessible network and removable-drive locations.
+- Represent missing paths as unavailable, not deleted.
+- Revalidate paths before operations that depend on them.
+
+Canonicalization must account for different path aliases that resolve to the same directory wherever practical. A temporarily unavailable network or removable drive must not cause its registration to be discarded.
+
+## 8. Registry integrity
+
+The registry has an independent schema version.
+
+Updates must be atomic, using a temporary file and safe replacement.
+
+Protect concurrent writes against lost updates.
+
+Maintain a backup of the last valid registry. Validate the primary registry during startup before accepting it.
+
+Recovery must:
+
+- Preserve malformed or unsupported registry files.
+- Never silently overwrite the only surviving copy of malformed data.
+- Restore from a validated backup only when the primary registry is invalid.
+- Report a clear error if neither the primary registry nor its backup is valid.
+
+Registry corruption must never silently result in an empty registry or loss of registrations.
+
+## 9. Source root semantics
+
+The checkout root is the directory containing `.frankenstein/`.
+
+The portable `source_root` property identifies the effective source directory relative to the directory containing `project.yaml`.
+
+Since the manifest is inside `.frankenstein/`, the default should be `..`, resolving to the checkout root.
+
+For example:
+
+- `..` resolves to the repository root.
+- `../backend` resolves to the backend directory.
+
+The existing schema default of `.` must be reconciled before implementation.
+
+The resolved source root must be validated and exposed separately from the checkout root.
+
+Paths that resolve outside the checkout root are rejected by default. Supporting external source directories requires a separate explicit design decision and validation policy.
+
+Existing explicit manifest values must retain their intended meaning and must not be silently rewritten.
+
+## 10. Compatibility
+
+Preserve existing APIs where practical:
+
+- The existing `ProjectRegistry.discover()` continues filesystem discovery.
+- The existing `ProjectRegistry.get(project_id)` continues stable-ID lookup.
+- Filesystem discovery remains separate from persistent registration and must not modify the persistent registry.
+- The new persistent registry uses a separate implementation named `ProjectLocationRegistry`.
+- Existing project manifests, role files, and resource locks remain compatible.
+
+Do not overload the existing filesystem discovery class with persistent storage responsibilities.
+
+## 11. Integration
+
+The registry provides resolved project identity and checkout information to:
+
+- Orchestrator.
+- Context Engine.
+- Resource Resolver.
+- Hindsight adapter.
+- Harness adapters.
+- Execution history.
+
+All project-specific execution must use the explicitly selected checkout, not an inferred working directory.
+
+Each task must retain its captured checkout location even if the project's active checkout changes later.
+
+Memory and project resources remain associated with stable project identity rather than an absolute checkout path.
+
+## 12. Security
+
+Validate manifests and paths before registration and use.
+
+Prevent path traversal, avoid executing commands during registration, do not trust Git remotes automatically, and never store credentials in the registry.
+
+Require explicit confirmation for destructive lifecycle operations.
+
+## 13. Implementation phases
+
+1. Finalize registry schemas and data models.
+2. Define path normalization, canonicalization, and validation.
+3. Implement platform-aware registry storage, atomic writes, and recovery.
+4. Implement registration, lookup, and duplicate detection.
+5. Implement multiple checkout support and active selection.
+6. Implement relocation and safe unregister operations.
+7. Integrate registry resolution with project runtime.
+8. Resolve and validate `source_root`.
+9. Integrate task checkout pinning with orchestration, context, and memory.
+10. Implement the project management interface.
+
+## 14. Acceptance criteria
+
+- Register an existing TrendScope folder as project `trendscope`.
+- Relocate its checkout without changing project or location identity.
+- Register another clone with the same project ID and a distinct location ID.
+- Switch between registered checkouts.
+- Ensure running tasks remain pinned to their original checkout.
+- Preserve resources, history, and memory associations.
+- Detect duplicate paths and identity conflicts.
+- Recover safely from registry corruption without losing the only valid copy.
+- Keep machine-specific paths out of portable project configuration.
+- Preserve existing discovery and lookup compatibility.
+- Never silently modify or delete project source files or project data.
+
+## Implementation Status
+
+The repository contains foundational implementations for project registration, project discovery, stable project identity, and checkout-location handling.
+
+The implementation is established as a foundation, but the complete lifecycle contract in this specification must still be verified.
+
+### Established foundations
+
+- Project configuration and manifest handling.
+- Project registry foundations.
+- Project discovery and lookup.
+- Stable logical project identity.
+- Checkout-location tracking.
+- Separation of project configuration from machine-specific runtime state.
+
+### Remaining implementation and verification
+
+The following requirements remain part of the Phase 3 completion scope unless implementation and test evidence establishes that they are already complete:
+
+- Complete registration, unregistration, and logical-project removal behavior.
+- Verify multiple checkouts and worktree handling.
+- Verify active-checkout selection and task checkout pinning.
+- Complete and test relocation validation.
+- Verify missing and unavailable checkout handling.
+- Verify canonical path handling, symlinks, case sensitivity, and network or removable locations.
+- Verify atomic registry persistence, backup, recovery, and concurrent access.
+- Verify path traversal protection and safe handling of untrusted manifests.
+- Verify that registry operations never move, copy, rewrite, or delete project source.
+- Complete integration with task lifecycle and orchestration.
+
+### Implementation dependencies
+
+Some end-to-end behaviors depend on task lifecycle and orchestration capabilities introduced in later roadmap phases. These dependencies must remain visible and must not be treated as completed merely because the underlying registry functionality exists.
+
+### Status policy
+
+This specification defines the required behavior. Its acceptance criteria remain authoritative.
+
+Do not mark a requirement implemented, tested, or verified without evidence from the corresponding implementation and tests.
+
+Phase 3 remains in progress until its applicable project and resource lifecycle requirements are satisfied. Later-phase integration tests should be completed when their dependencies become available.

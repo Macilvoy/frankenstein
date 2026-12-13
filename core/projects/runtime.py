@@ -1,10 +1,13 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from uuid import UUID
 
 from core.projects.context import ProjectContext
 from core.projects.loader import ProjectConfig, load_project
+from core.projects.location_models import ProjectLocationSnapshot
+from core.projects.location_registry import ProjectLocationRegistry
 from core.resources import ResourceResolver, ResolvedResourceSet, ResourceSelection
 
 
@@ -12,6 +15,7 @@ from core.resources import ResourceResolver, ResolvedResourceSet, ResourceSelect
 class ProjectRuntime:
     config: ProjectConfig
     resources: ResolvedResourceSet
+    location_snapshot: ProjectLocationSnapshot | None = None
 
     @property
     def id(self) -> str:
@@ -50,3 +54,34 @@ def load_project_runtime(
         config=config,
         resources=resources,
     )
+
+
+def load_registered_project_runtime(
+    project_id: str,
+    *,
+    builtin_root: str | Path,
+    global_root: str | Path,
+    location_registry: ProjectLocationRegistry | None = None,
+    location_id: UUID | None = None,
+) -> ProjectRuntime:
+    """Load a registered project from a verified, pinned checkout."""
+    registry = location_registry or ProjectLocationRegistry()
+
+    snapshot = registry.get_snapshot(project_id, location_id)
+
+    # Verify the checkout before loading any project configuration or resources.
+    registry.verify_location(project_id, snapshot.location_id)
+
+    runtime = load_project_runtime(
+        snapshot.canonical_path,
+        builtin_root=builtin_root,
+        global_root=global_root,
+    )
+
+    if runtime.id != project_id:
+        raise RuntimeError(
+            f"Loaded project ID '{runtime.id}' does not match "
+            f"registered project ID '{project_id}'."
+        )
+
+    return replace(runtime, location_snapshot=snapshot)

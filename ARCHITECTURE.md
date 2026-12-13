@@ -1,133 +1,341 @@
 ﻿# Frankenstein Architecture
 
-## 1. System overview
+## 1. Purpose
 
-Frankenstein is an orchestration and coordination layer around existing AI models, coding harnesses and development tools.
+Frankenstein is a local-first AI orchestration platform designed to make working with AI simpler, more efficient, and more reliable.
 
-It is not initially intended to replace their internal agent execution loops.
+Its purpose is to let users focus on ideas and outcomes rather than technical details. Frankenstein should automatically select and coordinate the models, harnesses, tools, workflows, context, memory, and validation needed to complete a task.
 
-## 2. Main components
+**Efficiency is the primary engineering objective. Simplification is the primary UX objective.** Quality, correctness, reliability, security, and completeness are non-negotiable constraints.
 
-### Core orchestrator
-- Receives and decomposes tasks.
-- Assigns roles and delegates work.
-- Tracks task lifecycle and dependencies.
-- Coordinates workers and reviews.
-- Collects results and determines completion.
+## 2. Architectural priorities
 
-### Context engine
-- Assembles role-specific context.
-- Loads project instructions progressively.
-- Retrieves relevant source files, skills and knowledge.
-- Deduplicates and prioritizes context.
-- Estimates token usage and respects model budgets.
+The architecture follows these priorities:
 
-### Model router
-- Registers available models and providers.
-- Assigns models to roles.
-- Supports local and hosted models.
-- Tracks usage, latency and cost where available.
+1. **Efficiency:** Minimize total resources required to complete a task: tokens, latency, compute, API cost, external calls, redundant work, rework, and user effort.
+2. **Simplification:** Hide unnecessary technical complexity and automate routine decisions.
+3. **Quality:** Preserve or improve correctness, completeness, and output quality. Never optimize resource consumption at the expense of acceptable results.
+4. **Reliability:** Use validation, bounded retries, recovery, observability, and explicit failure handling.
+5. **Security and control:** Enforce authorization, project isolation, credential boundaries, and explicit approval for sensitive or consequential actions.
 
-### Harness adapters
-- Integrate existing coding harnesses.
-- Normalize launch, communication, progress and result collection.
-- Preserve each harness's native execution loop.
+Optimize total task efficiency, not prompt size in isolation. Useful measurements include success rate, quality, tokens per successful task, latency, compute consumption, API cost, local-versus-cloud usage, compression overhead, and rework.
 
-### Project manager
-- Registers independent projects.
-- Maintains project-specific configuration and state.
-- Supports resource inheritance, overrides and version pinning.
-- Keeps project source code outside the Frankenstein repository.
+## 3. High-level architecture
 
-### Policy and safety engine
-- Enforces execution permissions.
-- Controls approval requirements.
-- Protects project boundaries and credentials.
-- Governs retries, escalation and autonomy.
+Frankenstein is composed of cooperating subsystems with clear ownership boundaries.
 
-### Integration layer
-Connects external knowledge, planning, instruction and development tools through replaceable integrations.
+```text
+User
+  |
+  v
+User Interface / CLI
+  |
+  v
+Orchestration Engine
+  |-- Task state and lifecycle
+  |-- Planning and decomposition
+  |-- Role assignment
+  |-- Model and harness selection
+  |-- Scheduling and execution coordination
+  |-- Retry and escalation policies
+  |-- Result collection and validation
+  |
+  +-------------------+
+  |                   |
+  v                   v
+Context Engine     Model & Harness Routing
+  |                   |
+  |                   +-- Direct model providers
+  |                   +-- Harness adapters
+  |                   +-- Capability discovery
+  |
+  v
+Context Sources
+  |-- Project instructions and resources
+  |-- Repository and code intelligence
+  |-- Persistent memory
+  |-- Task history and artifacts
+  |-- External knowledge and tools
 
-## 3. Role-based execution
+Supporting subsystems:
+  |-- Project and Resource Management
+  |-- Credentials and Security
+  |-- Policy and Safety
+  |-- Workflow and Skill Management
+  |-- Integrations
+  |-- Evaluation and Observability
+```
 
-Roles describe responsibilities, not specific models or harnesses.
+This is the target architecture, not a claim that every subsystem is already implemented.
 
-Initial roles:
-- Orchestrator
-- Architect
-- Researcher
-- Executor
-- Debugger
-- Reviewer
-- Tester
-- Documentarian
+## 4. Orchestration ownership
 
-Multiple models or harnesses may be assigned to a role.
+Frankenstein owns orchestration:
 
-## 4. Execution flow
+- Task state and lifecycle.
+- Task planning and decomposition.
+- Role assignment and coordination.
+- Model and harness selection.
+- Execution scheduling.
+- Retry, recovery, and escalation.
+- Result collection and validation.
+- Final response and artifact assembly.
 
-1. Receive task.
-2. Identify project and task type.
-3. Resolve policies and configuration.
-4. Assemble context.
-5. Select role, model and harness.
-6. Delegate execution.
-7. Monitor progress and collect results.
-8. Validate output.
-9. Retry or escalate when necessary.
-10. Update task state and relevant project knowledge.
+External harnesses retain their native execution loops and internal capabilities.
 
-## 5. Project isolation
+Frankenstein must not unnecessarily reimplement harness internals. It coordinates existing execution systems through adapters and stable contracts.
 
-Each managed project has:
-- A unique identity and source root.
-- Its own profile and configuration.
-- Project-specific instructions and workflows.
-- Skills and knowledge references.
-- Role and model overrides.
-- Version pins.
-- Independent task history.
+Direct model-provider execution remains available when a harness is unnecessary or less efficient.
 
-Global resources may be inherited, but project overrides must not silently modify global resources.
+## 5. Context Engine
 
-## 6. Resource versioning
+The Context Engine prepares the information required for each execution.
 
-Versionable resources include:
-- Project profiles.
-- Instructions.
-- Workflows.
-- Skills.
-- Integration configurations.
-- Templates.
+Its responsibilities include:
 
-Projects should be able to pin known-good versions and update deliberately.
+- Collecting relevant project, task, and user-provided context.
+- Resolving instructions, workflows, skills, and resource dependencies.
+- Retrieving relevant files, symbols, documentation, and knowledge.
+- Selecting and prioritizing context by task relevance.
+- Deduplicating and compressing information.
+- Maintaining source references and provenance.
+- Enforcing context budgets and model constraints.
+- Restoring source information when necessary.
+- Preparing context for models, harnesses, and individual agent roles.
 
-## 7. Context strategy
+Context must be task-specific and progressively assembled. Large, indiscriminate context dumps are not the default.
 
-Context loading uses progressive disclosure:
+### 5.1 Context optimization
 
-1. Essential global policies.
-2. Relevant project profile and instructions.
-3. Task-specific context and skills.
-4. Additional source material and memory on demand.
+Context optimization is enabled by default and operates at three levels.
 
-The system optimizes successful outcomes per token, not merely minimum prompt size.
+**Lossless optimization — always enabled**
 
-## 8. Integration principles
+- Deduplication.
+- Safe normalization.
+- Removal of unnecessary metadata.
+- Elimination of repeated or irrelevant formatting.
+- Reuse of already available context.
 
-Integrations must be modular and replaceable.
+**Structural compression — normal operation**
 
-Frankenstein should not require OpenWiki, Hindsight, BMAD, Instructify, OpenSpec or a particular harness to function at its core.
+- Summaries.
+- Selective retrieval.
+- References instead of repeated content.
+- Hierarchical context assembly.
+- Reuse of previously prepared context where valid.
 
-## 9. Architectural constraints
+**Semantic compression — default enabled**
 
-- No dependency on a single model provider.
-- No dependency on a single harness.
-- No assumption that all models support the same capabilities.
-- No mixing of project-specific context.
-- No implicit autonomous destructive operations.
-- No unnecessary duplication of existing tools.
+- Task-aware semantic reduction.
+- Conservative prompt compression.
+- Removal of low-value information.
+- Adaptive compression based on task type, model, budget, and quality evidence.
 
-## 10. Implementation status
+There is no universal compression ratio. The objective is to reduce total task cost while preserving the information needed for a correct result.
 
-This document describes the intended architecture. It does not imply that these components have already been implemented.
+The following information must be protected:
+
+- Safety and policy requirements.
+- Explicit task requirements and acceptance criteria.
+- Exact code, identifiers, paths, and configuration values when required.
+- Schemas, contracts, and structured data.
+- Security constraints and authorization boundaries.
+- Important caveats, exceptions, and dependencies.
+
+Compression must preserve traceability and allow recovery from original sources. If validation detects lost meaning or reduced quality, the system must restore information or reduce compression.
+
+Avoid overlapping compressors and duplicate retrieval systems unless their combined value is demonstrated.
+
+## 6. Model and Harness Routing
+
+Routing selects the most appropriate execution method for each task or role.
+
+Selection should consider:
+
+- Required capabilities and task complexity.
+- Quality and reliability evidence.
+- Latency and resource requirements.
+- Token and API cost.
+- Local execution availability.
+- Context-window and tool constraints.
+- Harness compatibility and current availability.
+- Privacy and security requirements.
+
+Local execution is preferred when it meets task requirements. Cloud execution is available when it provides a meaningful quality or capability advantage.
+
+Escalation should be deliberate and bounded. A more expensive model or remote service should not be selected merely because it is available.
+
+Routing decisions should be observable and explainable without exposing secrets or unnecessary internal complexity.
+
+### 6.1 Harness compatibility baseline
+
+The compatibility baseline includes:
+
+- Codex
+- Claude Code
+- Pi
+- Antigravity
+- ChatGPT
+- Hermes
+- Oh My Pi (OMP)
+- Mistral Vibe
+
+Compatibility is a target, not proof of an implemented or verified integration.
+
+OpenCode is excluded from the planned baseline.
+
+Each integration must declare its capabilities, requirements, execution behavior, credential handling, limitations, and supported operations.
+
+## 7. Project and Resource Management
+
+Projects provide isolated configuration and execution context.
+
+Core principles:
+
+- Project identity is independent of checkout path.
+- Multiple checkouts and worktrees may belong to one logical project.
+- Project source remains in its existing location.
+- Tasks are pinned to an explicitly resolved project checkout.
+- Project configuration is portable.
+- Runtime state is stored separately from source.
+- Resources are versioned and traceable.
+- Resource inheritance and overrides are explicit.
+- Project boundaries are enforced across execution, memory, and integrations.
+
+Resources include instructions, workflows, skills, roles, templates, and integration configuration.
+
+The resource system uses explicit precedence and provenance. Implicit merging of conflicting instructions is prohibited.
+
+## 8. Credentials, Security, and Policy
+
+Security is enforced across the entire execution lifecycle.
+
+Core requirements:
+
+- Never store literal secrets in project configuration, resource files, task state, model context, or ordinary logs.
+- Use credential references and approved secure providers.
+- Resolve credentials immediately before authorized execution.
+- Deliver only the credentials required by that execution.
+- Enforce explicit permission scopes and fail closed.
+- Prevent agents from granting themselves additional permissions.
+- Redact secrets before persistence or forwarding.
+- Maintain auditable credential and authorization events.
+- Apply project and task isolation to credentials and execution.
+
+Harness adapters must declare their credential requirements and delivery behavior.
+
+Sensitive or consequential actions require the appropriate explicit user authorization. Routine technical decisions should remain automated.
+
+## 9. Integrations and Ecosystem
+
+Frankenstein should reuse mature external capabilities instead of rebuilding them unnecessarily.
+
+The integration strategy evaluates tools by their unique contribution, efficiency, quality, local-first compatibility, privacy, maintenance cost, and overlap with existing capabilities.
+
+Candidate integrations include:
+
+| Tool | Intended capability |
+|---|---|
+| RTK | Reduce command and tool-output token consumption |
+| Caveman | Token-efficient interaction and prompting |
+| LLMLingua / LLMLingua-2 | Semantic prompt compression |
+| Repomix | Repository packaging for broad analysis and handoff |
+| TokenSave | Code intelligence, semantic search, and context construction |
+| Hindsight | Persistent memory |
+| OpenWiki | Structured knowledge |
+| BMAD-METHOD | Methodology and workflow support |
+| Instructify | Instruction and context optimization |
+| OpenSpec | Specification-driven change lifecycle |
+| Shared agent skills | Reusable capabilities and workflows |
+
+These are evaluation and integration targets, not claims of completed integration.
+
+Integrations must have clear ownership boundaries. Frankenstein remains responsible for orchestration and context policy. External tools provide specialized capabilities.
+
+Enable capabilities by default when they are broadly useful and safe. Use task-conditional activation when a capability is only beneficial for specific work. Do not force irrelevant tools into execution.
+
+## 10. Workflow and Evaluation
+
+Workflows describe reusable ways to accomplish tasks.
+
+Frankenstein should support:
+
+- Task-specific workflow selection.
+- Reusable skills and role definitions.
+- Explicit workflow inputs and outputs.
+- Validation and acceptance criteria.
+- Failure handling and recovery.
+- Versioning and reproducibility.
+- Evaluation through repeatable experiments.
+
+Workflow selection should be based on task requirements and evidence, not fixed assumptions.
+
+The system should measure whether a workflow improves total task efficiency and quality. Unnecessary workflow steps, repeated agent calls, and redundant validation should be removed when evidence supports doing so.
+
+## 11. Observability and Evaluation
+
+The system must make execution understandable and measurable without overwhelming users.
+
+Relevant metrics include:
+
+- Task completion and success rate.
+- Output quality and validation results.
+- Prompt, completion, and total tokens.
+- Tokens per successful task.
+- Time to first token and total latency.
+- Generation throughput.
+- Model and harness usage.
+- Local versus cloud execution.
+- Compute and API costs where available.
+- Retries, escalations, and failures.
+- Compression savings and overhead.
+- Rework and duplicate operations.
+
+Metrics must distinguish measured values from estimates and unavailable data.
+
+Evaluation should guide routing, compression, workflow selection, and integration decisions. Changes must be evidence-driven.
+
+## 12. Reliability and Failure Handling
+
+Subsystems must define their failure modes and recovery behavior.
+
+General requirements:
+
+- Bounded retries.
+- No uncontrolled retry loops.
+- No silent loss of task state.
+- Explicit handling of unavailable providers and harnesses.
+- Safe fallback behavior.
+- Validation before accepting critical outputs.
+- Recovery from interrupted operations where possible.
+- Clear separation of partial results from completed results.
+
+Fallbacks must not bypass security, authorization, or task requirements.
+
+## 13. Implementation Status
+
+The repository contains foundational implementations for project configuration and runtime handling, project registry and checkout locations, versioned resource management and composition, and credential-management foundations.
+
+The Context Engine, Orchestration Engine, model and harness routing, and broad harness integration layer remain future implementation work.
+
+Individual capabilities must be marked implemented, tested, or verified only when supported by the actual code and test evidence.
+
+The roadmap is the source of truth for implementation sequencing and completion status.
+
+## 14. Architectural Change Principles
+
+New components and integrations must:
+
+1. Have a clearly defined responsibility.
+2. Avoid duplicating existing capabilities.
+3. Respect established subsystem boundaries.
+4. Support local-first execution where practical.
+5. Minimize token, compute, latency, and maintenance overhead.
+6. Preserve quality, reliability, security, and user control.
+7. Be testable and observable.
+8. Provide explicit failure and fallback behavior.
+9. Preserve compatibility unless a deliberate migration is approved.
+10. Demonstrate measurable value before adding permanent complexity.
+
+The architecture should evolve toward maximum useful work per unit of resource and minimum unnecessary user involvement.

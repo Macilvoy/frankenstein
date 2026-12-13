@@ -114,12 +114,15 @@ An override replaces the inherited resource in the active resolved resource set.
 The original global resource remains available as provenance, not as an additional
 active resource.
 
-Not yet implemented:
-- Resource extension and composition.
-- Task-level resource overrides.
-- Automatic resource merging.
+### Remaining inheritance capabilities
 
-Implicit merging of instructions is prohibited.
+The following capabilities require further implementation or integration:
+
+- Task-level resource overrides and task-scoped resolution.
+- Complete verification of deterministic composition across Global, Project, and Task scopes.
+- Explicit resource extension mechanisms, if introduced, must define conflict resolution and preserve provenance. They must never implicitly merge instructions.
+
+Implicit merging of instructions is prohibited. Resource composition must remain explicit, deterministic, inspectable, and traceable.
 
 The resolved configuration must be inspectable, including resource origin,
 version, checksum and override provenance.
@@ -157,50 +160,58 @@ A project configuration should be usable on another machine when its required re
 
 Machine-specific paths and credentials belong in local configuration, not portable project manifests.
 
-## Implementation status
+## Implementation Status
 
-This document describes the target architecture. The following foundations are implemented:
+The project and resource system has foundational implementations in the repository. This section distinguishes established foundations from remaining integration and verification work.
 
-- Project configuration loading from `.frankenstein/project.yaml`.
+### Implemented foundations
 
-- Role and resource-lock loading from YAML files within `.frankenstein/`.
+The repository includes foundations for:
 
-- Project configuration path validation, including rejection of paths escaping the configuration directory.
+- Project configuration and runtime handling.
+- Project identity and registry management.
+- Checkout-location tracking and project discovery.
+- Versioned resource package layout.
+- Resource loading and composition.
+- Credential references and credential-management foundations.
 
-- Filesystem-based project discovery through `ProjectRegistry`.
+These foundations should be treated as the current implementation baseline, not proof that every lifecycle, recovery, or end-to-end requirement in this specification is complete.
 
-- Stable project ID validation and lookup independent of directory names.
+### Remaining work
 
-- Duplicate project ID detection during discovery.
+The following areas require continued implementation, integration, or verification:
 
-- Project runtime construction from project configuration and resolved resources.
+- Complete project and checkout lifecycle behavior against the project registry and locations specification.
+- Verify relocation, missing-checkout recovery, concurrent registry access, and atomic persistence.
+- Complete resource lifecycle management, including retention, updates, pinning, rollback, and provenance.
+- Verify deterministic resource composition and explicit override behavior across Global, Project, and Task scopes.
+- Integrate project and resource resolution with task creation and execution.
+- Complete task-level credential authorization and lifecycle integration.
+- Verify security behavior across real harness execution and output pipelines.
+- Complete end-to-end tests that depend on the future orchestration and harness integration phases.
 
-- Resource-lock validation, including mandatory built-in resources, explicit project overrides, disabled optional resources and dependency validation.
+### Architectural decisions
 
-- Resource provenance through source, version, checksum and override metadata.
+The following decisions are accepted and must remain consistent across implementation:
 
-- Immutable project resource selection and project context organization.
+- Project identity is independent of checkout location.
+- One logical project may have multiple registered checkouts.
+- Tasks must resolve and pin their intended checkout.
+- Project source remains in its existing location.
+- Portable project configuration is stored in `.frankenstein/`.
+- Machine-specific runtime state is stored separately.
+- Resources are versioned, traceable, and explicitly composed.
+- Resource precedence is Task > Project > Global, subject to mandatory safety and policy constraints.
+- Conflicting resources are not implicitly merged.
+- Credentials are represented by references, never literal secrets in project configuration.
+- Project boundaries apply to context, task state, resources, memory, and credentials.
 
+See `docs/architecture/PROJECT_REGISTRY_AND_LOCATIONS.md` for the detailed project identity and checkout lifecycle contract, and `docs/architecture/SECRET_AND_CREDENTIAL_MANAGEMENT.md` for credential and security requirements.
 
-The following capabilities remain planned or incomplete:
+See ADR-0002 for project isolation, ADR-0003 for project and resource storage, and ADR-0004 for the versioned resource package layout.
 
-- Persistent project registry and ID-to-path tracking.
+### Status interpretation
 
-- Project creation, registration, relocation, removal and lifecycle management.
+A documented requirement is not automatically an implemented feature. A feature should only be marked implemented, tested, or verified when supported by the corresponding code and test evidence.
 
-- Task-level resource overrides.
-
-- Resource extension and composition.
-
-- Automatic resource merging.
-
-- Full context precedence and content composition across task, project, global and built-in scopes.
-
-- Runtime secret-reference resolution and credential management.
-
-- Resource update management and rollback workflows.
-
-
-The current `ProjectRegistry` performs filesystem discovery; it is not yet a persistent registry or a complete project manager.
-
-Implementation status should be updated as these capabilities are delivered. This document remains the architectural specification, not a claim that every described capability is available.
+Phase 3 of `ROADMAP.md` remains in progress until its remaining implementation and verification criteria are satisfied. Cross-system tests that require future harness pipelines remain tracked for the appropriate later phases.

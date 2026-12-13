@@ -1,62 +1,405 @@
 ﻿# Frankenstein Roadmap
 
-## Phase 0 — Foundation
-- [x] Create independent GitHub repository.
-- [x] Establish initial directory structure.
-- [ ] Establish architecture and development policies.
-- [ ] Inventory existing development ecosystem.
-- [ ] Extract reusable workflows from TrendScope.
+## Product direction
 
-## Phase 1 — Architecture and specifications
-- [ ] Define project configuration schema.
-- [ ] Define resource inheritance and versioning.
-- [ ] Define model registry and capability schema.
-- [ ] Define harness adapter contract.
-- [ ] Define role and task contracts.
-- [ ] Design context engine.
-- [ ] Define permissions and autonomy levels.
+Frankenstein is a local-first AI orchestration platform that simplifies AI-assisted work while maximizing efficiency.
 
-## Phase 2 — Core foundation
-- [ ] Implement CLI.
-- [ ] Implement project registry.
-- [ ] Implement configuration validation.
-- [ ] Implement resource registry.
-- [ ] Implement task state management.
-- [ ] Implement context assembly.
+**Efficiency is the primary engineering objective. Simplification is the primary UX objective.** Quality, correctness, reliability, security, and completeness are non-negotiable.
 
-## Phase 3 — Model and harness routing
-- [ ] Implement model registry.
-- [ ] Implement role assignment.
-- [ ] Implement harness adapter interface.
-- [ ] Integrate Codex.
-- [ ] Evaluate Claude Code, Pi and Antigravity integration methods.
-- [ ] Evaluate Hermes.
-- [ ] Implement delegation and result collection.
+The user should focus on ideas and outcomes. Frankenstein should handle the technical decisions: model and harness selection, context preparation, workflows, tools, memory, validation, and escalation.
 
-## Phase 4 — Orchestration
-- [ ] Implement task decomposition.
-- [ ] Implement worker coordination.
-- [ ] Implement retries and escalation.
-- [ ] Implement review and validation workflows.
-- [ ] Implement usage and cost tracking.
+The roadmap prioritizes reducing total task cost and effort, not merely reducing prompt tokens.
 
-## Phase 5 — Knowledge and workflow integrations
-- [ ] Hindsight.
-- [ ] OpenWiki.
-- [ ] BMAD-METHOD.
-- [ ] Instructify.
-- [ ] OpenSpec.
-- [ ] Shared agent skills.
+## Development principles
 
-## Phase 6 — Validation and usability
-- [ ] Manage TrendScope as the first project.
-- [ ] Manage AxiomLab as another project.
-- [ ] Validate with a UEFN/Verse project.
-- [ ] Measure context efficiency and cloud token savings.
-- [ ] Evaluate dashboard requirements.
+- Local-first execution, with cloud escalation when it provides meaningful value.
+- Frankenstein owns orchestration; external harnesses retain their native execution loops.
+- Reuse mature tools and integrations instead of unnecessarily rebuilding them.
+- Default-enable broadly useful context optimizations.
+- Use task-aware semantic compression conservatively, preserving quality and recoverability.
+- Prefer automated routine decisions while requiring explicit authorization for sensitive or consequential actions.
+- Measure improvements through quality, success rate, tokens, latency, compute, cost, and rework.
+- Avoid duplicate capabilities and unnecessary architectural complexity.
+- Preserve project isolation, security boundaries, and backward compatibility.
 
-## Release criteria
+## Phase overview
 
-A component is complete only when implemented, tested and documented.
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Product definition and architecture | Largely complete |
+| 2 | Repository and core infrastructure | Foundation established |
+| 3 | Project and resource system | Near completion |
+| 4 | Context Engine | Not started |
+| 5 | Orchestration Engine | Not started |
+| 6 | Harness integrations | Not started |
+| 7 | Real-world validation | Not started |
 
-Planned integrations must not be described as operational until verified.
+Statuses describe the current known project state. They do not imply that every acceptance criterion has passed.
+
+---
+
+## Phase 1 — Product Definition and Architecture
+
+**Objective:** Establish the product's purpose, architectural ownership, security model, and implementation direction.
+
+### Completed decisions and foundations
+
+- Frankenstein product identity and direction.
+- Efficiency-first engineering and simplification-first UX principles.
+- Local-first execution and cloud escalation strategy.
+- Orchestration ownership model.
+- Project isolation principles.
+- Project and resource architecture.
+- Project registry and checkout-location design.
+- Credential and secret-management design.
+- Versioned resource package layout.
+- Architectural decision records 0001–0004.
+
+### Remaining work
+
+- Finalize workflow evaluation and experimentation specification.
+- Reconcile documentation and implementation status.
+- Ensure all architecture documents agree on subsystem ownership, lifecycle, and dependencies.
+
+### Exit criteria
+
+- Product goals and non-negotiable constraints are documented.
+- Architectural ownership boundaries are explicit.
+- Project, resource, and credential contracts are stable.
+- Workflow evaluation strategy is specified.
+- Documentation accurately distinguishes implemented foundations from future work.
+
+---
+
+## Phase 2 — Repository and Core Infrastructure
+
+**Objective:** Establish a maintainable, testable, secure foundation for the platform.
+
+### Established foundations
+
+- Python project and package structure.
+- Configuration foundations.
+- Core project and resource modules.
+- Credential-management foundations.
+- Test infrastructure for existing implemented subsystems.
+- Documentation and development conventions.
+
+### Remaining work
+
+- Address any outstanding core infrastructure defects discovered during integration.
+- Maintain consistent configuration, error handling, logging, and test conventions.
+- Ensure new subsystems use existing foundations rather than creating parallel implementations.
+
+### Exit criteria
+
+- Core package structure is stable.
+- Configuration and shared infrastructure have documented contracts.
+- Existing foundation tests provide reliable regression coverage.
+- Security-sensitive infrastructure has appropriate test coverage.
+- New subsystems can be implemented without restructuring the foundation.
+
+---
+
+## Phase 3 — Project and Resource System
+
+**Objective:** Provide isolated projects, stable project identity, portable configuration, versioned resources, and secure credential references.
+
+### Established capabilities
+
+- Project configuration and runtime foundations.
+- Project registry and checkout-location foundations.
+- Stable project identity independent of checkout path.
+- Multiple checkout and worktree design.
+- Versioned resource package layout.
+- Resource composition and precedence foundations.
+- Credential references and secure-management foundations.
+- Project and resource architecture documentation.
+
+### Remaining work
+
+1. Reconcile implementation with the full project-location lifecycle contract.
+2. Complete resource lifecycle and retention integration.
+3. Verify resource update, pinning, rollback, and provenance behavior.
+4. Complete integration of project and resource state with runtime/task lifecycle.
+5. Complete credential lifecycle and authorization integration where not already implemented.
+6. Complete real output-sink secret-leakage tests once harness execution pipelines exist.
+7. Verify atomic persistence, recovery, and concurrency behavior.
+8. Update documentation to reflect actual implementation and test evidence.
+
+### Dependencies
+
+Some end-to-end security tests depend on the execution and output pipelines introduced by later phases. They must remain explicitly tracked rather than being incorrectly marked complete.
+
+### Exit criteria
+
+- Project identity and checkout locations behave according to the approved contracts.
+- Project isolation is enforced.
+- Resources are versioned, traceable, and reproducible.
+- Resource composition follows explicit precedence.
+- Credential references are secure and scoped.
+- Lifecycle and retention behavior is defined and tested.
+- Outstanding cross-system tests have owners and scheduled implementation phases.
+
+---
+
+## Phase 4 — Context Engine
+
+**Objective:** Build an intelligent context system that supplies each execution with the minimum sufficient information for high-quality results.
+
+### Scope
+
+**Context collection**
+- Project and task context.
+- Instructions, workflows, skills, and role resources.
+- Repository files and documentation.
+- Code intelligence and symbol relationships.
+- Persistent memory and structured knowledge.
+- Relevant execution history and artifacts.
+
+**Context selection**
+- Task-aware retrieval.
+- Relevance ranking.
+- Dependency-aware selection.
+- Role-specific context.
+- Context budgeting based on model and execution constraints.
+
+**Context optimization**
+- Lossless deduplication and normalization.
+- Structural compression and selective retrieval.
+- Default-enabled, conservative semantic compression.
+- Adaptive compression based on task type and evidence.
+- Source traceability and information recovery.
+- Protection of exact technical and security-critical information.
+
+**Context lifecycle**
+- Reusable context artifacts.
+- Cache invalidation and freshness.
+- Provenance and source tracking.
+- Project and task isolation.
+- Context preparation for direct models and external harnesses.
+
+### Ecosystem evaluation
+
+Evaluate and integrate useful capabilities from:
+
+- RTK.
+- Caveman.
+- LLMLingua / LLMLingua-2.
+- Repomix.
+- TokenSave.
+- Hindsight.
+- OpenWiki.
+- Instructify.
+- Shared agent skills.
+
+Each capability must have clear ownership, measured value, and defined activation conditions.
+
+### Exit criteria
+
+- Context can be assembled for a task and execution role.
+- Context selection is relevant and budget-aware.
+- Optimization is enabled by default with safe quality controls.
+- Semantic compression is recoverable and evidence-driven.
+- Context provenance and project isolation are preserved.
+- Reusable context does not introduce stale or cross-project information.
+- Metrics measure total context and task efficiency.
+
+---
+
+## Phase 5 — Orchestration Engine
+
+**Objective:** Implement Frankenstein's central task coordination and execution lifecycle.
+
+### Scope
+
+**Task lifecycle**
+- Task creation and state management.
+- Planning and decomposition.
+- Dependencies and execution graphs.
+- Cancellation, interruption, and recovery.
+- Result and artifact collection.
+
+**Coordination**
+- Role assignment.
+- Agent and harness scheduling.
+- Parallel and sequential execution.
+- Shared task state with isolation boundaries.
+- Coordination and conflict resolution.
+
+**Routing and escalation**
+- Capability-aware model selection.
+- Harness selection.
+- Local-first execution.
+- Cloud escalation.
+- Cost, latency, and quality constraints.
+- Bounded retries and safe fallbacks.
+
+**Validation**
+- Acceptance criteria.
+- Output validation.
+- Independent review when beneficial.
+- Evidence-based retry and escalation.
+- Final result assembly.
+
+**Security**
+- Task-level authorization.
+- Permission snapshots.
+- Credential delivery coordination.
+- Output redaction and audit integration.
+- Explicit approval for sensitive actions.
+
+### Exit criteria
+
+- Frankenstein can coordinate a complete task lifecycle.
+- Task state and execution ownership are explicit.
+- Roles and execution methods are selected based on requirements.
+- Retries and escalation are bounded and observable.
+- Results are validated before completion.
+- Security and project isolation apply across the entire task.
+- Execution metrics support efficiency and quality evaluation.
+
+---
+
+## Phase 6 — Harness Integrations
+
+**Objective:** Connect Frankenstein to external execution systems without replacing their native execution loops.
+
+### Compatibility baseline
+
+- Codex.
+- Claude Code.
+- Pi.
+- Antigravity.
+- ChatGPT.
+- Hermes.
+- Oh My Pi (OMP).
+- Mistral Vibe.
+
+OpenCode is excluded from the baseline.
+
+### Integration scope
+
+Each adapter should define:
+
+- Availability and capability discovery.
+- Supported execution modes.
+- Input and context delivery.
+- Output and artifact collection.
+- Process lifecycle and cancellation.
+- Timeout and failure behavior.
+- Credential requirements and secure delivery.
+- Environment-variable forwarding.
+- Permission and approval behavior.
+- Token, latency, and usage metrics where available.
+
+### Integration strategy
+
+- Preserve native harness behavior.
+- Use common adapter contracts.
+- Avoid harness-specific logic leaking into the orchestration core.
+- Use RTK and other ecosystem tools where they provide measurable value.
+- Support direct model execution when an external harness is unnecessary.
+- Keep integrations independently testable.
+
+### Exit criteria
+
+- Each baseline harness has a documented compatibility assessment.
+- Implemented adapters pass their integration tests.
+- Credentials and permissions are handled safely.
+- Execution and result collection are reliable.
+- Failures, cancellations, and timeouts are handled consistently.
+- Compatibility claims are supported by actual verification.
+
+---
+
+## Phase 7 — Real-World Validation
+
+**Objective:** Validate Frankenstein against real workloads, identify bottlenecks, and improve the complete user experience.
+
+### Initial validation environments
+
+- TrendScope.
+- AxiomLab.
+- UEFN development workflows.
+
+These environments provide different workloads for evaluating repository understanding, coding, research, orchestration, tool use, and iterative development.
+
+### Evaluation dimensions
+
+**Quality**
+- Correctness.
+- Completeness.
+- Acceptance-criteria compliance.
+- Regression rate.
+- User acceptance.
+
+**Efficiency**
+- Tokens per successful task.
+- Prompt and completion tokens.
+- Latency and time to first token.
+- Generation throughput.
+- Compute consumption.
+- API and cloud cost.
+- Local versus cloud execution.
+- Compression overhead.
+- Retries and rework.
+
+**Reliability**
+- Task completion rate.
+- Failure recovery.
+- State consistency.
+- Integration stability.
+- Security and authorization compliance.
+
+**Usability**
+- User effort.
+- Number of required decisions.
+- Setup complexity.
+- Clarity of failures and approvals.
+- Ability to focus on outcomes rather than technical details.
+
+### Exit criteria
+
+- Representative real-world tasks complete successfully.
+- Efficiency improvements are measured against a baseline.
+- Quality does not regress due to optimization.
+- Local-first and cloud escalation behavior is validated.
+- Security boundaries hold across integrated systems.
+- User workflows are simpler and require less technical intervention.
+- Remaining limitations and priorities are documented.
+
+---
+
+## Cross-phase requirements
+
+These requirements apply throughout development.
+
+### Efficiency
+
+Every subsystem should minimize unnecessary tokens, latency, compute, cost, external calls, and rework. Measure the total task, not isolated components.
+
+### Simplification
+
+Routine technical decisions should be automated. Expose controls and explanations when they provide meaningful user value, not as a substitute for intelligent defaults.
+
+### Quality and reliability
+
+Efficiency improvements must be validated against output quality and task success. Compression, routing, and workflow changes must not silently weaken results.
+
+### Security
+
+Credential isolation, authorization, redaction, project boundaries, and safe failure behavior must be built into subsystem contracts rather than added as an afterthought.
+
+### Reuse
+
+Prefer existing implementations and shared capabilities. Add dependencies and integrations only when their unique value justifies their cost.
+
+### Documentation and evidence
+
+Keep architecture, roadmap, implementation status, and test evidence synchronized. Never report an implementation or verification as complete without evidence.
+
+## Completion definition
+
+Frankenstein is successful when a user can express an intended outcome and the platform can reliably coordinate the necessary context, models, harnesses, tools, and workflows to achieve it with minimal unnecessary cost and user effort.
+
+The system must maximize useful work per unit of resource while preserving quality, correctness, reliability, security, and user control.

@@ -1,51 +1,78 @@
 # Frankenstein
 
-**A modular, local-first, multi-model and multi-harness AI orchestration platform.**
+**An efficiency-first, local-first AI orchestration platform designed to make working with AI simpler.**
 
-Frankenstein coordinates AI models, coding agents, tools, project knowledge and development workflows into one configurable system.
+Frankenstein coordinates AI models, coding harnesses, tools, project knowledge, and development workflows through one configurable system. It handles the technical complexity of choosing capabilities, assembling context, coordinating execution, validating results, and escalating work so users can focus on ideas and outcomes.
 
-## Core idea
+## Product philosophy
 
-Frankenstein owns orchestration. Existing AI harnesses retain their execution loops.
+Frankenstein has two primary objectives:
 
-The system assigns models and harnesses to roles, delegates tasks, manages execution, validates results and escalates difficult work when necessary.
+1. **Efficiency:** maximize useful, successful work per unit of tokens, time, compute, and cost. Minimize redundant work, unnecessary external calls, avoidable rework, and user effort.
+2. **Simplification:** hide technical orchestration complexity behind a coherent system. Users should focus on what they want to accomplish rather than manually selecting models, harnesses, tools, context, or workflows.
+
+Efficiency never overrides correctness, reliability, security, or task completeness. These are non-negotiable constraints.
+
+Routine technical decisions should be automated where safe. Sensitive, destructive, financial, privacy-impacting, or otherwise consequential actions remain subject to explicit authorization.
+
+## Core architecture
+
+Frankenstein owns orchestration and coordination. Existing AI harnesses retain their native agent execution loops.
+
+Frankenstein is responsible for task lifecycle, role assignment, model and harness routing, context orchestration, delegation, result collection, validation coordination, retries, escalation, permissions, and usage measurement.
+
+Harnesses remain responsible for their native agent loops, tools, and session behavior. Direct model execution is also supported when a full harness is unnecessary.
 
 ## Core principles
 
-- Local-first execution; cloud models when justified.
+- Local-first execution; use hosted models when justified by capability, quality, availability, or task requirements.
 - Model-independent and harness-independent architecture.
-- Role-based model and harness assignment.
-- Isolated, independently configurable projects.
-- Versioned project instructions, workflows and skills.
-- Progressive context loading and token efficiency.
-- Evidence-based execution and validation.
-- Explicit permissions and execution safety.
-- Reuse existing tools instead of unnecessarily rebuilding them.
+- Role-based execution with capability-aware routing.
+- Isolated projects with stable identities and independently managed resources.
+- Progressive, task-aware context assembly.
+- Default-enabled, quality-controlled context optimization and compression.
+- Evidence-based execution, validation, and optimization.
+- Explicit authorization and secure credential handling.
+- Reuse proven ecosystem capabilities rather than unnecessarily rebuilding them.
+- Measure total task efficiency, not prompt token count alone.
+- Preserve fallbacks and recoverability when integrations are unavailable or unsuitable.
 
-## Initial ecosystem
+## Context optimization
 
-Coding harnesses:
+Context optimization is a normal part of execution, not an emergency measure used only when a context window is nearly full.
+
+It has three complementary layers:
+
+- **Lossless optimization:** always applied where safe, including deduplication, normalization, and removal of irrelevant metadata.
+- **Structural compression:** part of normal context assembly, using summaries, references, selective retrieval, and progressive disclosure.
+- **Semantic compression:** enabled by default with conservative, task-aware settings and quality controls.
+
+Compression must preserve task requirements, exact identifiers, code semantics, schemas, security constraints, and source traceability. The system must be able to retrieve original material, restore omitted information, or reduce compression when confidence or validation is insufficient. No universal compression ratio is assumed.
+
+## Ecosystem and compatibility
+
+The intended harness compatibility baseline includes:
+
 - Codex
 - Claude Code
 - Pi
 - Antigravity
-- Hermes (under evaluation)
+- ChatGPT
+- Hermes
+- Oh My Pi (OMP)
+- Mistral Vibe
 
-Integrations:
-- Hindsight
-- OpenWiki
-- BMAD-METHOD
-- Instructify
-- OpenSpec
-- Existing shared agent skills
+Compatibility does not imply that every adapter is implemented, configured, or verified. OpenCode is not part of the planned integration set.
 
-OpenCode is not part of the planned integration set.
+The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, TokenSave, Hindsight, OpenWiki, BMAD-METHOD, Instructify, OpenSpec, and shared agent skills. Their roles, overlap, activation policy, security implications, and operational status are documented separately.
 
 ## Development status
 
-Initial repository foundation. Architecture and integrations are not yet implemented.
+Frankenstein has established foundations for project configuration and runtime, project registration and checkout locations, versioned resources, resource composition and lifecycle, and credential-management infrastructure.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) and [ROADMAP.md](ROADMAP.md).
+The Context Engine, complete orchestration engine, model/harness routing layer, and harness integrations remain future implementation work. A specification or compatibility target must not be mistaken for a working integration.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and the detailed specifications under [docs/architecture](docs/architecture).
 
 ## Development setup
 
@@ -56,3 +83,6 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 python -m pytest -q
+```
+
+Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.

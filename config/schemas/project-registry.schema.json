@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:frankenstein:schema:project-registry:1",
+  "title": "Frankenstein Project Location Registry",
+  "type": "object",
+  "required": ["schema_version", "projects"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "projects": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/registered_project"
+      }
+    }
+  },
+  "$defs": {
+    "registered_project": {
+      "type": "object",
+      "required": ["active_location_id", "locations"],
+      "properties": {
+        "active_location_id": {
+          "type": ["string", "null"],
+          "format": "uuid"
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/project_location"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "project_location": {
+      "type": "object",
+      "required": [
+        "location_id",
+        "display_path",
+        "canonical_path",
+        "registered_at",
+        "last_verified_at",
+        "manifest_sha256"
+      ],
+      "properties": {
+        "location_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "display_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "canonical_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "registered_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_verified_at": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "manifest_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

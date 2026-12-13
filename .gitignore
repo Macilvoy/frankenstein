@@ -41,3 +41,29 @@ dist/
 .tox/
 .nox/
 .pyright/
+
+# Local implementation backups and recovery snapshots
+.backups/
+.edit_backups/
+.frankenstein-phase3-backup/
+.frankenstein-phase3-batch2-backup/
+backups/
+
+# Local diagnostic and historical implementation artifacts
+phase3_targeted_inspection.txt
+diagnose_storage.py
+frankenstein_phase3_implementation.py
+frankenstein_phase3_batch2.py
+*.pre_*.bak
+*.step*-*.bak
+*.original
+
+# Individual local backup files
+*.bak
+*.bak.*
+*.bak_*
+*.step*.bak
+*.consolidated_archive_fix*.bak
+*.project_isolation.bak
+*.202612*.bak
+*.bak_cli_*

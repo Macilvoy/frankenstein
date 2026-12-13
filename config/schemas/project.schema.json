@@ -15,7 +15,7 @@
     },
     "source_root": {
       "type": "string",
-      "default": ".",
+      "default": "..",
       "description": "Portable path relative to the project manifest. Machine-specific roots belong in the local registry."
     },
     "instructions": {

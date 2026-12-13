@@ -1,0 +1,711 @@
+# Workflow Evaluation and Experimentation
+
+- **Status:** Proposed
+- **Phase:** 1 — Product Definition and Architecture
+- **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `ORCHESTRATION_ENGINE.md`, `MODEL_AND_HARNESS_ROUTING.md`
+
+## 1. Purpose
+
+This specification defines how Frankenstein evaluates workflows, models, harnesses, tools, integrations, context strategies, and system optimizations.
+
+Its purpose is to ensure that architectural and operational decisions are supported by measurable evidence.
+
+Frankenstein is an efficiency-first platform. It must continuously improve how much useful, validated work it produces relative to the resources consumed.
+
+**Efficiency is the primary engineering objective. Simplification is the primary UX objective. Quality, correctness, reliability, and security are non-negotiable constraints.**
+
+Evaluation must optimize complete task outcomes rather than isolated metrics such as token count, inference speed, or compression ratio.
+
+## 2. Evaluation principles
+
+1. **Outcome-first:** Measure successful task completion and result quality.
+2. **Total efficiency:** Include all meaningful execution costs and overhead.
+3. **Quality-preserving:** Reject optimizations that materially damage required output quality.
+4. **Evidence-driven:** Distinguish measured results from estimates and assumptions.
+5. **Reproducible:** Preserve enough information to repeat and compare experiments.
+6. **Representative:** Evaluate across different task categories and complexity levels.
+7. **Incremental:** Prefer small, controlled experiments over broad unmeasured changes.
+8. **Privacy-aware:** Keep private project data and credentials protected.
+9. **Non-disruptive:** Experiments must not compromise production work or project state.
+10. **Recoverable:** Every experiment should have a defined failure and rollback strategy.
+11. **Low overhead:** Evaluation itself must not consume disproportionate resources.
+12. **Continuous:** Use execution outcomes to improve future decisions.
+
+## 3. Evaluation scope
+
+Evaluation applies to:
+
+- Models and providers.
+- Model-harness combinations.
+- Harness adapters.
+- Routing policies.
+- Agent roles and assignments.
+- Task decomposition strategies.
+- Parallel execution.
+- Context retrieval and assembly.
+- Lossless and structural compression.
+- Semantic compression.
+- Prompt optimization.
+- Memory and knowledge systems.
+- Tool integrations.
+- Workflow resources.
+- Validation strategies.
+- Retry and escalation policies.
+- Local versus cloud execution.
+- User-facing workflows.
+
+An evaluation may target one component or the complete task lifecycle.
+
+## 4. Primary success criteria
+
+The primary question is:
+
+**Does this change produce better validated task outcomes with lower total resource consumption and less user effort?**
+
+Evaluation must consider four dimensions.
+
+### 4.1 Quality
+
+- Task success rate.
+- Requirement coverage.
+- Correctness.
+- Completeness.
+- Acceptance-criteria satisfaction.
+- Validation pass rate.
+- Error rate.
+- Regression rate.
+- User acceptance where measurable.
+
+### 4.2 Efficiency
+
+- Total input tokens.
+- Total output tokens.
+- Total tokens per successful task.
+- Context preparation overhead.
+- Inference latency.
+- Time to first token.
+- Generation throughput.
+- Tool invocation overhead.
+- Model and harness startup time.
+- CPU, GPU, and memory consumption.
+- Cloud and API cost.
+- Retry and rework cost.
+- Total elapsed time.
+
+### 4.3 Reliability
+
+- Execution completion rate.
+- Provider and harness availability.
+- Timeout frequency.
+- Failure recovery rate.
+- Output validity.
+- Reproducibility.
+- State consistency.
+- Successful fallback rate.
+
+### 4.4 User experience
+
+- Number of required user decisions.
+- Number of approval requests.
+- Manual configuration effort.
+- User waiting time.
+- Required troubleshooting.
+- Unnecessary interaction.
+- Clarity of completion and failure reporting.
+
+Do not reduce user experience to a single subjective score when measurable outcomes are available.
+
+## 5. Total task efficiency
+
+Efficiency must be evaluated across the entire task.
+
+A change that reduces prompt tokens but increases retries, context retrieval, validation, or manual intervention may be a regression.
+
+Include:
+
+- Discovery.
+- Context preparation.
+- Model and harness startup.
+- Execution.
+- Tool calls.
+- Validation.
+- Review.
+- Retry.
+- Escalation.
+- Result integration.
+- Recovery and rework.
+
+### 5.1 Core metrics
+
+| Metric | Purpose |
+|---|---|
+| Task success rate | Measures successful outcomes |
+| Tokens per successful task | Measures token efficiency |
+| Total task latency | Measures end-to-end speed |
+| Total cost per successful task | Measures economic efficiency |
+| Rework rate | Measures avoidable repeated work |
+| Validation pass rate | Measures output reliability |
+| User intervention rate | Measures user effort |
+| Local execution share | Measures local-first effectiveness |
+| Cloud escalation rate | Measures dependence on external execution |
+| Resource consumption | Measures compute efficiency |
+
+### 5.2 Normalization
+
+Comparisons must account for differences in:
+
+- Task difficulty.
+- Task category.
+- Required output size.
+- Quality requirements.
+- Context size.
+- Execution environment.
+- Validation requirements.
+- Model and harness availability.
+
+Do not compare raw token counts across unrelated tasks and treat the result as a meaningful efficiency ranking.
+
+### 5.3 Successful-task denominator
+
+Report failures separately.
+
+Tokens per successful task must not hide failed executions or exclude their resource consumption from aggregate cost.
+
+Track:
+
+- Total attempts.
+- Successful tasks.
+- Failed tasks.
+- Partial tasks.
+- Total resources consumed.
+- Resources consumed by successful tasks.
+- Resources consumed by unsuccessful attempts.
+
+## 6. Evaluation datasets and workloads
+
+Use representative task workloads.
+
+Possible categories include:
+
+- Reasoning.
+- Coding.
+- Repository understanding.
+- Debugging.
+- Research.
+- Structured output.
+- Agentic tool use.
+- Memory retrieval.
+- Workflow execution.
+- Project management.
+- Context-heavy tasks.
+- Multimodal tasks where supported.
+
+Workloads should include:
+
+- Simple tasks.
+- Multi-step tasks.
+- Complex tasks.
+- Long-context tasks.
+- Tasks with strict output requirements.
+- Tasks requiring external tools.
+- Tasks with validation and recovery requirements.
+
+Use stable benchmark tasks for regression testing and separate realistic workloads for practical validation.
+
+### 6.1 Dataset quality
+
+Each evaluation task should have:
+
+- Stable identifier.
+- Task category.
+- Input and context requirements.
+- Expected outcome.
+- Acceptance criteria.
+- Evaluation method.
+- Difficulty classification where practical.
+- Security and privacy classification.
+- Relevant environment constraints.
+
+Do not use vague or inconsistent success criteria.
+
+### 6.2 Real-world validation
+
+Synthetic benchmarks are useful but insufficient.
+
+Validate important changes against real project workflows when appropriate.
+
+The planned real-world validation targets are:
+
+- TrendScope.
+- AxiomLab.
+- UEFN workflows.
+
+Real project evaluation must respect project isolation and must not modify production assets without authorization.
+
+## 7. Experiment design
+
+Each experiment must define:
+
+- Objective.
+- Hypothesis.
+- Baseline.
+- Variable being changed.
+- Control conditions.
+- Dataset or workload.
+- Evaluation metrics.
+- Resource budget.
+- Success criteria.
+- Regression criteria.
+- Rollback strategy.
+
+Change one major variable at a time where practical.
+
+When interactions between multiple changes are important, use a controlled comparison that makes those interactions measurable.
+
+### 7.1 Baselines
+
+Preserve a known baseline before introducing an optimization.
+
+The baseline should identify:
+
+- Software and configuration versions.
+- Model and harness versions.
+- Task workload.
+- Execution environment.
+- Evaluation criteria.
+- Relevant resource constraints.
+
+### 7.2 Reproducibility
+
+Record enough metadata to reproduce the experiment without unnecessarily storing private data.
+
+Where appropriate, preserve:
+
+- Experiment identifier.
+- Timestamp.
+- Configuration fingerprint.
+- Component versions.
+- Model and harness identifiers.
+- Dataset version.
+- Execution settings.
+- Metrics.
+- Result classification.
+
+Do not store raw secrets or unrestricted sensitive context.
+
+## 8. Statistical reliability
+
+Avoid drawing conclusions from insufficient samples.
+
+For meaningful comparisons:
+
+- Use repeated runs when variability matters.
+- Report sample sizes.
+- Track variance and outliers.
+- Distinguish random variation from consistent improvement.
+- Use paired comparisons when appropriate.
+- Account for provider and environment changes.
+- Report uncertainty when evidence is limited.
+
+A small observed improvement must not automatically be treated as a proven system-wide advantage.
+
+Deterministic tasks may require fewer repetitions than variable agentic tasks.
+
+Evaluation effort should be proportional to the impact and risk of the decision.
+
+## 9. Context optimization experiments
+
+Context optimization is a major efficiency target and must be evaluated across its three layers.
+
+### 9.1 Lossless optimization
+
+Examples:
+
+- Duplicate removal.
+- Safe normalization.
+- Redundant metadata removal.
+- Repeated content elimination.
+
+Expected properties:
+
+- No loss of task-relevant meaning.
+- No change to protected instructions.
+- Lower context overhead.
+- Preserved source traceability.
+
+Lossless transformations should be enabled by default.
+
+### 9.2 Structural compression
+
+Examples:
+
+- Summaries.
+- Selective retrieval.
+- Reference-based context.
+- Hierarchical context assembly.
+- Relevant code and symbol extraction.
+
+Evaluate:
+
+- Context size reduction.
+- Retrieval accuracy.
+- Requirement coverage.
+- Information recoverability.
+- Downstream task success.
+- Retrieval overhead.
+
+Structural compression should be part of normal context assembly.
+
+### 9.3 Semantic compression
+
+Examples:
+
+- LLMLingua.
+- LLMLingua-2.
+- Task-aware prompt compression.
+- Semantic context reduction.
+
+Semantic compression is default-enabled with conservative, task-aware settings.
+
+Evaluate:
+
+- Compression ratio.
+- Token savings.
+- Semantic preservation.
+- Requirement coverage.
+- Exact identifier preservation.
+- Structured-output reliability.
+- Task success.
+- Recovery frequency.
+- Total execution cost.
+
+A high compression ratio is not itself evidence of improvement.
+
+### 9.4 Protected information
+
+Compression experiments must preserve:
+
+- Safety and policy instructions.
+- Security constraints.
+- Explicit task requirements.
+- Exact code and identifiers.
+- File paths.
+- Schemas.
+- API contracts.
+- Credentials and authorization boundaries.
+- Required output formats.
+- Critical negative constraints.
+
+If a validation check detects unacceptable loss, restore the necessary source information or reduce compression.
+
+### 9.5 Total efficiency comparison
+
+Compare the complete workflow:
+
+```text
+Original context
+      |
+      v
+Preparation overhead
+      |
+      v
+Compressed context
+      |
+      v
+Model / Harness execution
+      |
+      v
+Validation
+      |
+      v
+Retries / Recovery
+      |
+      v
+Final task outcome
+```
+
+Compression is beneficial only when total resource use improves without unacceptable quality degradation.
+
+## 10. Model and harness evaluation
+
+Evaluate models and harnesses according to task-specific capabilities.
+
+Measure:
+
+- Task success.
+- Requirement compliance.
+- Output quality.
+- Tool-use reliability.
+- Context handling.
+- Latency.
+- Token consumption.
+- Cost.
+- Resource utilization.
+- Failure recovery.
+
+Evaluate model-harness combinations separately from models in isolation.
+
+A model's advertised capability does not prove that a harness integration exposes it correctly.
+
+Distinguish:
+
+- Discovered.
+- Configured.
+- Available.
+- Compatible.
+- Tested.
+- Verified.
+
+Use actual end-to-end results to update routing confidence.
+
+## 11. Workflow and orchestration experiments
+
+Evaluate whether additional coordination improves outcomes.
+
+Potential experiments:
+
+- Single-agent versus multi-agent execution.
+- Sequential versus parallel execution.
+- Different role assignments.
+- Different decomposition strategies.
+- Different review strategies.
+- Direct model execution versus harness execution.
+- Different retry and escalation policies.
+
+Measure coordination overhead alongside improvements.
+
+Additional agents, subtasks, or review steps must justify their resource consumption.
+
+Do not assume that more agents produce better results.
+
+## 12. Integration evaluation
+
+Every external integration must have a measurable purpose.
+
+Evaluate:
+
+- Unique capability.
+- Expected efficiency improvement.
+- Output quality.
+- Reliability.
+- Maintenance burden.
+- Security and privacy.
+- Local-first compatibility.
+- Resource overhead.
+- Functional overlap.
+- Fallback behavior.
+
+Examples include:
+
+- RTK for command and output token reduction.
+- Caveman for token-efficient interaction.
+- LLMLingua for semantic compression.
+- Repomix for repository packaging.
+- TokenSave for code intelligence and context retrieval.
+- Hindsight for persistent memory.
+- OpenWiki for structured knowledge.
+- BMAD-METHOD for methodology and workflows.
+- Instructify for instruction optimization.
+- OpenSpec for specification-driven development.
+- Shared agent skills for reusable capabilities.
+
+Do not install or activate integrations merely because they exist.
+
+Prefer the smallest set of components that delivers the required capabilities.
+
+### 12.1 Overlap evaluation
+
+When two tools provide similar functionality:
+
+1. Identify their actual capabilities.
+2. Compare their outputs and interfaces.
+3. Measure performance and quality.
+4. Evaluate integration and maintenance cost.
+5. Select one, combine them only where justified, or keep one as a fallback.
+
+Avoid duplicate compressors, context builders, repository packagers, and orchestration layers without measurable benefit.
+
+## 13. Safety and experiment isolation
+
+Experiments must not compromise:
+
+- User projects.
+- Credentials.
+- Production resources.
+- Existing task state.
+- Data integrity.
+- Authorization boundaries.
+
+Use isolated workspaces and test credentials where possible.
+
+For experiments involving external providers, enforce privacy and data-sharing restrictions.
+
+Experiments that could cause destructive or consequential side effects require the appropriate approval.
+
+Every experiment must have a defined stop condition.
+
+## 14. Promotion and rollback
+
+An optimization should not become a default behavior solely because one experiment succeeded.
+
+Promotion requires:
+
+- Evidence of meaningful improvement.
+- No unacceptable quality regression.
+- No security regression.
+- Acceptable reliability.
+- Acceptable maintenance overhead.
+- Defined fallback behavior.
+- Reproducible results where practical.
+
+### 14.1 Deployment stages
+
+Conceptual progression:
+
+1. Experimental.
+2. Evaluated.
+3. Accepted.
+4. Enabled for controlled use.
+5. Default-enabled.
+6. Continuously monitored.
+
+The stages are conceptual and may be simplified for low-risk changes.
+
+### 14.2 Rollback
+
+Every meaningful optimization should have a rollback path.
+
+Rollback may be triggered by:
+
+- Quality degradation.
+- Increased failure rate.
+- Security concerns.
+- Excessive overhead.
+- Provider or tool incompatibility.
+- Unacceptable resource consumption.
+
+Restore the previous known-good behavior and preserve diagnostic evidence.
+
+## 15. Continuous improvement
+
+Execution results should feed back into:
+
+- Model and harness routing.
+- Context optimization.
+- Workflow selection.
+- Tool activation.
+- Resource allocation.
+- Retry and escalation policies.
+- Capability confidence.
+- Integration priorities.
+
+Learning must be bounded and evidence-based.
+
+Do not allow a small number of unusual tasks to destabilize routing or optimization defaults.
+
+Maintain versioned configuration and reversible policy changes.
+
+## 16. Evaluation reporting
+
+Reports should provide:
+
+- Experiment objective.
+- Baseline and comparison.
+- Dataset and sample size.
+- Configuration and environment.
+- Quality results.
+- Efficiency results.
+- Reliability results.
+- User-effort results.
+- Statistical uncertainty.
+- Security observations.
+- Regression analysis.
+- Recommendation.
+- Promotion or rollback decision.
+
+Clearly distinguish:
+
+- Measured values.
+- Estimated values.
+- Missing data.
+- Unsupported claims.
+
+Reports should be concise by default, with detailed diagnostics available when needed.
+
+## 17. Testing strategy
+
+### Unit tests
+
+- Metric calculations.
+- Dataset validation.
+- Configuration fingerprints.
+- Experiment metadata.
+- Result aggregation.
+- Regression detection.
+- Promotion criteria.
+- Rollback decisions.
+
+### Integration tests
+
+- Benchmark execution.
+- Model and harness measurements.
+- Context optimization evaluation.
+- Tool and workflow evaluation.
+- Result persistence.
+- Routing feedback.
+
+### Reliability tests
+
+- Repeated execution.
+- Interrupted experiments.
+- Missing metrics.
+- Provider failures.
+- Inconsistent results.
+- Dataset changes.
+- Invalid experiment configurations.
+
+### Security tests
+
+- Secret redaction.
+- Project isolation.
+- Experiment workspace isolation.
+- External data-sharing restrictions.
+- Safe cleanup.
+- Auditability.
+
+## 18. Implementation sequence
+
+1. Define evaluation metadata and metric contracts.
+2. Establish baseline workloads and acceptance criteria.
+3. Implement experiment configuration and result storage.
+4. Add task-level outcome measurement.
+5. Add token, latency, compute, and cost measurement.
+6. Add model and harness comparisons.
+7. Add context optimization experiments.
+8. Add workflow and orchestration comparisons.
+9. Add integration evaluation.
+10. Implement regression detection.
+11. Implement promotion and rollback tracking.
+12. Integrate evaluation feedback with routing and context optimization.
+13. Validate against representative real-world projects.
+
+## 19. Acceptance criteria
+
+The evaluation system is ready when:
+
+- Experiments have explicit objectives and hypotheses.
+- Baselines can be reproduced.
+- Representative workloads are available.
+- Task success and quality are measured.
+- Total resource consumption is measured.
+- Failed and partial tasks remain visible in aggregate results.
+- Context optimization is evaluated for quality and total efficiency.
+- Model and harness combinations can be compared.
+- Workflow and integration overhead is measured.
+- Results distinguish measured values from estimates.
+- Regression detection is available.
+- Promotion and rollback decisions are recorded.
+- Security and project isolation are maintained.
+- Evaluation results can improve routing and optimization policies.
+
+The evaluation system succeeds when Frankenstein can demonstrate that its decisions improve real task outcomes, reduce total resource consumption, and simplify the user's work without compromising correctness, reliability, or security.

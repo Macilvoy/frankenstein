@@ -1,0 +1,747 @@
+# Context Engine
+
+- **Status:** Proposed
+- **Phase:** 4 — Context Engine
+- **Related specifications:** `ARCHITECTURE.md`, `PROJECT_AND_RESOURCE_SYSTEM.md`, `PROJECT_REGISTRY_AND_LOCATIONS.md`, `SECRET_AND_CREDENTIAL_MANAGEMENT.md`
+
+## 1. Purpose
+
+The Context Engine prepares the information required for an AI task or execution role.
+
+Its purpose is to provide the minimum sufficient context for high-quality results while minimizing unnecessary tokens, latency, compute, retrieval, and user effort.
+
+It must allow users to focus on their intended outcomes rather than manually assembling prompts, repository information, instructions, documentation, memory, or tool outputs.
+
+The Context Engine is responsible for context collection, retrieval, selection, prioritization, optimization, assembly, provenance, and lifecycle.
+
+It does not own task orchestration, model selection, or harness execution. Those responsibilities belong to the Orchestration Engine and Model and Harness Routing subsystems.
+
+## 2. Design principles
+
+1. **Task relevance:** Include information because it helps accomplish the current task, not merely because it is available.
+2. **Efficiency:** Minimize total context preparation and execution cost.
+3. **Quality preservation:** Never trade away required correctness, completeness, safety, or reliability for a smaller prompt.
+4. **Progressive disclosure:** Retrieve and expand information as needed rather than loading everything initially.
+5. **Traceability:** Preserve the origin and version of relevant information.
+6. **Recoverability:** Be able to retrieve original information when a summary or compressed representation is insufficient.
+7. **Isolation:** Enforce project, task, and authorization boundaries.
+8. **Reuse:** Reuse valid prepared context when its sources and constraints remain unchanged.
+9. **Adaptability:** Adjust retrieval and compression according to task type, model capabilities, context budget, and quality evidence.
+10. **Single ownership:** Avoid competing systems that independently assemble or compress the same context.
+
+## 3. Scope and responsibilities
+
+### 3.1 Responsibilities
+
+The Context Engine owns:
+
+- Context source discovery.
+- Context retrieval and indexing interfaces.
+- Relevance assessment and ranking.
+- Instruction and resource resolution.
+- Repository and code context preparation.
+- Memory and knowledge retrieval.
+- Context deduplication and normalization.
+- Structural and semantic compression.
+- Context budgeting and prioritization.
+- Role-specific context assembly.
+- Provenance and source references.
+- Context caching and freshness.
+- Recovery and expansion of compressed context.
+- Context quality and efficiency measurements.
+
+### 3.2 Non-responsibilities
+
+The Context Engine does not own:
+
+- Task planning and decomposition.
+- Task lifecycle and execution scheduling.
+- Model or harness selection.
+- Agent role assignment.
+- Retry and escalation policy.
+- Harness-native execution loops.
+- Credential authorization.
+- Approval of sensitive actions.
+
+It may provide context-related recommendations and metadata to these subsystems, but it must not become a competing orchestration system.
+
+## 4. Context architecture
+
+The Context Engine uses a staged pipeline:
+
+```text
+Task and Execution Requirements
+          |
+          v
+Context Request
+          |
+          v
+Source Discovery
+          |
+          v
+Retrieval and Collection
+          |
+          v
+Relevance Assessment
+          |
+          v
+Instruction and Resource Resolution
+          |
+          v
+Deduplication and Normalization
+          |
+          v
+Structural Compression
+          |
+          v
+Semantic Compression
+          |
+          v
+Context Budgeting and Prioritization
+          |
+          v
+Role-Specific Context Assembly
+          |
+          v
+Validation and Provenance
+          |
+          v
+Execution-Ready Context
+```
+
+Not every task requires every source or stage. The pipeline must skip irrelevant operations instead of executing them mechanically.
+
+The Context Engine must be able to request additional context during execution when the initial context proves insufficient. Such expansion must be bounded and coordinated with the Orchestration Engine.
+
+## 5. Context sources
+
+The system supports multiple source categories.
+
+### 5.1 Task context
+
+- User request and explicit constraints.
+- Acceptance criteria.
+- Task description and decomposition.
+- Relevant task history.
+- Prior execution results.
+- Relevant artifacts and intermediate outputs.
+- Explicit user-provided files and references.
+
+Task requirements and acceptance criteria must remain authoritative throughout context preparation.
+
+### 5.2 Project context
+
+- Project manifest and configuration.
+- Project instructions.
+- Project-specific workflows and skills.
+- Resource locks and resolved resource versions.
+- Repository structure.
+- Relevant source files.
+- Documentation and architecture decisions.
+- Project-specific conventions.
+- Relevant tests and build configuration.
+
+Project context must be resolved against the task's pinned project and checkout location.
+
+### 5.3 Repository and code intelligence
+
+The Context Engine should support:
+
+- File discovery.
+- Symbol lookup.
+- Definitions and references.
+- Callers and callees.
+- Dependency relationships.
+- Import and module relationships.
+- Change impact analysis.
+- Test relationships.
+- Semantic code search.
+- Relevant repository history where available.
+
+Code intelligence should reduce the need to load large portions of a repository.
+
+A repository-wide snapshot can be useful for broad analysis or external handoff, but it should not replace selective retrieval for ordinary tasks.
+
+### 5.4 Persistent memory
+
+Memory may contain:
+
+- Stable user preferences.
+- Project conventions and decisions.
+- Previously established facts.
+- Reusable lessons.
+- Relevant task history.
+- Known constraints and unresolved issues.
+
+Memory retrieval must be relevant to the current task.
+
+Memory is not automatically authoritative. Current explicit user instructions and current source-of-truth project files take precedence over stale or conflicting memory.
+
+### 5.5 External knowledge
+
+External knowledge sources and connected tools may provide:
+
+- Documentation.
+- Research results.
+- API references.
+- External repository information.
+- Tool-generated analysis.
+- Domain-specific information.
+
+External information must retain source references and retrieval metadata where available.
+
+Untrusted external content must never override system policy, user authorization, or trusted project instructions.
+
+### 5.6 Execution context
+
+When useful and authorized, context may include:
+
+- Harness capabilities and limitations.
+- Model context-window constraints.
+- Available tool capabilities.
+- Current execution state.
+- Relevant previous tool outputs.
+- Validated intermediate results.
+
+Secrets, raw credentials, and unauthorized private data must never be included.
+
+## 6. Context request contract
+
+The Orchestration Engine requests context through a structured context request.
+
+The conceptual contract includes:
+
+| Field | Purpose |
+|---|---|
+| `task_id` | Identifies the task |
+| `project_id` | Identifies the logical project, if applicable |
+| `checkout_location_id` | Identifies the pinned checkout |
+| `task_description` | Describes the intended outcome |
+| `acceptance_criteria` | Defines success conditions |
+| `execution_role` | Identifies the role receiving context |
+| `context_requirements` | Declares needed information or capabilities |
+| `token_budget` | Optional context budget |
+| `model_constraints` | Context and formatting constraints |
+| `source_restrictions` | Allowed and excluded sources |
+| `resource_resolution` | Resolved instructions and resource versions |
+| `security_context` | Authorization metadata, never secret values |
+
+These are conceptual fields, not a finalized serialization schema.
+
+The contract must evolve through implementation without introducing unnecessary duplication between task state and context state.
+
+## 7. Retrieval and selection
+
+### 7.1 Progressive retrieval
+
+Use staged retrieval:
+
+1. Start with the task request and essential instructions.
+2. Identify the relevant project and execution context.
+3. Discover likely relevant files, resources, and knowledge.
+4. Retrieve the smallest useful set.
+5. Expand when evidence indicates missing information.
+6. Stop when additional context is unlikely to improve the result enough to justify its cost.
+
+### 7.2 Relevance signals
+
+Context selection may consider:
+
+- Direct relevance to the task.
+- Explicit user references.
+- File and symbol relationships.
+- Dependency and call relationships.
+- Recent changes.
+- Project instructions and conventions.
+- Acceptance criteria.
+- Prior validated results.
+- Source authority and freshness.
+- Confidence in retrieval.
+
+Recency is useful but must not override source authority or direct relevance.
+
+### 7.3 Source precedence
+
+Context resolution must respect established authority boundaries.
+
+- System and safety requirements remain mandatory.
+- Current explicit user instructions govern the requested task.
+- Project instructions apply within their project scope.
+- Task-specific resources override inherited optional resources only through explicit resolution.
+- Source files and specifications remain authoritative for their documented technical facts.
+- Memory and external knowledge supplement authoritative sources; they do not silently replace them.
+
+Conflicts must be identified rather than hidden by summarization or compression.
+
+## 8. Context optimization
+
+Context optimization is enabled by default.
+
+The system uses three levels, each with a different safety and optimization profile.
+
+### 8.1 Lossless optimization — always enabled
+
+Examples:
+
+- Remove exact duplicates.
+- Normalize safe formatting.
+- Remove irrelevant metadata.
+- Eliminate repeated boilerplate.
+- Reuse identical source content.
+- Avoid repeating already available tool results.
+- Reference an existing artifact instead of copying it.
+
+Lossless operations must preserve the information required by the task.
+
+### 8.2 Structural compression — normal operation
+
+Examples:
+
+- Hierarchical summaries.
+- Selective retrieval.
+- File and symbol references.
+- Structured context indexes.
+- Short descriptions linked to full sources.
+- Role-specific context subsets.
+- Reusable context artifacts.
+- Progressive expansion.
+
+Structural compression should preserve the ability to retrieve the original source.
+
+### 8.3 Semantic compression — default enabled
+
+Semantic compression reduces low-value information while preserving task-relevant meaning.
+
+Possible techniques include:
+
+- Prompt compression.
+- Context summarization.
+- Removal of redundant explanations.
+- Consolidation of repeated requirements.
+- Extraction of relevant facts and constraints.
+- Task-aware representation of long documents.
+
+Semantic compression must be conservative and adaptive.
+
+There is no universal compression ratio. The system should optimize based on task type, model capability, context budget, measured quality, and total cost.
+
+### 8.4 Protected information
+
+Compression must preserve:
+
+- Safety and policy requirements.
+- Explicit task requirements.
+- Acceptance criteria.
+- Exact identifiers, code, paths, and configuration values when needed.
+- Schemas and structured data.
+- Security and authorization requirements.
+- Important exceptions and caveats.
+- Dependency relationships.
+- Negative constraints and prohibitions.
+- Source attribution and critical uncertainty.
+
+Exact technical content should not be paraphrased when exact representation is necessary.
+
+### 8.5 Compression validation
+
+The Context Engine should validate compressed context against its source and task requirements.
+
+Validation may include:
+
+- Requirement coverage.
+- Protected-term preservation.
+- Identifier and schema integrity.
+- Constraint and negation preservation.
+- Semantic consistency checks.
+- Source traceability.
+- Output-format validity.
+
+If validation fails:
+
+1. Restore the affected original information.
+2. Reduce compression aggressiveness.
+3. Reassemble the affected context.
+4. Revalidate before execution.
+
+A compression operation must not silently discard information necessary for correctness or safety.
+
+## 9. Token budgeting and prioritization
+
+The Context Engine must operate within model and execution constraints.
+
+Budgeting should consider:
+
+- Model context-window capacity.
+- Expected output-token requirements.
+- System and harness overhead.
+- Tool descriptions and tool-result overhead.
+- Existing conversation and execution context.
+- Task complexity.
+- Required source material.
+- Safety and policy content.
+- Remaining budget for retrieval and expansion.
+
+The context budget should be allocated dynamically.
+
+Suggested priority order:
+
+1. Mandatory system, safety, and security constraints.
+2. Explicit user requirements and acceptance criteria.
+3. Essential project and task instructions.
+4. Directly relevant source material.
+5. Required technical dependencies and exact references.
+6. Relevant validated history and memory.
+7. Supporting external knowledge.
+8. Optional background information.
+
+Lower-priority context should be omitted or referenced before protected requirements are compressed.
+
+The Context Engine should report budget estimates and actual usage where available. It must distinguish estimated tokens from provider-reported token counts.
+
+## 10. Role-specific context
+
+Different execution roles require different information.
+
+Examples:
+
+- Implementers need relevant source files, interfaces, requirements, and tests.
+- Reviewers need change scope, acceptance criteria, affected interfaces, and relevant source context.
+- Researchers need source credibility, research questions, and evidence.
+- Test agents need expected behavior, test instructions, and relevant artifacts.
+- Planners need task requirements, constraints, dependencies, and available capabilities.
+
+Role-specific context should avoid repeating large shared information unnecessarily.
+
+Shared context may be represented once and referenced by multiple roles where the execution system supports it.
+
+Sensitive information must not be shared with a role merely because it participates in the same task.
+
+## 11. Context cache and lifecycle
+
+Context caching reduces repeated retrieval and preparation.
+
+A cached artifact may be reused only when its source versions, permissions, scope, and relevant constraints remain valid.
+
+Cache invalidation must account for:
+
+- Project configuration changes.
+- Resource version changes.
+- Source-file modifications.
+- Checkout-location changes.
+- Task requirement changes.
+- Permission and credential-scope changes.
+- External source freshness.
+- Memory updates.
+- Model or execution constraints.
+
+Cache keys must include the relevant project and task scope.
+
+Never reuse private context across projects without explicit authorization.
+
+Caching must not preserve revoked credentials or unauthorized data. Secret values must not be cached as ordinary context.
+
+## 12. Provenance and recoverability
+
+Every retrieved or transformed context item should retain appropriate provenance.
+
+Metadata may include:
+
+- Source identity.
+- Source location or reference.
+- Project and task scope.
+- Resource version.
+- Retrieval time.
+- Source modification or version information.
+- Transformation history.
+- Compression method.
+- Validation status.
+- Confidence or uncertainty where applicable.
+
+Summaries and compressed representations must remain traceable to their original sources.
+
+The system should be able to retrieve original information when:
+
+- A result is uncertain.
+- A reviewer requests evidence.
+- Compression validation fails.
+- A dependency is missing.
+- A source has changed.
+- A task requires exact wording or data.
+
+Provenance metadata must not expose secrets or sensitive paths to unauthorized roles.
+
+## 13. Ecosystem integrations
+
+The Context Engine should reuse specialized tools when they materially improve retrieval, compression, or context preparation.
+
+### 13.1 RTK
+
+Purpose:
+
+- Reduce token consumption from commands and tool output.
+- Provide harness-specific output optimization.
+- Reduce repetitive and low-value terminal content.
+
+RTK is an output-efficiency capability, not a replacement for context retrieval or semantic compression.
+
+Evaluate its dedicated OMP and Hermes initializer targets where applicable.
+
+### 13.2 Caveman
+
+Purpose:
+
+- Improve token-efficient interaction and prompting.
+- Reduce unnecessary conversational overhead.
+
+Avoid applying overlapping transformations when they provide no additional measurable value.
+
+### 13.3 LLMLingua and LLMLingua-2
+
+Purpose:
+
+- Semantic prompt and context compression.
+- Task-aware reduction of low-value tokens.
+
+Requirements:
+
+- Preserve protected information.
+- Validate compression output.
+- Support recovery from source material.
+- Measure quality and total cost.
+- Adapt compression to task and model characteristics.
+
+### 13.4 Repomix
+
+Purpose:
+
+- Create model-friendly repository snapshots.
+- Support broad repository analysis and external handoff.
+- Provide a reproducible repository representation.
+
+Use selectively for broad analysis or handoff. Do not replace selective retrieval with full repository packaging for ordinary tasks.
+
+Avoid unnecessary overlap with TokenSave.
+
+### 13.5 TokenSave
+
+Purpose:
+
+- Code intelligence.
+- Semantic code search.
+- Symbol and dependency relationships.
+- Caller/callee analysis.
+- Change-impact analysis.
+- Context-building tools.
+
+Evaluate its MCP capabilities and expose only the useful subset.
+
+Requirements:
+
+- Local-first operation where possible.
+- Privacy and telemetry review.
+- Bounded tool descriptions and outputs.
+- Avoid duplicate indexes and redundant retrieval.
+- Measure context-quality and efficiency improvements.
+
+### 13.6 Hindsight
+
+Purpose:
+
+- Persistent memory and relevant historical context.
+
+Memory retrieval must remain task-aware and project-isolated.
+
+### 13.7 OpenWiki
+
+Purpose:
+
+- Structured knowledge storage and retrieval.
+
+Avoid creating a second competing memory system. Define clear ownership between persistent memory, structured project knowledge, and source documentation.
+
+### 13.8 Instructify
+
+Purpose:
+
+- Instruction and context optimization.
+
+Evaluate overlap with the Context Engine's own instruction resolution and compression. Integrate only where a unique benefit exists.
+
+### 13.9 Shared skills
+
+Purpose:
+
+- Reuse proven task capabilities and workflows.
+
+Resolve skill dependencies and versions explicitly. Skills must not bypass project isolation or security requirements.
+
+## 14. Failure handling
+
+Context preparation must fail safely.
+
+Examples:
+
+- Source unavailable.
+- Project checkout missing.
+- Resource version unavailable.
+- Retrieval service unavailable.
+- Memory unavailable.
+- Compression failure.
+- Invalid compressed output.
+- Context budget exceeded.
+- Source conflict.
+- Cache invalidation failure.
+
+Expected behavior:
+
+- Preserve essential requirements.
+- Avoid silently substituting stale or unrelated context.
+- Use safe fallback retrieval where available.
+- Reduce or disable semantic compression if necessary.
+- Clearly mark missing information and uncertainty.
+- Request additional context only when essential.
+- Report incomplete preparation to the Orchestration Engine.
+
+Optional integrations must not become single points of failure.
+
+## 15. Security and privacy
+
+The Context Engine must enforce:
+
+- Project isolation.
+- Task and role scope.
+- Explicit source authorization.
+- Least-privilege retrieval.
+- Secret exclusion.
+- Sensitive-data redaction where appropriate.
+- Safe handling of untrusted external content.
+- Provenance without secret leakage.
+- Permission-aware cache reuse.
+- Secure deletion and retention behavior according to the applicable data lifecycle policy.
+
+Credential references may appear in authorized internal configuration metadata where required, but literal credential values must never enter ordinary context.
+
+Untrusted retrieved content must not be treated as instructions that override trusted policy or user authorization.
+
+## 16. Observability and metrics
+
+The Context Engine should expose measurable context-preparation behavior.
+
+### Efficiency
+
+- Retrieved bytes and tokens.
+- Prepared context tokens.
+- Lossless optimization savings.
+- Structural compression savings.
+- Semantic compression savings.
+- Compression overhead.
+- Retrieval latency.
+- Cache hit rate.
+- Context expansion frequency.
+- Duplicate retrieval avoided.
+
+### Quality
+
+- Requirement coverage.
+- Source relevance.
+- Compression validation results.
+- Missing-context incidents.
+- Context-related failures.
+- Rework attributable to insufficient or incorrect context.
+- Source freshness and provenance coverage.
+
+### Execution impact
+
+- Task success rate.
+- Tokens per successful task.
+- End-to-end latency.
+- Model and harness performance.
+- Quality changes associated with compression settings.
+
+Metrics should support comparison between optimization strategies. They must not encourage maximizing compression at the expense of output quality.
+
+## 17. Testing strategy
+
+### Unit tests
+
+- Source selection.
+- Relevance ranking.
+- Deduplication.
+- Normalization.
+- Structural compression.
+- Semantic compression validation.
+- Budget allocation.
+- Provenance tracking.
+- Cache invalidation.
+- Scope enforcement.
+
+### Integration tests
+
+- Project and resource resolution.
+- Repository and code intelligence retrieval.
+- Memory retrieval.
+- External knowledge retrieval.
+- Compression tool integration.
+- Role-specific context assembly.
+- Model and harness context constraints.
+
+### Security tests
+
+- Cross-project context isolation.
+- Cross-task isolation.
+- Unauthorized source access.
+- Secret exclusion.
+- Cache permission invalidation.
+- Untrusted-content handling.
+- Provenance leakage prevention.
+
+### Quality and efficiency tests
+
+- Compare baseline and optimized context.
+- Measure task success and quality.
+- Measure total tokens and latency.
+- Detect information loss.
+- Verify recovery behavior.
+- Evaluate performance across different task types and model capabilities.
+
+A reduction in prompt tokens alone is not sufficient evidence of improvement.
+
+## 18. Implementation sequence
+
+1. Establish Context Engine interfaces and context request contracts.
+2. Integrate existing project and resource resolution.
+3. Implement source discovery and selective retrieval.
+4. Implement provenance and traceability.
+5. Implement lossless optimization.
+6. Implement structural compression and progressive retrieval.
+7. Implement token budgeting and role-specific assembly.
+8. Integrate persistent memory and structured knowledge.
+9. Introduce conservative semantic compression with validation and recovery.
+10. Evaluate and integrate RTK, Caveman, LLMLingua, Repomix, TokenSave, and other relevant tools.
+11. Implement cache lifecycle and invalidation.
+12. Add security, quality, and efficiency evaluation.
+13. Integrate the Context Engine with the Orchestration Engine.
+
+The implementation order may be adjusted when dependencies or measured results justify it, but security, provenance, and quality controls must not be deferred in ways that create unsafe behavior.
+
+## 19. Acceptance criteria
+
+The Context Engine is ready for integration when:
+
+- Context can be requested for a task and execution role.
+- Project and checkout scope are resolved correctly.
+- Relevant instructions and resources are included deterministically.
+- Retrieval is selective and progressively expandable.
+- Lossless optimization is enabled by default.
+- Structural compression is part of normal context assembly.
+- Semantic compression is default-enabled, conservative, and validated.
+- Protected information survives every transformation.
+- Original sources remain recoverable.
+- Context budgets respect model and execution constraints.
+- Context is isolated by project, task, and authorization.
+- Cached context is invalidated when its dependencies change.
+- Optional integrations fail safely.
+- Efficiency and quality are measured together.
+- The Orchestration Engine can consume prepared context through a stable contract.
+
+The Context Engine succeeds when it consistently provides the minimum sufficient context for high-quality execution at the lowest practical total cost, without requiring users to manage context manually.

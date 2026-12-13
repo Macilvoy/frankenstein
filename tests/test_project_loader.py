@@ -176,3 +176,70 @@ def test_load_project_runtime_rejects_unresolvable_lock_entry(tmp_path):
             builtin_root=builtin,
             global_root=global_root,
         )
+
+
+def test_source_root_defaults_to_checkout_root(tmp_path):
+    project_dir = copy_project(tmp_path)
+    manifest_path = project_dir / ".frankenstein" / "project.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("source_root", None)
+    manifest_path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+
+    project = load_project(project_dir)
+
+    assert project.checkout_root == project_dir.resolve()
+    assert project.source_root == project_dir.resolve()
+    assert "source_root" not in project.manifest
+
+
+def test_source_root_resolves_relative_to_manifest_directory(tmp_path):
+    project_dir = copy_project(tmp_path)
+    backend = project_dir / "backend"
+    backend.mkdir()
+
+    manifest_path = project_dir / ".frankenstein" / "project.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["source_root"] = "../backend"
+    manifest_path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+
+    project = load_project(project_dir)
+
+    assert project.source_root == backend.resolve()
+    assert project.checkout_root == project_dir.resolve()
+
+
+def test_explicit_dot_source_root_preserves_its_meaning(tmp_path):
+    project_dir = copy_project(tmp_path)
+    manifest_path = project_dir / ".frankenstein" / "project.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["source_root"] = "."
+    manifest_path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+
+    project = load_project(project_dir)
+
+    assert project.source_root == (project_dir / ".frankenstein").resolve()
+    assert project.manifest["source_root"] == "."
+
+
+@pytest.mark.parametrize("value", ["../../outside", "../.."])
+def test_source_root_cannot_escape_checkout(tmp_path, value):
+    project_dir = copy_project(tmp_path)
+    manifest_path = project_dir / ".frankenstein" / "project.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["source_root"] = value
+    manifest_path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+
+    with pytest.raises(ProjectRegistryError, match="source_root"):
+        load_project(project_dir)
+
+
+def test_source_root_must_exist_as_directory(tmp_path):
+    project_dir = copy_project(tmp_path)
+    manifest_path = project_dir / ".frankenstein" / "project.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["source_root"] = "../missing-source"
+    manifest_path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+
+    with pytest.raises(ProjectRegistryError, match="does not exist"):
+        load_project(project_dir)
+

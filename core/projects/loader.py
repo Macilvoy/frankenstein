@@ -13,6 +13,8 @@ class ProjectConfig:
     manifest: dict[str, Any]
     roles: dict[str, Any]
     resource_lock: dict[str, Any]
+    checkout_root: Path
+    source_root: Path
 
     @property
     def id(self) -> str:
@@ -39,6 +41,33 @@ def _resolve_config_file(config_dir: Path, filename: str) -> Path:
     return path
 
 
+
+def _resolve_source_root(config_dir: Path, checkout_root: Path, value: Any) -> Path:
+    """Resolve the portable source_root relative to project.yaml."""
+    if not isinstance(value, str) or not value.strip():
+        raise ProjectRegistryError("Project source_root must be a non-empty relative path.")
+
+    candidate = Path(value)
+
+    if candidate.is_absolute():
+        raise ProjectRegistryError("Project source_root must be relative to project.yaml.")
+
+    try:
+        resolved = (config_dir / candidate).resolve()
+        resolved.relative_to(checkout_root.resolve())
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise ProjectRegistryError(
+            f"Project source_root escapes the checkout root or cannot be resolved: {value}"
+        ) from exc
+
+    if not resolved.is_dir():
+        raise ProjectRegistryError(
+            f"Project source_root directory does not exist: {resolved}"
+        )
+
+    return resolved
+
+
 def load_project(project_dir: str | Path) -> ProjectConfig:
     """Load project configuration from <project>/.frankenstein/."""
     directory = Path(project_dir).resolve()
@@ -58,6 +87,14 @@ def load_project(project_dir: str | Path) -> ProjectConfig:
         manifest = load_config(manifest_path, "project")
     except ConfigError as exc:
         raise ProjectRegistryError(str(exc)) from exc
+
+    # JSON Schema documents defaults but does not apply them.
+    # The portable default is the checkout root (manifest directory / "..").
+    source_root = _resolve_source_root(
+        config_dir,
+        directory,
+        manifest.get("source_root", ".."),
+    )
 
     files = {
         "roles": (manifest.get("roles_file", "roles.yaml"), "roles"),
@@ -86,4 +123,6 @@ def load_project(project_dir: str | Path) -> ProjectConfig:
         manifest=manifest,
         roles=loaded["roles"],
         resource_lock=loaded["resource_lock"],
+        checkout_root=directory,
+        source_root=source_root,
     )

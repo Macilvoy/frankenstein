@@ -1,11 +1,11 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Any
 
 import yaml
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 
 class ConfigError(Exception):
@@ -19,6 +19,12 @@ SCHEMA_FILES = {
     "roles": "roles.schema.json",
     "resource": "resource.schema.json",
     "resource-lock": "resource-lock.schema.json",
+    "project-registry": "project-registry.schema.json",
+    "credential-references": "credential-references.schema.json",
+    "credential-audit-event": "credential-audit-event.schema.json",
+    "credential-audit-archive": "credential-audit-archive.schema.json",
+    "credential-authorization-policy": "credential-authorization-policy.schema.json",
+    "credential-audit-retention": "credential-audit-retention.schema.json",
 }
 
 
@@ -87,7 +93,10 @@ def validate_config(
     schema_path = SCHEMA_DIR / schema_name
     try:
         schema = load_json(schema_path)
-        validator = Draft202012Validator(schema)
+        validator = Draft202012Validator(
+            schema,
+            format_checker=FormatChecker(),
+        )
         errors = sorted(
             validator.iter_errors(data),
             key=lambda error: list(map(str, error.absolute_path)),
