@@ -1,4 +1,4 @@
-﻿# Frankenstein Roadmap
+# Frankenstein Roadmap
 
 ## Product direction
 
@@ -29,7 +29,7 @@ The roadmap prioritizes reducing total task cost and effort, not merely reducing
 | 1 | Product definition and architecture | Largely complete |
 | 2 | Repository and core infrastructure | Foundation established |
 | 3 | Project and resource system | Near completion |
-| 4 | Context Engine | Not started |
+| 4 | Context Engine | Implementation complete; real-world validation outstanding |
 | 5 | Orchestration Engine | Not started |
 | 6 | Harness integrations | Not started |
 | 7 | Real-world validation | Not started |
@@ -142,6 +142,52 @@ Some end-to-end security tests depend on the execution and output pipelines intr
 
 ---
 
+## Foundational Platform Work — Environment and Control Interfaces
+
+These capabilities are cross-phase foundations. They must be designed
+and implemented in dependency order without discarding existing work
+in Phase 4.
+
+### Environment and Runtime Management
+
+- Dependency discovery and compatibility checks.
+- Safe installation and isolated runtime management.
+- Service registration, startup, readiness, monitoring, and shutdown.
+- Bounded recovery and failure reporting.
+- Ownership tracking for managed versus user-owned software.
+- CLI and headless lifecycle operations.
+
+### Shared Control API
+
+- Common command, result, event, and error contracts.
+- Shared authorization and application service boundaries.
+- Authoritative state ownership and persistence.
+- Live updates and reconnection behavior.
+- Interface-independent task and service lifecycles.
+
+### CLI and optional dashboard
+
+- Full essential standalone CLI operation.
+- Optional full-featured graphical dashboard.
+- Shared capabilities and state across both interfaces.
+- Independent interface and execution lifecycles.
+- Dashboard authentication and API authorization.
+
+### Implementation dependencies
+
+1. Establish dependency, service, command, event, and state contracts.
+2. Implement Environment Manager foundations and lifecycle operations.
+3. Expose stable operations through the Control API.
+4. Integrate the CLI with shared application services.
+5. Build the optional dashboard against the same API.
+6. Integrate managed dependencies as their consuming subsystems require them.
+
+Hindsight is an initial managed-service integration candidate. Its
+availability must not be assumed, and existing data stores must remain
+explicitly isolated.
+
+---
+
 ## Phase 4 — Context Engine
 
 **Objective:** Build an intelligent context system that supplies each execution with the minimum sufficient information for high-quality results.
@@ -203,6 +249,40 @@ Each capability must have clear ownership, measured value, and defined activatio
 - Context provenance and project isolation are preserved.
 - Reusable context does not introduce stale or cross-project information.
 - Metrics measure total context and task efficiency.
+
+---
+
+### Implementation status
+
+**Phase 4 implementation complete — all 8 planned milestones completed.**
+
+Verified foundations include context request/result contracts, project and
+checkout isolation, bounded repository retrieval, code intelligence,
+role-aware optimization and token budgeting, memory and knowledge provider
+interfaces, conservative semantic-compression safeguards, cache lifecycle,
+security controls, observability, evaluation aggregation, and the application
+integration boundary.
+
+The application-boundary checks pass for registered checkout resolution,
+preparation metrics, and rejection of conflicting checkout selections.
+Synthetic evaluation aggregation scenarios also pass.
+
+The Context Engine exposes a stable contract for Phase 5. The Orchestration
+Engine itself has not been implemented; orchestration integration belongs
+to Phase 5.
+
+**Outstanding validation — not Phase 4 implementation blockers:**
+- Real task-quality and end-to-end efficiency comparisons.
+- Representative LLMLingua compression-quality evaluation.
+- Populated OpenWiki retrieval and checkout-isolation verification.
+- Hindsight memory effectiveness evaluation; the dedicated Frankenstein
+  bank currently contains no imported memories.
+- Compatibility, privacy, and effectiveness evaluation of TokenSave,
+  RTK, Caveman, Repomix, and other candidate integrations.
+- Broader security and cache-freshness stress evaluation.
+
+Phase 4 completion does not establish production readiness. Phase 7 remains
+responsible for real-world validation.
 
 ---
 

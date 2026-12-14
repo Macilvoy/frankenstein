@@ -23,6 +23,37 @@ Frankenstein is responsible for task lifecycle, role assignment, model and harne
 
 Harnesses remain responsible for their native agent loops, tools, and session behavior. Direct model execution is also supported when a full harness is unnecessary.
 
+## User interfaces
+
+Frankenstein works independently through its CLI. A web dashboard is
+optional and is not required to start, operate, or manage the system.
+
+The CLI and dashboard use the same Control API and authoritative
+application state. The dashboard is intended to provide a complete
+graphical interface for task creation and follow-up, approvals, task
+lifecycle controls, project and integration management, environment
+and service management, and observability.
+
+Background execution is independent of either interface. Closing a
+terminal or dashboard must not implicitly stop running tasks.
+
+## Automatic environment management
+
+Frankenstein is designed to discover and prepare compatible dependencies
+and supporting services automatically. It reuses suitable installations,
+installs missing requirements when permitted, manages isolated runtimes,
+and starts services when needed.
+
+Environment changes must be compatibility-aware and non-destructive.
+User-owned software and configuration must not be silently overwritten
+or upgraded.
+
+See the architecture documents:
+
+- `docs/architecture/CONTROL_PLANE_AND_INTERFACES.md`
+- `docs/architecture/ENVIRONMENT_AND_RUNTIME_MANAGEMENT.md`
+
+
 ## Core principles
 
 - Local-first execution; use hosted models when justified by capability, quality, availability, or task requirements.
@@ -70,7 +101,7 @@ The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, Toke
 
 Frankenstein has established foundations for project configuration and runtime, project registration and checkout locations, versioned resources, resource composition and lifecycle, and credential-management infrastructure.
 
-The Context Engine, complete orchestration engine, model/harness routing layer, and harness integrations remain future implementation work. A specification or compatibility target must not be mistaken for a working integration.
+The Context Engine's Phase 4 implementation is complete, and its stable request/result contract is ready for Phase 5 orchestration. Real-world quality and efficiency evaluation and several optional integration assessments remain outstanding; production readiness is not yet established. The complete orchestration engine, model/harness routing layer, and broad harness integrations remain future implementation work. A specification or compatibility target must not be mistaken for a working integration.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and the detailed specifications under [docs/architecture](docs/architecture).
 

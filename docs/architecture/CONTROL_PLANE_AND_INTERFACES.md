@@ -1,0 +1,329 @@
+﻿# Control Plane and User Interfaces
+
+**Status:** Proposed architecture
+**Scope:** Cross-phase platform capability
+
+## 1. Purpose
+
+The Control Plane provides a consistent way to interact with Frankenstein and its application services.
+
+Frankenstein supports two first-class interfaces:
+
+- A standalone command-line interface (CLI).
+- An optional web dashboard.
+
+Both interfaces expose the same essential application capabilities and operate against the same authoritative state.
+
+The dashboard is optional. Frankenstein must remain fully operable without a browser or dashboard process.
+
+## 2. Architectural principles
+
+1. CLI-first operation: the CLI must independently support all essential functionality.
+2. Dashboard optionality: no core subsystem may depend on the dashboard.
+3. Shared application services: interfaces must not duplicate business logic.
+4. Single source of truth: application state must have one authoritative owner.
+5. Execution independence: closing an interface must not implicitly terminate background work.
+6. Consistent capabilities: essential operations must be available through both interfaces.
+7. Local-first security: local operation and loopback binding are the defaults.
+8. Explicit authorization: sensitive operations must respect policy and approval requirements.
+9. Observable behavior: operations must expose meaningful results, state transitions, and errors.
+10. Headless compatibility: automation and server environments must not require a graphical interface.
+
+## 3. Logical architecture
+
+    User
+      |
+      +-------------------+
+      |                   |
+      v                   v
+     CLI             Web Dashboard
+                         Optional
+      |                   |
+      +---------+---------+
+                |
+                v
+         Shared Control API
+                |
+                v
+        Application Services
+                |
+       +--------+---------+
+       |        |         |
+       v        v         v
+    Orches-  Environment Context
+    tration    Manager    Engine
+     Engine
+       |
+       v
+    Execution and managed resources
+
+The diagram represents logical responsibilities, not a requirement that every component run in a separate process.
+
+The CLI and dashboard are clients. Application services own business logic and state transitions.
+
+## 4. Control API responsibilities
+
+The Control API provides a stable boundary between user interfaces and application services.
+
+It is responsible for:
+
+- Accepting and validating commands.
+- Enforcing authentication and authorization.
+- Dispatching operations to application services.
+- Returning structured results and errors.
+- Exposing authoritative task and service state.
+- Publishing state-change events.
+- Supporting long-running operations.
+- Providing consistent operation semantics across interfaces.
+
+It must not independently implement orchestration, context assembly, dependency management, or harness execution logic.
+
+## 5. Capability groups
+
+### 5.1 Tasks
+
+- Create tasks.
+- Submit instructions and follow-ups.
+- Inspect task state and history.
+- Pause and resume tasks.
+- Cancel tasks.
+- Retry failed operations.
+- Inspect plans, results, and artifacts.
+- Approve or reject pending actions.
+
+### 5.2 Projects
+
+- List and inspect projects.
+- Register and select projects.
+- Manage project checkout locations.
+- Inspect project configuration and resources.
+- Validate project state.
+
+### 5.3 Models and harnesses
+
+- Discover available models and harnesses.
+- Inspect capabilities and compatibility.
+- Configure routing preferences.
+- Inspect availability and health.
+- Enable or disable integrations subject to policy.
+
+### 5.4 Environment and services
+
+- Inspect dependencies.
+- Check compatibility.
+- Install approved dependencies.
+- Inspect service state.
+- Start and stop managed services.
+- Inspect health and readiness.
+- View diagnostics and recovery results.
+
+### 5.5 Context, memory, and knowledge
+
+- Inspect context sources.
+- Inspect assembled context and provenance where authorized.
+- Manage permitted memory and knowledge integrations.
+- Inspect retrieval and optimization metrics.
+- Respect project, checkout, and data-classification boundaries.
+
+### 5.6 Operations and observability
+
+- Inspect logs and lifecycle events.
+- Inspect resource usage and token consumption.
+- Inspect execution latency and costs.
+- Inspect validation and quality results.
+- Export permitted reports and artifacts.
+
+## 6. Command and operation lifecycle
+
+Long-running operations must not depend on the lifetime of an HTTP request, CLI process, or browser session.
+
+An operation should have:
+
+- A stable operation identifier.
+- An operation type.
+- Submission timestamp.
+- Current state.
+- Progress information when available.
+- Result or failure details.
+- Authorization and approval state.
+- Associated task or project identifiers where applicable.
+
+The application service responsible for the operation owns its lifecycle.
+
+Interfaces may disconnect and reconnect without losing the operation or its authoritative state.
+
+## 7. Background execution
+
+Background execution is an application capability, not a dashboard feature.
+
+The lifecycle must distinguish:
+
+- Interface lifecycle.
+- Control API lifecycle.
+- Application service lifecycle.
+- Task and operation lifecycle.
+- Managed service lifecycle.
+
+Closing a terminal or browser must not implicitly cancel a task.
+
+Frankenstein should support persistent execution through an appropriate background process or service architecture.
+
+The application must define explicit behavior for shutdown, restart, interruption, recovery, and incomplete operations.
+
+## 8. State ownership and persistence
+
+Every authoritative state category must have a defined owner.
+
+Examples include:
+
+- Task lifecycle: Orchestration Engine.
+- Context assembly and provenance: Context Engine.
+- Dependency and service lifecycle: Environment Manager.
+- Project registration and checkout locations: Project Management.
+- Credential authorization and audit: Credential Management.
+- User interface preferences: interface configuration.
+- Cross-subsystem command and event contracts: Control Plane.
+
+The Control API exposes state; it does not create competing copies of subsystem state.
+
+Persisted state must support safe restart and recovery where required by the operation's lifecycle.
+
+Derived dashboard views and CLI displays are not authoritative state.
+
+## 9. Events and live updates
+
+The Control API should provide a consistent event model for:
+
+- Task state transitions.
+- Progress updates.
+- Approval requests and decisions.
+- Service lifecycle changes.
+- Dependency installation.
+- Health transitions.
+- Execution results.
+- Errors and recovery actions.
+
+Events should contain stable identifiers, timestamps, event types, and relevant references.
+
+Event delivery must tolerate temporary client disconnection.
+
+Clients should be able to reconnect and retrieve current state rather than relying on uninterrupted event delivery.
+
+The architecture should avoid requiring a specific transport protocol until implementation requirements are established.
+
+## 10. CLI architecture
+
+The CLI is a complete standalone interface, not merely a dashboard launcher or debugging utility.
+
+It must support:
+
+- Interactive commands.
+- Non-interactive operation.
+- Automation and scripting.
+- Headless environments.
+- Structured output where appropriate.
+- Clear errors and actionable diagnostics.
+- Authentication and authorization.
+- Long-running operation inspection.
+- Reconnection to existing background execution.
+
+The CLI must use the same application services and operation semantics as the dashboard.
+
+## 11. Dashboard architecture
+
+The web dashboard is optional and provides a complete graphical interface.
+
+It should support:
+
+- Task creation and interaction.
+- Follow-up instructions.
+- Approvals and action rejection.
+- Task lifecycle controls.
+- Project management.
+- Model and harness configuration.
+- Integration management.
+- Dependency installation and service control.
+- Context, memory, and knowledge inspection.
+- Logs, metrics, usage, and results.
+
+The dashboard must not become a second orchestration engine or independent source of truth.
+
+Its absence must not reduce the essential capabilities available through the CLI.
+
+## 12. Security
+
+The default deployment should:
+
+- Bind local services to loopback interfaces.
+- Require authentication for dashboard access.
+- Enforce authorization at the application service boundary.
+- Protect session credentials and tokens.
+- Apply request validation and input limits.
+- Protect against cross-origin and cross-site request attacks.
+- Redact sensitive data from logs and event streams.
+- Prevent unauthorized project and task access.
+
+Remote access must require explicit configuration and an appropriate secure transport and authentication model.
+
+A local dashboard must not be treated as automatically trusted merely because it runs on the same machine.
+
+## 13. Failure handling
+
+The Control Plane must distinguish:
+
+- Invalid requests.
+- Unauthorized operations.
+- Unavailable application services.
+- Failed operations.
+- Interrupted connections.
+- Stale client state.
+- Partial operation results.
+- Recovery-required states.
+
+Errors must be structured and actionable.
+
+A client connection failure must not be reported as task execution failure unless the underlying operation actually failed.
+
+Interfaces should be able to recover by querying authoritative state.
+
+## 14. Observability
+
+The Control Plane should expose:
+
+- Request and operation latency.
+- Operation success and failure rates.
+- Client connection and reconnection behavior.
+- Event delivery and recovery metrics.
+- Authorization failures.
+- Background operation counts.
+- Interface availability.
+
+Observability must not expose secrets or unauthorized project data.
+
+## 15. Implementation sequence
+
+1. Define application service boundaries and state ownership.
+2. Define shared command, result, error, and event contracts.
+3. Establish persistent operation and task lifecycle requirements.
+4. Implement the Control API over application services.
+5. Implement standalone CLI access.
+6. Implement background execution independent of interface processes.
+7. Add authentication, authorization, and security controls.
+8. Implement dashboard access using the shared API.
+9. Add event delivery, reconnection, and observability.
+10. Validate operational parity between CLI and dashboard.
+
+## 16. Acceptance criteria
+
+- Frankenstein can be installed, started, and operated through the CLI alone.
+- The dashboard is not required for any essential operation.
+- Both interfaces use shared application services.
+- Both interfaces expose the same essential capabilities.
+- There is one authoritative owner for each state category.
+- Background operations survive interface disconnection.
+- Long-running operations can be inspected after reconnection.
+- Task and service lifecycle controls work independently of the dashboard.
+- Authentication and authorization are enforced.
+- Local operation is secure by default.
+- Remote dashboard access requires explicit secure configuration.
+- Interface failures do not silently corrupt or terminate application state.

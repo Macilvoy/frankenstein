@@ -1,4 +1,4 @@
-﻿# Frankenstein Architecture
+# Frankenstein Architecture
 
 ## 1. Purpose
 
@@ -22,51 +22,67 @@ Optimize total task efficiency, not prompt size in isolation. Useful measurement
 
 ## 3. High-level architecture
 
-Frankenstein is composed of cooperating subsystems with clear ownership boundaries.
+    User
+      |
+      +-------------------+
+      |                   |
+      v                   v
+     CLI             Web Dashboard
+                         Optional
+      |                   |
+      +---------+---------+
+                |
+                v
+         Shared Control API
+                |
+                v
+        Application Services
+                |
+       +--------+---------+
+       |        |         |
+       v        v         v
+    Orches-  Environment Context
+    tration    Manager    Engine
+     Engine
+       |
+       v
+    Execution and managed resources
 
-```text
-User
-  |
-  v
-User Interface / CLI
-  |
-  v
-Orchestration Engine
-  |-- Task state and lifecycle
-  |-- Planning and decomposition
-  |-- Role assignment
-  |-- Model and harness selection
-  |-- Scheduling and execution coordination
-  |-- Retry and escalation policies
-  |-- Result collection and validation
-  |
-  +-------------------+
-  |                   |
-  v                   v
-Context Engine     Model & Harness Routing
-  |                   |
-  |                   +-- Direct model providers
-  |                   +-- Harness adapters
-  |                   +-- Capability discovery
-  |
-  v
-Context Sources
-  |-- Project instructions and resources
-  |-- Repository and code intelligence
-  |-- Persistent memory
-  |-- Task history and artifacts
-  |-- External knowledge and tools
+The CLI and dashboard are clients of shared application services.
+Neither interface owns orchestration logic or authoritative task state.
 
-Supporting subsystems:
-  |-- Project and Resource Management
-  |-- Credentials and Security
-  |-- Policy and Safety
-  |-- Workflow and Skill Management
-  |-- Integrations
-  |-- Evaluation and Observability
-```
+The dashboard is optional. Frankenstein must operate fully through
+the CLI without requiring a browser or dashboard process.
 
-This is the target architecture, not a claim that every subsystem is already implemented.
+The Environment Manager prepares dependencies and manages supporting
+services. It reuses compatible installations and activates services
+according to configured needs.
+
+The Control API exposes shared commands, results, events, state,
+and authorization without duplicating subsystem business logic.
+
+See:
+
+- `docs/architecture/CONTROL_PLANE_AND_INTERFACES.md`
+- `docs/architecture/ENVIRONMENT_AND_RUNTIME_MANAGEMENT.md`
+
+### 3.1 User interfaces and Control API
+
+Frankenstein provides a standalone CLI and an optional full-featured
+web dashboard. Both use shared application services and the same
+authoritative state.
+
+The dashboard is not required for startup or operation. Closing either
+interface must not implicitly interrupt background work.
+
+### 3.2 Environment and Runtime Management
+
+Environment and Runtime Management discovers, installs, configures,
+starts, monitors, and maintains required dependencies and services.
+
+It reuses compatible existing installations, avoids unnecessary service
+startup, protects user-owned software and configurations, and supports
+headless operation.
 
 ## 4. Orchestration ownership
 
@@ -317,7 +333,7 @@ Fallbacks must not bypass security, authorization, or task requirements.
 
 The repository contains foundational implementations for project configuration and runtime handling, project registry and checkout locations, versioned resource management and composition, and credential-management foundations.
 
-The Context Engine, Orchestration Engine, model and harness routing, and broad harness integration layer remain future implementation work.
+The Context Engine's Phase 4 implementation is complete, with all eight planned milestones completed and a stable contract prepared for Phase 5. Real-world quality, efficiency, security, and ecosystem-integration validation remain outstanding; implementation completion does not establish production readiness. The Orchestration Engine, model and harness routing, Control API, and broad harness integration layer remain incomplete. The Environment Manager has foundational implementation, but its full platform role and lifecycle integration remain under development. The CLI and dashboard architecture is specified but neither interface should be described as fully implemented without code evidence.
 
 Individual capabilities must be marked implemented, tested, or verified only when supported by the actual code and test evidence.
 

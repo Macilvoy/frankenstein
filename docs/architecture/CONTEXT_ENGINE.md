@@ -1,6 +1,6 @@
 # Context Engine
 
-- **Status:** Proposed
+- **Status:** Phase 4 implementation complete; real-world validation outstanding
 - **Phase:** 4 — Context Engine
 - **Related specifications:** `ARCHITECTURE.md`, `PROJECT_AND_RESOURCE_SYSTEM.md`, `PROJECT_REGISTRY_AND_LOCATIONS.md`, `SECRET_AND_CREDENTIAL_MANAGEMENT.md`
 
@@ -745,3 +745,142 @@ The Context Engine is ready for integration when:
 - The Orchestration Engine can consume prepared context through a stable contract.
 
 The Context Engine succeeds when it consistently provides the minimum sufficient context for high-quality execution at the lowest practical total cost, without requiring users to manage context manually.
+
+## Current implementation status and integration contract
+
+**Phase 4 implementation status: complete — 8 of 8 planned milestones.**
+
+The implementation includes the context foundation, bounded source retrieval,
+code intelligence, optimization and token budgeting, memory and knowledge
+provider interfaces, semantic-compression safeguards, cache/security/
+observability foundations, and evaluation/application handoff contracts.
+
+The application boundary has focused passing checks for registered checkout
+resolution, preparation metrics, and conflicting-checkout rejection.
+Synthetic paired-evaluation aggregation scenarios have also passed.
+
+This completion records implementation and focused verification, not
+production readiness. Real-world task-quality and efficiency comparisons,
+populated memory/knowledge retrieval validation, semantic-compression quality
+evaluation, broader security stress evaluation, and optional ecosystem
+integration assessments remain outstanding. See the remaining validation
+section below.
+
+The Orchestration Engine is not yet implemented. Its consumption of this
+contract belongs to Phase 5.
+
+## Current implementation status and integration contract
+
+The public integration boundary is `ContextEngineProtocol`, versioned by
+`CONTEXT_CONTRACT_VERSION`. Orchestration owns task state, scheduling,
+execution, retries, and escalation. It supplies a `ContextRequest` and,
+when applicable, the resolved `ProjectRuntime`; it receives a `ContextResult`.
+The context layer does not create or mutate orchestration task state.
+
+The protocol exposes three lifecycle operations:
+
+- `build(request, project_runtime=...)` prepares a context result.
+- `invalidate_cache(source_root=...)` invalidates checkout-scoped or all
+  cached context indexes and repository file reads.
+- `close()` releases resources owned by the engine.
+
+The concrete `ContextEngine` is expected to satisfy this protocol
+structurally. Orchestration should depend on the protocol and public request
+and result models, not retrieval, optimization, or provider internals.
+
+### Implemented foundations
+
+- Request/result models, provenance, project-runtime and checkout checks.
+- Bounded repository retrieval, requested-path selection, Python AST-based
+  symbol intelligence, and lightweight lexical structural indexing for
+  additional languages. Non-Python indexing is not compiler-grade.
+- Role-prioritized context selection, deduplication, token-budget accounting,
+  and conservative semantic-compression validation with original-content
+  retention.
+- Optional memory and knowledge provider interfaces, including a scoped,
+  read-only Hindsight adapter and an OpenWiki retrieval adapter. Hindsight
+  requires explicit project-bank mapping and runtime authorization. The
+  dedicated Frankenstein bank exists but has no imported memories. OpenWiki
+  package loading and empty-result retrieval are verified; populated wiki
+  retrieval and checkout isolation remain unverified.
+- Source data-classification admission and cache invalidation hooks.
+- Bounded repository file-cache implementation and cache metrics in results.
+
+### Remaining validation and integration work
+
+- Repository retrieval remains bounded and primarily path/filename driven;
+  semantic content search and richer progressive retrieval need evaluation.
+- Non-Python code indexing is lightweight lexical analysis, not compiler-grade
+  symbol resolution. Broader dependency and change-impact analysis remain
+  outstanding.
+- Hindsight requires explicit project-bank mapping and runtime authorization;
+  its dedicated Frankenstein bank is currently empty. OpenWiki is installed
+  and its read-only adapter is wired, but populated retrieval and checkout
+  isolation have not been verified.
+- TokenSave, RTK, Caveman, Repomix, and other ecosystem integrations need
+  compatibility, privacy, and effectiveness evaluation.
+- LLMLingua inference is available through an isolated worker, but compression
+  quality needs evaluation across representative tasks and models.
+- Token counts are estimates unless a model-compatible tokenizer is supplied.
+- Repository cache bounds, checkout isolation, metadata fingerprints,
+  invalidation, and lifecycle have been inspected. Concurrent-miss behavior
+  and broader freshness guarantees have not been stress-tested.
+- Synthetic paired-evaluation scenarios pass, including mismatched task sets,
+  duplicate identities, and partial metric coverage. Real task-quality,
+  efficiency, security, and task-success comparisons remain necessary before
+  production readiness.
+
+These gaps should be addressed behind the existing contract wherever possible.
+
+
+### Versioned context handoff
+
+The portable handoff format is defined by
+`CONTEXT_PAYLOAD_CONTRACT` (`frankenstein.context`) and
+`CONTEXT_PAYLOAD_VERSION` (`1`). Its JSON Schema is
+`config/schemas/context-payload.schema.json`.
+
+The serialization API exposes `context_result_to_payload`,
+`context_result_to_json`, `context_result_from_payload`, and
+`context_result_from_json`. The envelope preserves result identity, ordered
+context items, provenance, data classifications, original content retained
+after compression, optimization metrics, provider diagnostics, and cache
+metrics. Unknown contract versions and unsupported fields are rejected.
+
+This is a data interchange contract, not a harness transport or an
+authorization grant. It deliberately excludes live runtime objects,
+credentials, and request-side authorization metadata. Context content may
+still contain sensitive information: consumers must enforce source
+classifications and applicable authorization policy before exposing content
+to a model or external service. Harness-specific formatting and transport
+belong in integration adapters, not in the Context Engine.
+
+
+## Evaluation capture and Phase 5 handoff
+
+The application boundary exposes two context-build entry points:
+
+- `ApplicationRuntime.build_context(request, location_id=...)` preserves the
+  result-only API.
+- `ApplicationRuntime.build_context_with_metrics(request, location_id=...)`
+  returns a `ContextBuildOutcome` containing the `ContextResult` and its
+  `ContextPreparationMetrics`.
+
+Preparation time covers the complete application build path, including
+registered checkout resolution and verification for project-scoped requests.
+The metrics snapshot includes the context engine's estimated token, optimization,
+cache, and required-provider measurements.
+
+Evaluation remains opt-in at the call site: ordinary builds do not persist
+evaluation history or task content. Callers can retain the returned metrics
+alongside downstream `ContextExecutionFeedback` and assemble
+`ContextEvaluationSample` records with explicit variant labels such as
+`baseline` and `optimized`. `compare_evaluation_variants` aggregates those
+samples without conflating preparation cost with downstream task quality.
+
+Token figures are estimates from context preparation, not actual model prompt
+or completion usage. Actual model tokens, provider charges, execution latency,
+and harness outcomes belong to the orchestration/execution telemetry layer.
+Phase 5 should connect those measurements using the stable context request,
+result, provenance, and evaluation contracts rather than duplicating context
+assembly or task-state ownership.

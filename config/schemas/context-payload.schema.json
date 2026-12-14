@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:frankenstein:schema:context-payload:1",
+  "title": "Frankenstein Context Handoff Envelope",
+  "description": "Versioned, portable context result for harness and orchestration adapters.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "version",
+    "result"
+  ],
+  "properties": {
+    "contract": {
+      "const": "frankenstein.context"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "result": {
+      "$ref": "#/$defs/result"
+    }
+  },
+  "$defs": {
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_category",
+        "source_name",
+        "project_id",
+        "checkout_location_id",
+        "resource_id",
+        "package_path",
+        "content_path",
+        "external_record_id",
+        "data_class"
+      ],
+      "properties": {
+        "source_category": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "project_id": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "checkout_location_id": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "resource_id": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "package_path": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "content_path": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "external_record_id": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "data_class": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "category",
+        "title",
+        "content",
+        "provenance",
+        "original_content"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "original_content": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "optimization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "original_estimated_tokens",
+        "final_estimated_tokens",
+        "deduplicated_items",
+        "omitted_items",
+        "budget_exceeded",
+        "optimization_ms",
+        "compressed_items",
+        "rejected_compressions",
+        "compression_attempted_items",
+        "compression_tokens_saved",
+        "compression_ms"
+      ],
+      "properties": {
+        "original_estimated_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "final_estimated_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deduplicated_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "omitted_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "budget_exceeded": {
+          "type": "boolean"
+        },
+        "optimization_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "compressed_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected_compressions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "compression_attempted_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "compression_tokens_saved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "compression_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "providerDiagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "status",
+        "message",
+        "required",
+        "records_received",
+        "records_admitted",
+        "records_rejected_scope",
+        "records_rejected_invalid"
+      ],
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "records_received": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "records_admitted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "records_rejected_scope": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "records_rejected_invalid": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "cacheMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entries",
+        "bytes",
+        "hits",
+        "misses",
+        "evictions"
+      ],
+      "properties": {
+        "entries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "misses": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evictions": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "project_id",
+        "checkout_location_id",
+        "execution_role",
+        "items",
+        "token_budget",
+        "optimization",
+        "provider_diagnostics",
+        "cache_metrics"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "project_id": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "checkout_location_id": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "execution_role": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        },
+        "token_budget": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "optimization": {
+          "$ref": "#/$defs/optimization"
+        },
+        "provider_diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/providerDiagnostic"
+          }
+        },
+        "cache_metrics": {
+          "$ref": "#/$defs/cacheMetrics"
+        }
+      }
+    }
+  }
+}

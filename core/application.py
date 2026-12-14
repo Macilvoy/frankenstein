@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import os
+import json
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from time import perf_counter
+from uuid import UUID
+
+from core.context.contracts import ContextEngineProtocol
+from core.context.engine import ContextEngine
+from core.context.evaluation import ContextPreparationMetrics
+from core.context.models import ContextRequest, ContextResult
+from core.context.providers import KnowledgeProvider, MemoryProvider
+from core.context.retrieval import RepositoryRetriever
+from core.context.hindsight import (
+    HindsightMemoryConfig,
+    HindsightMemoryProvider,
+)
+from core.context.openwiki import OpenWikiKnowledgeProvider
+from core.context.llmlingua import LLMLinguaCompressor
+from core.context.llmlingua_runtime import LLMLinguaRuntimeAdapter
+from core.environment import EnvironmentManager
+from core.projects.location_registry import ProjectLocationRegistry
+from core.projects.runtime import load_registered_project_runtime
+
+
+@dataclass(frozen=True)
+class ContextBuildOutcome:
+    """Context result paired with its preparation-time evaluation metrics."""
+
+    result: ContextResult
+    metrics: ContextPreparationMetrics
+
+
+@dataclass
+class ApplicationRuntime:
+    """Own the shared environment and context service lifecycle."""
+
+    environment: EnvironmentManager
+    context: ContextEngineProtocol
+    diagnostics: list[str] = field(default_factory=list)
+    location_registry: ProjectLocationRegistry | None = None
+    builtin_resource_root: Path | None = None
+    global_resource_root: Path | None = None
+    _closed: bool = False
+
+    def close(self) -> None:
+        """Close context resources before shutting down managed integrations."""
+        if self._closed:
+            return
+        self._closed = True
+
+        failures = []
+        try:
+            self.context.close()
+        except Exception as exc:
+            failures.append(
+                f"Context Engine: {type(exc).__name__}"
+            )
+
+        try:
+            self.environment.close()
+        except Exception as exc:
+            failures.append(
+                f"Environment Manager: {type(exc).__name__}"
+            )
+
+        if failures:
+            raise RuntimeError(
+                "Application shutdown encountered errors: "
+                + "; ".join(failures)
+            )
+
+    def build_context(
+        self,
+        request: ContextRequest,
+        *,
+        location_id: UUID | None = None,
+    ) -> ContextResult:
+        """Build context, preserving the original result-only API."""
+        return self.build_context_with_metrics(
+            request,
+            location_id=location_id,
+        ).result
+
+    def build_context_with_metrics(
+        self,
+        request: ContextRequest,
+        *,
+        location_id: UUID | None = None,
+    ) -> "ContextBuildOutcome":
+        """Build context and return measured preparation metrics."""
+        started = perf_counter()
+        result = self._build_context_result(
+            request,
+            location_id=location_id,
+        )
+        elapsed_ms = (perf_counter() - started) * 1000.0
+        metrics = ContextPreparationMetrics.from_result(
+            result,
+            preparation_ms=elapsed_ms,
+        )
+        return ContextBuildOutcome(result=result, metrics=metrics)
+
+    def _build_context_result(
+        self,
+        request: ContextRequest,
+        *,
+        location_id: UUID | None = None,
+    ) -> ContextResult:
+        """Build context using a verified, registered project checkout."""
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+
+        if request.project_id is None:
+            if location_id is not None:
+                raise ValueError(
+                    "A checkout location cannot be selected without a project."
+                )
+            return self.context.build(request)
+
+        if self.location_registry is None:
+            raise RuntimeError("Project location registry is not configured.")
+        if self.builtin_resource_root is None:
+            raise RuntimeError("Built-in resource root is not configured.")
+        if self.global_resource_root is None:
+            raise RuntimeError(
+                "Global resource root is not configured. Set "
+                "global_resource_root when creating the application."
+            )
+
+        requested_location = location_id
+        if request.checkout_location_id is not None:
+            try:
+                request_location = UUID(request.checkout_location_id)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValueError(
+                    "checkout_location_id must be a valid UUID."
+                ) from exc
+
+            if requested_location is not None and requested_location != request_location:
+                raise ValueError(
+                    "location_id conflicts with request.checkout_location_id."
+                )
+            requested_location = request_location
+
+        runtime = load_registered_project_runtime(
+            request.project_id,
+            builtin_root=self.builtin_resource_root,
+            global_root=self.global_resource_root,
+            location_registry=self.location_registry,
+            location_id=requested_location,
+        )
+
+        snapshot = runtime.location_snapshot
+        if snapshot is None:
+            raise RuntimeError(
+                "Verified project runtime did not retain its location snapshot."
+            )
+
+        normalized_request = replace(
+            request,
+            checkout_location_id=str(snapshot.location_id),
+        )
+        return self.context.build(
+            normalized_request,
+            project_runtime=runtime,
+        )
+
+    def __enter__(self) -> "ApplicationRuntime":
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> bool:
+        self.close()
+        return False
+
+
+def create_application(
+    *,
+    runtime_root: str | Path | None = None,
+    python_executable: str | None = None,
+    llmlingua_python_executable: str | None = None,
+    retriever: RepositoryRetriever | None = None,
+    memory_provider: MemoryProvider | None = None,
+    knowledge_provider: KnowledgeProvider | None = None,
+    location_registry: ProjectLocationRegistry | None = None,
+    builtin_resource_root: str | Path | None = None,
+    global_resource_root: str | Path | None = None,
+    auto_activate_integrations: bool = True,
+) -> ApplicationRuntime:
+    """Compose shared application services without loading models at startup.
+
+    Optional integration failures are recorded as diagnostics and do not
+    prevent the core application from starting.
+    """
+    resolved_runtime_root = (
+        Path(runtime_root).expanduser().resolve()
+        if runtime_root is not None
+        else None
+    )
+
+    compressor_python = llmlingua_python_executable
+    if compressor_python is None and resolved_runtime_root is not None:
+        environment_dir = resolved_runtime_root / "python" / "llmlingua"
+        interpreter = (
+            environment_dir / "Scripts" / "python.exe"
+            if os.name == "nt"
+            else environment_dir / "bin" / "python"
+        )
+        compressor_python = str(interpreter)
+
+    compressor = LLMLinguaCompressor(
+        python_executable=compressor_python
+    )
+    adapter = LLMLinguaRuntimeAdapter(compressor=compressor)
+
+    environment = EnvironmentManager(
+        runtime_root=resolved_runtime_root,
+        python_executable=python_executable,
+        runtime_adapters={"llmlingua": adapter},
+    )
+
+    diagnostics: list[str] = []
+    resolved_location_registry = location_registry or ProjectLocationRegistry()
+    resolved_builtin_root = (
+        Path(builtin_resource_root).expanduser().resolve()
+        if builtin_resource_root is not None
+        else Path(__file__).resolve().parent.parent / "resources"
+    )
+    resolved_global_root = (
+        Path(global_resource_root).expanduser().resolve()
+        if global_resource_root is not None
+        else None
+    )
+
+    try:
+        if auto_activate_integrations:
+            try:
+                if not environment.integration_activation_allowed("llmlingua"):
+                    diagnostics.append(
+                        "LLMLingua was not activated: integration policy "
+                        "disables activation or could not be loaded."
+                    )
+                else:
+                    status = environment.inspect_integration("llmlingua")
+                    if status.installed is True:
+                        environment.activate_integration("llmlingua")
+                        diagnostics.append(
+                            "LLMLingua adapter activated; model loading remains lazy."
+                        )
+                    else:
+                        diagnostics.append(
+                            "LLMLingua was not activated: managed installation "
+                            "is not confirmed. Run ensure_integration('llmlingua')."
+                        )
+            except Exception as exc:
+                diagnostics.append(
+                    f"LLMLingua activation skipped: "
+                    f"{type(exc).__name__}"
+                )
+
+        hindsight_enabled = (
+            os.environ.get("FRANKENSTEIN_HINDSIGHT_ENABLED", "")
+            .strip().lower() in {"1", "true", "yes", "on"}
+        )
+        if hindsight_enabled:
+            if memory_provider is not None:
+                diagnostics.append(
+                    "Hindsight environment configuration skipped: "
+                    "an explicit memory provider was injected."
+                )
+            else:
+                try:
+                    import json
+
+                    bank_mapping = json.loads(
+                        os.environ.get("FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", "{}")
+                    )
+                    if not isinstance(bank_mapping, dict) or not bank_mapping:
+                        raise ValueError(
+                            "Project bank mapping must be a non-empty JSON object."
+                        )
+                    memory_provider = HindsightMemoryProvider(
+                        HindsightMemoryConfig(
+                            base_url=os.environ.get(
+                                "FRANKENSTEIN_HINDSIGHT_URL",
+                                "http://127.0.0.1:8890",
+                            ),
+                            project_bank_ids=bank_mapping,
+                        )
+                    )
+                    diagnostics.append(
+                        "Hindsight read-only memory provider configured."
+                    )
+                except Exception as exc:
+                    diagnostics.append(
+                        "Hindsight activation skipped: "
+                        f"{type(exc).__name__}"
+                    )
+
+        openwiki_enabled = (
+            os.environ.get("FRANKENSTEIN_OPENWIKI_ENABLED", "")
+            .strip().lower() in {"1", "true", "yes", "on"}
+        )
+        if openwiki_enabled:
+            if knowledge_provider is not None:
+                diagnostics.append("OpenWiki environment configuration skipped: an explicit knowledge provider was injected.")
+            else:
+                try:
+                    knowledge_provider = OpenWikiKnowledgeProvider(
+                        package_root=os.environ.get("FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT"),
+                        node_executable=os.environ.get("FRANKENSTEIN_OPENWIKI_NODE"),
+                    )
+                    diagnostics.append("OpenWiki read-only knowledge provider configured.")
+                except Exception as exc:
+                    diagnostics.append(f"OpenWiki activation skipped: {type(exc).__name__}")
+
+        context = ContextEngine(
+            retriever=retriever,
+            memory_provider=memory_provider,
+            knowledge_provider=knowledge_provider,
+            environment_manager=environment,
+        )
+
+        return ApplicationRuntime(
+            environment=environment,
+            context=context,
+            diagnostics=diagnostics,
+            location_registry=resolved_location_registry,
+            builtin_resource_root=resolved_builtin_root,
+            global_resource_root=resolved_global_root,
+        )
+
+    except Exception:
+        try:
+            environment.close()
+        except Exception:
+            pass
+        raise

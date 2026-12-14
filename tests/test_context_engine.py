@@ -1,0 +1,166 @@
+﻿from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from core.context import (
+    ContextAssemblyError,
+    ContextEngine,
+    ContextRequest,
+    SourceRestrictions,
+)
+
+
+def make_runtime(
+    *,
+    project_id="project-alpha",
+    location_id="checkout-main",
+):
+    resource = SimpleNamespace(
+        manifest={"id": "resource.instructions", "name": "Project instructions"},
+        content="Use Python 3.13 and run the test suite.",
+        package_path=Path("resources/project/instructions"),
+        content_path=Path("resources/project/instructions/content.md"),
+        source="project",
+    )
+
+    snapshot = (
+        SimpleNamespace(location_id=location_id)
+        if location_id is not None
+        else None
+    )
+
+    return SimpleNamespace(
+        id=project_id,
+        config=SimpleNamespace(
+            manifest={
+                "id": project_id,
+                "name": "Alpha",
+                "project_type": "python",
+                "description": "Example project",
+                "instructions": ["Prefer small, tested changes."],
+            }
+        ),
+        resources=SimpleNamespace(resources=(resource,)),
+        location_snapshot=snapshot,
+    )
+
+
+def test_task_context_is_assembled_without_project():
+    request = ContextRequest(
+        task_id="task-001",
+        task_description="Implement a feature",
+        acceptance_criteria=("Add tests", "Preserve compatibility"),
+    )
+
+    result = ContextEngine().build(request)
+
+    assert result.task_id == "task-001"
+    assert result.project_id is None
+    assert [item.content for item in result.items] == [
+        "Implement a feature",
+        "Add tests",
+        "Preserve compatibility",
+    ]
+    assert all(item.provenance.source_category == "task" for item in result.items)
+
+
+def test_project_context_includes_manifest_instructions_and_resources():
+    request = ContextRequest(
+        task_id="task-002",
+        task_description="Update the project",
+        project_id="project-alpha",
+        checkout_location_id="checkout-main",
+    )
+
+    result = ContextEngine().build(
+        request,
+        project_runtime=make_runtime(),
+    )
+
+    contents = [item.content for item in result.items]
+
+    assert "Alpha" in contents
+    assert "Example project" in contents
+    assert "Prefer small, tested changes." in contents
+    assert "Use Python 3.13 and run the test suite." in contents
+
+    resource_item = next(
+        item for item in result.items if item.category == "resource"
+    )
+    assert resource_item.provenance.resource_id == "resource.instructions"
+    assert resource_item.provenance.project_id == "project-alpha"
+    assert resource_item.provenance.checkout_location_id == "checkout-main"
+    assert resource_item.provenance.content_path.endswith("content.md")
+
+
+def test_project_source_restriction_excludes_project_and_resources():
+    request = ContextRequest(
+        task_id="task-003",
+        task_description="Do the work",
+        project_id="project-alpha",
+        source_restrictions=SourceRestrictions(
+            allowed_sources=frozenset({"task"})
+        ),
+    )
+
+    result = ContextEngine().build(
+        request,
+        project_runtime=make_runtime(location_id=None),
+    )
+
+    assert len(result.items) == 1
+    assert result.items[0].category == "task"
+
+
+def test_project_runtime_is_required_for_project_request():
+    request = ContextRequest(
+        task_id="task-004",
+        task_description="Do the work",
+        project_id="project-alpha",
+    )
+
+    with pytest.raises(ContextAssemblyError, match="runtime was not supplied"):
+        ContextEngine().build(request)
+
+
+def test_project_runtime_must_match_project_id():
+    request = ContextRequest(
+        task_id="task-005",
+        task_description="Do the work",
+        project_id="project-alpha",
+    )
+
+    with pytest.raises(ContextAssemblyError, match="does not match"):
+        ContextEngine().build(
+            request,
+            project_runtime=make_runtime(project_id="project-beta"),
+        )
+
+
+def test_project_runtime_must_match_pinned_checkout():
+    request = ContextRequest(
+        task_id="task-006",
+        task_description="Do the work",
+        project_id="project-alpha",
+        checkout_location_id="checkout-main",
+    )
+
+    with pytest.raises(ContextAssemblyError, match="pinned checkout"):
+        ContextEngine().build(
+            request,
+            project_runtime=make_runtime(location_id="checkout-worktree"),
+        )
+
+
+def test_runtime_is_rejected_when_request_has_no_project():
+    request = ContextRequest(
+        task_id="task-007",
+        task_description="Do the work",
+    )
+
+    with pytest.raises(ContextAssemblyError, match="without project_id"):
+        ContextEngine().build(
+            request,
+            project_runtime=make_runtime(),
+        )

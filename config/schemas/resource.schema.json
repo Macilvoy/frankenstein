@@ -1,37 +1,80 @@
-﻿{
+{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:frankenstein:schema:resource:1",
   "title": "Frankenstein Resource Manifest",
   "type": "object",
-  "required": ["schema_version", "id", "type", "version", "description"],
+  "required": [
+    "schema_version",
+    "id",
+    "type",
+    "version",
+    "description"
+  ],
   "properties": {
-    "schema_version": { "type": "integer", "const": 1 },
-    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,127}$" },
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,127}$"
+    },
     "type": {
       "type": "string",
-      "enum": ["instruction", "workflow", "skill", "project-profile", "template", "integration-config", "role-config"]
+      "enum": [
+        "instruction",
+        "workflow",
+        "skill",
+        "project-profile",
+        "template",
+        "integration-config",
+        "role-config"
+      ]
     },
     "version": {
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
     },
-    "description": { "type": "string", "minLength": 1 },
-    "content": { "type": "string" },
-    "content_path": { "type": "string" },
-    "checksum": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "content": {
+      "type": "string"
+    },
+    "content_path": {
+      "type": "string"
+    },
+    "checksum": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
     "scope": {
       "type": "string",
-      "enum": ["global", "project"]
+      "enum": [
+        "global",
+        "project"
+      ]
     },
     "dependencies": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "version"],
+        "required": [
+          "id",
+          "version"
+        ],
         "properties": {
-          "id": { "type": "string" },
-          "version": { "type": "string" },
-          "optional": { "type": "boolean", "default": false }
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "optional": {
+            "type": "boolean",
+            "default": false
+          }
         },
         "additionalProperties": false
       }
@@ -39,20 +82,42 @@
     "compatibility": {
       "type": "object",
       "properties": {
-        "frankenstein": { "type": "string" },
+        "frankenstein": {
+          "type": "string"
+        },
         "harnesses": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
     },
-    "metadata": { "type": "object" },
-    "extensions": { "type": "object" }
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "data_class": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "extensions": {
+      "type": "object"
+    }
   },
   "oneOf": [
-    { "required": ["content"] },
-    { "required": ["content_path"] }
+    {
+      "required": [
+        "content"
+      ]
+    },
+    {
+      "required": [
+        "content_path"
+      ]
+    }
   ],
   "additionalProperties": false
 }

@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Mapping
+
+
+CONTEXT_SOURCE_CATEGORIES = frozenset({"task", "project", "resource", "repository", "memory", "knowledge"})
+
+
+@dataclass(frozen=True)
+class SourceRestrictions:
+    """Controls which context source categories may be assembled."""
+
+    allowed_sources: frozenset[str] | None = None
+    excluded_sources: frozenset[str] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        allowed = self.allowed_sources
+        excluded = self.excluded_sources
+
+        if allowed is not None:
+            unknown = allowed - CONTEXT_SOURCE_CATEGORIES
+            if unknown:
+                raise ValueError(f"Unknown allowed context sources: {sorted(unknown)}")
+
+        unknown = excluded - CONTEXT_SOURCE_CATEGORIES
+        if unknown:
+            raise ValueError(f"Unknown excluded context sources: {sorted(unknown)}")
+
+
+    def permits(self, source: str) -> bool:
+        if source not in CONTEXT_SOURCE_CATEGORIES:
+            return False
+        if source in self.excluded_sources:
+            return False
+        return self.allowed_sources is None or source in self.allowed_sources
+
+
+@dataclass(frozen=True)
+class ContextSecurity:
+    """Non-secret authorization metadata used during context preparation."""
+
+    authorization_scopes: tuple[str, ...] = ()
+    permitted_data_classes: tuple[str, ...] = ()
+    source_data_classes: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name, values in (
+            ("authorization_scopes", self.authorization_scopes),
+            ("permitted_data_classes", self.permitted_data_classes),
+        ):
+            if not isinstance(values, tuple) or any(
+                not isinstance(value, str) or not value.strip()
+                for value in values
+            ):
+                raise ValueError(f"{name} must contain non-empty strings.")
+            if len(set(values)) != len(values):
+                raise ValueError(f"{name} must not contain duplicates.")
+
+        if not isinstance(self.source_data_classes, Mapping):
+            raise ValueError("source_data_classes must be a mapping.")
+
+        supported = CONTEXT_SOURCE_CATEGORIES
+        for source, data_class in self.source_data_classes.items():
+            if source not in supported:
+                raise ValueError(
+                    f"Unsupported source classification category: {source!r}"
+                )
+            if not isinstance(data_class, str) or not data_class.strip():
+                raise ValueError(
+                    f"Classification for {source!r} must be non-empty."
+                )
+
+
+@dataclass(frozen=True)
+class ContextRequest:
+    """A context request; task state remains owned by the orchestrator."""
+
+    task_id: str
+    task_description: str
+    project_id: str | None = None
+    checkout_location_id: str | None = None
+    acceptance_criteria: tuple[str, ...] = ()
+    execution_role: str | None = None
+    context_requirements: tuple[str, ...] = ()
+    requested_paths: tuple[str, ...] = ()
+    requested_symbols: tuple[str, ...] = ()
+    token_budget: int | None = None
+    model_constraints: Mapping[str, object] = field(default_factory=dict)
+    source_restrictions: SourceRestrictions = field(
+        default_factory=SourceRestrictions
+    )
+    security_context: ContextSecurity = field(default_factory=ContextSecurity)
+    required_sources: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.task_id.strip():
+            raise ValueError("task_id must not be empty.")
+        if not self.task_description.strip():
+            raise ValueError("task_description must not be empty.")
+        if self.project_id is not None and not self.project_id.strip():
+            raise ValueError("project_id must be non-empty when supplied.")
+        if self.checkout_location_id is not None:
+            if not self.checkout_location_id.strip():
+                raise ValueError("checkout_location_id must be non-empty.")
+            if self.project_id is None:
+                raise ValueError("checkout_location_id requires project_id.")
+        if any(not isinstance(s, str) or not s.strip() for s in self.requested_symbols):
+            raise ValueError("requested_symbols must contain non-empty strings.")
+        if self.token_budget is not None and self.token_budget <= 0:
+            raise ValueError("token_budget must be greater than zero.")
+
+        supported_required_sources = {"memory", "knowledge"}
+        if any(
+            source not in supported_required_sources
+            for source in self.required_sources
+        ):
+            raise ValueError(
+                "required_sources may contain only memory and knowledge."
+            )
+        if len(set(self.required_sources)) != len(self.required_sources):
+            raise ValueError("required_sources must not contain duplicates.")
+
+
+@dataclass(frozen=True)
+class ContextProvenance:
+    source_category: str
+    source_name: str
+    project_id: str | None = None
+    checkout_location_id: str | None = None
+    resource_id: str | None = None
+    package_path: str | None = None
+    content_path: str | None = None
+    external_record_id: str | None = None
+    data_class: str | None = None
+
+
+@dataclass(frozen=True)
+class ContextItem:
+    id: str
+    category: str
+    title: str
+    content: str
+    provenance: ContextProvenance
+    original_content: str | None = None
+
+
+@dataclass(frozen=True)
+class ContextOptimizationMetrics:
+    original_estimated_tokens: int = 0
+    final_estimated_tokens: int = 0
+    deduplicated_items: int = 0
+    omitted_items: int = 0
+    budget_exceeded: bool = False
+    optimization_ms: float = 0.0
+    compressed_items: int = 0
+    rejected_compressions: int = 0
+    compression_attempted_items: int = 0
+    compression_tokens_saved: int = 0
+    compression_ms: float = 0.0
+
+
+
+@dataclass(frozen=True)
+class ProviderDiagnostic:
+    category: str
+    status: str
+    message: str
+    required: bool = False
+    records_received: int = 0
+    records_admitted: int = 0
+    records_rejected_scope: int = 0
+    records_rejected_invalid: int = 0
+
+
+@dataclass(frozen=True)
+class ContextCacheMetrics:
+    entries: int = 0
+    bytes: int = 0
+    hits: int = 0
+    misses: int = 0
+    evictions: int = 0
+
+
+@dataclass(frozen=True)
+class ContextRetrievalMetrics:
+    requested_path_count: int = 0
+    requested_paths_found: int = 0
+    requested_paths_retrieved: int = 0
+    retrieved_file_count: int = 0
+    retrieved_bytes: int = 0
+
+    @property
+    def requested_path_coverage(self) -> float | None:
+        if self.requested_path_count == 0:
+            return None
+        return self.requested_paths_retrieved / self.requested_path_count
+
+
+@dataclass(frozen=True)
+class ContextResult:
+    task_id: str
+    project_id: str | None
+    checkout_location_id: str | None
+    execution_role: str | None
+    items: tuple[ContextItem, ...]
+    token_budget: int | None = None
+    optimization: ContextOptimizationMetrics = field(
+        default_factory=ContextOptimizationMetrics
+    )
+    provider_diagnostics: tuple[ProviderDiagnostic, ...] = ()
+    cache_metrics: ContextCacheMetrics = field(default_factory=ContextCacheMetrics)
+    retrieval_metrics: ContextRetrievalMetrics = field(default_factory=ContextRetrievalMetrics)
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.items
+
+    @property
+    def required_provider_failures(self) -> tuple[ProviderDiagnostic, ...]:
+        return tuple(
+            diagnostic
+            for diagnostic in self.provider_diagnostics
+            if diagnostic.required and diagnostic.status != "available"
+        )
+
+    @property
+    def required_providers_satisfied(self) -> bool:
+        return not self.required_provider_failures
