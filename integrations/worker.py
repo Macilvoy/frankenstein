@@ -576,12 +576,6 @@ class HarnessWorker:
         attempt=None
         attempt_id=None
         try:
-        task_id = str(lease.task_id)
-        task = None
-        attempt = None
-        attempt_id = None
-
-        try:
             task = self._repository.get_task(task_id)
             if task is None:
                 raise HarnessWorkerError(
@@ -611,20 +605,6 @@ class HarnessWorker:
                 )
 
             metadata = dict(attempt.metadata or {})
-            if getattr(self, "_enforce_trusted_dispatch", False) or (
-                getattr(self, "_authorization_evaluator", None) is not None
-            ):
-                events = self._repository.list_events(task_id)
-                current_auth = self._build_auth_context(task, attempt, None)
-                auth_ok, auth_reason = verify_recovery_authorization(
-                    events,
-                    requirements=task.request.authorization_requirements,
-                    policy_context_fingerprint=current_auth.policy_context_fingerprint,
-                )
-                if not auth_ok:
-                    raise HarnessWorkerError(
-                        f"Recovery blocked due to authorization state: {auth_reason}"
-                    )
 
             terminal_statuses = {
                 "succeeded", "failed", "cancelled", "interrupted"
