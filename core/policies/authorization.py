@@ -653,6 +653,13 @@ def verify_recovery_authorization(
     if outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL.value:
         if latest_approval is None:
             return False, "Original human approval evidence is missing."
+        try:
+            approval_sequence = int(latest_approval.sequence)
+            claim_sequence = int(latest_claim.sequence)
+        except (AttributeError, TypeError, ValueError):
+            return False, "Original claim or approval sequence is malformed."
+        if approval_sequence >= claim_sequence:
+            return False, "Human approval was not recorded before the original worker claim."
 
         ok, reason = verify_approval_for_dispatch(
             ordered,
