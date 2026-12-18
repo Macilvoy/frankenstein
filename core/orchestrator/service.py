@@ -177,14 +177,28 @@ class OrchestrationService:
                 f"Task claim failed: {type(exc).__name__}"
             ) from exc
 
+    def find_recoverable_task(self, task_id: str | None = None) -> Any | None:
+        """Read a recoverable native execution candidate without claiming it."""
+        if self._workers is None:
+            raise OrchestrationServiceError("Worker coordination is not configured")
+        try:
+            return self._workers.peek_recoverable_task(task_id=task_id)
+        except Exception as exc:
+            raise OrchestrationServiceError(f"Execution recovery lookup failed: {type(exc).__name__}") from exc
+
     def claim_recoverable_task(
         self,
         *,
         worker_id: str,
         lease_seconds: int = 60,
         task_id: str | None = None,
+        expected_attempt_id: str | None = None,
+        expected_task_version: int | None = None,
+        expected_requirements: tuple[str, ...] | None = None,
+        policy_context_fingerprint: str | None = None,
+        authorization_decision: Any | None = None,
     ) -> Any | None:
-        """Claim an existing native execution for safe recovery."""
+        """Claim an existing native execution after authorization verification."""
         if self._workers is None:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
@@ -194,6 +208,11 @@ class OrchestrationService:
                 worker_id,
                 lease_seconds=lease_seconds,
                 task_id=task_id,
+                expected_attempt_id=expected_attempt_id,
+                expected_task_version=expected_task_version,
+                expected_requirements=expected_requirements,
+                policy_context_fingerprint=policy_context_fingerprint,
+                authorization_decision=authorization_decision,
             )
         except Exception as exc:
             raise OrchestrationServiceError(

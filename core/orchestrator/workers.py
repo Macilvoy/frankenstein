@@ -20,6 +20,7 @@ from core.policies.authorization import (
     evaluate_authorization,
     validate_no_sensitive_data,
     verify_approval_for_dispatch,
+    verify_recovery_authorization,
 )
 
 
@@ -523,14 +524,54 @@ class WorkerCoordinator:
                 )
                 return cursor.rowcount == 1
 
+    def peek_recoverable_task(self, task_id: UUID | str | None = None) -> TaskRecord | None:
+        """Read a recoverable native execution candidate without taking a lease."""
+        tasks = self._table("frank_tasks")
+        attempts = self._table("frank_execution_attempts")
+        leases = self._table("frank_worker_leases")
+        controls = self._table("frank_task_controls")
+        target = UUID(str(task_id)) if task_id is not None else None
+        with self.database.connect(purpose="worker.recovery.peek") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT t.id, t.request, t.status, t.created_at, t.updated_at,
+                               t.version, t.parent_task_id, t.attempt_count, t.current_attempt_id
+                        FROM {tasks} t JOIN {attempts} a
+                          ON a.id=t.current_attempt_id AND a.task_id=t.id
+                        WHERE ((a.status=%s AND t.status IN (%s,%s)
+                                AND COALESCE(a.metadata->>'recovery_blocked','false') <> 'true')
+                           OR (t.status=%s AND a.status IN (%s,%s,%s,%s)
+                               AND NULLIF(a.metadata->>'last_reconciled_at','') IS NOT NULL
+                               AND a.metadata->>'last_native_status'=a.status))
+                          AND a.harness_id='codex' AND a.metadata->>'dispatch_state'='started'
+                          AND NULLIF(a.metadata->>'harness_execution_id','') IS NOT NULL
+                          AND NULLIF(a.metadata->>'native_process_id','') IS NOT NULL
+                          AND NULLIF(a.metadata->>'native_manifest_path','') IS NOT NULL
+                          AND NULLIF(a.metadata->>'native_session_id','') IS NOT NULL
+                          AND (%s::uuid IS NULL OR t.id=%s)
+                          AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>CURRENT_TIMESTAMP)
+                          AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
+                        ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
+                    ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
+                     TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
+                     str(target) if target else None,str(target) if target else None),
+                )
+                row=cursor.fetchone()
+        return _task_from_row(row) if row is not None else None
+
     def claim_recoverable_task(
         self,
         worker_id: str,
         *,
         lease_seconds: int = 60,
         task_id: UUID | str | None = None,
+        expected_attempt_id: UUID | str | None = None,
+        expected_task_version: int | None = None,
+        expected_requirements: tuple[str, ...] | None = None,
+        policy_context_fingerprint: str | None = None,
+        authorization_decision: AuthorizationDecision | None = None,
     ) -> WorkerLease | None:
-        """Reclaim an existing execution or reconciled terminal result."""
+        """Reclaim an existing execution after atomic authorization verification."""
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
 
@@ -548,7 +589,7 @@ class WorkerCoordinator:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT t.id, a.id, t.status, a.status, a.metadata
+                    SELECT t.id, a.id, t.status, a.status, a.metadata, t.version
                     FROM {tasks} AS t
                     JOIN {attempts} AS a
                       ON a.id = t.current_attempt_id
@@ -609,6 +650,44 @@ class WorkerCoordinator:
                 previous_status = str(row[2])
                 attempt_status = str(row[3])
                 metadata = row[4] or {}
+                current_task_version = int(row[5])
+                supplied_auth = any(value is not None for value in (
+                    expected_attempt_id, expected_task_version, expected_requirements,
+                    policy_context_fingerprint, authorization_decision,
+                ))
+                if supplied_auth:
+                    if (expected_attempt_id is None or expected_task_version is None
+                        or expected_requirements is None
+                        or not isinstance(policy_context_fingerprint, str)
+                        or not policy_context_fingerprint.strip()
+                        or not isinstance(authorization_decision, AuthorizationDecision)
+                        or current_task_version != expected_task_version
+                        or str(attempt_id) != str(expected_attempt_id)
+                        or authorization_decision.outcome not in (
+                            AuthorizationOutcome.SATISFIED,
+                            AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+                        )
+                        or authorization_decision.policy_context_fingerprint != policy_context_fingerprint
+                        or set(authorization_decision.requirements_evaluated) != set(expected_requirements)
+                        or len(authorization_decision.requirements_evaluated) != len(expected_requirements)):
+                        return None
+                    cursor.execute(
+                        f"""SELECT id,task_id,sequence,event_type,actor,from_status,to_status,payload,occurred_at
+                            FROM {events} WHERE task_id=%s ORDER BY sequence ASC""",
+                        (str(task_id),),
+                    )
+                    recovery_events=tuple(_event_from_row(erow) for erow in cursor.fetchall())
+                    valid,_=verify_recovery_authorization(
+                        recovery_events,requirements=expected_requirements,
+                        policy_context_fingerprint=policy_context_fingerprint)
+                    if not valid:
+                        return None
+                    if authorization_decision.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
+                        approved,_=verify_approval_for_dispatch(
+                            recovery_events,requirements=expected_requirements,
+                            policy_context_fingerprint=policy_context_fingerprint)
+                        if not approved:
+                            return None
 
                 if isinstance(metadata, str):
                     try:
