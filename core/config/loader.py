@@ -25,6 +25,7 @@ SCHEMA_FILES = {
     "credential-audit-archive": "credential-audit-archive.schema.json",
     "credential-authorization-policy": "credential-authorization-policy.schema.json",
     "credential-audit-retention": "credential-audit-retention.schema.json",
+    "orchestration-database": "orchestration-database.schema.json",
 }
 
 

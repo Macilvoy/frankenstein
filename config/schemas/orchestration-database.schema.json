@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:frankenstein:schema:orchestration-database:1",
+  "title": "Frankenstein Orchestration Database",
+  "type": "object",
+  "required": ["schema_version", "backend", "schema", "connection_profile"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "backend": {"type": "string", "const": "postgresql"},
+    "schema": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+      "default": "public"
+    },
+    "connection_profile": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "default": "pg0"
+    },
+    "pool": {
+      "type": "object",
+      "properties": {
+        "min_size": {"type": "integer", "minimum": 1, "maximum": 20},
+        "max_size": {"type": "integer", "minimum": 1, "maximum": 100},
+        "timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 300}
+      },
+      "additionalProperties": false
+    },
+    "connect_timeout_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120,
+      "default": 10
+    },
+    "application_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "default": "frankenstein"
+    }
+  },
+  "additionalProperties": false
+}

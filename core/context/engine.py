@@ -213,7 +213,7 @@ class ContextEngine:
     ) -> None:
         manifest = runtime.config.manifest
         snapshot = runtime.location_snapshot
-        location_id = snapshot.location_id if snapshot is not None else None
+        location_id = str(snapshot.location_id) if snapshot is not None else None
 
         project_fields = (
             ("Project name", manifest.get("name")),
@@ -310,7 +310,7 @@ class ContextEngine:
             return ContextRetrievalMetrics()
 
         snapshot = runtime.location_snapshot
-        location_id = snapshot.location_id if snapshot is not None else None
+        location_id = str(snapshot.location_id) if snapshot is not None else None
 
         retrieval_request = self._with_symbol_paths(request, runtime)
 

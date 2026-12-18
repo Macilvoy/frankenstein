@@ -1,0 +1,513 @@
+"""Native harness execution coordination."""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from core.orchestrator.models import AttemptStatus
+from .contracts import HarnessExecutionRequest
+
+
+class HarnessExecutionCoordinatorError(RuntimeError):
+    """Execution coordination failure."""
+
+
+_STATUS_MAP = {
+    "queued": AttemptStatus.QUEUED,
+    "pending": AttemptStatus.QUEUED,
+    "running": AttemptStatus.RUNNING,
+    "succeeded": AttemptStatus.SUCCEEDED,
+    "success": AttemptStatus.SUCCEEDED,
+    "completed": AttemptStatus.SUCCEEDED,
+    "failed": AttemptStatus.FAILED,
+    "error": AttemptStatus.FAILED,
+    "interrupted": AttemptStatus.INTERRUPTED,
+    "cancelled": AttemptStatus.CANCELLED,
+    "canceled": AttemptStatus.CANCELLED,
+}
+
+_TERMINAL = {
+    AttemptStatus.SUCCEEDED,
+    AttemptStatus.FAILED,
+    AttemptStatus.INTERRUPTED,
+    AttemptStatus.CANCELLED,
+}
+
+
+class HarnessExecutionCoordinator:
+    """Connect persisted attempts to native harness adapter executions.
+
+    Frankenstein owns attempt persistence and execution identity.
+    Adapters retain their native execution loops.
+
+    credential_validator is an authorization check only. It must not
+    retrieve, return, or expose raw credential values.
+    """
+
+    def __init__(
+        self,
+        *,
+        repository: Any,
+        registry: Any,
+        credential_validator: Callable[
+            [str, HarnessExecutionRequest], None
+        ] | None = None,
+    ) -> None:
+        if repository is None or registry is None:
+            raise ValueError("repository and registry are required")
+        if not callable(getattr(repository, "get_attempts", None)):
+            raise TypeError("repository must provide get_attempts")
+        if not callable(getattr(repository, "update_attempt", None)):
+            raise TypeError("repository must provide update_attempt")
+        if not callable(getattr(registry, "get_adapter", None)):
+            raise TypeError("registry must provide get_adapter")
+        if credential_validator is not None and not callable(
+            credential_validator
+        ):
+            raise TypeError("credential_validator must be callable")
+
+        self._repository = repository
+        self._registry = registry
+        self._credential_validator = credential_validator
+
+    def _attempt(self, task_id: str, attempt_id: str) -> Any:
+        for attempt in self._repository.get_attempts(task_id):
+            if str(attempt.id) == str(attempt_id):
+                return attempt
+        raise HarnessExecutionCoordinatorError(
+            f"Attempt not found: {attempt_id}"
+        )
+
+    def _adapter(self, harness_id: str) -> Any:
+        if not isinstance(harness_id, str) or not harness_id.strip():
+            raise HarnessExecutionCoordinatorError(
+                "A harness identifier is required."
+            )
+        try:
+            adapter = self._registry.get_adapter(harness_id)
+        except Exception as exc:
+            raise HarnessExecutionCoordinatorError(
+                f"Harness adapter unavailable: {harness_id}"
+            ) from exc
+        if adapter is None:
+            raise HarnessExecutionCoordinatorError(
+                f"Harness adapter is not registered: {harness_id}"
+            )
+        if getattr(adapter, "identifier", None) != harness_id:
+            raise HarnessExecutionCoordinatorError(
+                "Registered adapter identifier does not match the requested harness."
+            )
+        return adapter
+
+    @staticmethod
+    def _execution_id(attempt: Any) -> str | None:
+        value = (attempt.metadata or {}).get("harness_execution_id")
+        return value if isinstance(value, str) and value else None
+
+    def start(
+        self,
+        request: HarnessExecutionRequest,
+        *,
+        actor: str = "worker",
+    ) -> Any:
+        if not isinstance(request, HarnessExecutionRequest):
+            raise TypeError("request must be a HarnessExecutionRequest")
+
+        attempt = self._attempt(request.task_id, request.attempt_id)
+        if (attempt.metadata or {}).get("dispatch_state") in {
+            "starting", "started", "ambiguous"
+        }:
+            raise HarnessExecutionCoordinatorError(
+                "This attempt already has a dispatch record; "
+                "automatic redispatch is blocked."
+            )
+        if attempt.status != AttemptStatus.QUEUED:
+            raise HarnessExecutionCoordinatorError(
+                f"Attempt is not queued: {attempt.status.value}"
+            )
+
+        requested_harness = request.metadata.get("harness_id")
+        harness_id = attempt.harness_id or requested_harness
+        if not isinstance(harness_id, str) or not harness_id.strip():
+            raise HarnessExecutionCoordinatorError(
+                "Assign harness_id on the attempt or request metadata."
+            )
+        if attempt.harness_id and requested_harness and (
+            attempt.harness_id != requested_harness
+        ):
+            raise HarnessExecutionCoordinatorError(
+                "Request harness conflicts with the persisted attempt assignment."
+            )
+
+        adapter = self._adapter(harness_id)
+
+        if self._credential_validator is not None:
+            self._credential_validator(harness_id, request)
+
+        started_at = datetime.now(timezone.utc)
+        dispatch_metadata = dict(attempt.metadata or {})
+        if dispatch_metadata.get("dispatch_state") in {
+            "starting", "started", "ambiguous"
+        }:
+            raise HarnessExecutionCoordinatorError(
+                "This attempt already has a dispatch record; "
+                "automatic redispatch is blocked."
+            )
+        dispatch_metadata["dispatch_state"] = "starting"
+        dispatch_metadata["dispatch_requested_at"] = (
+            started_at.isoformat()
+        )
+        dispatch_intent = replace(
+            attempt,
+            harness_id=harness_id,
+            metadata=dispatch_metadata,
+        )
+        try:
+            self._repository.update_attempt(
+                dispatch_intent,
+                expected_status=AttemptStatus.QUEUED,
+                actor=actor,
+            )
+        except Exception as exc:
+            raise HarnessExecutionCoordinatorError(
+                "Could not persist dispatch intent; harness was not started."
+            ) from exc
+
+        try:
+            execution = adapter.start(request)
+        except Exception as exc:
+            # A start exception does not prove that native execution
+            # never began. Preserve the attempt and block redispatch.
+            ambiguous_metadata = dict(dispatch_intent.metadata or {})
+            ambiguous_metadata["dispatch_state"] = "ambiguous"
+            ambiguous_metadata["dispatch_error_type"] = type(exc).__name__
+            ambiguous_metadata["dispatch_ambiguous_at"] = (
+                datetime.now(timezone.utc).isoformat()
+            )
+            ambiguous = replace(
+                dispatch_intent,
+                metadata=ambiguous_metadata,
+                harness_id=harness_id,
+            )
+            try:
+                self._repository.update_attempt(
+                    ambiguous,
+                    expected_status=AttemptStatus.QUEUED,
+                    actor=actor,
+                )
+            except Exception as persist_exc:
+                raise HarnessExecutionCoordinatorError(
+                    "Native dispatch outcome is uncertain and ambiguity "
+                    "could not be persisted. Do not retry this attempt."
+                ) from persist_exc
+            raise HarnessExecutionCoordinatorError(
+                "Native dispatch outcome is ambiguous; automatic retry "
+                "is blocked pending reconciliation."
+            ) from exc
+
+        execution_id = getattr(execution, "execution_id", None)
+        if not isinstance(execution_id, str) or not execution_id:
+            ambiguous_metadata = dict(dispatch_intent.metadata or {})
+            ambiguous_metadata["dispatch_state"] = "ambiguous"
+            ambiguous_metadata["dispatch_error_type"] = (
+                "MissingExecutionIdentifier"
+            )
+            ambiguous_metadata["dispatch_ambiguous_at"] = (
+                datetime.now(timezone.utc).isoformat()
+            )
+            ambiguous = replace(
+                dispatch_intent,
+                metadata=ambiguous_metadata,
+                harness_id=harness_id,
+            )
+            try:
+                self._repository.update_attempt(
+                    ambiguous,
+                    expected_status=AttemptStatus.QUEUED,
+                    actor=actor,
+                )
+            except Exception as persist_exc:
+                raise HarnessExecutionCoordinatorError(
+                    "Adapter returned no execution ID and ambiguity "
+                    "could not be persisted. Do not retry this attempt."
+                ) from persist_exc
+            raise HarnessExecutionCoordinatorError(
+                "Adapter returned no execution ID; dispatch is ambiguous "
+                "and automatic retry is blocked."
+            )
+
+        metadata = dict(attempt.metadata or {})
+        metadata["harness_execution_id"] = execution_id
+        metadata["dispatch_state"] = "started"
+        metadata["dispatch_confirmed_at"] = (
+            datetime.now(timezone.utc).isoformat()
+        )
+
+        native_session_id = getattr(execution, "native_session_id", None)
+        if isinstance(native_session_id, str) and native_session_id:
+            metadata["native_session_id"] = native_session_id
+
+        # Persist only explicitly approved native execution identifiers.
+        native_metadata = getattr(execution, "metadata", None)
+        if isinstance(native_metadata, dict):
+            for source_key, target_key in (
+                ("process_id", "native_process_id"),
+                ("dispatch_mode", "native_dispatch_mode"),
+                ("process_started_at", "native_process_started_at"),
+                ("manifest_path", "native_manifest_path"),
+                ("event_log_path", "native_event_log_path"),
+                ("output_path", "native_output_path"),
+            ):
+                value = native_metadata.get(source_key)
+                if isinstance(value, str) and value.strip():
+                    metadata[target_key] = value.strip()[:2048]
+
+        updated = replace(
+            attempt,
+            status=AttemptStatus.RUNNING,
+            harness_id=harness_id,
+            started_at=started_at,
+            finished_at=None,
+            failure_category=None,
+            metadata=metadata,
+        )
+
+        try:
+            self._repository.update_attempt(
+                updated,
+                expected_status=AttemptStatus.QUEUED,
+                actor=actor,
+            )
+        except Exception as exc:
+            # The native execution may already exist. Best-effort cancellation
+            # prevents an untracked execution from continuing indefinitely.
+            try:
+                adapter.cancel(execution_id)
+            except Exception:
+                pass
+            raise HarnessExecutionCoordinatorError(
+                "Native execution started but persistence failed; "
+                "cancellation was attempted."
+            ) from exc
+
+        return execution
+
+    def poll(
+        self,
+        task_id: str,
+        attempt_id: str,
+        *,
+        actor: str = "worker",
+    ) -> Any:
+        attempt = self._attempt(task_id, attempt_id)
+        execution_id = self._execution_id(attempt)
+
+        if not execution_id or not attempt.harness_id:
+            raise HarnessExecutionCoordinatorError(
+                "Attempt has no persisted native execution identity."
+            )
+
+        adapter = self._adapter(attempt.harness_id)
+
+        try:
+            result = adapter.get_result(execution_id)
+        except Exception as exc:
+            raise HarnessExecutionCoordinatorError(
+                f"Harness result lookup failed: {type(exc).__name__}"
+            ) from exc
+
+        raw_status = getattr(result, "status", None)
+        raw_status = getattr(raw_status, "value", raw_status)
+
+        if not isinstance(raw_status, str):
+            raise HarnessExecutionCoordinatorError(
+                "Harness returned an invalid result status."
+            )
+
+        next_status = _STATUS_MAP.get(raw_status.lower())
+        if next_status is None:
+            raise HarnessExecutionCoordinatorError(
+                f"Unsupported harness result status: {raw_status}"
+            )
+
+        if attempt.status in _TERMINAL:
+            if next_status != attempt.status:
+                raise HarnessExecutionCoordinatorError(
+                    "Harness result conflicts with the terminal attempt status."
+                )
+            return result
+
+        # A native execution must not move backwards from running to queued.
+        if (
+            attempt.status == AttemptStatus.RUNNING
+            and next_status == AttemptStatus.QUEUED
+        ):
+            raise HarnessExecutionCoordinatorError(
+                "Harness reported a regressive queued status."
+            )
+
+        if next_status != attempt.status:
+            now = datetime.now(timezone.utc)
+            metadata = dict(attempt.metadata or {})
+            reconciled_at = datetime.now(timezone.utc)
+            metadata["last_native_status"] = raw_status.lower()
+            metadata["last_reconciled_at"] = reconciled_at.isoformat()
+            if next_status in _TERMINAL:
+                metadata["native_finished_at"] = (
+                    getattr(result, "finished_at", None).isoformat()
+                    if getattr(result, "finished_at", None) is not None
+                    else reconciled_at.isoformat()
+                )
+            updated = replace(
+                attempt,
+                status=next_status,
+                metadata=metadata,
+                finished_at=now if next_status in _TERMINAL else None,
+                failure_category=(
+                    getattr(result, "error_category", None)
+                    if next_status == AttemptStatus.FAILED
+                    else None
+                ),
+            )
+            self._repository.update_attempt(
+                updated,
+                expected_status=attempt.status,
+                actor=actor,
+            )
+
+        # Output is returned to the caller, not persisted in attempt metadata.
+        return result
+
+    def execution_snapshot(
+        self,
+        task_id: str,
+        attempt_id: str,
+    ) -> dict[str, object]:
+        """Return a safe snapshot of persisted execution lifecycle state."""
+        attempt = self._attempt(task_id, attempt_id)
+        metadata = attempt.metadata or {}
+
+        return {
+            "task_id": str(attempt.task_id),
+            "attempt_id": str(attempt.id),
+            "status": attempt.status.value,
+            "harness_id": attempt.harness_id,
+            "execution_id": self._execution_id(attempt),
+            "native_session_id": metadata.get("native_session_id"),
+            "native_process_id": metadata.get("native_process_id"),
+            "native_dispatch_mode": metadata.get("native_dispatch_mode"),
+            "native_process_started_at": metadata.get("native_process_started_at"),
+            "native_manifest_path": metadata.get("native_manifest_path"),
+            "native_event_log_path": metadata.get("native_event_log_path"),
+            "native_output_path": metadata.get("native_output_path"),
+            "dispatch_state": metadata.get("dispatch_state", "not_started"),
+            "dispatch_ambiguous": metadata.get("dispatch_state") in {
+                "starting", "ambiguous"
+            },
+            "dispatch_error_type": metadata.get("dispatch_error_type"),
+            "dispatch_ambiguous_at": metadata.get("dispatch_ambiguous_at"),
+            "dispatch_requested_at": metadata.get("dispatch_requested_at"),
+            "dispatch_confirmed_at": metadata.get("dispatch_confirmed_at"),
+            "dispatch_failed_at": metadata.get("dispatch_failed_at"),
+            "last_native_status": metadata.get("last_native_status"),
+            "last_reconciled_at": metadata.get("last_reconciled_at"),
+            "native_finished_at": metadata.get("native_finished_at"),
+            "started_at": (
+                attempt.started_at.isoformat()
+                if attempt.started_at else None
+            ),
+            "finished_at": (
+                attempt.finished_at.isoformat()
+                if attempt.finished_at else None
+            ),
+            "failure_category": attempt.failure_category,
+        }
+
+
+    def reconcile_attempt(
+        self,
+        task_id: str,
+        attempt_id: str,
+        *,
+        actor: str = "reconciler",
+    ) -> dict[str, object]:
+        """Reconcile persisted native dispatch without unsafe redispatch."""
+        attempt = self._attempt(task_id, attempt_id)
+        metadata = attempt.metadata or {}
+        dispatch_state = metadata.get("dispatch_state")
+        execution_id = self._execution_id(attempt)
+
+        ambiguous = (
+            dispatch_state in {"starting", "ambiguous"}
+            or (dispatch_state == "started" and not execution_id)
+            or (
+                attempt.status == AttemptStatus.RUNNING
+                and not execution_id
+            )
+        )
+
+        if ambiguous and not execution_id:
+            snapshot = self.execution_snapshot(task_id, attempt_id)
+            snapshot["reconciliation_required"] = True
+            snapshot["dispatch_ambiguous"] = True
+            snapshot["diagnostic"] = (
+                "The native dispatch outcome cannot be established from "
+                "persisted state. Do not redispatch or mark this attempt "
+                "retryable until the native harness has been inspected."
+            )
+            return snapshot
+
+        if dispatch_state == "failed" and not execution_id:
+            snapshot = self.execution_snapshot(task_id, attempt_id)
+            snapshot["reconciliation_required"] = False
+            snapshot["dispatch_ambiguous"] = False
+            snapshot["diagnostic"] = (
+                "The adapter recorded a definite dispatch failure."
+            )
+            return snapshot
+
+        if execution_id:
+            if dispatch_state not in {"started", "ambiguous"}:
+                snapshot = self.execution_snapshot(task_id, attempt_id)
+                snapshot["reconciliation_required"] = True
+                snapshot["diagnostic"] = (
+                    "An execution identifier exists with an unexpected "
+                    "dispatch state. Manual reconciliation is required."
+                )
+                return snapshot
+
+            self.poll(task_id, attempt_id, actor=actor)
+            snapshot = self.execution_snapshot(task_id, attempt_id)
+            snapshot["reconciliation_required"] = False
+            snapshot["dispatch_ambiguous"] = False
+            return snapshot
+
+        snapshot = self.execution_snapshot(task_id, attempt_id)
+        snapshot["reconciliation_required"] = False
+        snapshot["dispatch_ambiguous"] = False
+        return snapshot
+
+    def cancel(
+        self,
+        task_id: str,
+        attempt_id: str,
+    ) -> Any:
+        attempt = self._attempt(task_id, attempt_id)
+        execution_id = self._execution_id(attempt)
+
+        if not execution_id or not attempt.harness_id:
+            raise HarnessExecutionCoordinatorError(
+                "Attempt has no native execution identity."
+            )
+        if attempt.status in _TERMINAL:
+            return False
+
+        adapter = self._adapter(attempt.harness_id)
+        try:
+            # Polling confirms the actual native terminal state.
+            return adapter.cancel(execution_id)
+        except Exception as exc:
+            raise HarnessExecutionCoordinatorError(
+                f"Harness cancellation failed: {type(exc).__name__}"
+            ) from exc

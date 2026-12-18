@@ -1,0 +1,1094 @@
+"""Durable PostgreSQL repositories for orchestration tasks.
+
+The supplied connection factory must return a psycopg-compatible DB-API
+connection. Repository methods own their transactions.
+
+Task state and its event are committed in the same transaction.
+Credentials and raw connection strings are never persisted here.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict
+from datetime import datetime, timezone
+from typing import Any, Mapping
+from uuid import UUID, uuid4
+
+from core.orchestrator.database import DatabaseRuntime
+from core.orchestrator.models import (
+    AttemptStatus,
+    ExecutionAttempt,
+    TaskEvent,
+    TaskRecord,
+    TaskRequest,
+    TaskStatus,
+)
+from core.orchestrator.state_machine import (
+    InvalidTaskTransition,
+    transition_task,
+)
+
+
+class RepositoryError(RuntimeError):
+    """Base repository failure."""
+
+
+class TaskNotFoundError(RepositoryError):
+    """The requested task does not exist."""
+
+
+class ConcurrentTaskUpdateError(RepositoryError):
+    """The task changed since the caller last read it."""
+
+
+class DuplicateTaskError(RepositoryError):
+    """A task or execution attempt with the same identifier exists."""
+
+
+def _json_value(value: Any) -> Any:
+    """Convert supported model values to JSON-safe structures."""
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc).isoformat()
+    if hasattr(value, "value") and isinstance(value.value, str):
+        return value.value
+    if isinstance(value, Mapping):
+        return {str(k): _json_value(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_json_value(item) for item in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    raise TypeError(f"Unsupported JSON value: {type(value).__name__}")
+
+
+def _request_json(request: TaskRequest) -> dict[str, Any]:
+    return _json_value(asdict(request))
+
+
+def _request_from_json(value: Mapping[str, Any]) -> TaskRequest:
+    return TaskRequest(
+        request=value["request"],
+        intended_outcome=value.get("intended_outcome"),
+        explicit_requirements=tuple(value.get("explicit_requirements", ())),
+        acceptance_criteria=tuple(value.get("acceptance_criteria", ())),
+        project_id=value.get("project_id"),
+        checkout_id=value.get("checkout_id"),
+        user_constraints=tuple(value.get("user_constraints", ())),
+        authorization_requirements=tuple(
+            value.get("authorization_requirements", ())
+        ),
+    )
+
+
+def _task_from_row(row: tuple[Any, ...]) -> TaskRecord:
+    return TaskRecord(
+        id=str(row[0]),
+        request=_request_from_json(row[1]),
+        status=TaskStatus(row[2]),
+        created_at=row[3],
+        updated_at=row[4],
+        version=row[5],
+        parent_task_id=str(row[6]) if row[6] else None,
+        attempt_count=row[7],
+        current_attempt_id=str(row[8]) if row[8] else None,
+    )
+
+
+def _attempt_from_row(row: tuple[Any, ...]) -> ExecutionAttempt:
+    return ExecutionAttempt(
+        id=str(row[0]),
+        task_id=str(row[1]),
+        status=AttemptStatus(row[2]),
+        role_id=row[3],
+        harness_id=row[4],
+        model_id=row[5],
+        started_at=row[6],
+        finished_at=row[7],
+        failure_category=row[8],
+        metadata=row[9] or {},
+    )
+
+
+def _event_from_row(row: tuple[Any, ...]) -> TaskEvent:
+    return TaskEvent(
+        id=str(row[0]),
+        task_id=str(row[1]),
+        sequence=row[2],
+        event_type=row[3],
+        actor=row[4],
+        from_status=TaskStatus(row[5]) if row[5] else None,
+        to_status=TaskStatus(row[6]) if row[6] else None,
+        payload=row[7] or {},
+        occurred_at=row[8],
+    )
+
+
+class PostgresTaskRepository:
+    """Persistent task, attempt and event storage."""
+
+    def __init__(self, database: DatabaseRuntime) -> None:
+        self.database = database
+        schema = database.settings.schema
+        if not isinstance(schema, str) or not re.fullmatch(
+            r"[a-z_][a-z0-9_]{0,62}", schema
+        ):
+            raise ValueError("Invalid PostgreSQL schema identifier.")
+        self._schema = '"' + schema.replace('"', '""') + '"'
+
+    def _table(self, name: str) -> str:
+        allowed = {
+            "frank_tasks",
+            "frank_execution_attempts",
+            "frank_task_events",
+        }
+        if name not in allowed:
+            raise ValueError("Unknown repository table.")
+        return f"{self._schema}.{name}"
+
+    def create_task(self, task: TaskRecord, *, actor: str = "user") -> TaskRecord:
+        if task.status != TaskStatus.CREATED:
+            raise ValueError("New tasks must begin in CREATED state.")
+        if task.version != 0:
+            raise ValueError("New tasks must have version zero.")
+
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        event_id = uuid4()
+        now = task.created_at
+
+        payload = {
+            "request_recorded": True,
+            "project_id": task.request.project_id,
+            "checkout_id": task.request.checkout_id,
+        }
+
+        try:
+            with self.database.connect(purpose="task.create") as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"""
+                        INSERT INTO {tasks} (
+                            id, parent_task_id, project_id, checkout_id,
+                            status, request, plan, state, version,
+                            attempt_count, current_attempt_id,
+                            created_at, updated_at, completed_at
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s::jsonb,
+                            NULL, '{{}}'::jsonb, %s, %s, %s,
+                            %s, %s, NULL
+                        )
+                        """,
+                        (
+                            str(task.id),
+                            str(task.parent_task_id) if task.parent_task_id else None,
+                            task.request.project_id,
+                            task.request.checkout_id,
+                            task.status.value,
+                            json.dumps(_request_json(task.request)),
+                            task.version,
+                            task.attempt_count,
+                            (
+                                str(task.current_attempt_id)
+                                if task.current_attempt_id else None
+                            ),
+                            task.created_at,
+                            task.updated_at,
+                        ),
+                    )
+                    cursor.execute(
+                        f"""
+                        INSERT INTO {events} (
+                            id, task_id, sequence, event_type, actor,
+                            from_status, to_status, payload, occurred_at
+                        ) VALUES (%s, %s, 1, %s, %s, NULL, %s, %s::jsonb, %s)
+                        """,
+                        (
+                            str(event_id),
+                            str(task.id),
+                            "task.created",
+                            actor,
+                            task.status.value,
+                            json.dumps(payload),
+                            now,
+                        ),
+                    )
+            return task
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) == "23505":
+                raise DuplicateTaskError(str(task.id)) from exc
+            raise
+
+    def get_task(self, task_id: UUID | str) -> TaskRecord:
+        tasks = self._table("frank_tasks")
+        with self.database.connect(purpose="task.read") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            raise TaskNotFoundError(str(task_id))
+        return _task_from_row(row)
+
+    def transition(
+        self,
+        task_id: UUID | str,
+        *,
+        expected_version: int,
+        target: TaskStatus,
+        reason: str,
+        actor: str = "system",
+        explicit_retry: bool = False,
+    ) -> TaskRecord:
+        """Change task state and append its event atomically."""
+        if not reason or not isinstance(reason, str):
+            raise ValueError("A transition reason is required.")
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        now = datetime.now(timezone.utc)
+
+        with self.database.connect(purpose="task.transition") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; "
+                        f"found {current.version}."
+                    )
+
+                result = transition_task(
+                    current.status,
+                    target,
+                    reason=reason,
+                    actor=actor,
+                    explicit_retry=explicit_retry,
+                )
+                next_version = current.version + 1
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        version = %s,
+                        updated_at = %s,
+                        completed_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        result.current.value,
+                        next_version,
+                        now,
+                        now if target == TaskStatus.COMPLETED else None,
+                        str(task_id),
+                        expected_version,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                    """,
+                    (
+                        str(uuid4()),
+                        str(task_id),
+                        sequence,
+                        "task.status_changed",
+                        actor,
+                        current.status.value,
+                        target.value,
+                        json.dumps({"reason": reason}),
+                        now,
+                    ),
+                )
+
+        return TaskRecord(
+            id=current.id,
+            request=current.request,
+            status=target,
+            created_at=current.created_at,
+            updated_at=now,
+            version=next_version,
+            parent_task_id=current.parent_task_id,
+            attempt_count=current.attempt_count,
+            current_attempt_id=current.current_attempt_id,
+        )
+
+    def schedule_retry(
+        self,
+        task_id: UUID | str,
+        *,
+        expected_version: int,
+        available_at: datetime,
+        reason: str,
+        actor: str = "user",
+        payload: Mapping[str, Any] | None = None,
+    ) -> TaskRecord:
+        """Atomically schedule a retry after verifying persisted execution state."""
+        if not isinstance(available_at, datetime):
+            raise TypeError("available_at must be a datetime")
+        if available_at.tzinfo is None or available_at.utcoffset() is None:
+            raise ValueError("available_at must be timezone-aware")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("A retry reason is required")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 128:
+            raise ValueError("A valid retry actor is required")
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 0:
+            raise ValueError("Invalid expected task version")
+        if payload is not None and not isinstance(payload, Mapping):
+            raise TypeError("Retry event payload must be a mapping")
+
+        event_payload = dict(payload or {})
+        forbidden = {
+            "password", "secret", "token", "api_key", "apikey",
+            "access_token", "refresh_token", "authorization",
+            "credential_value", "private_key", "dsn", "connection_string",
+        }
+
+        def check_keys(value):
+            if isinstance(value, Mapping):
+                for key, child in value.items():
+                    normalized = str(key).lower().replace("-", "_")
+                    if normalized in forbidden:
+                        raise ValueError("Sensitive data is not permitted in retry events")
+                    check_keys(child)
+            elif isinstance(value, (tuple, list)):
+                for child in value:
+                    check_keys(child)
+
+        check_keys(event_payload)
+
+        tasks = self._table("frank_tasks")
+        attempts = self._table("frank_execution_attempts")
+        events = self._table("frank_task_events")
+        leases = f"{self._schema}.frank_worker_leases"
+        controls = f"{self._schema}.frank_task_controls"
+        now = datetime.now(timezone.utc)
+        available_at = available_at.astimezone(timezone.utc)
+
+        with self.database.connect(purpose="task.retry.schedule") as connection:
+            with connection.cursor() as cursor:
+                # Lock order: task -> attempt -> lease -> control.
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+                if current.status != TaskStatus.FAILED:
+                    raise RepositoryError("Only failed tasks can be scheduled for retry.")
+                if current.current_attempt_id is None or current.attempt_count < 1:
+                    raise RepositoryError("Failed task has no persisted current attempt.")
+
+                cursor.execute(
+                    f"""
+                    SELECT attempt_number, status, failure_category
+                    FROM {attempts}
+                    WHERE id = %s AND task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(current.current_attempt_id), str(task_id)),
+                )
+                attempt_row = cursor.fetchone()
+                if attempt_row is None:
+                    raise RepositoryError("Current execution attempt is missing.")
+
+                attempt_number, attempt_status, failure_category = attempt_row
+                if attempt_status != "failed":
+                    raise RepositoryError(
+                        "Retry requires the persisted current attempt to be FAILED."
+                    )
+                if attempt_number != current.attempt_count:
+                    raise RepositoryError(
+                        "Persisted task attempt count does not match its current attempt."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(attempt_number), 0)
+                    FROM {attempts}
+                    WHERE task_id = %s
+                    """,
+                    (str(task_id),),
+                )
+                maximum_attempt = cursor.fetchone()[0]
+                if maximum_attempt != current.attempt_count:
+                    raise RepositoryError(
+                        "Persisted attempt history is inconsistent; retry is blocked."
+                    )
+
+                # Even an expired lease must be reconciled before retry scheduling.
+                cursor.execute(
+                    f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise RepositoryError(
+                        "A worker lease still exists; reconcile it before retrying."
+                    )
+
+                cursor.execute(
+                    f"SELECT 1 FROM {controls} WHERE task_id = %s FOR UPDATE",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise RepositoryError(
+                        "A pending task control prevents retry scheduling."
+                    )
+
+                transition_task(
+                    current.status,
+                    TaskStatus.READY,
+                    reason=reason,
+                    actor=actor,
+                    explicit_retry=True,
+                )
+
+                # Persist only authoritative retry metadata over caller-supplied values.
+                event_payload.update({
+                    "attempt_id": str(current.current_attempt_id),
+                    "attempt_number": attempt_number,
+                    "failure_category": failure_category,
+                    "available_at": available_at.isoformat(),
+                })
+                encoded_payload = json.dumps(
+                    _json_value(event_payload), allow_nan=False
+                )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        available_at = %s,
+                        version = version + 1,
+                        updated_at = %s,
+                        completed_at = NULL
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        TaskStatus.READY.value,
+                        available_at,
+                        now,
+                        str(task_id),
+                        expected_version,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s
+                    )
+                    """,
+                    (
+                        str(uuid4()), str(task_id), sequence,
+                        "task.status_changed", actor,
+                        TaskStatus.FAILED.value, TaskStatus.READY.value,
+                        json.dumps({"reason": reason}),
+                        now,
+                    ),
+                )
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s
+                    )
+                    """,
+                    (
+                        str(uuid4()), str(task_id), sequence + 1,
+                        "orchestration.retry_scheduled", actor,
+                        TaskStatus.READY.value, TaskStatus.READY.value,
+                        encoded_payload,
+                        now,
+                    ),
+                )
+
+        return TaskRecord(
+            id=current.id,
+            request=current.request,
+            status=TaskStatus.READY,
+            created_at=current.created_at,
+            updated_at=now,
+            version=expected_version + 1,
+            parent_task_id=current.parent_task_id,
+            attempt_count=current.attempt_count,
+            current_attempt_id=current.current_attempt_id,
+        )
+
+    def append_event(
+        self,
+        task_id: UUID | str,
+        *,
+        event_type: str,
+        payload: Mapping[str, Any] | None = None,
+        actor: str = "system",
+    ) -> TaskEvent:
+        """Append a progress event without changing the task lifecycle state.
+
+        The task row is locked while allocating the sequence number.
+        Event insertion and task version update share one transaction.
+        """
+        if not isinstance(event_type, str) or not re.fullmatch(
+            r"[a-z][a-z0-9_.-]{0,95}", event_type
+        ):
+            raise ValueError("Invalid event type.")
+        if not isinstance(actor, str) or not actor or len(actor) > 128:
+            raise ValueError("Invalid event actor.")
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, Mapping):
+            raise TypeError("Event payload must be a mapping.")
+
+        forbidden = {
+            "password", "secret", "token", "api_key", "apikey",
+            "access_token", "refresh_token", "authorization",
+            "credential_value", "private_key", "dsn", "connection_string",
+        }
+
+        def check_keys(value: Any) -> None:
+            if isinstance(value, Mapping):
+                for key, child in value.items():
+                    normalized = str(key).lower().replace("-", "_")
+                    if normalized in forbidden:
+                        raise ValueError(
+                            f"Sensitive field is not permitted in event payload: {key}"
+                        )
+                    check_keys(child)
+            elif isinstance(value, (tuple, list)):
+                for child in value:
+                    check_keys(child)
+
+        check_keys(payload)
+        safe_payload = _json_value(payload)
+        encoded_payload = json.dumps(safe_payload, allow_nan=False)
+
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        now = datetime.now(timezone.utc)
+        event_id = uuid4()
+
+        with self.database.connect(purpose="task.event.append") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT status, version
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET version = version + 1, updated_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (now, str(task_id), task_row[1]),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s
+                    )
+                    """,
+                    (
+                        str(event_id),
+                        str(task_id),
+                        sequence,
+                        event_type,
+                        actor,
+                        task_row[0],
+                        task_row[0],
+                        encoded_payload,
+                        now,
+                    ),
+                )
+
+        return TaskEvent(
+            id=event_id,
+            task_id=UUID(str(task_id)),
+            sequence=sequence,
+            event_type=event_type,
+            actor=actor,
+            from_status=TaskStatus(task_row[0]),
+            to_status=TaskStatus(task_row[0]),
+            payload=safe_payload,
+            occurred_at=now,
+        )
+
+    def list_events(
+        self,
+        task_id: UUID | str,
+        *,
+        after_sequence: int = 0,
+        limit: int = 100,
+    ) -> tuple[TaskEvent, ...]:
+        if after_sequence < 0 or not 1 <= limit <= 1000:
+            raise ValueError("Invalid event pagination.")
+        events = self._table("frank_task_events")
+        with self.database.connect(purpose="task.events") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, task_id, sequence, event_type, actor,
+                           from_status, to_status, payload, occurred_at
+                    FROM {events}
+                    WHERE task_id = %s AND sequence > %s
+                    ORDER BY sequence ASC
+                    LIMIT %s
+                    """,
+                    (str(task_id), after_sequence, limit),
+                )
+                rows = cursor.fetchall()
+        return tuple(_event_from_row(row) for row in rows)
+
+    def create_attempt(self, attempt: ExecutionAttempt) -> ExecutionAttempt:
+        """Persist an attempt and its task event atomically."""
+        attempts = self._table("frank_execution_attempts")
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        now = datetime.now(timezone.utc)
+
+        try:
+            with self.database.connect(purpose="attempt.create") as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"""
+                        SELECT status, version
+                        FROM {tasks}
+                        WHERE id = %s
+                        FOR UPDATE
+                        """,
+                        (str(attempt.task_id),),
+                    )
+                    task_row = cursor.fetchone()
+                    if task_row is None:
+                        raise TaskNotFoundError(str(attempt.task_id))
+
+                    cursor.execute(
+                        f"""
+                        SELECT COALESCE(MAX(attempt_number), 0) + 1
+                        FROM {attempts}
+                        WHERE task_id = %s
+                        """,
+                        (str(attempt.task_id),),
+                    )
+                    attempt_number = cursor.fetchone()[0]
+
+                    cursor.execute(
+                        f"""
+                        INSERT INTO {attempts} (
+                            id, task_id, attempt_number, status,
+                            role_id, harness_id, model_id, metadata,
+                            failure_category, started_at, finished_at, created_at
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s, %s,
+                            %s::jsonb, %s, %s, %s, %s
+                        )
+                        """,
+                        (
+                            str(attempt.id),
+                            str(attempt.task_id),
+                            attempt_number,
+                            attempt.status.value,
+                            attempt.role_id,
+                            attempt.harness_id,
+                            attempt.model_id,
+                            json.dumps(_json_value(attempt.metadata or {})),
+                            attempt.failure_category,
+                            attempt.started_at,
+                            attempt.finished_at,
+                            now,
+                        ),
+                    )
+
+                    next_version = task_row[1] + 1
+                    cursor.execute(
+                        f"""
+                        UPDATE {tasks}
+                        SET attempt_count = %s,
+                            current_attempt_id = %s,
+                            updated_at = %s,
+                            version = %s
+                        WHERE id = %s AND version = %s
+                        """,
+                        (
+                            attempt_number,
+                            str(attempt.id),
+                            now,
+                            next_version,
+                            str(attempt.task_id),
+                            task_row[1],
+                        ),
+                    )
+                    if cursor.rowcount != 1:
+                        raise ConcurrentTaskUpdateError(str(attempt.task_id))
+
+                    cursor.execute(
+                        f"""
+                        SELECT COALESCE(MAX(sequence), 0) + 1
+                        FROM {events}
+                        WHERE task_id = %s
+                        """,
+                        (str(attempt.task_id),),
+                    )
+                    sequence = cursor.fetchone()[0]
+
+                    cursor.execute(
+                        f"""
+                        INSERT INTO {events} (
+                            id, task_id, sequence, event_type, actor,
+                            from_status, to_status, payload, occurred_at
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s
+                        )
+                        """,
+                        (
+                            str(uuid4()),
+                            str(attempt.task_id),
+                            sequence,
+                            "attempt.created",
+                            "system",
+                            task_row[0],
+                            task_row[0],
+                            json.dumps({
+                                "attempt_id": str(attempt.id),
+                                "attempt_number": attempt_number,
+                                "attempt_status": attempt.status.value,
+                            }),
+                            now,
+                        ),
+                    )
+
+            return attempt
+
+        except Exception as exc:
+            if getattr(exc, "sqlstate", None) == "23505":
+                raise DuplicateTaskError(str(attempt.id)) from exc
+            raise
+
+
+    def update_attempt(
+        self,
+        attempt: ExecutionAttempt,
+        *,
+        expected_status: AttemptStatus | None = None,
+        actor: str = "system",
+    ) -> ExecutionAttempt:
+        """Update an attempt and append its event atomically."""
+        if not isinstance(attempt, ExecutionAttempt):
+            raise TypeError("attempt must be an ExecutionAttempt")
+        if not isinstance(actor, str) or not actor or len(actor) > 128:
+            raise ValueError("Invalid event actor.")
+
+        forbidden = {
+            "password", "secret", "token", "api_key", "apikey",
+            "access_token", "refresh_token", "authorization",
+            "credential_value", "private_key", "dsn", "connection_string",
+        }
+
+        def check_keys(value: Any) -> None:
+            if isinstance(value, Mapping):
+                for key, child in value.items():
+                    normalized = str(key).lower().replace("-", "_")
+                    if normalized in forbidden:
+                        raise ValueError(
+                            "Sensitive fields are not permitted in attempt metadata."
+                        )
+                    check_keys(child)
+            elif isinstance(value, (tuple, list)):
+                for child in value:
+                    check_keys(child)
+
+        check_keys(attempt.metadata or {})
+        encoded_metadata = json.dumps(
+            _json_value(attempt.metadata or {}),
+            allow_nan=False,
+        )
+
+        attempts = self._table("frank_execution_attempts")
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        now = datetime.now(timezone.utc)
+
+        allowed = {
+            AttemptStatus.QUEUED: {
+                AttemptStatus.QUEUED,
+                AttemptStatus.RUNNING,
+                AttemptStatus.FAILED,
+                AttemptStatus.INTERRUPTED,
+                AttemptStatus.CANCELLED,
+            },
+            AttemptStatus.RUNNING: {
+                AttemptStatus.RUNNING,
+                AttemptStatus.SUCCEEDED,
+                AttemptStatus.FAILED,
+                AttemptStatus.INTERRUPTED,
+                AttemptStatus.CANCELLED,
+            },
+            AttemptStatus.INTERRUPTED: {
+                AttemptStatus.INTERRUPTED,
+                AttemptStatus.RUNNING,
+                AttemptStatus.FAILED,
+                AttemptStatus.CANCELLED,
+            },
+            AttemptStatus.SUCCEEDED: {AttemptStatus.SUCCEEDED},
+            AttemptStatus.FAILED: {AttemptStatus.FAILED},
+            AttemptStatus.CANCELLED: {AttemptStatus.CANCELLED},
+        }
+
+        if attempt.finished_at and not attempt.started_at:
+            raise ValueError("A finished attempt must have a start time.")
+        if (
+            attempt.started_at
+            and attempt.finished_at
+            and attempt.finished_at < attempt.started_at
+        ):
+            raise ValueError("Invalid attempt timestamps.")
+
+        with self.database.connect(purpose="attempt.update") as connection:
+            with connection.cursor() as cursor:
+                # Lock task first, matching the repository's task-first
+                # transaction ordering.
+                cursor.execute(
+                    f"""
+                    SELECT status, version
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(attempt.task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    raise TaskNotFoundError(str(attempt.task_id))
+
+                cursor.execute(
+                    f"""
+                    SELECT status
+                    FROM {attempts}
+                    WHERE id = %s AND task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(attempt.id), str(attempt.task_id)),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise RepositoryError(
+                        f"Attempt not found: {attempt.id}"
+                    )
+
+                current_status = AttemptStatus(row[0])
+                if (
+                    expected_status is not None
+                    and current_status != expected_status
+                ):
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected attempt status {expected_status.value}; "
+                        f"found {current_status.value}."
+                    )
+
+                if attempt.status not in allowed[current_status]:
+                    raise RepositoryError(
+                        f"Invalid attempt transition: "
+                        f"{current_status.value} -> {attempt.status.value}"
+                    )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {attempts}
+                    SET status = %s,
+                        role_id = %s,
+                        harness_id = %s,
+                        model_id = %s,
+                        metadata = %s::jsonb,
+                        failure_category = %s,
+                        started_at = %s,
+                        finished_at = %s
+                    WHERE id = %s AND task_id = %s
+                    """,
+                    (
+                        attempt.status.value,
+                        attempt.role_id,
+                        attempt.harness_id,
+                        attempt.model_id,
+                        encoded_metadata,
+                        attempt.failure_category,
+                        attempt.started_at,
+                        attempt.finished_at,
+                        str(attempt.id),
+                        str(attempt.task_id),
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(attempt.id))
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(attempt.task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s
+                    )
+                    """,
+                    (
+                        str(uuid4()),
+                        str(attempt.task_id),
+                        sequence,
+                        (
+                            "attempt.status_changed"
+                            if current_status != attempt.status
+                            else "attempt.updated"
+                        ),
+                        actor,
+                        task_row[0],
+                        task_row[0],
+                        json.dumps(
+                            {
+                                "attempt_id": str(attempt.id),
+                                "from_status": current_status.value,
+                                "to_status": attempt.status.value,
+                                "harness_id": attempt.harness_id,
+                            },
+                            allow_nan=False,
+                        ),
+                        now,
+                    ),
+                )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET version = version + 1,
+                        updated_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (now, str(attempt.task_id), task_row[1]),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(attempt.task_id))
+
+        return attempt
+
+    def get_attempts(
+        self, task_id: UUID | str
+    ) -> tuple[ExecutionAttempt, ...]:
+        attempts = self._table("frank_execution_attempts")
+        with self.database.connect(purpose="attempt.list") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, task_id, status, role_id, harness_id,
+                           model_id, started_at, finished_at,
+                           failure_category, metadata
+                    FROM {attempts}
+                    WHERE task_id = %s
+                    ORDER BY attempt_number ASC
+                    """,
+                    (str(task_id),),
+                )
+                rows = cursor.fetchall()
+        return tuple(_attempt_from_row(row) for row in rows)

@@ -1,0 +1,31 @@
+{
+  "validation": "M27.8",
+  "started_at": "2026-12-17T23:36:48.716272+00:00",
+  "checks": {
+    "fifo_finalization": {
+      "passed": true
+    },
+    "concurrent_claims": {
+      "passed": true
+    },
+    "escalation": {
+      "passed": true
+    },
+    "concurrent_finalization": {
+      "passed": true
+    },
+    "retry": {
+      "passed": true
+    },
+    "expired_lease_safety": {
+      "passed": true
+    },
+    "event_history": {
+      "passed": true,
+      "task_count": 6
+    }
+  },
+  "schema": "m278_058b25e8c3824b558d98",
+  "result": "passed",
+  "finished_at": "2026-12-17T23:36:59.017017+00:00"
+}

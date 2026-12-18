@@ -13,6 +13,12 @@ import venv
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
+from core.environment.postgresql import WindowsPostgreSQLAdapter
+from core.environment.services import (
+    ServiceManager,
+    ServiceRegistry,
+    create_default_service_registry,
+)
 from core.environment.models import (
     DependencyInspection,
     DependencySpec,
@@ -108,6 +114,8 @@ class EnvironmentManager:
         python_executable: str | None = None,
         registry: IntegrationRegistry | None = None,
         runtime_adapters: Mapping[str, IntegrationRuntimeAdapter] | None = None,
+        service_registry: ServiceRegistry | None = None,
+        service_adapters: Mapping | None = None,
     ) -> None:
         self.runtime_root = Path(
             runtime_root or self._default_runtime_root()
@@ -124,6 +132,17 @@ class EnvironmentManager:
             if not callable(getattr(adapter, 'deactivate', None)):
                 raise TypeError(f'Runtime adapter for {identifier} lacks deactivate().')
             self._runtime_adapters[spec.identifier] = adapter
+        resolved_service_adapters = dict(service_adapters or {})
+        if os.name == "nt" and "postgresql" not in resolved_service_adapters:
+            resolved_service_adapters["postgresql"] = WindowsPostgreSQLAdapter()
+        self.services = ServiceManager(
+            registry=(
+                service_registry
+                if service_registry is not None
+                else create_default_service_registry()
+            ),
+            adapters=resolved_service_adapters,
+        )
         self._integration_policy_path = (
             self.runtime_root / "integration-policy.json"
         )

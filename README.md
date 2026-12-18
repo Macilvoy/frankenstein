@@ -82,18 +82,15 @@ Compression must preserve task requirements, exact identifiers, code semantics, 
 
 ## Ecosystem and compatibility
 
-The intended harness compatibility baseline includes:
+The active harness integrations are:
 
-- Codex
-- Claude Code
-- Pi
-- Antigravity
-- ChatGPT
-- Hermes
-- Oh My Pi (OMP)
-- Mistral Vibe
+- Codex — implemented and live end-to-end validated.
+- Hermes — implemented and live coordinator validated.
+- Oh My Pi (OMP) — implemented and live coordinator validated.
 
-Compatibility does not imply that every adapter is implemented, configured, or verified. OpenCode is not part of the planned integration set.
+Claude Code, Pi, Antigravity, and Mistral Vibe are deferred compatibility targets, not active implementation work. ChatGPT is not an active adapter target. OpenCode is excluded.
+
+The Hermes and OMP adapters use one-shot native CLI processes. Process execution is coordinated and monitored, but automatic recovery of their native processes across Frankenstein restarts is not guaranteed.
 
 The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, TokenSave, Hindsight, OpenWiki, BMAD-METHOD, Instructify, OpenSpec, and shared agent skills. Their roles, overlap, activation policy, security implications, and operational status are documented separately.
 
@@ -101,7 +98,7 @@ The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, Toke
 
 Frankenstein has established foundations for project configuration and runtime, project registration and checkout locations, versioned resources, resource composition and lifecycle, and credential-management infrastructure.
 
-The Context Engine's Phase 4 implementation is complete, and its stable request/result contract is ready for Phase 5 orchestration. Real-world quality and efficiency evaluation and several optional integration assessments remain outstanding; production readiness is not yet established. The complete orchestration engine, model/harness routing layer, and broad harness integrations remain future implementation work. A specification or compatibility target must not be mistaken for a working integration.
+Phase 4 Context Engine implementation is complete. Phase 5 orchestration and model/harness routing are implemented, with queue, concurrency, retry, recovery, and real Codex execution validated. Phase 6 currently has three implemented and live-validated adapters: Codex, Hermes, and Oh My Pi. Phase 7 real-world workflow validation, quality and efficiency baselines, and production-readiness assessment remain outstanding.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and the detailed specifications under [docs/architecture](docs/architecture).
 

@@ -1,4 +1,5 @@
-﻿from pathlib import Path
+from uuid import UUID
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +15,7 @@ from core.context import (
 def make_runtime(
     *,
     project_id="project-alpha",
-    location_id="checkout-main",
+    location_id="12345678-1234-5678-1234-567812345678",
 ):
     resource = SimpleNamespace(
         manifest={"id": "resource.instructions", "name": "Project instructions"},
@@ -25,7 +26,7 @@ def make_runtime(
     )
 
     snapshot = (
-        SimpleNamespace(location_id=location_id)
+        SimpleNamespace(location_id=UUID(location_id))
         if location_id is not None
         else None
     )
@@ -33,6 +34,7 @@ def make_runtime(
     return SimpleNamespace(
         id=project_id,
         config=SimpleNamespace(
+            source_root=Path.cwd(),
             manifest={
                 "id": project_id,
                 "name": "Alpha",
@@ -70,7 +72,7 @@ def test_project_context_includes_manifest_instructions_and_resources():
         task_id="task-002",
         task_description="Update the project",
         project_id="project-alpha",
-        checkout_location_id="checkout-main",
+        checkout_location_id="12345678-1234-5678-1234-567812345678",
     )
 
     result = ContextEngine().build(
@@ -90,7 +92,7 @@ def test_project_context_includes_manifest_instructions_and_resources():
     )
     assert resource_item.provenance.resource_id == "resource.instructions"
     assert resource_item.provenance.project_id == "project-alpha"
-    assert resource_item.provenance.checkout_location_id == "checkout-main"
+    assert resource_item.provenance.checkout_location_id == "12345678-1234-5678-1234-567812345678"
     assert resource_item.provenance.content_path.endswith("content.md")
 
 
@@ -143,13 +145,13 @@ def test_project_runtime_must_match_pinned_checkout():
         task_id="task-006",
         task_description="Do the work",
         project_id="project-alpha",
-        checkout_location_id="checkout-main",
+        checkout_location_id="12345678-1234-5678-1234-567812345678",
     )
 
     with pytest.raises(ContextAssemblyError, match="pinned checkout"):
         ContextEngine().build(
             request,
-            project_runtime=make_runtime(location_id="checkout-worktree"),
+            project_runtime=make_runtime(location_id="87654321-4321-8765-4321-876543218765"),
         )
 
 

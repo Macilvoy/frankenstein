@@ -1,6 +1,6 @@
 # Model and Harness Routing
 
-- **Status:** Proposed
+- **Status:** Implemented operational baseline; broader validation ongoing
 - **Phase:** 5 — Orchestration Engine
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `ORCHESTRATION_ENGINE.md`, `SECRET_AND_CREDENTIAL_MANAGEMENT.md`
 
@@ -230,22 +230,17 @@ The presence of a harness executable does not prove that its model connection wo
 
 ## 7. Harness compatibility baseline
 
-The initial compatibility baseline includes:
+The active adapter baseline is:
 
-| Harness | Compatibility target | Current verification |
+| Harness | Implementation | Live verification |
 |---|---|---|
-| Codex | Required | Not established by this specification |
-| Claude Code | Required | Not established by this specification |
-| Pi | Required | Not established by this specification |
-| Antigravity | Required | Not established by this specification |
-| ChatGPT | Required | Not established by this specification |
-| Hermes | Required | Installed by user; integration not assumed verified |
-| Oh My Pi (OMP) | Required | Installed by user; integration not assumed verified |
-| Mistral Vibe | Required | Not established by this specification |
+| Codex | Implemented | End-to-end execution validated |
+| Hermes | Implemented | Standalone and coordinator execution validated |
+| Oh My Pi (OMP) | Implemented | Standalone and coordinator execution validated |
 
-Compatibility does not imply an implemented or tested adapter.
+Claude Code, Pi, Antigravity, and Mistral Vibe are deferred compatibility targets. ChatGPT is not an active adapter target. OpenCode is excluded.
 
-OpenCode is excluded from the compatibility baseline.
+Hermes and OMP use one-shot process adapters. Their native processes are monitored during execution, but automatic recovery across Frankenstein restarts is not guaranteed.
 
 The registry must preserve the distinction between installed, configured, detected, compatible, tested, and verified.
 

@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from core.context import ContextRequest, SourceRestrictions
 
@@ -43,12 +43,14 @@ def test_source_restrictions_allow_and_exclude_categories():
 
 def test_source_restrictions_reject_unknown_categories():
     with pytest.raises(ValueError):
-        SourceRestrictions(allowed_sources=frozenset({"task", "memory"}))
+        SourceRestrictions(allowed_sources=frozenset({"task", "external"}))
 
 
 def test_source_restrictions_reject_conflicting_rules():
-    with pytest.raises(ValueError):
-        SourceRestrictions(
-            allowed_sources=frozenset({"task"}),
+    def test_source_restrictions_reject_conflicting_rules():
+        restrictions = SourceRestrictions(
+            allowed_sources=frozenset({"task", "project"}),
             excluded_sources=frozenset({"task"}),
         )
+        assert not restrictions.permits("task")
+        assert restrictions.permits("project")

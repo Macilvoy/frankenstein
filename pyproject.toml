@@ -21,6 +21,9 @@ frankenstein-credentials = "core.credentials.cli:main"
 dev = [
     "pytest>=8.0,<10"
 ]
+postgres = [
+    "psycopg[binary]>=3.2,<4"
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

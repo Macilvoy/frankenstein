@@ -1,0 +1,1117 @@
+"""PostgreSQL-backed worker coordination and expiring task leases."""
+
+from __future__ import annotations
+import json
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID, uuid4
+
+from core.orchestrator.database import DatabaseRuntime
+from core.orchestrator.models import TaskStatus
+
+
+class WorkerCoordinationError(RuntimeError):
+    """Worker coordination failure."""
+
+
+class LeaseLostError(WorkerCoordinationError):
+    """The worker no longer owns the task lease."""
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerLease:
+    task_id: UUID
+    worker_id: str
+    token: UUID
+    leased_at: datetime
+    heartbeat_at: datetime
+    expires_at: datetime
+
+
+class WorkerCoordinator:
+    """Coordinates exclusive task ownership using PostgreSQL row locks."""
+
+    def __init__(self, database: DatabaseRuntime) -> None:
+        self.database = database
+        schema = database.settings.schema
+        if not isinstance(schema, str) or not re.fullmatch(
+            r"[a-z_][a-z0-9_]{0,62}", schema
+        ):
+            raise ValueError("Invalid PostgreSQL schema identifier.")
+        self._schema = '"' + schema + '"'
+
+    def _table(self, name: str) -> str:
+        allowed = {
+            "frank_tasks",
+            "frank_task_events",
+            "frank_worker_leases",
+            "frank_execution_attempts",
+            "frank_task_controls",
+        }
+        if name not in allowed:
+            raise ValueError("Unknown worker table.")
+        return f"{self._schema}.{name}"
+
+    @staticmethod
+    def _validate_worker(worker_id: str) -> None:
+        if (
+            not isinstance(worker_id, str)
+            or not worker_id.strip()
+            or len(worker_id) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in worker_id)
+        ):
+            raise ValueError("Invalid worker ID.")
+
+    @staticmethod
+    def _validate_duration(seconds: int) -> None:
+        if isinstance(seconds, bool) or not isinstance(seconds, int):
+            raise ValueError("Lease duration must be an integer.")
+        if not 5 <= seconds <= 3600:
+            raise ValueError("Lease duration must be between 5 and 3600 seconds.")
+
+    def claim_ready_task(
+        self,
+        worker_id: str,
+        *,
+        lease_seconds: int = 60,
+    ) -> WorkerLease | None:
+        """Atomically claim the oldest READY task and record its event."""
+        self._validate_worker(worker_id)
+        self._validate_duration(lease_seconds)
+
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        leases = self._table("frank_worker_leases")
+        token = uuid4()
+
+        with self.database.connect(purpose="worker.claim") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, status
+                    FROM {tasks}
+                    WHERE status = %s
+                      AND (available_at IS NULL OR available_at <= CURRENT_TIMESTAMP)
+                    ORDER BY created_at ASC, id ASC
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    (TaskStatus.READY.value,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+
+                task_id = UUID(str(row[0]))
+                cursor.execute(
+                    f"""
+                    INSERT INTO {leases} (
+                        task_id, worker_id, lease_token,
+                        leased_at, heartbeat_at, expires_at
+                    ) VALUES (
+                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                    )
+                    RETURNING leased_at, heartbeat_at, expires_at
+                    """,
+                    (
+                        str(task_id), worker_id, str(token),
+                        lease_seconds,
+                    ),
+                )
+                lease_row = cursor.fetchone()
+                if lease_row is None:
+                    raise WorkerCoordinationError(
+                        "Database did not return the created lease timestamps."
+                    )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        available_at = NULL,
+                        version = version + 1,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s AND status = %s
+                    RETURNING version
+                    """,
+                    (
+                        TaskStatus.EXECUTING.value,
+                        str(task_id),
+                        TaskStatus.READY.value,
+                    ),
+                )
+                updated = cursor.fetchone()
+                if updated is None:
+                    raise WorkerCoordinationError(
+                        "Task changed while being claimed."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                    )
+                    """,
+                    (
+                        str(uuid4()), str(task_id), sequence,
+                        "worker.task_claimed", worker_id,
+                        TaskStatus.READY.value,
+                        TaskStatus.EXECUTING.value,
+                        '{"lease_created": true}',
+                    ),
+                )
+
+        return WorkerLease(
+            task_id=task_id,
+            worker_id=worker_id,
+            token=token,
+            leased_at=lease_row[0],
+            heartbeat_at=lease_row[1],
+            expires_at=lease_row[2],
+        )
+
+    def heartbeat(
+        self,
+        lease: WorkerLease,
+        *,
+        lease_seconds: int = 60,
+    ) -> WorkerLease:
+        """Extend an unexpired lease owned by this worker."""
+        self._validate_worker(lease.worker_id)
+        self._validate_duration(lease_seconds)
+
+        leases = self._table("frank_worker_leases")
+
+        with self.database.connect(purpose="worker.heartbeat") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    UPDATE {leases}
+                    SET heartbeat_at = CURRENT_TIMESTAMP,
+                        expires_at = CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                    WHERE task_id = %s
+                      AND worker_id = %s
+                      AND lease_token = %s
+                      AND expires_at > CURRENT_TIMESTAMP
+                    RETURNING leased_at, heartbeat_at, expires_at
+                    """,
+                    (
+                        lease_seconds,
+                        str(lease.task_id), lease.worker_id,
+                        str(lease.token),
+                    ),
+                )
+                row = cursor.fetchone()
+
+        if row is None:
+            raise LeaseLostError(
+                f"Worker {lease.worker_id!r} no longer owns task {lease.task_id}."
+            )
+
+        return WorkerLease(
+            task_id=lease.task_id,
+            worker_id=lease.worker_id,
+            token=lease.token,
+            leased_at=row[0],
+            heartbeat_at=row[1],
+            expires_at=row[2],
+        )
+
+    def release(self, lease: WorkerLease) -> bool:
+        """Release an owned lease only when its task is not executing.
+
+        Active executions retain their lease until terminal finalization
+        or an explicit recovery handoff.
+        """
+        tasks = self._table("frank_tasks")
+        leases = self._table("frank_worker_leases")
+
+        with self.database.connect(purpose="worker.release") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT status
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(lease.task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    return False
+
+                if task_row[0] == TaskStatus.EXECUTING.value:
+                    return False
+
+                cursor.execute(
+                    f"""
+                    DELETE FROM {leases}
+                    WHERE task_id = %s
+                      AND worker_id = %s
+                      AND lease_token = %s
+                      AND expires_at > CURRENT_TIMESTAMP
+                    """,
+                    (
+                        str(lease.task_id),
+                        lease.worker_id,
+                        str(lease.token),
+                    ),
+                )
+                return cursor.rowcount == 1
+
+    def claim_recoverable_task(
+        self,
+        worker_id: str,
+        *,
+        lease_seconds: int = 60,
+        task_id: UUID | str | None = None,
+    ) -> WorkerLease | None:
+        """Reclaim an existing execution or reconciled terminal result."""
+        self._validate_worker(worker_id)
+        self._validate_duration(lease_seconds)
+
+        target_task_uuid = UUID(str(task_id)) if task_id is not None else None
+
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        leases = self._table("frank_worker_leases")
+        attempts = self._table("frank_execution_attempts")
+        controls = self._table("frank_task_controls")
+
+        token = uuid4()
+
+        with self.database.connect(purpose="worker.recovery") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT t.id, a.id, t.status, a.status, a.metadata
+                    FROM {tasks} AS t
+                    JOIN {attempts} AS a
+                      ON a.id = t.current_attempt_id
+                     AND a.task_id = t.id
+                    WHERE (
+                        (
+                            a.status = %s
+                            AND t.status IN (%s, %s)
+                            AND COALESCE(a.metadata->>'recovery_blocked', 'false') <> 'true'
+                        )
+                        OR
+                        (
+                            t.status = %s
+                            AND a.status IN (%s, %s, %s, %s)
+                            AND NULLIF(a.metadata->>'last_reconciled_at', '') IS NOT NULL
+                            AND a.metadata->>'last_native_status' = a.status
+                        )
+                    )
+                      AND a.harness_id = 'codex'
+                      AND a.metadata->>'dispatch_state' = 'started'
+                      AND NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL
+                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                      AND (%s::uuid IS NULL OR t.id = %s)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM {leases} AS l
+                          WHERE l.task_id = t.id
+                            AND l.expires_at > CURRENT_TIMESTAMP
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM {controls} AS c
+                          WHERE c.task_id = t.id
+                      )
+                    ORDER BY t.updated_at ASC, t.id ASC
+                    LIMIT 1
+                    FOR UPDATE OF t, a SKIP LOCKED
+                    """,
+                    (
+                        "running",
+                        TaskStatus.WAITING.value,
+                        TaskStatus.EXECUTING.value,
+                        TaskStatus.EXECUTING.value,
+                        "succeeded",
+                        "failed",
+                        "cancelled",
+                        "interrupted",
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
+                    ),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+
+                task_id = UUID(str(row[0]))
+                attempt_id = UUID(str(row[1]))
+                previous_status = str(row[2])
+                attempt_status = str(row[3])
+                metadata = row[4] or {}
+
+                if isinstance(metadata, str):
+                    try:
+                        metadata = json.loads(metadata)
+                    except (TypeError, ValueError):
+                        return None
+                if not isinstance(metadata, dict):
+                    return None
+
+                terminal_statuses = {
+                    "succeeded", "failed", "cancelled", "interrupted"
+                }
+                is_terminal = attempt_status in terminal_statuses
+
+                if is_terminal:
+                    if previous_status != TaskStatus.EXECUTING.value:
+                        return None
+                    if not metadata.get("last_reconciled_at"):
+                        return None
+                    if metadata.get("last_native_status") != attempt_status:
+                        return None
+                elif attempt_status != "running":
+                    return None
+
+                cursor.execute(
+                    f"""
+                    SELECT worker_id, expires_at > CURRENT_TIMESTAMP
+                    FROM {leases}
+                    WHERE task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                old_lease = cursor.fetchone()
+                if old_lease is not None and old_lease[1]:
+                    return None
+
+                previous_worker = str(old_lease[0]) if old_lease else None
+
+                cursor.execute(
+                    f"""
+                    DELETE FROM {leases}
+                    WHERE task_id = %s
+                      AND expires_at <= CURRENT_TIMESTAMP
+                    """,
+                    (str(task_id),),
+                )
+                reclaimed = cursor.rowcount > 0
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {leases} (
+                        task_id, worker_id, lease_token,
+                        leased_at, heartbeat_at, expires_at
+                    ) VALUES (
+                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                    )
+                    RETURNING leased_at, heartbeat_at, expires_at
+                    """,
+                    (str(task_id), worker_id, str(token), lease_seconds),
+                )
+                lease_row = cursor.fetchone()
+                if lease_row is None:
+                    raise WorkerCoordinationError(
+                        "Database did not return the recovery lease timestamps."
+                    )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s, version = version + 1, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s AND status = %s
+                    RETURNING version
+                    """,
+                    (TaskStatus.EXECUTING.value, str(task_id), previous_status),
+                )
+                if cursor.fetchone() is None:
+                    raise WorkerCoordinationError(
+                        "Task changed during execution recovery claim."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events} WHERE task_id = %s
+                    """,
+                    (str(task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                event_type = (
+                    "worker.terminal_execution_reclaimed"
+                    if is_terminal else "worker.execution_reclaimed"
+                )
+                payload = json.dumps({
+                    "existing_execution": True,
+                    "new_dispatch": False,
+                    "attempt_id": str(attempt_id),
+                    "attempt_status": attempt_status,
+                    "previous_worker_id": previous_worker,
+                    "reclaimed_expired_lease": reclaimed,
+                    "terminal_reconciliation": is_terminal,
+                    "last_reconciled_at": metadata.get("last_reconciled_at") if is_terminal else None,
+                    "native_exit_confirmed": metadata.get("native_exit_confirmed"),
+                })
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                    )
+                    """,
+                    (
+                        str(uuid4()), str(task_id), sequence, event_type, worker_id,
+                        previous_status, TaskStatus.EXECUTING.value, payload,
+                    ),
+                )
+
+        return WorkerLease(
+            task_id=task_id,
+            worker_id=worker_id,
+            token=token,
+            leased_at=lease_row[0],
+            heartbeat_at=lease_row[1],
+            expires_at=lease_row[2],
+        )
+
+    def recover_expired_leases(self, *, limit: int = 50) -> tuple[UUID, ...]:
+        """Clean orphan leases without assuming expired execution has stopped.
+
+        EXECUTING tasks retain their expired lease and execution evidence.
+        A recovery worker must claim the existing execution through
+        claim_recoverable_task(); this method never makes it redispatchable.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("Recovery limit must be between 1 and 500.")
+
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        leases = self._table("frank_worker_leases")
+        attempts = self._table("frank_execution_attempts")
+        cleaned: list[UUID] = []
+
+        with self.database.connect(purpose="worker.recovery") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT l.task_id, t.status, t.version, l.worker_id,
+                           t.current_attempt_id, l.expires_at
+                    FROM {leases} AS l
+                    JOIN {tasks} AS t ON t.id = l.task_id
+                    WHERE l.expires_at <= CURRENT_TIMESTAMP
+                    ORDER BY l.expires_at ASC
+                    LIMIT %s
+                    FOR UPDATE OF l, t SKIP LOCKED
+                    """,
+                    (limit,),
+                )
+                rows = cursor.fetchall()
+
+                for (
+                    task_id_raw,
+                    status,
+                    version,
+                    worker_id,
+                    attempt_id_raw,
+                    lease_expires_at,
+                ) in rows:
+                    task_id = UUID(str(task_id_raw))
+
+                    if status == TaskStatus.EXECUTING.value:
+                        attempt_id = None
+                        attempt_status = None
+                        harness_id = None
+                        metadata = {}
+
+                        if attempt_id_raw is not None:
+                            cursor.execute(
+                                f"""
+                                SELECT id, status, harness_id, metadata
+                                FROM {attempts}
+                                WHERE id = %s AND task_id = %s
+                                FOR UPDATE
+                                """,
+                                (str(attempt_id_raw), str(task_id)),
+                            )
+                            attempt = cursor.fetchone()
+                            if attempt is not None:
+                                attempt_id = str(attempt[0])
+                                attempt_status = str(attempt[1])
+                                harness_id = str(attempt[2])
+                                metadata = attempt[3] if isinstance(attempt[3], dict) else {}
+
+                        dispatch_state = metadata.get("dispatch_state")
+                        required_codex_fields = (
+                            "harness_execution_id",
+                            "native_process_id",
+                            "native_manifest_path",
+                            "native_session_id",
+                        )
+                        codex_metadata_complete = all(
+                            isinstance(metadata.get(key), str)
+                            and bool(metadata.get(key).strip())
+                            for key in required_codex_fields
+                        )
+
+                        if metadata.get("recovery_blocked") is True or str(
+                            metadata.get("recovery_blocked", "false")
+                        ).lower() == "true":
+                            classification = "recovery_already_blocked"
+                        elif (
+                            harness_id == "codex"
+                            and attempt_status == "running"
+                            and dispatch_state == "started"
+                            and codex_metadata_complete
+                        ):
+                            classification = "existing_codex_execution"
+                        elif dispatch_state in ("started", "ambiguous") or dispatch_state:
+                            classification = "ambiguous_dispatch"
+                        elif attempt_id is None:
+                            classification = "missing_current_attempt"
+                        elif attempt_status == "running":
+                            classification = "unsupported_running_execution"
+                        else:
+                            classification = "inconsistent_executing_task"
+
+                        # Record the detection once per task/attempt/expired
+                        # lease owner. Never delete the lease or alter task
+                        # status here: expiry does not prove native exit.
+                        cursor.execute(
+                            f"""
+                            SELECT 1
+                            FROM {events}
+                            WHERE task_id = %s
+                              AND event_type = %s
+                              AND payload->>'worker_id' = %s
+                              AND COALESCE(payload->>'attempt_id', '') = %s
+                              AND payload->>'lease_expires_at' = %s
+                            LIMIT 1
+                            """,
+                            (
+                                str(task_id),
+                                "worker.lease_expiry_recovery_deferred",
+                                str(worker_id),
+                                attempt_id or "",
+                                lease_expires_at.isoformat(),
+                            ),
+                        )
+
+                        already_recorded = cursor.fetchone() is not None
+
+                        if not already_recorded:
+                            cursor.execute(
+                                f"""
+                                SELECT COALESCE(MAX(sequence), 0) + 1
+                                FROM {events}
+                                WHERE task_id = %s
+                                """,
+                                (str(task_id),),
+                            )
+                            sequence = cursor.fetchone()[0]
+
+                            payload = json.dumps({
+                                "classification": classification,
+                                "worker_id": str(worker_id),
+                                "attempt_id": attempt_id,
+                                "dispatch_state": dispatch_state,
+                                "lease_expired": True,
+                                "lease_expires_at": lease_expires_at.isoformat(),
+                                "lease_retained": True,
+                                "new_dispatch": False,
+                                "native_process_stopped": False,
+                                "recovery_action": (
+                                    "claim_existing_execution"
+                                    if classification == "existing_codex_execution"
+                                    else "manual_reconciliation_required"
+                                ),
+                            })
+
+                            cursor.execute(
+                                f"""
+                                INSERT INTO {events} (
+                                    id, task_id, sequence, event_type, actor,
+                                    from_status, to_status, payload, occurred_at
+                                ) VALUES (
+                                    %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                                )
+                                """,
+                                (
+                                    str(uuid4()),
+                                    str(task_id),
+                                    sequence,
+                                    "worker.lease_expiry_recovery_deferred",
+                                    "system",
+                                    TaskStatus.EXECUTING.value,
+                                    TaskStatus.EXECUTING.value,
+                                    payload,
+                                ),
+                            )
+
+                        # Intentionally retain the expired lease. The
+                        # recoverable-task claim path will lock it, verify
+                        # expiry, replace it, and preserve the attempt.
+                        continue
+
+                    # Preserve the existing cleanup behavior for tasks that
+                    # are no longer executing.
+                    cursor.execute(
+                        f"DELETE FROM {leases} WHERE task_id = %s",
+                        (str(task_id),),
+                    )
+                    cleaned.append(task_id)
+
+        return tuple(cleaned)
+
+    def fail_pre_dispatch_execution(
+        self,
+        lease: WorkerLease,
+        attempt_id: str,
+        *,
+        failure_type: str,
+        actor: str = "worker",
+    ) -> TaskStatus:
+        """Atomically fail a definitely undispatched attempt and release its lease."""
+        if not isinstance(failure_type, str) or not failure_type or len(failure_type) > 128:
+            raise ValueError("Invalid pre-dispatch failure type.")
+        if not isinstance(actor, str) or not actor or len(actor) > 128:
+            raise ValueError("Invalid event actor.")
+
+        tasks = self._table("frank_tasks")
+        attempts = self._table("frank_execution_attempts")
+        leases = self._table("frank_worker_leases")
+        events = self._table("frank_task_events")
+        controls = self._table("frank_task_controls")
+
+        with self.database.connect(purpose="worker.release") as connection:
+            with connection.cursor() as cursor:
+                # Preserve the repository-wide task -> attempt -> lease lock order.
+                cursor.execute(
+                    f"""
+                    SELECT status, version, current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(lease.task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    raise WorkerCoordinationError("Task not found.")
+                if task_row[0] != TaskStatus.EXECUTING.value:
+                    raise WorkerCoordinationError(
+                        "Task is not executing; refusing pre-dispatch finalization."
+                    )
+                if str(task_row[2]) != str(attempt_id):
+                    raise WorkerCoordinationError(
+                        "Attempt is not the task's current attempt."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT status, metadata, harness_id
+                    FROM {attempts}
+                    WHERE id = %s AND task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(attempt_id), str(lease.task_id)),
+                )
+                attempt_row = cursor.fetchone()
+                if attempt_row is None:
+                    raise WorkerCoordinationError("Attempt not found.")
+                if attempt_row[0] != "queued":
+                    raise WorkerCoordinationError(
+                        "Attempt is no longer queued; refusing pre-dispatch finalization."
+                    )
+
+                metadata = attempt_row[1] or {}
+                if not isinstance(metadata, dict):
+                    raise WorkerCoordinationError("Attempt metadata is invalid.")
+                if metadata.get("dispatch_state"):
+                    raise WorkerCoordinationError(
+                        "Dispatch intent exists; preserving execution evidence and lease."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT worker_id, lease_token, expires_at > CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                    FROM {leases}
+                    WHERE task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(lease.task_id),),
+                )
+                lease_row = cursor.fetchone()
+                if (
+                    lease_row is None
+                    or lease_row[0] != lease.worker_id
+                    or str(lease_row[1]) != str(lease.token)
+                    or not lease_row[2]
+                ):
+                    raise WorkerCoordinationError(
+                        "Worker no longer owns an unexpired task lease."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT 1
+                    FROM {controls}
+                    WHERE task_id = %s
+                    LIMIT 1
+                    """,
+                    (str(lease.task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise WorkerCoordinationError(
+                        "A task control is pending; refusing pre-dispatch finalization."
+                    )
+
+                now = lease_row[3]
+                metadata["pre_dispatch_failure_type"] = failure_type
+                metadata["pre_dispatch_failed_at"] = now.isoformat()
+
+                cursor.execute(
+                    f"""
+                    UPDATE {attempts}
+                    SET status = %s,
+                        metadata = %s::jsonb,
+                        failure_category = %s,
+                        started_at = COALESCE(started_at, %s),
+                        finished_at = %s
+                    WHERE id = %s AND task_id = %s AND status = %s
+                    """,
+                    (
+                        "failed",
+                        json.dumps(metadata, allow_nan=False),
+                        "pre_dispatch_failure",
+                        now,
+                        now,
+                        str(attempt_id),
+                        str(lease.task_id),
+                        "queued",
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise WorkerCoordinationError(
+                        "Attempt changed during pre-dispatch finalization."
+                    )
+
+                # Append the attempt event first, then the task-finalization event.
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(lease.task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s
+                    )
+                    """,
+                    (
+                        str(uuid4()),
+                        str(lease.task_id),
+                        sequence,
+                        "attempt.status_changed",
+                        actor,
+                        task_row[0],
+                        task_row[0],
+                        json.dumps({
+                            "attempt_id": str(attempt_id),
+                            "from_status": "queued",
+                            "to_status": "failed",
+                            "harness_id": attempt_row[2],
+                            "failure_category": "pre_dispatch_failure",
+                        }),
+                        now,
+                    ),
+                )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        version = version + 2,
+                        updated_at = CURRENT_TIMESTAMP,
+                        completed_at = NULL
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        TaskStatus.FAILED.value,
+                        str(lease.task_id),
+                        task_row[1],
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise WorkerCoordinationError(
+                        "Task changed during pre-dispatch finalization."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(lease.task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s
+                    )
+                    """,
+                    (
+                        str(uuid4()),
+                        str(lease.task_id),
+                        sequence,
+                        "task.execution_finalized",
+                        actor,
+                        TaskStatus.EXECUTING.value,
+                        TaskStatus.FAILED.value,
+                        json.dumps({
+                            "attempt_id": str(attempt_id),
+                            "attempt_status": "failed",
+                            "failure_category": "pre_dispatch_failure",
+                            "lease_released": True,
+                        }),
+                        now,
+                    ),
+                )
+
+                cursor.execute(
+                    f"""
+                    DELETE FROM {leases}
+                    WHERE task_id = %s
+                      AND worker_id = %s
+                      AND lease_token = %s
+                    """,
+                    (
+                        str(lease.task_id),
+                        lease.worker_id,
+                        str(lease.token),
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise WorkerCoordinationError(
+                        "Lease ownership changed during finalization."
+                    )
+
+        return TaskStatus.FAILED
+
+    def finalize_execution(
+        self,
+        lease: WorkerLease,
+        attempt_id: str,
+        *,
+        actor: str = "worker",
+    ) -> TaskStatus:
+        """Atomically finalize a terminal attempt and release its lease."""
+        tasks = self._table("frank_tasks")
+        attempts = self._table("frank_execution_attempts")
+        leases = self._table("frank_worker_leases")
+        events = self._table("frank_task_events")
+        controls = self._table("frank_task_controls")
+
+
+        with self.database.connect(purpose="worker.release") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT status, version, current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(lease.task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    raise WorkerCoordinationError("Task not found.")
+
+                if task_row[0] != TaskStatus.EXECUTING.value:
+                    raise WorkerCoordinationError(
+                        "Task is not executing; refusing finalization."
+                    )
+
+                if str(task_row[2]) != str(attempt_id):
+                    raise WorkerCoordinationError(
+                        "Attempt is not the task's current attempt."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT status
+                    FROM {attempts}
+                    WHERE id = %s AND task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(attempt_id), str(lease.task_id)),
+                )
+                attempt_row = cursor.fetchone()
+                if attempt_row is None:
+                    raise WorkerCoordinationError("Attempt not found.")
+
+                attempt_status = attempt_row[0]
+                targets = {
+                    "succeeded": TaskStatus.COMPLETED,
+                    "failed": TaskStatus.FAILED,
+                    "cancelled": TaskStatus.CANCELLED,
+                    "interrupted": TaskStatus.FAILED,
+                }
+                target = targets.get(attempt_status)
+                if target is None:
+                    raise WorkerCoordinationError(
+                        "Attempt is not in a supported terminal state."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT worker_id, lease_token, expires_at > CURRENT_TIMESTAMP
+                    FROM {leases}
+                    WHERE task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(lease.task_id),),
+                )
+                lease_row = cursor.fetchone()
+                if (
+                    lease_row is None
+                    or lease_row[0] != lease.worker_id
+                    or str(lease_row[1]) != str(lease.token)
+                    or not lease_row[2]
+                ):
+                    raise WorkerCoordinationError(
+                        "Worker no longer owns an unexpired task lease."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT 1
+                    FROM {controls}
+                    WHERE task_id = %s
+                    LIMIT 1
+                    """,
+                    (str(lease.task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise WorkerCoordinationError(
+                        "A task control is pending; finalize through "
+                        "the control checkpoint."
+                    )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        version = version + 1,
+                        updated_at = CURRENT_TIMESTAMP,
+                        completed_at = CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE NULL END
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        target.value,
+                        target == TaskStatus.COMPLETED,
+                        str(lease.task_id),
+                        task_row[1],
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise WorkerCoordinationError(
+                        "Task changed during finalization."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(lease.task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s,
+                        %s::jsonb, CURRENT_TIMESTAMP
+                    )
+                    """,
+                    (
+                        str(uuid4()),
+                        str(lease.task_id),
+                        sequence,
+                        "task.execution_finalized",
+                        actor,
+                        TaskStatus.EXECUTING.value,
+                        target.value,
+                        json.dumps({
+                            "attempt_id": str(attempt_id),
+                            "attempt_status": attempt_status,
+                            "lease_released": True,
+                        }),
+                    ),
+                )
+
+                cursor.execute(
+                    f"""
+                    DELETE FROM {leases}
+                    WHERE task_id = %s
+                      AND worker_id = %s
+                      AND lease_token = %s
+                    """,
+                    (
+                        str(lease.task_id),
+                        lease.worker_id,
+                        str(lease.token),
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise WorkerCoordinationError(
+                        "Lease ownership changed during finalization."
+                    )
+
+        return target
+
+
+
+def json_payload(worker_id: str) -> str:
+    """Encode a worker identifier as a safe JSON string object."""
+    import json
+    return json.dumps({"expired_worker_id": worker_id})

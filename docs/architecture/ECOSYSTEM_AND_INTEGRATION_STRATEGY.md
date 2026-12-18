@@ -507,18 +507,13 @@ Integration strategy:
 
 ## 7. Harness compatibility strategy
 
-The integration baseline includes:
+The active implemented integrations are:
 
-- Codex.
-- Claude Code.
-- Pi.
-- Antigravity.
-- ChatGPT.
-- Hermes.
-- Oh My Pi (OMP).
-- Mistral Vibe.
+- Codex — live end-to-end validated.
+- Hermes — live coordinator validated.
+- Oh My Pi (OMP) — live coordinator validated.
 
-OpenCode is excluded.
+Claude Code, Pi, Antigravity, and Mistral Vibe are deferred compatibility targets. ChatGPT is not an active adapter target. OpenCode is excluded.
 
 Harness integrations should preserve native execution behavior. Frankenstein coordinates harnesses through adapters and common contracts.
 

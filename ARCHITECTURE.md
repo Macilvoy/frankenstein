@@ -186,20 +186,11 @@ Routing decisions should be observable and explainable without exposing secrets 
 
 ### 6.1 Harness compatibility baseline
 
-The compatibility baseline includes:
+The active, implemented harness integrations are Codex, Hermes, and Oh My Pi (OMP). All three have been live-validated through Frankenstein's execution coordinator.
 
-- Codex
-- Claude Code
-- Pi
-- Antigravity
-- ChatGPT
-- Hermes
-- Oh My Pi (OMP)
-- Mistral Vibe
+Claude Code, Pi, Antigravity, and Mistral Vibe remain deferred compatibility targets. ChatGPT is not an active adapter target. OpenCode is excluded.
 
-Compatibility is a target, not proof of an implemented or verified integration.
-
-OpenCode is excluded from the planned baseline.
+Compatibility specifications must not be mistaken for implemented or verified adapters.
 
 Each integration must declare its capabilities, requirements, execution behavior, credential handling, limitations, and supported operations.
 

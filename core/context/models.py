@@ -28,6 +28,7 @@ class SourceRestrictions:
             raise ValueError(f"Unknown excluded context sources: {sorted(unknown)}")
 
 
+
     def permits(self, source: str) -> bool:
         if source not in CONTEXT_SOURCE_CATEGORIES:
             return False

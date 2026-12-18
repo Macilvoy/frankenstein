@@ -1,0 +1,497 @@
+from dataclasses import replace
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from core.orchestrator.models import AttemptStatus, ExecutionAttempt
+from integrations.worker import HarnessWorker, HarnessWorkerError
+
+
+TASK_ID = "task-recovery-test"
+ATTEMPT_ID = "attempt-recovery-test"
+EXECUTION_ID = "execution-recovery-test"
+SESSION_ID = "codex-session-test"
+NOW = datetime.now(timezone.utc)
+
+
+def make_attempt(metadata=None):
+    return ExecutionAttempt(
+        task_id=TASK_ID,
+        id=ATTEMPT_ID,
+        status=AttemptStatus.RUNNING,
+        harness_id="codex",
+        started_at=NOW,
+        metadata=dict(metadata or {
+            "dispatch_state": "started",
+            "harness_execution_id": EXECUTION_ID,
+            "native_process_id": "12345",
+            "native_manifest_path": "C:/fake/execution/manifest.json",
+            "native_session_id": SESSION_ID,
+        }),
+    )
+
+
+class FakeRepository:
+    def __init__(self, attempt):
+        self.task = SimpleNamespace(
+            id=TASK_ID,
+            current_attempt_id=ATTEMPT_ID,
+        )
+        self.attempt = attempt
+        self.update_calls = []
+        self.fail_update = False
+
+    def get_task(self, task_id):
+        assert task_id == TASK_ID
+        return self.task
+
+    def get_attempts(self, task_id):
+        assert task_id == TASK_ID
+        return [self.attempt]
+
+    def update_attempt(self, attempt, *, expected_status, actor):
+        self.update_calls.append((attempt, expected_status, actor))
+        if self.fail_update:
+            raise RuntimeError("simulated persistence failure")
+        assert self.attempt.status == expected_status
+        self.attempt = attempt
+
+
+class FakeOrchestration:
+    def __init__(self, lease):
+        self.lease = lease
+        self.claim_calls = []
+        self.finalize_calls = []
+        self.fail_finalize = False
+
+    def claim_next_task(self, **kwargs):
+        raise AssertionError("Recovery must not claim a new task.")
+
+    def heartbeat(self, *args, **kwargs):
+        raise AssertionError("Unexpected heartbeat.")
+
+    def claim_recoverable_task(self, **kwargs):
+        self.claim_calls.append(kwargs)
+        return self.lease
+
+    def finalize_execution(self, lease, attempt_id, *, actor):
+        self.finalize_calls.append((lease, attempt_id, actor))
+        if self.fail_finalize:
+            raise RuntimeError("simulated finalization failure")
+
+
+class FakeWorkerCoordinator:
+    def __init__(self):
+        self.release_calls = []
+
+    def release(self, lease):
+        self.release_calls.append(lease)
+
+
+class FakeExecutionCoordinator:
+    def __init__(self, result=None, error=None):
+        self.result = result or SimpleNamespace(status="running")
+        self.error = error
+        self.poll_calls = []
+        self.start_calls = []
+        self.cancel_calls = []
+
+    def start(self, *args, **kwargs):
+        self.start_calls.append((args, kwargs))
+        raise AssertionError("Recovery must never start or redispatch.")
+
+    def poll(self, task_id, attempt_id, *, actor="worker"):
+        self.poll_calls.append((task_id, attempt_id, actor))
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+    def cancel(self, *args, **kwargs):
+        self.cancel_calls.append((args, kwargs))
+
+
+def make_worker(*, attempt=None, poll_error=None, result=None):
+    attempt = attempt or make_attempt()
+    repository = FakeRepository(attempt)
+
+    lease = SimpleNamespace(
+        task_id=TASK_ID,
+        worker_id="recovery-test-worker",
+        token="test-lease-token",
+    )
+    orchestration = FakeOrchestration(lease)
+    worker_coordinator = FakeWorkerCoordinator()
+    executions = FakeExecutionCoordinator(
+        result=result,
+        error=poll_error,
+    )
+
+    worker = HarnessWorker(
+        orchestration=orchestration,
+        repository=repository,
+        worker_coordinator=worker_coordinator,
+        execution_coordinator=executions,
+        request_factory=lambda task, current_attempt: (
+            pytest.fail("Recovery must not prepare or dispatch a new request.")
+        ),
+        worker_id="recovery-test-worker",
+        lease_seconds=60,
+    )
+
+    return (
+        worker,
+        repository,
+        orchestration,
+        worker_coordinator,
+        executions,
+        lease,
+    )
+
+
+def make_terminal_attempt(status="succeeded", **metadata_overrides):
+    attempt = make_attempt()
+    metadata = dict(attempt.metadata)
+    metadata.update({
+        "last_reconciled_at": NOW.isoformat(),
+        "last_native_status": status,
+        "native_exit_confirmed": False,
+        "recovery_blocked": True,
+    })
+    metadata.update(metadata_overrides)
+    return replace(
+        attempt,
+        status=AttemptStatus(status),
+        metadata=metadata,
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    ("succeeded", "failed", "cancelled", "interrupted"),
+)
+def test_terminal_recovery_finalizes_reconciled_execution(status):
+    attempt = make_terminal_attempt(status)
+    (
+        worker,
+        repository,
+        orchestration,
+        coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+
+    assert worker.recover_next_execution() is None
+
+    assert orchestration.finalize_calls == [
+        (lease, ATTEMPT_ID, "recovery:recovery-test-worker")
+    ]
+    assert executions.poll_calls == []
+    assert executions.start_calls == []
+    assert coordinator.release_calls == []
+    assert repository.update_calls == []
+    assert repository.attempt.metadata["last_reconciled_at"]
+    assert repository.attempt.metadata["native_exit_confirmed"] is False
+    assert repository.attempt.metadata["recovery_blocked"] is True
+    assert worker.shutdown_snapshot()["active_session_count"] == 0
+
+
+def test_terminal_recovery_rejects_missing_reconciliation_evidence():
+    attempt = make_terminal_attempt()
+    metadata = dict(attempt.metadata)
+    metadata.pop("last_reconciled_at")
+    attempt = replace(attempt, metadata=metadata)
+
+    (
+        worker,
+        repository,
+        orchestration,
+        coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="could not be safely reattached",
+    ):
+        worker.recover_next_execution()
+
+    assert orchestration.finalize_calls == []
+    assert executions.poll_calls == []
+    assert executions.start_calls == []
+    assert coordinator.release_calls == []
+    assert repository.update_calls == []
+
+
+def test_terminal_recovery_finalization_failure_preserves_evidence_and_lease():
+    attempt = make_terminal_attempt("succeeded")
+    (
+        worker,
+        repository,
+        orchestration,
+        coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+    orchestration.fail_finalize = True
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="could not be safely reattached",
+    ):
+        worker.recover_next_execution()
+
+    assert len(orchestration.finalize_calls) == 1
+    assert executions.poll_calls == []
+    assert executions.start_calls == []
+    assert coordinator.release_calls == []
+    assert repository.update_calls == []
+    assert repository.attempt.status == AttemptStatus("succeeded")
+    assert repository.attempt.metadata["last_reconciled_at"]
+    assert repository.attempt.metadata["last_native_status"] == "succeeded"
+
+
+def test_recovery_reattaches_existing_execution_without_dispatch():
+    (
+        worker,
+        repository,
+        orchestration,
+        worker_coordinator,
+        executions,
+        lease,
+    ) = make_worker()
+
+    session = worker.recover_next_execution()
+
+    assert session is not None
+    assert session.lease is lease
+    assert session.task_id == TASK_ID
+    assert session.attempt_id == ATTEMPT_ID
+    assert session.execution_id == EXECUTION_ID
+    assert session.execution.harness_id == "codex"
+    assert session.execution.native_session_id == SESSION_ID
+    assert session.execution.metadata["recovered"] == "true"
+
+    assert orchestration.claim_calls == [{
+        "worker_id": "recovery-test-worker",
+        "lease_seconds": 60,
+    }]
+    assert executions.poll_calls == [
+        (TASK_ID, ATTEMPT_ID, "recovery:recovery-test-worker")
+    ]
+    assert executions.start_calls == []
+    assert worker_coordinator.release_calls == []
+    assert repository.update_calls == []
+
+
+def test_failed_reattachment_persists_block_and_never_releases_lease():
+    (
+        worker,
+        repository,
+        orchestration,
+        worker_coordinator,
+        executions,
+        lease,
+    ) = make_worker(poll_error=RuntimeError("native process unavailable"))
+
+    with pytest.raises(HarnessWorkerError, match="could not be safely reattached"):
+        worker.recover_next_execution()
+
+    assert len(orchestration.claim_calls) == 1
+    assert len(executions.poll_calls) == 1
+    assert executions.start_calls == []
+    assert worker_coordinator.release_calls == []
+
+    assert repository.attempt.status == AttemptStatus.RUNNING
+    assert repository.attempt.metadata["recovery_blocked"] is True
+    assert repository.attempt.metadata["recovery_block_reason"] == "RuntimeError"
+    assert repository.attempt.metadata["recovery_blocked_at"]
+
+    assert len(repository.update_calls) == 1
+    updated, expected_status, actor = repository.update_calls[0]
+    assert updated.id == ATTEMPT_ID
+    assert expected_status == AttemptStatus.RUNNING
+    assert actor == "recovery:recovery-test-worker"
+
+
+def test_blocked_state_persistence_failure_is_reported():
+    (
+        worker,
+        repository,
+        orchestration,
+        worker_coordinator,
+        executions,
+        lease,
+    ) = make_worker(poll_error=RuntimeError("native process unavailable"))
+
+    repository.fail_update = True
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="blocked state could not be confirmed as persisted",
+    ):
+        worker.recover_next_execution()
+
+    assert len(repository.update_calls) == 1
+    assert repository.attempt.metadata.get("recovery_blocked") is not True
+    assert executions.start_calls == []
+    assert worker_coordinator.release_calls == []
+
+
+def test_ineligible_attempt_is_blocked_without_poll_or_dispatch():
+    attempt = make_attempt()
+    attempt = replace(
+        attempt,
+        metadata={
+            **attempt.metadata,
+            "native_session_id": "",
+        },
+    )
+    (
+        worker,
+        repository,
+        orchestration,
+        worker_coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="could not be safely reattached",
+    ):
+        worker.recover_next_execution()
+
+    assert executions.poll_calls == []
+    assert executions.start_calls == []
+    assert worker_coordinator.release_calls == []
+    assert repository.attempt.metadata["recovery_blocked"] is True
+    assert repository.attempt.metadata["recovery_block_reason"] == "HarnessWorkerError"
+
+
+def test_no_recoverable_task_returns_none_without_side_effects():
+    (
+        worker,
+        repository,
+        orchestration,
+        worker_coordinator,
+        executions,
+        lease,
+    ) = make_worker()
+
+    orchestration.lease = None
+
+    assert worker.recover_next_execution() is None
+    assert executions.poll_calls == []
+    assert executions.start_calls == []
+    assert worker_coordinator.release_calls == []
+    assert repository.update_calls == []
+
+
+def test_claim_and_dispatch_task_read_failure_preserves_lease():
+    lease = SimpleNamespace(task_id=TASK_ID)
+
+    class FailingRepository:
+        def get_task(self, task_id):
+            raise RuntimeError("simulated database interruption")
+
+        def get_attempts(self, task_id):
+            pytest.fail(
+                "Attempt lookup must not run without an attempt ID."
+            )
+
+    worker = object.__new__(HarnessWorker)
+    worker._orchestration = SimpleNamespace(
+        claim_next_task=lambda **kwargs: lease,
+    )
+    worker._repository = FailingRepository()
+    worker._worker_id = "recovery-test-worker"
+    worker._lease_seconds = 60
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="Dispatch failed: RuntimeError",
+    ):
+        worker.claim_and_dispatch()
+
+
+
+def test_shutdown_blocks_new_claims_but_allows_existing_recovery():
+    worker, repository, orchestration, coordinator, executions, lease = (
+        make_worker()
+    )
+    snapshot = worker.request_shutdown()
+
+    assert snapshot["shutdown_requested"] is True
+    assert snapshot["accepting_work"] is False
+    assert snapshot["can_exit"] is True
+    assert worker.claim_and_dispatch() is None
+    assert orchestration.claim_calls == []
+
+    session = worker.recover_next_execution()
+    assert session is not None
+    assert session.execution_id == EXECUTION_ID
+    assert executions.start_calls == []
+    assert coordinator.release_calls == []
+
+
+def test_health_snapshot_tracks_recovered_session_without_lease_token():
+    worker, repository, orchestration, coordinator, executions, lease = (
+        make_worker()
+    )
+    session = worker.recover_next_execution()
+    snapshot = worker.health_snapshot()
+    rendered = repr(snapshot)
+
+    assert snapshot["active_session_count"] == 1
+    assert snapshot["active_sessions"][0]["task_id"] == TASK_ID
+    assert session.execution_id == EXECUTION_ID
+    assert "test-lease-token" not in rendered
+    assert "token" not in rendered.lower()
+
+
+def test_stuck_execution_is_advisory_and_does_not_cancel_or_release():
+    worker, repository, orchestration, coordinator, executions, lease = (
+        make_worker()
+    )
+    worker.recover_next_execution()
+
+    old = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    executions.execution_snapshot = lambda task_id, attempt_id: {
+        "status": "running",
+        "execution_id": EXECUTION_ID,
+        "started_at": old.isoformat(),
+        "last_reconciled_at": old.isoformat(),
+    }
+
+    snapshot = worker.health_snapshot(stuck_after_seconds=60)
+    item = snapshot["active_sessions"][0]
+
+    assert item["classification"] == "suspected_stuck"
+    assert item["intervention"] == "none"
+    assert coordinator.release_calls == []
+    assert executions.cancel_calls == []
+    assert executions.start_calls == []
+
+
+def test_health_snapshot_rejects_invalid_stuck_threshold():
+    worker, *_ = make_worker()
+
+    with pytest.raises(ValueError):
+        worker.health_snapshot(stuck_after_seconds=0)
+
+    with pytest.raises(ValueError):
+        worker.health_snapshot(stuck_after_seconds=True)
+
+
+def test_shutdown_snapshot_requires_no_active_sessions_before_exit():
+    worker, repository, orchestration, coordinator, executions, lease = (
+        make_worker()
+    )
+    worker.recover_next_execution()
+    snapshot = worker.request_shutdown()
+
+    assert snapshot["active_session_count"] == 1
+    assert snapshot["can_exit"] is False
+    assert coordinator.release_calls == []

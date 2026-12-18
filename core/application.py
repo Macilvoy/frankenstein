@@ -23,6 +23,23 @@ from core.context.llmlingua_runtime import LLMLinguaRuntimeAdapter
 from core.environment import EnvironmentManager
 from core.projects.location_registry import ProjectLocationRegistry
 from core.projects.runtime import load_registered_project_runtime
+from core.orchestrator.database import DatabaseRuntime
+from core.orchestrator.database import DatabaseSettings
+from core.orchestrator.bootstrap import create_local_database_runtime
+from core.orchestrator.postgres import PostgresCredentialConnectionFactory
+from core.credentials.authorization import CredentialAuthorizationRequest
+from core.credentials.leases import CredentialLease
+from core.credentials.resolver import CredentialResolver
+from core.orchestrator.repositories import PostgresTaskRepository
+from core.orchestrator.workers import WorkerCoordinator
+from core.orchestrator.controls import TaskControlService
+from core.orchestrator.service import OrchestrationService
+from integrations.registry import (
+    HarnessRegistry,
+    build_default_harness_registry,
+)
+from integrations.execution import HarnessExecutionCoordinator
+from integrations.worker import HarnessWorker
 
 
 @dataclass(frozen=True)
@@ -44,6 +61,50 @@ class ApplicationRuntime:
     builtin_resource_root: Path | None = None
     global_resource_root: Path | None = None
     _closed: bool = False
+    database_runtime: DatabaseRuntime | None = None
+    task_repository: PostgresTaskRepository | None = None
+    worker_coordinator: WorkerCoordinator | None = None
+    task_control_service: TaskControlService | None = None
+    orchestration: OrchestrationService | None = None
+    harness_registry: HarnessRegistry | None = None
+    harness_execution_coordinator: HarnessExecutionCoordinator | None = None
+
+    def create_harness_worker(
+        self,
+        *,
+        request_factory,
+        worker_id: str,
+        lease_seconds: int = 60,
+    ) -> HarnessWorker:
+        """Create a supervised worker using this application's shared services.
+
+        Worker execution remains explicitly caller-managed. This method
+        does not start a background loop or claim a task.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+
+        required = (
+            self.orchestration,
+            self.task_repository,
+            self.worker_coordinator,
+            self.harness_execution_coordinator,
+        )
+        if any(item is None for item in required):
+            raise RuntimeError(
+                "Harness worker unavailable: PostgreSQL orchestration "
+                "and execution services are not configured."
+            )
+
+        return HarnessWorker(
+            orchestration=self.orchestration,
+            repository=self.task_repository,
+            worker_coordinator=self.worker_coordinator,
+            execution_coordinator=self.harness_execution_coordinator,
+            request_factory=request_factory,
+            worker_id=worker_id,
+            lease_seconds=lease_seconds,
+        )
 
     def close(self) -> None:
         """Close context resources before shutting down managed integrations."""
@@ -190,6 +251,14 @@ def create_application(
     builtin_resource_root: str | Path | None = None,
     global_resource_root: str | Path | None = None,
     auto_activate_integrations: bool = True,
+    database_runtime: DatabaseRuntime | None = None,
+    database_settings: DatabaseSettings | None = None,
+    database_credential_resolver: CredentialResolver | None = None,
+    database_authorization_request_factory=None,
+    database_allowed_scopes: tuple[str, ...] | None = None,
+    database_lease_factory=None,
+    database_connect_function=None,
+    database_bootstrap_config_root: str | Path | None = None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
@@ -325,6 +394,111 @@ def create_application(
             environment_manager=environment,
         )
 
+        task_repository = None
+        worker_coordinator = None
+        task_control_service = None
+        orchestration = None
+        harness_registry = build_default_harness_registry()
+        harness_execution_coordinator = None
+
+        credential_configuration = (
+            database_settings is not None
+            or database_credential_resolver is not None
+            or database_authorization_request_factory is not None
+            or database_allowed_scopes is not None
+            or database_lease_factory is not None
+            or (
+                database_connect_function is not None
+                and database_bootstrap_config_root is None
+            )
+        )
+
+        if database_runtime is not None and credential_configuration:
+            raise ValueError(
+                "Supply either database_runtime or credential-based "
+                "database configuration, not both."
+            )
+
+        resolved_database_runtime = database_runtime
+
+        if database_bootstrap_config_root is not None:
+            if (
+                database_runtime is not None
+                or database_settings is not None
+                or database_credential_resolver is not None
+                or database_authorization_request_factory is not None
+                or database_allowed_scopes is not None
+                or database_lease_factory is not None
+            ):
+                raise ValueError(
+                    "Database bootstrap cannot be combined with "
+                    "another database configuration mode."
+                )
+
+            resolved_database_runtime = create_local_database_runtime(
+                config_root=database_bootstrap_config_root,
+                connect_function=database_connect_function,
+            )
+            diagnostics.append(
+                "Local PostgreSQL bootstrap configuration loaded. "
+                "Database connections and migrations remain caller-managed."
+            )
+
+        if credential_configuration:
+            if (
+                database_settings is None
+                or database_credential_resolver is None
+                or database_authorization_request_factory is None
+                or database_allowed_scopes is None
+            ):
+                raise ValueError(
+                    "Credential-based database configuration requires "
+                    "settings, a credential resolver, a trusted authorization "
+                    "request factory and explicit allowed scopes."
+                )
+
+            connection_factory = PostgresCredentialConnectionFactory(
+                credential_resolver=database_credential_resolver,
+                request_factory=database_authorization_request_factory,
+                allowed_scopes=database_allowed_scopes,
+                lease_factory=database_lease_factory,
+                connect_function=database_connect_function,
+            )
+
+            resolved_database_runtime = DatabaseRuntime(
+                settings=database_settings,
+                connection_factory=connection_factory,
+            )
+
+            diagnostics.append(
+                "PostgreSQL credential connection factory configured. "
+                "Connection establishment and migrations remain caller-managed."
+            )
+
+        if resolved_database_runtime is not None:
+            # Construction is lazy: no database connection or migration
+            # is performed by create_application().
+            task_repository = PostgresTaskRepository(resolved_database_runtime)
+            worker_coordinator = WorkerCoordinator(resolved_database_runtime)
+            task_control_service = TaskControlService(resolved_database_runtime)
+
+            orchestration = OrchestrationService(
+                task_repository=task_repository,
+                worker_coordinator=worker_coordinator,
+                control_service=task_control_service,
+            )
+
+            harness_execution_coordinator = HarnessExecutionCoordinator(
+                repository=task_repository,
+                registry=harness_registry,
+            )
+
+            diagnostics.append(
+                "Orchestration services configured. Database connectivity "
+                "and schema migrations remain explicitly caller-managed."
+            )
+
+
         return ApplicationRuntime(
             environment=environment,
             context=context,
@@ -332,6 +506,13 @@ def create_application(
             location_registry=resolved_location_registry,
             builtin_resource_root=resolved_builtin_root,
             global_resource_root=resolved_global_root,
+            database_runtime=resolved_database_runtime,
+            task_repository=task_repository,
+            worker_coordinator=worker_coordinator,
+            task_control_service=task_control_service,
+            orchestration=orchestration,
+            harness_registry=harness_registry,
+            harness_execution_coordinator=harness_execution_coordinator,
         )
 
     except Exception:

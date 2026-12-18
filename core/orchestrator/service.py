@@ -1,0 +1,529 @@
+"""Application-facing orchestration service boundary.
+
+The service owns task lifecycle decisions and delegates persistence,
+planning, worker coordination and cooperative controls to injected
+components. It does not execute harnesses.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Sequence
+
+from .models import TaskRecord, TaskRequest, TaskStatus
+from .planning import (
+    EscalationPolicy,
+    ExecutionPlan,
+    RetryDecision,
+    RetryPolicy,
+    RoleDefinition,
+    RoutingCandidate,
+    RoutingPolicy,
+    build_execution_plan,
+    evaluate_escalation as evaluate_escalation_policy,
+    evaluate_retry,
+)
+
+
+class OrchestrationServiceError(RuntimeError):
+    """Raised when an orchestration operation cannot be completed."""
+
+
+@dataclass(frozen=True, slots=True)
+class TaskSubmission:
+    task: Any
+    plan: ExecutionPlan | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RetryResult:
+    task: Any
+    decision: RetryDecision
+
+
+class OrchestrationService:
+    """Coordinates task lifecycle using injected repository and runtime ports.
+
+    Required repository methods:
+      create_task(task_record)
+      get_task(task_id)
+      transition(task_id, target, reason=..., actor=..., explicit_retry=...)
+      append_event(task_id, event_type=..., payload=..., actor=...)
+
+    Worker and control services are optional. Their methods are called only
+    when the corresponding operation is requested.
+    """
+
+    def __init__(
+        self,
+        *,
+        task_repository: Any,
+        worker_coordinator: Any | None = None,
+        control_service: Any | None = None,
+        retry_policy: RetryPolicy | None = None,
+        routing_policy: RoutingPolicy | None = None,
+        escalation_policy: EscalationPolicy | None = None,
+    ) -> None:
+        if task_repository is None:
+            raise ValueError("task_repository is required")
+        self._tasks = task_repository
+        self._workers = worker_coordinator
+        self._controls = control_service
+        self._retry_policy = retry_policy or RetryPolicy()
+        self._routing_policy = routing_policy or RoutingPolicy()
+        self._escalation_policy = escalation_policy or EscalationPolicy()
+
+    @property
+    def task_repository(self) -> Any:
+        return self._tasks
+
+    def create_task(self, request: TaskRequest) -> Any:
+        """Persist a new task and its initial repository-managed event."""
+        if not isinstance(request, TaskRequest):
+            raise TypeError("request must be a TaskRequest")
+        try:
+            return self._tasks.create_task(
+                TaskRecord(request=request)
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task creation failed: {type(exc).__name__}"
+            ) from exc
+
+    def get_task(self, task_id: str) -> Any:
+        try:
+            task = self._tasks.get_task(task_id)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task lookup failed: {type(exc).__name__}"
+            ) from exc
+        if task is None:
+            raise OrchestrationServiceError("Task was not found")
+        return task
+
+    def plan_task(
+        self,
+        *,
+        roles: Sequence[RoleDefinition],
+        candidates: Sequence[RoutingCandidate],
+        required_capabilities: Sequence[str] = (),
+        task_type: str | None = None,
+        required_context_tokens: int = 0,
+        task_id: str | None = None,
+    ) -> ExecutionPlan:
+        """Build a deterministic plan; caller supplies discovered capabilities."""
+        if task_id is not None:
+            task = self.get_task(task_id)
+            if task.status not in (TaskStatus.PLANNING, TaskStatus.READY):
+                raise OrchestrationServiceError(
+                    f"Cannot plan a task in state {task.status}"
+                )
+
+        plan = build_execution_plan(
+            roles=roles,
+            candidates=candidates,
+            required_capabilities=required_capabilities,
+            task_type=task_type,
+            routing_policy=self._routing_policy,
+            escalation_policy=self._escalation_policy,
+            required_context_tokens=required_context_tokens,
+        )
+
+        if task_id is not None:
+            self._append_event(
+                task_id,
+                "orchestration.plan_created",
+                {
+                    "plan_version": plan.plan_version,
+                    "role_id": plan.role.role_id if plan.role else None,
+                    "harness_id": (
+                        plan.route.selected.harness_id
+                        if plan.route.selected else None
+                    ),
+                    "model_id": (
+                        plan.route.selected.model_id
+                        if plan.route.selected else None
+                    ),
+                    "escalation_required": plan.escalation.required,
+                    "escalation_reason": plan.escalation.reason,
+                },
+            )
+        return plan
+
+    def claim_next_task(
+        self,
+        *,
+        worker_id: str,
+        lease_seconds: int = 60,
+    ) -> Any | None:
+        """Claim one READY task; the worker remains responsible for execution."""
+        if self._workers is None:
+            raise OrchestrationServiceError(
+                "Worker coordination is not configured"
+            )
+        try:
+            return self._workers.claim_ready_task(
+                worker_id, lease_seconds=lease_seconds
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task claim failed: {type(exc).__name__}"
+            ) from exc
+
+    def claim_recoverable_task(
+        self,
+        *,
+        worker_id: str,
+        lease_seconds: int = 60,
+        task_id: str | None = None,
+    ) -> Any | None:
+        """Claim an existing native execution for safe recovery."""
+        if self._workers is None:
+            raise OrchestrationServiceError(
+                "Worker coordination is not configured"
+            )
+        try:
+            return self._workers.claim_recoverable_task(
+                worker_id,
+                lease_seconds=lease_seconds,
+                task_id=task_id,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Execution recovery claim failed: {type(exc).__name__}"
+            ) from exc
+
+    def heartbeat(self, lease: Any, *, lease_seconds: int = 60) -> Any:
+        if self._workers is None:
+            raise OrchestrationServiceError(
+                "Worker coordination is not configured"
+            )
+        try:
+            return self._workers.heartbeat(
+                lease, lease_seconds=lease_seconds
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Worker heartbeat failed: {type(exc).__name__}"
+            ) from exc
+
+    def request_pause(
+        self, task_id: str, *, requested_by: str = "user"
+    ) -> Any:
+        return self._request_control(task_id, "pause", requested_by)
+
+    def request_cancel(
+        self, task_id: str, *, requested_by: str = "user"
+    ) -> Any:
+        return self._request_control(task_id, "cancel", requested_by)
+
+    def _request_control(
+        self, task_id: str, action: str, requested_by: str
+    ) -> Any:
+        if self._controls is None:
+            raise OrchestrationServiceError(
+                "Task control service is not configured"
+            )
+        try:
+            return self._controls.request(
+                task_id, action, requested_by=requested_by
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task {action} request failed: {type(exc).__name__}"
+            ) from exc
+
+    def get_pending_worker_control(self, lease: Any) -> Any:
+        """Read a pending control request owned by this worker lease."""
+        if self._controls is None:
+            raise OrchestrationServiceError(
+                "Task control service is not configured"
+            )
+        try:
+            return self._controls.get_pending_control(lease)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Pending worker control lookup failed: {type(exc).__name__}"
+            ) from exc
+
+    def apply_worker_control(self, lease: Any) -> Any:
+        if self._controls is None:
+            raise OrchestrationServiceError(
+                "Task control service is not configured"
+            )
+        try:
+            return self._controls.apply_worker_control(lease)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Worker control acknowledgement failed: {type(exc).__name__}"
+            ) from exc
+
+    def resume_task(
+        self, task_id: str, *, resumed_by: str = "user"
+    ) -> Any:
+        if self._controls is None:
+            raise OrchestrationServiceError(
+                "Task control service is not configured"
+            )
+        try:
+            return self._controls.resume(task_id, resumed_by=resumed_by)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task resume failed: {type(exc).__name__}"
+            ) from exc
+
+    def retry_task(
+        self,
+        task_id: str,
+        *,
+        failure_category: str | None,
+        attempt_number: int,
+        explicit_retry: bool = False,
+        actor: str = "user",
+    ) -> RetryResult:
+        """Schedule a retry using the persisted attempt as the source of truth."""
+        task = self.get_task(task_id)
+        if task.status != TaskStatus.FAILED:
+            raise OrchestrationServiceError("Only failed tasks can be retried")
+
+        if task.current_attempt_id is None or task.attempt_count < 1:
+            raise OrchestrationServiceError(
+                "Failed task has no persisted current execution attempt"
+            )
+
+        try:
+            attempts = self._tasks.get_attempts(task_id)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Could not verify persisted attempt history: {type(exc).__name__}"
+            ) from exc
+
+        current_attempt = next(
+            (
+                item for item in attempts
+                if str(item.id) == str(task.current_attempt_id)
+            ),
+            None,
+        )
+        if current_attempt is None or current_attempt.status.value != "failed":
+            raise OrchestrationServiceError(
+                "Retry requires the persisted current attempt to be FAILED"
+            )
+
+        # Do not let a caller understate the persisted attempt count.
+        if isinstance(attempt_number, bool) or attempt_number != task.attempt_count:
+            raise OrchestrationServiceError(
+                "Supplied attempt number does not match persisted task history"
+            )
+
+        persisted_category = current_attempt.failure_category
+        decision = evaluate_retry(
+            self._retry_policy,
+            attempt_number=task.attempt_count,
+            failure_category=persisted_category,
+            explicit_retry=explicit_retry,
+        )
+        if not decision.allowed:
+            return RetryResult(task, decision)
+
+        schedule = getattr(self._tasks, "schedule_retry", None)
+        if not callable(schedule):
+            raise OrchestrationServiceError(
+                "Task repository does not support atomic retry scheduling"
+            )
+        if decision.next_retry_at is None:
+            raise OrchestrationServiceError(
+                "Allowed retry decision has no scheduled timestamp"
+            )
+
+        try:
+            updated = schedule(
+                task_id,
+                expected_version=task.version,
+                available_at=decision.next_retry_at,
+                reason=f"retry approved: {decision.reason}",
+                actor=actor,
+                payload={
+                    "next_attempt_number": decision.attempt_number,
+                    "delay_seconds": decision.delay_seconds,
+                    "next_retry_at": decision.next_retry_at.isoformat(),
+                    "failure_category": persisted_category,
+                },
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Atomic retry scheduling failed: {type(exc).__name__}"
+            ) from exc
+
+        return RetryResult(updated, decision)
+
+    def evaluate_escalation(
+        self,
+        *,
+        route: Any = None,
+        retry: RetryDecision | None = None,
+        failure_category: str | None = None,
+        quality_score: float | None = None,
+        task_id: str | None = None,
+        actor: str = "system",
+    ) -> Any:
+        """Evaluate escalation and optionally persist its decision.
+
+        Persistence records a recommendation only. It does not change task
+        state, authorize cloud execution, or initiate a harness handoff.
+        """
+        decision = evaluate_escalation_policy(
+            self._escalation_policy,
+            route=route,
+            retry=retry,
+            failure_category=failure_category,
+            quality_score=quality_score,
+        )
+
+        # Preserve the original policy-only behavior for existing callers.
+        if task_id is None:
+            return decision
+
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("A valid task_id is required for persistence.")
+        if (
+            not isinstance(actor, str)
+            or not actor.strip()
+            or len(actor) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in actor)
+        ):
+            raise ValueError("Invalid escalation event actor.")
+
+        if failure_category is not None and (
+            not isinstance(failure_category, str)
+            or len(failure_category) > 128
+        ):
+            raise ValueError("Invalid escalation failure category.")
+
+        if quality_score is not None:
+            if (
+                isinstance(quality_score, bool)
+                or not isinstance(quality_score, (int, float))
+                or quality_score != quality_score
+                or quality_score < 0
+                or quality_score > 1
+            ):
+                raise ValueError("Persisted quality scores must be between 0 and 1.")
+
+        append_event = getattr(self._tasks, "append_event", None)
+        if not callable(append_event):
+            raise OrchestrationServiceError(
+                "Task repository does not support durable event recording."
+            )
+
+        route_available = (
+            None if route is None
+            else getattr(route, "selected", None) is not None
+        )
+
+        retry_evidence = None
+        if retry is not None:
+            retry_evidence = {
+                "allowed": bool(retry.allowed),
+                "reason": retry.reason,
+                "attempt_number": getattr(retry, "attempt_number", None),
+            }
+
+        payload = {
+            "required": decision.required,
+            "reason": decision.reason,
+            "prefer_cloud": decision.prefer_cloud,
+            "recommended_action": decision.recommended_action,
+            "failure_category": failure_category,
+            "route_available": route_available,
+            "retry_decision": retry_evidence,
+            "quality_score": quality_score,
+            "action_taken": "none",
+            "cloud_handoff_started": False,
+            "task_state_changed": False,
+        }
+
+        try:
+            append_event(
+                task_id,
+                event_type="orchestration.escalation_decision",
+                payload=payload,
+                actor=actor,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Could not persist escalation decision: {type(exc).__name__}"
+            ) from exc
+
+        return decision
+
+    def _append_event(
+        self,
+        task_id: str,
+        event_type: str,
+        payload: dict[str, Any],
+        *,
+        actor: str = "orchestrator",
+    ) -> Any:
+        append = getattr(self._tasks, "append_event", None)
+        if not callable(append):
+            raise OrchestrationServiceError(
+                "Task repository does not support append_event"
+            )
+        try:
+            return append(
+                task_id,
+                event_type=event_type,
+                payload=payload,
+                actor=actor,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Could not persist orchestration event: {type(exc).__name__}"
+            ) from exc
+
+    def fail_pre_dispatch_execution(
+        self,
+        lease,
+        attempt_id: str,
+        *,
+        failure_type: str,
+        actor: str = "worker",
+    ):
+        """Atomically finalize a failure proven to precede native dispatch."""
+        if self._workers is None:
+            raise OrchestrationServiceError(
+                "Worker coordination is not configured"
+            )
+        try:
+            return self._workers.fail_pre_dispatch_execution(
+                lease,
+                attempt_id,
+                failure_type=failure_type,
+                actor=actor,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Pre-dispatch finalization failed: {type(exc).__name__}"
+            ) from exc
+
+    def finalize_execution(
+        self,
+        lease,
+        attempt_id: str,
+        *,
+        actor: str = "worker",
+    ):
+        """Finalize a terminal harness attempt through worker coordination."""
+        if self._workers is None:
+            raise OrchestrationServiceError(
+                "Worker coordination is not configured"
+            )
+        try:
+            return self._workers.finalize_execution(
+                lease, attempt_id, actor=actor
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Execution finalization failed: {type(exc).__name__}"
+            ) from exc
+
