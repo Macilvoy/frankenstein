@@ -1,0 +1,1156 @@
+"""Comprehensive tests for authorization and human approval orchestration."""
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import pytest
+import yaml
+
+from core.application import ApplicationRuntime
+from core.context import ContextEngine, ContextRequest
+from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
+from core.orchestrator.models import (
+    AttemptStatus,
+    ExecutionAttempt,
+    TaskRecord,
+    TaskRequest,
+    TaskStatus,
+)
+from core.orchestrator.repositories import (
+    ConcurrentTaskUpdateError,
+    PostgresTaskRepository,
+    RepositoryError,
+)
+from core.orchestrator.service import OrchestrationService, OrchestrationServiceError
+from core.orchestrator.state_machine import InvalidTaskTransition, transition_task
+from core.orchestrator.workers import WorkerCoordinator
+from core.policies.authorization import (
+    ApprovalEvidence,
+    AuthorizationContext,
+    AuthorizationDecision,
+    AuthorizationOutcome,
+    InvalidApproverError,
+    RejectionEvidence,
+    SensitiveDataError,
+    compute_policy_context_fingerprint,
+    evaluate_authorization,
+)
+from core.projects.location_registry import ProjectLocationRegistry
+from integrations.contracts import HarnessExecution, HarnessExecutionRequest
+from integrations.worker import HarnessWorker, HarnessWorkerError
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "docs" / "examples" / "project-configs"
+
+
+# ---------------------------------------------------------------------------
+# In-memory transactional PostgreSQL test double
+# ---------------------------------------------------------------------------
+
+
+class InMemoryCursor:
+    def __init__(self, db: "InMemoryDatabase") -> None:
+        self._db = db
+        self._results: list[tuple] = []
+        self.rowcount: int = 0
+
+    def __enter__(self) -> "InMemoryCursor":
+        return self
+
+    def __exit__(self, *args) -> bool:
+        return False
+
+    def execute(self, sql: str, params=None) -> None:
+        norm = " ".join(sql.split())
+        params = tuple(params or ())
+        self._results = []
+        self.rowcount = 0
+
+        if norm.startswith("SELECT id, request, status, created_at, updated_at"):
+            if "WHERE status = %s" in norm:
+                status = params[0]
+                now = datetime.now(timezone.utc)
+                matches = [
+                    t for t in self._db.tasks.values()
+                    if t["status"] == status
+                    and (t["available_at"] is None or t["available_at"] <= now)
+                ]
+                matches.sort(key=lambda t: (t["created_at"], t["id"]))
+                if matches:
+                    t = matches[0]
+                    self._results = [self._task_row(t)]
+            else:
+                task_id = str(params[0])
+                t = self._db.tasks.get(task_id)
+                if t is not None:
+                    self._results = [self._task_row(t)]
+            return
+
+        if norm.startswith("SELECT 1 FROM") and "frank_worker_leases" in norm:
+            task_id = str(params[0])
+            if task_id in self._db.leases:
+                self._results = [(1,)]
+            return
+
+        if norm.startswith("SELECT status, version FROM") and "frank_tasks" in norm:
+            t = self._db.tasks.get(str(params[0]))
+            if t is not None:
+                self._results = [(t["status"], t["version"])]
+            return
+
+        if norm.startswith("SELECT status FROM") and "frank_execution_attempts" in norm:
+            aid, tid = str(params[0]), str(params[1])
+            a = self._db.attempts.get(aid)
+            if a is not None and a["task_id"] == tid:
+                self._results = [(a["status"],)]
+            return
+
+        if norm.startswith("SELECT id, task_id, status, role_id, harness_id"):
+            if "WHERE id = %s AND task_id = %s" in norm:
+                aid, tid = str(params[0]), str(params[1])
+                a = self._db.attempts.get(aid)
+                if a is not None and a["task_id"] == tid:
+                    self._results = [self._attempt_row(a)]
+            else:
+                tid = str(params[0])
+                matches = [
+                    a for a in self._db.attempts.values()
+                    if a["task_id"] == tid
+                ]
+                matches.sort(key=lambda a: a["attempt_number"])
+                self._results = [self._attempt_row(a) for a in matches]
+            return
+
+        if norm.startswith("SELECT id, task_id, sequence, event_type, actor"):
+            tid = str(params[0])
+            if "AND sequence > %s" in norm:
+                after_seq = int(params[1])
+                limit = int(params[2])
+                matches = [
+                    e for e in self._db.events
+                    if e["task_id"] == tid and e["sequence"] > after_seq
+                ]
+                matches.sort(key=lambda e: e["sequence"])
+                self._results = [self._event_row(e) for e in matches[:limit]]
+            else:
+                matches = [e for e in self._db.events if e["task_id"] == tid]
+                matches.sort(key=lambda e: e["sequence"])
+                self._results = [self._event_row(e) for e in matches]
+            return
+
+        if norm.startswith("SELECT payload FROM") and "frank_task_events" in norm:
+            tid, etype = str(params[0]), params[1]
+            matches = [
+                e for e in self._db.events
+                if e["task_id"] == tid and e["event_type"] == etype
+            ]
+            matches.sort(key=lambda e: e["sequence"], reverse=True)
+            if matches:
+                self._results = [(copy.deepcopy(matches[0]["payload"]),)]
+            return
+
+        if norm.startswith("SELECT COALESCE(MAX(sequence), 0) + 1"):
+            tid = str(params[0])
+            seqs = [e["sequence"] for e in self._db.events if e["task_id"] == tid]
+            self._results = [((max(seqs) if seqs else 0) + 1,)]
+            return
+
+        if norm.startswith("INSERT INTO") and "frank_tasks" in norm:
+            tid = str(params[0])
+            if tid in self._db.tasks:
+                err = RuntimeError("duplicate")
+                err.sqlstate = "23505"
+                raise err
+            self._db.tasks[tid] = {
+                "id": tid,
+                "parent_task_id": params[1],
+                "project_id": params[2],
+                "checkout_id": params[3],
+                "status": params[4],
+                "request": json.loads(params[5]),
+                "version": params[6],
+                "attempt_count": params[7],
+                "current_attempt_id": params[8],
+                "created_at": params[9],
+                "updated_at": params[10],
+                "completed_at": None,
+                "available_at": None,
+            }
+            self.rowcount = 1
+            return
+
+        if norm.startswith("INSERT INTO") and "frank_task_events" in norm:
+            if len(params) == 9:
+                eid, tid, seq, etype, actor, fstat, tstat, payload_raw, occ = params
+            else:
+                eid, tid, seq, etype, actor, fstat, tstat, payload_raw = params
+                occ = datetime.now(timezone.utc)
+            if self._db.fail_next_event_insert:
+                self._db.fail_next_event_insert = False
+                raise RuntimeError("Simulated event insert failure")
+            self._db.events.append({
+                "id": str(eid),
+                "task_id": str(tid),
+                "sequence": int(seq),
+                "event_type": etype,
+                "actor": actor,
+                "from_status": fstat,
+                "to_status": tstat,
+                "payload": json.loads(payload_raw),
+                "occurred_at": occ,
+            })
+            self.rowcount = 1
+            return
+
+        if norm.startswith("INSERT INTO") and "frank_worker_leases" in norm:
+            tid, wid, tok, sec = params
+            now = datetime.now(timezone.utc)
+            exp = now + timedelta(seconds=int(sec))
+            self._db.leases[str(tid)] = {
+                "task_id": str(tid),
+                "worker_id": wid,
+                "lease_token": str(tok),
+                "leased_at": now,
+                "heartbeat_at": now,
+                "expires_at": exp,
+            }
+            self._results = [(now, now, exp)]
+            self.rowcount = 1
+            return
+
+        if norm.startswith("UPDATE") and "frank_execution_attempts" in norm:
+            aid, tid = str(params[8]), str(params[9])
+            a = self._db.attempts.get(aid)
+            if a and a["task_id"] == tid:
+                a["status"] = params[0]
+                a["metadata"] = json.loads(params[4])
+                self.rowcount = 1
+            return
+
+        if norm.startswith("UPDATE") and "frank_tasks" in norm:
+            if "SET version = version + 1, updated_at = %s WHERE id = %s AND version = %s" in norm:
+                now, tid, exp_ver = params
+                t = self._db.tasks.get(str(tid))
+                if t and t["version"] == exp_ver:
+                    t["version"] += 1
+                    t["updated_at"] = now
+                    self.rowcount = 1
+                return
+            if "SET status = %s, available_at = NULL, version = version + 1" in norm:
+                new_status, tid, exp_status, exp_ver = params
+                t = self._db.tasks.get(str(tid))
+                if t and t["status"] == exp_status and t["version"] == exp_ver:
+                    t["status"] = new_status
+                    t["available_at"] = None
+                    t["version"] += 1
+                    t["updated_at"] = datetime.now(timezone.utc)
+                    self.rowcount = 1
+                    self._results = [(t["version"],)]
+            elif "SET status = %s, version = %s, updated_at = %s WHERE id = %s AND version = %s" in norm:
+                new_status, new_ver, now, tid, exp_ver = params
+                t = self._db.tasks.get(str(tid))
+                if t and t["version"] == exp_ver:
+                    t["status"] = new_status
+                    t["version"] = new_ver
+                    t["updated_at"] = now
+                    self.rowcount = 1
+            elif "SET version = %s, updated_at = %s WHERE id = %s AND version = %s" in norm:
+                new_ver, now, tid, exp_ver = params
+                t = self._db.tasks.get(str(tid))
+                if t and t["version"] == exp_ver:
+                    t["version"] = new_ver
+                    t["updated_at"] = now
+                    self.rowcount = 1
+            return
+
+        raise AssertionError(f"Unhandled SQL in InMemoryCursor: {norm}")
+
+    def fetchone(self):
+        return self._results.pop(0) if self._results else None
+
+    def fetchall(self):
+        res = list(self._results)
+        self._results = []
+        return res
+
+    @staticmethod
+    def _task_row(t: dict) -> tuple:
+        return (
+            t["id"],
+            copy.deepcopy(t["request"]),
+            t["status"],
+            t["created_at"],
+            t["updated_at"],
+            t["version"],
+            t["parent_task_id"],
+            t["attempt_count"],
+            t["current_attempt_id"],
+        )
+
+    @staticmethod
+    def _attempt_row(a: dict) -> tuple:
+        return (
+            a["id"],
+            a["task_id"],
+            a["status"],
+            a["role_id"],
+            a["harness_id"],
+            a["model_id"],
+            a["started_at"],
+            a["finished_at"],
+            a["failure_category"],
+            copy.deepcopy(a["metadata"]),
+        )
+
+    @staticmethod
+    def _event_row(e: dict) -> tuple:
+        return (
+            e["id"],
+            e["task_id"],
+            e["sequence"],
+            e["event_type"],
+            e["actor"],
+            e["from_status"],
+            e["to_status"],
+            copy.deepcopy(e["payload"]),
+            e["occurred_at"],
+        )
+
+
+class InMemoryConnection:
+    def __init__(self, db: "InMemoryDatabase") -> None:
+        self._db = db
+        self._snapshot = None
+
+    def __enter__(self) -> "InMemoryConnection":
+        self._snapshot = (
+            copy.deepcopy(self._db.tasks),
+            copy.deepcopy(self._db.attempts),
+            copy.deepcopy(self._db.leases),
+            copy.deepcopy(self._db.events),
+        )
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        if exc_type is not None and self._snapshot is not None:
+            (
+                self._db.tasks,
+                self._db.attempts,
+                self._db.leases,
+                self._db.events,
+            ) = self._snapshot
+        return False
+
+    def cursor(self) -> InMemoryCursor:
+        return InMemoryCursor(self._db)
+
+
+class InMemoryDatabase:
+    def __init__(self) -> None:
+        self.tasks: dict[str, dict] = {}
+        self.attempts: dict[str, dict] = {}
+        self.leases: dict[str, dict] = {}
+        self.events: list[dict] = []
+        self.fail_next_event_insert: bool = False
+        self.settings = SimpleNamespace(schema="public")
+
+    def connect(self, *, purpose: str = "test") -> InMemoryConnection:
+        return InMemoryConnection(self)
+
+    def seed_ready_task(
+        self,
+        *,
+        project_id: str | None = None,
+        checkout_id: str | None = None,
+        authorization_requirements: tuple[str, ...] = (),
+        attempt_status: AttemptStatus = AttemptStatus.QUEUED,
+        attempt_metadata: dict | None = None,
+        status: TaskStatus = TaskStatus.READY,
+    ) -> tuple[str, str]:
+        tid = str(uuid4())
+        aid = str(uuid4())
+        now = datetime.now(timezone.utc)
+        req = TaskRequest(
+            request="Run authorized task",
+            project_id=project_id,
+            checkout_id=checkout_id,
+            authorization_requirements=authorization_requirements,
+        )
+        self.tasks[tid] = {
+            "id": tid,
+            "parent_task_id": None,
+            "project_id": project_id,
+            "checkout_id": checkout_id,
+            "status": status.value,
+            "request": {
+                "request": req.request,
+                "intended_outcome": req.intended_outcome,
+                "explicit_requirements": list(req.explicit_requirements),
+                "acceptance_criteria": list(req.acceptance_criteria),
+                "project_id": req.project_id,
+                "checkout_id": req.checkout_id,
+                "user_constraints": list(req.user_constraints),
+                "authorization_requirements": list(req.authorization_requirements),
+            },
+            "version": 1,
+            "attempt_count": 1,
+            "current_attempt_id": aid,
+            "created_at": now,
+            "updated_at": now,
+            "completed_at": None,
+            "available_at": None,
+        }
+        self.attempts[aid] = {
+            "id": aid,
+            "task_id": tid,
+            "attempt_number": 1,
+            "status": attempt_status.value,
+            "role_id": "coder",
+            "harness_id": "codex",
+            "model_id": "gpt-5",
+            "started_at": now if attempt_status == AttemptStatus.RUNNING else None,
+            "finished_at": None,
+            "failure_category": None,
+            "metadata": dict(attempt_metadata or {}),
+        }
+        self.events.append({
+            "id": str(uuid4()),
+            "task_id": tid,
+            "sequence": 1,
+            "event_type": "task.created",
+            "actor": "user",
+            "from_status": None,
+            "to_status": status.value,
+            "payload": {"request_recorded": True},
+            "occurred_at": now,
+        })
+        return tid, aid
+
+
+class StubEnvironment:
+    def close(self):
+        pass
+
+
+class FakeExecutionCoordinator:
+    def __init__(self, db: InMemoryDatabase) -> None:
+        self._db = db
+        self.started_requests: list[HarnessExecutionRequest] = []
+        self.polled: list[tuple[str, str]] = []
+        self.cancelled: list[tuple[str, str]] = []
+
+    def start(self, request: HarnessExecutionRequest, *, actor: str = "worker"):
+        self.started_requests.append(request)
+        aid = str(request.attempt_id)
+        self._db.attempts[aid]["status"] = AttemptStatus.RUNNING.value
+        self._db.attempts[aid]["started_at"] = datetime.now(timezone.utc)
+        self._db.attempts[aid]["metadata"].update({
+            "dispatch_state": "started",
+            "harness_execution_id": f"exec-{aid[:8]}",
+            "native_process_id": "12345",
+            "native_manifest_path": "/tmp/manifest.json",
+            "native_session_id": "sess-123",
+        })
+        return HarnessExecution(
+            execution_id=f"exec-{aid[:8]}",
+            harness_id="codex",
+            task_id=str(request.task_id),
+            attempt_id=aid,
+            status="running",
+            native_session_id="sess-123",
+        )
+
+    def poll(self, task_id: str, attempt_id: str, *, actor: str = "worker"):
+        self.polled.append((task_id, attempt_id))
+        return SimpleNamespace(status="running")
+
+    def cancel(self, task_id: str, attempt_id: str):
+        self.cancelled.append((task_id, attempt_id))
+
+
+class MappingPolicyEvaluator:
+    """Deterministic evaluator for opaque requirement identifiers."""
+
+    def __init__(
+        self,
+        outcomes: dict[str, AuthorizationOutcome],
+        *,
+        empty_outcome: AuthorizationOutcome = AuthorizationOutcome.SATISFIED,
+        policy_reference: str = "policy:default-v1",
+    ) -> None:
+        self.outcomes = dict(outcomes)
+        self.empty_outcome = empty_outcome
+        self.policy_reference = policy_reference
+        self.calls: list[AuthorizationContext] = []
+
+    def evaluate(self, context: AuthorizationContext) -> AuthorizationDecision:
+        self.calls.append(context)
+        if not context.requirements:
+            return AuthorizationDecision(
+                outcome=self.empty_outcome,
+                requirements_evaluated=(),
+                policy_context_fingerprint=context.policy_context_fingerprint,
+                reason="No requirements specified.",
+                policy_reference=self.policy_reference,
+            )
+
+        unknown = []
+        denied = []
+        approval = []
+        for req in context.requirements:
+            res = self.outcomes.get(req, AuthorizationOutcome.UNKNOWN)
+            if res == AuthorizationOutcome.UNKNOWN:
+                unknown.append(req)
+            elif res == AuthorizationOutcome.DENIED:
+                denied.append(req)
+            elif res == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
+                approval.append(req)
+
+        if denied:
+            outcome = AuthorizationOutcome.DENIED
+            reason = "Denied by policy."
+        elif unknown:
+            outcome = AuthorizationOutcome.UNKNOWN
+            reason = "Unknown authorization requirement."
+        elif approval:
+            outcome = AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL
+            reason = "Human approval required."
+        else:
+            outcome = AuthorizationOutcome.SATISFIED
+            reason = "All requirements satisfied."
+
+        return AuthorizationDecision(
+            outcome=outcome,
+            requirements_evaluated=context.requirements,
+            policy_context_fingerprint=context.policy_context_fingerprint,
+            reason=reason,
+            policy_reference=self.policy_reference,
+            unknown_requirements=tuple(unknown),
+            denied_requirements=tuple(denied),
+            approval_required_requirements=tuple(approval),
+        )
+
+
+def prepare_project(tmp_path: Path, name: str = "trendscope") -> Path:
+    project_dir = tmp_path / name
+    shutil.copytree(EXAMPLES / "trendscope", project_dir)
+    lock = {
+        "schema_version": 1,
+        "lock_version": 1,
+        "generated_by": "auth-test",
+        "resources": [
+            {
+                "id": "core.safety-baseline",
+                "type": "instruction",
+                "version": "1.0.0",
+                "source": "builtin",
+            }
+        ],
+    }
+    (project_dir / ".frankenstein" / "resource-lock.yaml").write_text(
+        yaml.safe_dump(lock, sort_keys=False),
+        encoding="utf-8",
+    )
+    return project_dir
+
+
+def make_runtime(
+    db: InMemoryDatabase,
+    *,
+    evaluator=None,
+    registry: ProjectLocationRegistry | None = None,
+    tmp_path: Path | None = None,
+    policy_context_provider=None,
+):
+    repo = PostgresTaskRepository(db)
+    workers = WorkerCoordinator(db)
+    orch = OrchestrationService(task_repository=repo, worker_coordinator=workers)
+    exec_coord = FakeExecutionCoordinator(db)
+    global_root = (tmp_path / "global") if tmp_path else None
+    if global_root is not None:
+        global_root.mkdir(exist_ok=True)
+    app = ApplicationRuntime(
+        environment=StubEnvironment(),
+        context=ContextEngine(),
+        location_registry=registry,
+        builtin_resource_root=ROOT / "resources",
+        global_resource_root=global_root,
+        database_runtime=db,
+        task_repository=repo,
+        worker_coordinator=workers,
+        orchestration=orch,
+        harness_execution_coordinator=exec_coord,
+        authorization_evaluator=evaluator,
+        policy_context_provider=policy_context_provider,
+    )
+    return app, repo, workers, orch, exec_coord
+
+
+def make_request_factory():
+    def _factory(task, attempt, context_result=None):
+        return HarnessExecutionRequest(
+            task_id=str(task.id),
+            attempt_id=str(attempt.id),
+            role_id=attempt.role_id or "coder",
+            prompt=task.request.request,
+            context={"prepared": True, "project_id": getattr(context_result, "project_id", None)},
+            model_id=attempt.model_id,
+            project_id=task.request.project_id,
+            checkout_id=task.request.checkout_id,
+        )
+
+    return _factory
+
+
+# ---------------------------------------------------------------------------
+# 1. Authorization contract & fail-closed tests
+# ---------------------------------------------------------------------------
+
+
+def test_authorization_outcomes_and_unknown_default_deny():
+    ctx = AuthorizationContext(
+        task_id="t-1",
+        task_version=1,
+        requirements=("opaque-req-1", "opaque-req-2"),
+    )
+
+    satisfied_eval = MappingPolicyEvaluator({
+        "opaque-req-1": AuthorizationOutcome.SATISFIED,
+        "opaque-req-2": AuthorizationOutcome.SATISFIED,
+    })
+    assert evaluate_authorization(satisfied_eval, ctx).outcome == AuthorizationOutcome.SATISFIED
+
+    approval_eval = MappingPolicyEvaluator({
+        "opaque-req-1": AuthorizationOutcome.SATISFIED,
+        "opaque-req-2": AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+    })
+    assert evaluate_authorization(approval_eval, ctx).outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL
+
+    denied_eval = MappingPolicyEvaluator({
+        "opaque-req-1": AuthorizationOutcome.DENIED,
+        "opaque-req-2": AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+    })
+    assert evaluate_authorization(denied_eval, ctx).outcome == AuthorizationOutcome.DENIED
+
+    # Unknown requirement fails closed to UNKNOWN
+    unknown_eval = MappingPolicyEvaluator({"opaque-req-1": AuthorizationOutcome.SATISFIED})
+    dec = evaluate_authorization(unknown_eval, ctx)
+    assert dec.outcome == AuthorizationOutcome.UNKNOWN
+    assert dec.unknown_requirements == ("opaque-req-2",)
+
+
+def test_missing_or_broken_evaluator_fails_closed():
+    ctx = AuthorizationContext(task_id="t-1", task_version=1, requirements=("req-a",))
+    assert evaluate_authorization(None, ctx).outcome == AuthorizationOutcome.UNKNOWN
+
+    class ExplodingEvaluator:
+        def evaluate(self, context):
+            raise RuntimeError("boom")
+
+    assert evaluate_authorization(ExplodingEvaluator(), ctx).outcome == AuthorizationOutcome.UNKNOWN
+
+    class WrongTypeEvaluator:
+        def evaluate(self, context):
+            return "satisfied"
+
+    assert evaluate_authorization(WrongTypeEvaluator(), ctx).outcome == AuthorizationOutcome.UNKNOWN
+
+    class MismatchedFingerprintEvaluator:
+        def evaluate(self, context):
+            return AuthorizationDecision(
+                outcome=AuthorizationOutcome.SATISFIED,
+                requirements_evaluated=context.requirements,
+                policy_context_fingerprint="tampered",
+            )
+
+    assert evaluate_authorization(MismatchedFingerprintEvaluator(), ctx).outcome == AuthorizationOutcome.UNKNOWN
+
+
+def test_standard_runtime_requires_policy_evaluator():
+    db = InMemoryDatabase()
+    app, *_ = make_runtime(db, evaluator=None)
+    try:
+        with pytest.raises(RuntimeError, match="authorization policy evaluator"):
+            app.create_harness_worker(
+                request_factory=make_request_factory(),
+                worker_id="worker-1",
+            )
+    finally:
+        app.close()
+
+
+# ---------------------------------------------------------------------------
+# 2. Human approval, rejection, invalid approver, stale/replay protection
+# ---------------------------------------------------------------------------
+
+
+def test_approval_and_rejection_lifecycle_and_no_lease_on_approval():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(authorization_requirements=("opaque-deploy",))
+    evaluator = MappingPolicyEvaluator({
+        "opaque-deploy": AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+    })
+    app, repo, _, orch, exec_coord = make_runtime(db, evaluator=evaluator)
+    try:
+        worker = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-1",
+        )
+        # First pass moves READY -> WAITING_FOR_APPROVAL without creating a lease
+        assert worker.claim_and_dispatch() is None
+        task = repo.get_task(tid)
+        assert task.status == TaskStatus.WAITING_FOR_APPROVAL
+        assert db.leases == {}
+        assert exec_coord.started_requests == []
+
+        events = repo.list_events(tid)
+        req_event = [e for e in events if e.event_type == "authorization.approval_requested"][-1]
+        fp = req_event.payload["policy_context_fingerprint"]
+
+        # Approve: WAITING_FOR_APPROVAL -> READY (no lease, no attempt, no process)
+        approved_task = orch.approve_task(
+            tid,
+            expected_version=task.version,
+            approver_id="alice@example.com",
+            requirements_covered=("opaque-deploy",),
+            policy_reference="ticket-42",
+            policy_context_fingerprint=fp,
+            reason="Reviewed and approved",
+        )
+        assert approved_task.status == TaskStatus.READY
+        assert db.leases == {}
+        assert exec_coord.started_requests == []
+
+        # Second pass claims and dispatches
+        session = worker.claim_and_dispatch()
+        assert session is not None
+        assert session.task_id == tid
+        assert repo.get_task(tid).status == TaskStatus.EXECUTING
+        assert len(exec_coord.started_requests) == 1
+
+        # Test rejection on a second task
+        tid2, _ = db.seed_ready_task(authorization_requirements=("opaque-deploy",))
+        assert worker.claim_and_dispatch() is None
+        task2 = repo.get_task(tid2)
+        assert task2.status == TaskStatus.WAITING_FOR_APPROVAL
+        fp2 = [
+            e for e in repo.list_events(tid2)
+            if e.event_type == "authorization.approval_requested"
+        ][-1].payload["policy_context_fingerprint"]
+
+        rejected = orch.reject_task(
+            tid2,
+            expected_version=task2.version,
+            approver_id="bob@example.com",
+            requirements_rejected=("opaque-deploy",),
+            policy_reference="ticket-43",
+            policy_context_fingerprint=fp2,
+            reason="Too risky",
+        )
+        assert rejected.status == TaskStatus.CANCELLED
+        assert worker.claim_and_dispatch() is None
+    finally:
+        app.close()
+
+
+@pytest.mark.parametrize("bad_approver", ["", "   ", "system", "worker", "Orchestrator", "agent", "bad\nuser"])
+def test_invalid_approver_identity_rejected(bad_approver):
+    with pytest.raises(InvalidApproverError):
+        ApprovalEvidence(
+            approver_id=bad_approver,
+            decided_at=datetime.now(timezone.utc),
+            requirements_covered=("req-1",),
+            policy_reference="ticket-1",
+            policy_context_fingerprint="abc123",
+        )
+
+
+def test_stale_approval_policy_context_and_requirement_changes_rejected():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(authorization_requirements=("req-alpha",))
+    context_epoch = {"epoch": "v1"}
+    evaluator = MappingPolicyEvaluator({"req-alpha": AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL})
+    app, repo, _, orch, _ = make_runtime(
+        db,
+        evaluator=evaluator,
+        policy_context_provider=lambda t, a, c: dict(context_epoch),
+    )
+    try:
+        worker = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-1",
+        )
+        assert worker.claim_and_dispatch() is None
+        task = repo.get_task(tid)
+        fp_v1 = [
+            e for e in repo.list_events(tid)
+            if e.event_type == "authorization.approval_requested"
+        ][-1].payload["policy_context_fingerprint"]
+
+        # Stale version rejected
+        with pytest.raises(OrchestrationServiceError):
+            orch.approve_task(
+                tid,
+                expected_version=task.version - 1,
+                approver_id="alice",
+                requirements_covered=("req-alpha",),
+                policy_reference="ticket-1",
+                policy_context_fingerprint=fp_v1,
+            )
+
+        # Wrong requirements rejected
+        with pytest.raises(OrchestrationServiceError):
+            orch.approve_task(
+                tid,
+                expected_version=task.version,
+                approver_id="alice",
+                requirements_covered=("req-other",),
+                policy_reference="ticket-1",
+                policy_context_fingerprint=fp_v1,
+            )
+
+        # Wrong policy-context fingerprint rejected
+        with pytest.raises(OrchestrationServiceError):
+            orch.approve_task(
+                tid,
+                expected_version=task.version,
+                approver_id="alice",
+                requirements_covered=("req-alpha",),
+                policy_reference="ticket-1",
+                policy_context_fingerprint="stale-fp",
+            )
+
+        # Valid approval succeeds
+        approved = orch.approve_task(
+            tid,
+            expected_version=task.version,
+            approver_id="alice",
+            requirements_covered=("req-alpha",),
+            policy_reference="ticket-1",
+            policy_context_fingerprint=fp_v1,
+        )
+        assert approved.status == TaskStatus.READY
+
+        # Now policy context changes before dispatch -> approval is stale, re-requests approval!
+        context_epoch["epoch"] = "v2"
+        assert worker.claim_and_dispatch() is None
+        assert repo.get_task(tid).status == TaskStatus.WAITING_FOR_APPROVAL
+        assert db.leases == {}
+    finally:
+        app.close()
+
+
+def test_requirement_change_blocks_claim():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(authorization_requirements=("req-1",))
+    evaluator = MappingPolicyEvaluator({"req-1": AuthorizationOutcome.SATISFIED})
+    app, repo, workers, _, _ = make_runtime(db, evaluator=evaluator)
+    try:
+        task = repo.get_task(tid)
+        ctx = AuthorizationContext(
+            task_id=tid,
+            task_version=task.version,
+            requirements=("req-1",),
+        )
+        decision = evaluate_authorization(evaluator, ctx)
+
+        # Simulate requirements changing in DB before claim transaction
+        db.tasks[tid]["request"]["authorization_requirements"] = ["req-1", "req-2"]
+        lease = workers.claim_authorized_task(
+            "worker-1",
+            task_id=tid,
+            expected_version=task.version,
+            expected_requirements=("req-1",),
+            decision=decision,
+            evaluator=evaluator,
+            auth_context_builder=lambda t, a: AuthorizationContext(
+                task_id=str(t.id),
+                task_version=t.version,
+                requirements=t.request.authorization_requirements,
+                policy_context_fingerprint=ctx.policy_context_fingerprint,
+            ),
+        )
+        assert lease is None
+        assert db.leases == {}
+    finally:
+        app.close()
+
+
+def test_concurrent_approval_and_worker_claim_conflict():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(authorization_requirements=("req-1",))
+    evaluator = MappingPolicyEvaluator({"req-1": AuthorizationOutcome.SATISFIED})
+    app, repo, workers, _, _ = make_runtime(db, evaluator=evaluator)
+    try:
+        task = repo.get_task(tid)
+        ctx = AuthorizationContext(
+            task_id=tid,
+            task_version=task.version,
+            requirements=("req-1",),
+        )
+        decision = evaluate_authorization(evaluator, ctx)
+
+        # Simulate concurrent version bump before claim
+        db.tasks[tid]["version"] += 1
+        lease = workers.claim_authorized_task(
+            "worker-1",
+            task_id=tid,
+            expected_version=task.version,
+            expected_requirements=("req-1",),
+            decision=decision,
+            evaluator=evaluator,
+            auth_context_builder=lambda t, a: ctx,
+        )
+        assert lease is None
+        assert db.leases == {}
+    finally:
+        app.close()
+
+
+# ---------------------------------------------------------------------------
+# 3. Project/checkout identity & context preparation failures
+# ---------------------------------------------------------------------------
+
+
+def test_project_and_checkout_identity_mismatch_and_context_failure_before_claim(tmp_path):
+    project_dir = prepare_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    location = registry.register(project_dir)
+
+    db = InMemoryDatabase()
+    evaluator = MappingPolicyEvaluator({"req-1": AuthorizationOutcome.SATISFIED})
+    app, repo, _, _, exec_coord = make_runtime(
+        db,
+        evaluator=evaluator,
+        registry=registry,
+        tmp_path=tmp_path,
+    )
+    try:
+        worker = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-1",
+        )
+
+        # 1. Checkout without project fails before claim
+        tid1, _ = db.seed_ready_task(
+            project_id=None,
+            checkout_id=str(location.location_id),
+            authorization_requirements=("req-1",),
+        )
+        with pytest.raises(HarnessWorkerError, match="without project_id"):
+            worker.claim_and_dispatch()
+        assert db.leases == {}
+        assert repo.get_task(tid1).status == TaskStatus.READY
+
+        # 2. Unregistered/mismatched checkout fails in _build_context_result before claim
+        db.tasks[tid1]["status"] = TaskStatus.CANCELLED.value
+        tid2, _ = db.seed_ready_task(
+            project_id="trendscope",
+            checkout_id=str(uuid4()),
+            authorization_requirements=("req-1",),
+        )
+        with pytest.raises(HarnessWorkerError, match="Context preparation failed"):
+            worker.claim_and_dispatch()
+        assert db.leases == {}
+        assert repo.get_task(tid2).status == TaskStatus.READY
+
+        # 3. Valid registered project & checkout succeeds via _build_context_result
+        db.tasks[tid2]["status"] = TaskStatus.CANCELLED.value
+        tid3, _ = db.seed_ready_task(
+            project_id="trendscope",
+            checkout_id=str(location.location_id),
+            authorization_requirements=("req-1",),
+        )
+        session = worker.claim_and_dispatch()
+        assert session is not None
+        assert session.task_id == tid3
+        assert exec_coord.started_requests[0].context["project_id"] == "trendscope"
+    finally:
+        app.close()
+
+
+# ---------------------------------------------------------------------------
+# 4. Revocation, retry, recovery, duplicate dispatch, and atomicity
+# ---------------------------------------------------------------------------
+
+
+def test_revocation_and_expired_lease_recovery():
+    db = InMemoryDatabase()
+    tid, aid = db.seed_ready_task(authorization_requirements=("req-deploy",))
+    evaluator = MappingPolicyEvaluator({
+        "req-deploy": AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+    })
+    app, repo, workers, orch, exec_coord = make_runtime(db, evaluator=evaluator)
+    try:
+        worker = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-1",
+        )
+        assert worker.claim_and_dispatch() is None
+        task = repo.get_task(tid)
+        fp = [
+            e for e in repo.list_events(tid)
+            if e.event_type == "authorization.approval_requested"
+        ][-1].payload["policy_context_fingerprint"]
+
+        orch.approve_task(
+            tid,
+            expected_version=task.version,
+            approver_id="alice",
+            requirements_covered=("req-deploy",),
+            policy_reference="ticket-99",
+            policy_context_fingerprint=fp,
+        )
+        session = worker.claim_and_dispatch()
+        assert session is not None
+
+        # Simulate expired lease -> recovery succeeds WITHOUT requiring new approval
+        db.leases.clear()
+        orig_claim_recoverable = orch.claim_recoverable_task
+        orch.claim_recoverable_task = lambda **kw: SimpleNamespace(
+            task_id=UUID(tid),
+            worker_id="worker-2",
+            token=uuid4(),
+            leased_at=datetime.now(timezone.utc),
+            heartbeat_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+        )
+        worker2 = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-2",
+        )
+        recovered = worker2.recover_next_execution()
+        assert recovered is not None
+        assert recovered.task_id == tid
+        assert len(exec_coord.started_requests) == 1  # Never redispatched!
+
+        # Now revoke authorization -> recovery is blocked
+        current = repo.get_task(tid)
+        orch.revoke_authorization(
+            tid,
+            expected_version=current.version,
+            actor="security-admin",
+            reason="Credential compromised",
+        )
+        with pytest.raises(HarnessWorkerError, match="could not be safely reattached"):
+            worker2.recover_next_execution()
+        assert db.attempts[aid]["metadata"]["recovery_blocked"] is True
+        orch.claim_recoverable_task = orig_claim_recoverable
+    finally:
+        app.close()
+
+
+def test_retry_reevaluates_machine_policy_and_prevents_duplicate_dispatch():
+    db = InMemoryDatabase()
+    tid, aid = db.seed_ready_task(authorization_requirements=("req-1",))
+    evaluator = MappingPolicyEvaluator({"req-1": AuthorizationOutcome.SATISFIED})
+    app, repo, _, orch, exec_coord = make_runtime(db, evaluator=evaluator)
+    try:
+        worker = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-1",
+        )
+        # Duplicate dispatch prevented if dispatch_state already exists
+        db.attempts[aid]["metadata"]["dispatch_state"] = "started"
+        assert worker.claim_and_dispatch() is None
+        assert exec_coord.started_requests == []
+
+        # Clear dispatch_state, simulate retry -> policy is re-evaluated!
+        db.attempts[aid]["metadata"].clear()
+        evaluator.outcomes["req-1"] = AuthorizationOutcome.DENIED
+        assert worker.claim_and_dispatch() is None
+        assert repo.get_task(tid).status == TaskStatus.FAILED
+        assert db.leases == {}
+        assert exec_coord.started_requests == []
+    finally:
+        app.close()
+
+
+def test_event_atomicity_and_sensitive_data_rejection():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(
+        authorization_requirements=("req-1",),
+        status=TaskStatus.WAITING_FOR_APPROVAL,
+    )
+    repo = PostgresTaskRepository(db)
+    task = repo.get_task(tid)
+    fp = compute_policy_context_fingerprint(requirements=("req-1",))
+
+    # Sensitive data rejected in context / approval
+    with pytest.raises(SensitiveDataError):
+        compute_policy_context_fingerprint(
+            requirements=("req-1",),
+            policy_context={"access_token": "secret-123"},
+        )
+    with pytest.raises(SensitiveDataError):
+        compute_policy_context_fingerprint(
+            requirements=("req-1",),
+            policy_context={"environment": {"PATH": "/usr/bin"}},
+        )
+
+    # Atomicity: if event insert fails, task state transition rolls back
+    db.fail_next_event_insert = True
+    evidence = ApprovalEvidence(
+        approver_id="alice",
+        decided_at=datetime.now(timezone.utc),
+        requirements_covered=("req-1",),
+        policy_reference="ticket-1",
+        policy_context_fingerprint=fp,
+    )
+    with pytest.raises(RuntimeError, match="Simulated event insert failure"):
+        repo.approve_task(tid, expected_version=task.version, evidence=evidence)
+
+    # State and version must be rolled back!
+    after = repo.get_task(tid)
+    assert after.status == TaskStatus.WAITING_FOR_APPROVAL
+    assert after.version == task.version
+
+
+def test_low_level_custom_worker_compatibility():
+    # Direct HarnessWorker without authorization_evaluator still works for custom/testing use
+    lease = SimpleNamespace(
+        task_id="t-custom",
+        worker_id="w-custom",
+        token="tok",
+        leased_at=datetime.now(timezone.utc),
+        heartbeat_at=datetime.now(timezone.utc),
+        expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+    )
+    repo = SimpleNamespace(
+        get_task=lambda tid: SimpleNamespace(id="t-custom", current_attempt_id="a-custom"),
+        get_attempts=lambda tid: [SimpleNamespace(id="a-custom", status=AttemptStatus.QUEUED, metadata={})],
+    )
+    orch = SimpleNamespace(
+        claim_next_task=lambda **kw: lease,
+        heartbeat=lambda l, **kw: l,
+    )
+    worker_coord = SimpleNamespace(release=lambda l: True)
+    exec_coord = SimpleNamespace(
+        start=lambda req, actor="w": SimpleNamespace(execution_id="exec-1"),
+        poll=lambda *a, **kw: SimpleNamespace(status="running"),
+        cancel=lambda *a, **kw: None,
+    )
+    worker = HarnessWorker(
+        orchestration=orch,
+        repository=repo,
+        worker_coordinator=worker_coord,
+        execution_coordinator=exec_coord,
+        request_factory=lambda t, a: HarnessExecutionRequest(
+            task_id="t-custom",
+            attempt_id="a-custom",
+            role_id="coder",
+            prompt="hello",
+        ),
+        worker_id="w-custom",
+    )
+    session = worker.claim_and_dispatch()
+    assert session is not None
+    assert session.execution_id == "exec-1"

@@ -1,0 +1,53 @@
+# Frankenstein — Authorization & Human Approval Orchestration Progress
+
+## Baseline
+- **Date**: 2026-12-18
+- **Baseline test run**: `.\.venv\Scripts\python.exe -m pytest -q` -> **1083 passed, 8 skipped, 2 warnings** in 21.37s.
+- **Working tree**: Pre-existing untracked files and backups preserved untouched. Root `utility.py` untouched.
+
+## Implementation Plan
+1. **Stage 1 — Authorization Contracts & State Machine**
+   - `core/policies/authorization.py`: `AuthorizationOutcome` (`satisfied`, `requires_human_approval`, `denied`, `unknown`), `AuthorizationContext`, `AuthorizationDecision`, `ApprovalEvidence`, `RejectionEvidence`, `AuthorizationPolicyEvaluator` protocol, `compute_policy_context_fingerprint`, `evaluate_authorization` (fail-closed), sensitive-data & approver-identity validation.
+   - `core/policies/__init__.py`: Export contracts.
+   - `core/orchestrator/state_machine.py`: Allow `READY -> WAITING_FOR_APPROVAL`, `READY -> FAILED`, and `WAITING_FOR_APPROVAL -> READY` (removing direct `WAITING_FOR_APPROVAL -> EXECUTING`).
+2. **Stage 2 — Atomic Persistence, Worker Claim, & Service Operations**
+   - `core/orchestrator/repositories.py`: Atomic `record_approval_required`, `approve_task`, `reject_task`, `revoke_authorization`, `record_authorization_failure`, and approval/revocation verification helpers.
+   - `core/orchestrator/workers.py`: `peek_ready_task` (no lease), `claim_authorized_task` (revalidates task version, requirements, authorization, and approval evidence inside `task -> attempt -> lease` lock order).
+   - `core/orchestrator/service.py`: Service methods for `approve_task`, `reject_task`, `revoke_authorization`, `find_ready_task`, `claim_authorized_task`, `record_approval_required`, `record_authorization_failure`.
+3. **Stage 3 — Trusted Dispatch Preparation, Recovery, & Runtime Enforcement**
+   - `integrations/worker.py`: Support trusted 10-step dispatch preparation and authorization/revocation verification during `recover_next_execution()`, while preserving low-level `HarnessWorker` compatibility.
+   - `core/application.py`: Enforce `authorization_evaluator` and trusted `_build_context_result()` preparation in `ApplicationRuntime.create_harness_worker()`.
+4. **Stage 4 — Comprehensive Tests & Full Verification**
+   - Unit and integration tests covering all required scenarios.
+   - Focused test run + complete test suite run.
+
+## Completed Stages
+- Baseline established (1083 passed, 8 skipped) and backups created at `backups/auth_orchestration_20261218_231949`.
+- **Stage 1 — Authorization Contracts & State Machine** (Completed):
+  - Created `core/policies/authorization.py` and `core/policies/__init__.py` with `AuthorizationOutcome`, `AuthorizationContext`, `AuthorizationDecision`, `ApprovalEvidence`, `RejectionEvidence`, `AuthorizationPolicyEvaluator`, `compute_policy_context_fingerprint`, `evaluate_authorization` (fail-closed), `validate_approver_identity`, `validate_no_sensitive_data`, `validate_requirements`.
+  - Updated `core/orchestrator/state_machine.py` (`READY -> WAITING_FOR_APPROVAL`, `READY -> FAILED`, `WAITING_FOR_APPROVAL -> READY`).
+  - Verified with `pytest -q tests/test_m275_orchestration_boundaries.py tests/test_m275_database_boundaries.py tests/test_m275_control_claim_boundaries.py` (136 passed).
+
+- **Stage 2 — Atomic Persistence, Worker Claim, & Service Operations** (Completed):
+  - Added `verify_approval_for_dispatch` and `verify_recovery_authorization` to `core/policies/authorization.py` and exported in `core/policies/__init__.py`.
+  - Added atomic `record_approval_required`, `record_authorization_failure`, `approve_task`, `reject_task`, and `revoke_authorization` to `core/orchestrator/repositories.py`.
+  - Added `peek_ready_task` and `claim_authorized_task` to `core/orchestrator/workers.py`.
+  - Added `find_ready_task`, `claim_authorized_task`, `record_approval_required`, `record_authorization_failure`, `approve_task`, `reject_task`, and `revoke_authorization` to `core/orchestrator/service.py`.
+  - Verified with `pytest -q tests/test_m275_orchestration_boundaries.py tests/test_m275_database_boundaries.py tests/test_m275_control_claim_boundaries.py` (136 passed).
+
+- **Stage 3 — Trusted Dispatch Preparation, Recovery, & Runtime Enforcement** (Completed):
+  - Updated `integrations/worker.py`: added trusted 10-step dispatch preparation (`_claim_and_dispatch_trusted`), authorization/revocation verification during `recover_next_execution()`, and preserved low-level `HarnessWorker` compatibility.
+  - Updated `core/application.py`: enforced `authorization_evaluator` and trusted `_build_context_result()` preparation in `ApplicationRuntime.create_harness_worker()` and `create_application()`.
+  - Verified with `pytest -q tests/test_m275_worker_lifecycle.py tests/test_worker_recovery.py tests/test_context_application.py` (42 passed).
+
+- **Stage 4 — Comprehensive Tests & Full Verification** (Completed):
+  - Created `tests/test_authorization_orchestration.py` (19 tests covering all authorization outcomes, unknown default-deny, missing/broken evaluator fail-closed, standard runtime enforcement, approval & rejection lifecycle, invalid approver identity, stale approval/policy-context/requirement changes, concurrent claim conflicts, project/checkout mismatches, context preparation failures before claiming, revocation & expired lease recovery, retry re-evaluation, duplicate dispatch prevention, event atomicity & sensitive-data rejection, and low-level custom worker compatibility).
+  - Focused test run: `.\.venv\Scripts\python.exe -m pytest -q tests/test_authorization_orchestration.py` -> **19 passed** in 0.69s.
+  - Complete test suite run: `.\.venv\Scripts\python.exe -m pytest -q` -> **1102 passed, 8 skipped, 2 warnings** in 20.96s (baseline: 1083 passed, 8 skipped).
+
+## Remaining Tasks
+- None. Feature implementation and verification complete.
+
+## Notes
+- **Migrations**: No schema migration was required; all authorization, approval, rejection, and revocation evidence is stored atomically in `frank_tasks` and `frank_task_events`.
+- **Verification scope**: Database persistence and concurrency tests run against an in-memory transactional PostgreSQL double (`InMemoryDatabase`) rather than a live PostgreSQL server; SQL syntax and transaction boundaries match `PostgresTaskRepository` and `WorkerCoordinator`.

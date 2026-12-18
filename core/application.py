@@ -33,7 +33,9 @@ from core.credentials.resolver import CredentialResolver
 from core.orchestrator.repositories import PostgresTaskRepository
 from core.orchestrator.workers import WorkerCoordinator
 from core.orchestrator.controls import TaskControlService
+from core.orchestrator.models import TaskRecord
 from core.orchestrator.service import OrchestrationService
+from core.policies.authorization import AuthorizationPolicyEvaluator
 from integrations.registry import (
     HarnessRegistry,
     build_default_harness_registry,
@@ -68,6 +70,8 @@ class ApplicationRuntime:
     orchestration: OrchestrationService | None = None
     harness_registry: HarnessRegistry | None = None
     harness_execution_coordinator: HarnessExecutionCoordinator | None = None
+    authorization_evaluator: AuthorizationPolicyEvaluator | None = None
+    policy_context_provider: Any = None
 
     def create_harness_worker(
         self,
@@ -75,6 +79,8 @@ class ApplicationRuntime:
         request_factory,
         worker_id: str,
         lease_seconds: int = 60,
+        authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
+        policy_context_provider: Any = None,
     ) -> HarnessWorker:
         """Create a supervised worker using this application's shared services.
 
@@ -83,6 +89,17 @@ class ApplicationRuntime:
         """
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
+
+        evaluator = (
+            authorization_evaluator
+            if authorization_evaluator is not None
+            else self.authorization_evaluator
+        )
+        if evaluator is None:
+            raise RuntimeError(
+                "Harness worker unavailable: an authorization policy evaluator "
+                "is required for standard execution."
+            )
 
         required = (
             self.orchestration,
@@ -96,6 +113,29 @@ class ApplicationRuntime:
                 "and execution services are not configured."
             )
 
+        resolved_provider = (
+            policy_context_provider
+            if policy_context_provider is not None
+            else self.policy_context_provider
+        )
+
+        def _prepare_context(task: TaskRecord) -> ContextResult:
+            location_id = (
+                UUID(task.request.checkout_id)
+                if task.request.checkout_id is not None
+                else None
+            )
+            context_request = ContextRequest(
+                task_id=str(task.id),
+                task_description=task.request.request,
+                project_id=task.request.project_id,
+                checkout_location_id=task.request.checkout_id,
+            )
+            return self._build_context_result(
+                context_request,
+                location_id=location_id,
+            )
+
         return HarnessWorker(
             orchestration=self.orchestration,
             repository=self.task_repository,
@@ -104,6 +144,10 @@ class ApplicationRuntime:
             request_factory=request_factory,
             worker_id=worker_id,
             lease_seconds=lease_seconds,
+            authorization_evaluator=evaluator,
+            context_builder=_prepare_context,
+            policy_context_provider=resolved_provider,
+            enforce_trusted_dispatch=True,
         )
 
     def close(self) -> None:
@@ -259,6 +303,8 @@ def create_application(
     database_lease_factory=None,
     database_connect_function=None,
     database_bootstrap_config_root: str | Path | None = None,
+    authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
+    policy_context_provider: Any = None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
@@ -513,6 +559,8 @@ def create_application(
             orchestration=orchestration,
             harness_registry=harness_registry,
             harness_execution_coordinator=harness_execution_coordinator,
+            authorization_evaluator=authorization_evaluator,
+            policy_context_provider=policy_context_provider,
         )
 
     except Exception:

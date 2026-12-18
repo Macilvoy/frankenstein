@@ -8,11 +8,21 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from integrations.contracts import HarnessExecution
 
+import inspect
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
-from core.orchestrator.models import AttemptStatus
+from core.orchestrator.models import AttemptStatus, TaskStatus
 from core.orchestrator.workers import WorkerLease
+from core.policies.authorization import (
+    AuthorizationContext,
+    AuthorizationOutcome,
+    AuthorizationPolicyEvaluator,
+    compute_policy_context_fingerprint,
+    evaluate_authorization,
+    verify_approval_for_dispatch,
+    verify_recovery_authorization,
+)
 from .contracts import HarnessExecutionRequest
 
 
@@ -52,9 +62,13 @@ class HarnessWorker:
         repository: Any,
         worker_coordinator: Any,
         execution_coordinator: Any,
-        request_factory: Callable[[Any, Any], HarnessExecutionRequest],
+        request_factory: Callable[..., HarnessExecutionRequest],
         worker_id: str,
         lease_seconds: int = 60,
+        authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
+        context_builder: Callable[[Any], Any] | None = None,
+        policy_context_provider: Callable[[Any, Any, Any], Mapping[str, Any]] | None = None,
+        enforce_trusted_dispatch: bool = False,
     ) -> None:
         if orchestration is None or repository is None:
             raise ValueError("orchestration and repository are required")
@@ -90,6 +104,26 @@ class HarnessWorker:
         if not callable(getattr(worker_coordinator, "release", None)):
             raise TypeError("worker_coordinator must provide release")
 
+        if enforce_trusted_dispatch:
+            if authorization_evaluator is None:
+                raise ValueError(
+                    "authorization_evaluator is required when trusted dispatch is enforced"
+                )
+            if not callable(context_builder):
+                raise ValueError(
+                    "context_builder is required when trusted dispatch is enforced"
+                )
+            for name in (
+                "find_ready_task",
+                "claim_authorized_task",
+                "record_approval_required",
+                "record_authorization_failure",
+            ):
+                if not callable(getattr(orchestration, name, None)):
+                    raise TypeError(f"orchestration must provide {name}")
+            if not callable(getattr(repository, "list_events", None)):
+                raise TypeError("repository must provide list_events")
+
         self._orchestration = orchestration
         self._repository = repository
         self._workers = worker_coordinator
@@ -97,9 +131,266 @@ class HarnessWorker:
         self._request_factory = request_factory
         self._worker_id = worker_id
         self._lease_seconds = lease_seconds
+        self._authorization_evaluator = authorization_evaluator
+        self._context_builder = context_builder
+        self._policy_context_provider = policy_context_provider
+        self._enforce_trusted_dispatch = bool(enforce_trusted_dispatch)
         self._accepting_work = True
         self._shutdown_requested = False
         self._active_sessions = {}
+
+    def _build_auth_context(
+        self,
+        task: Any,
+        attempt: Any | None,
+        context_result: Any | None,
+    ) -> AuthorizationContext:
+        request = task.request
+        base_meta: dict[str, Any] = {
+            "attempt_id": str(attempt.id) if attempt is not None else None,
+            "attempt_count": getattr(task, "attempt_count", 0),
+            "role_id": getattr(attempt, "role_id", None) if attempt is not None else None,
+            "harness_id": getattr(attempt, "harness_id", None) if attempt is not None else None,
+            "model_id": getattr(attempt, "model_id", None) if attempt is not None else None,
+        }
+        provider = getattr(self, "_policy_context_provider", None)
+        if callable(provider):
+            extra = provider(task, attempt, context_result)
+            if isinstance(extra, Mapping):
+                base_meta.update(extra)
+
+        fingerprint = compute_policy_context_fingerprint(
+            project_id=request.project_id,
+            checkout_id=request.checkout_id,
+            requirements=request.authorization_requirements,
+            policy_context=base_meta,
+        )
+        return AuthorizationContext(
+            task_id=str(task.id),
+            task_version=task.version,
+            project_id=request.project_id,
+            checkout_id=request.checkout_id,
+            requirements=request.authorization_requirements,
+            policy_context_fingerprint=fingerprint,
+            metadata=base_meta,
+        )
+
+    def _invoke_request_factory(
+        self,
+        task: Any,
+        attempt: Any,
+        context_result: Any,
+    ) -> HarnessExecutionRequest:
+        sig = inspect.signature(self._request_factory)
+        params = sig.parameters
+        if "context_result" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        ):
+            return self._request_factory(
+                task, attempt, context_result=context_result
+            )
+        positional = [
+            p for p in params.values()
+            if p.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+        ]
+        if len(positional) >= 3 or any(
+            p.kind == inspect.Parameter.VAR_POSITIONAL for p in params.values()
+        ):
+            return self._request_factory(task, attempt, context_result)
+        return self._request_factory(task, attempt)
+
+    def _claim_and_dispatch_trusted(self) -> HarnessWorkerSession | None:
+        """Identify READY task, prepare context & evaluate policy before claiming."""
+        candidate = self._orchestration.find_ready_task()
+        if candidate is None:
+            return None
+
+        task_id = str(candidate.id)
+        task = self._repository.get_task(task_id)
+        if task is None or task.status != TaskStatus.READY:
+            return None
+
+        attempt_id = getattr(task, "current_attempt_id", None)
+        if not attempt_id:
+            raise HarnessWorkerError(
+                "Ready task has no persisted current attempt. No lease was acquired."
+            )
+
+        attempts = self._repository.get_attempts(task_id)
+        attempt = next(
+            (item for item in attempts if str(item.id) == str(attempt_id)),
+            None,
+        )
+        if attempt is None:
+            raise HarnessWorkerError(
+                "Current attempt was not found in the repository."
+            )
+        if attempt.status != AttemptStatus.QUEUED or (attempt.metadata or {}).get("dispatch_state"):
+            return None
+
+        events = self._repository.list_events(task_id)
+
+        # Prepare execution context outside any database transaction.
+        if task.request.checkout_id is not None and task.request.project_id is None:
+            raise HarnessWorkerError(
+                "Task specifies checkout_id without project_id; refusing dispatch."
+            )
+
+        context_builder = getattr(self, "_context_builder", None)
+        if not callable(context_builder):
+            raise HarnessWorkerError(
+                "Trusted context_builder is not configured."
+            )
+
+        try:
+            context_result = context_builder(task)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                f"Context preparation failed before claiming: {type(exc).__name__}"
+            ) from exc
+
+        if task.request.project_id is not None:
+            if getattr(context_result, "project_id", None) != task.request.project_id:
+                raise HarnessWorkerError(
+                    "Prepared context project_id does not match task request."
+                )
+        if task.request.checkout_id is not None:
+            if (
+                getattr(context_result, "checkout_location_id", None)
+                != task.request.checkout_id
+            ):
+                raise HarnessWorkerError(
+                    "Prepared context checkout_id does not match task request."
+                )
+
+        prepared_request = self._invoke_request_factory(
+            task, attempt, context_result
+        )
+        if not isinstance(prepared_request, HarnessExecutionRequest):
+            raise TypeError(
+                "request_factory must return HarnessExecutionRequest"
+            )
+        if (
+            str(prepared_request.task_id) != task_id
+            or str(prepared_request.attempt_id) != str(attempt_id)
+        ):
+            raise HarnessWorkerError(
+                "Execution request task/attempt does not match the candidate task."
+            )
+        if (
+            task.request.project_id is not None
+            and prepared_request.project_id != task.request.project_id
+        ):
+            raise HarnessWorkerError(
+                "Prepared execution request project_id does not match task."
+            )
+        if (
+            task.request.checkout_id is not None
+            and prepared_request.checkout_id != task.request.checkout_id
+        ):
+            raise HarnessWorkerError(
+                "Prepared execution request checkout_id does not match task."
+            )
+
+        evaluator = getattr(self, "_authorization_evaluator", None)
+        auth_context = self._build_auth_context(task, attempt, context_result)
+        decision = evaluate_authorization(evaluator, auth_context)
+
+        if decision.outcome in (
+            AuthorizationOutcome.DENIED,
+            AuthorizationOutcome.UNKNOWN,
+        ):
+            self._orchestration.record_authorization_failure(
+                task_id,
+                expected_version=task.version,
+                decision=decision,
+                actor=self._worker_id,
+            )
+            return None
+
+        if decision.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
+            approved, _ = verify_approval_for_dispatch(
+                events,
+                requirements=task.request.authorization_requirements,
+                policy_context_fingerprint=decision.policy_context_fingerprint,
+            )
+            if not approved:
+                self._orchestration.record_approval_required(
+                    task_id,
+                    expected_version=task.version,
+                    decision=decision,
+                    actor=self._worker_id,
+                )
+                return None
+
+        lease = self._orchestration.claim_authorized_task(
+            worker_id=self._worker_id,
+            task_id=task_id,
+            expected_version=task.version,
+            expected_requirements=task.request.authorization_requirements,
+            decision=decision,
+            evaluator=evaluator,
+            auth_context_builder=lambda locked_task, locked_attempt: (
+                self._build_auth_context(
+                    locked_task, locked_attempt, context_result
+                )
+            ),
+            lease_seconds=self._lease_seconds,
+        )
+        if lease is None:
+            return None
+
+        try:
+            execution = self._executions.start(
+                prepared_request,
+                actor=self._worker_id,
+            )
+            return self._remember_session(HarnessWorkerSession(
+                lease=lease,
+                task_id=task_id,
+                attempt_id=str(attempt_id),
+                execution=execution,
+            ))
+        except Exception as exc:
+            try:
+                current = None
+                attempts = self._repository.get_attempts(task_id)
+                current = next(
+                    (item for item in attempts if str(item.id) == str(attempt_id)),
+                    None,
+                )
+                metadata = dict(current.metadata or {}) if current else {}
+                if (
+                    current is not None
+                    and current.status == AttemptStatus.QUEUED
+                    and not metadata.get("dispatch_state")
+                ):
+                    self._orchestration.fail_pre_dispatch_execution(
+                        lease,
+                        str(attempt_id),
+                        failure_type=type(exc).__name__,
+                        actor=self._worker_id,
+                    )
+                    raise HarnessWorkerError(
+                        "Execution failed before native dispatch. "
+                        "The attempt and task were atomically finalized as failed."
+                    ) from exc
+            except HarnessWorkerError:
+                raise
+            except Exception as recovery_exc:
+                raise HarnessWorkerError(
+                    "Dispatch failed and safe pre-dispatch finalization could not "
+                    "be completed. The lease is retained; inspect persisted "
+                    "attempt state before retrying."
+                ) from recovery_exc
+
+            raise HarnessWorkerError(
+                f"Dispatch failed: {type(exc).__name__}. "
+                "The lease is retained for reconciliation."
+            ) from exc
 
     def claim_and_dispatch(self) -> HarnessWorkerSession | None:
         """Claim one task and dispatch its persisted current attempt.
@@ -109,6 +400,11 @@ class HarnessWorker:
         """
         if not getattr(self, "_accepting_work", True):
             return None
+
+        if getattr(self, "_enforce_trusted_dispatch", False) or (
+            getattr(self, "_authorization_evaluator", None) is not None
+        ):
+            return self._claim_and_dispatch_trusted()
 
         lease = self._orchestration.claim_next_task(
             worker_id=self._worker_id,
@@ -277,6 +573,21 @@ class HarnessWorker:
                 )
 
             metadata = dict(attempt.metadata or {})
+            if getattr(self, "_enforce_trusted_dispatch", False) or (
+                getattr(self, "_authorization_evaluator", None) is not None
+            ):
+                events = self._repository.list_events(task_id)
+                current_auth = self._build_auth_context(task, attempt, None)
+                auth_ok, auth_reason = verify_recovery_authorization(
+                    events,
+                    requirements=task.request.authorization_requirements,
+                    policy_context_fingerprint=current_auth.policy_context_fingerprint,
+                )
+                if not auth_ok:
+                    raise HarnessWorkerError(
+                        f"Recovery blocked due to authorization state: {auth_reason}"
+                    )
+
             terminal_statuses = {
                 "succeeded", "failed", "cancelled", "interrupted"
             }

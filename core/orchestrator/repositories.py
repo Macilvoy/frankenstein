@@ -29,6 +29,14 @@ from core.orchestrator.state_machine import (
     InvalidTaskTransition,
     transition_task,
 )
+from core.policies.authorization import (
+    ApprovalEvidence,
+    AuthorizationDecision,
+    AuthorizationOutcome,
+    RejectionEvidence,
+    validate_approver_identity,
+    validate_no_sensitive_data,
+)
 
 
 class RepositoryError(RuntimeError):
@@ -1092,3 +1100,650 @@ class PostgresTaskRepository:
                 )
                 rows = cursor.fetchall()
         return tuple(_attempt_from_row(row) for row in rows)
+
+    def _next_event_sequence(self, cursor: Any, task_id: UUID | str) -> int:
+        events = self._table("frank_task_events")
+        cursor.execute(
+            f"""
+            SELECT COALESCE(MAX(sequence), 0) + 1
+            FROM {events}
+            WHERE task_id = %s
+            """,
+            (str(task_id),),
+        )
+        return int(cursor.fetchone()[0])
+
+    def _insert_event(
+        self,
+        cursor: Any,
+        *,
+        task_id: UUID | str,
+        sequence: int,
+        event_type: str,
+        actor: str,
+        from_status: TaskStatus | None,
+        to_status: TaskStatus | None,
+        payload: Mapping[str, Any],
+        occurred_at: datetime,
+    ) -> None:
+        validate_no_sensitive_data(payload, context_label="task event")
+        events = self._table("frank_task_events")
+        cursor.execute(
+            f"""
+            INSERT INTO {events} (
+                id, task_id, sequence, event_type, actor,
+                from_status, to_status, payload, occurred_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+            """,
+            (
+                str(uuid4()),
+                str(task_id),
+                sequence,
+                event_type,
+                actor,
+                from_status.value if from_status is not None else None,
+                to_status.value if to_status is not None else None,
+                json.dumps(dict(payload), allow_nan=False),
+                occurred_at,
+            ),
+        )
+
+    def record_approval_required(
+        self,
+        task_id: UUID | str,
+        *,
+        expected_version: int,
+        decision: AuthorizationDecision,
+        actor: str = "orchestrator",
+    ) -> TaskRecord:
+        """Atomically move a READY task to WAITING_FOR_APPROVAL and record evidence."""
+        if not isinstance(decision, AuthorizationDecision):
+            raise TypeError("decision must be an AuthorizationDecision.")
+        if decision.outcome != AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
+            raise ValueError(
+                "record_approval_required requires REQUIRES_HUMAN_APPROVAL outcome."
+            )
+
+        tasks = self._table("frank_tasks")
+        leases = f"{self._schema}.frank_worker_leases"
+        now = datetime.now(timezone.utc)
+
+        with self.database.connect(purpose="task.approval.request") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+
+                cursor.execute(
+                    f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise RepositoryError(
+                        "Cannot request approval while a worker lease exists."
+                    )
+
+                transition_task(
+                    current.status,
+                    TaskStatus.WAITING_FOR_APPROVAL,
+                    reason=decision.reason or "Human approval required.",
+                    actor=actor,
+                )
+
+                next_version = current.version + 1
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        version = %s,
+                        updated_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        TaskStatus.WAITING_FOR_APPROVAL.value,
+                        next_version,
+                        now,
+                        str(task_id),
+                        expected_version,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                seq = self._next_event_sequence(cursor, task_id)
+                self._insert_event(
+                    cursor,
+                    task_id=task_id,
+                    sequence=seq,
+                    event_type="authorization.approval_requested",
+                    actor=actor,
+                    from_status=current.status,
+                    to_status=TaskStatus.WAITING_FOR_APPROVAL,
+                    payload={
+                        "outcome": decision.outcome.value,
+                        "requirements": list(current.request.authorization_requirements),
+                        "approval_required_requirements": list(
+                            decision.approval_required_requirements
+                        ),
+                        "policy_context_fingerprint": decision.policy_context_fingerprint,
+                        "policy_reference": decision.policy_reference,
+                        "reason": decision.reason,
+                        "task_version": current.version,
+                    },
+                    occurred_at=now,
+                )
+
+        return TaskRecord(
+            id=current.id,
+            request=current.request,
+            status=TaskStatus.WAITING_FOR_APPROVAL,
+            created_at=current.created_at,
+            updated_at=now,
+            version=next_version,
+            parent_task_id=current.parent_task_id,
+            attempt_count=current.attempt_count,
+            current_attempt_id=current.current_attempt_id,
+        )
+
+    def record_authorization_failure(
+        self,
+        task_id: UUID | str,
+        *,
+        expected_version: int,
+        decision: AuthorizationDecision,
+        actor: str = "orchestrator",
+    ) -> TaskRecord:
+        """Atomically fail a READY task when authorization is denied or unknown."""
+        if not isinstance(decision, AuthorizationDecision):
+            raise TypeError("decision must be an AuthorizationDecision.")
+        if decision.outcome not in (
+            AuthorizationOutcome.DENIED,
+            AuthorizationOutcome.UNKNOWN,
+        ):
+            raise ValueError(
+                "record_authorization_failure requires DENIED or UNKNOWN outcome."
+            )
+
+        tasks = self._table("frank_tasks")
+        leases = f"{self._schema}.frank_worker_leases"
+        now = datetime.now(timezone.utc)
+        event_type = (
+            "authorization.denied"
+            if decision.outcome == AuthorizationOutcome.DENIED
+            else "authorization.unknown"
+        )
+
+        with self.database.connect(purpose="task.authorization.fail") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+
+                cursor.execute(
+                    f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise RepositoryError(
+                        "Cannot fail authorization while a worker lease exists."
+                    )
+
+                transition_task(
+                    current.status,
+                    TaskStatus.FAILED,
+                    reason=decision.reason or f"Authorization {decision.outcome.value}.",
+                    actor=actor,
+                )
+
+                next_version = current.version + 1
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        version = %s,
+                        updated_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        TaskStatus.FAILED.value,
+                        next_version,
+                        now,
+                        str(task_id),
+                        expected_version,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                seq = self._next_event_sequence(cursor, task_id)
+                self._insert_event(
+                    cursor,
+                    task_id=task_id,
+                    sequence=seq,
+                    event_type=event_type,
+                    actor=actor,
+                    from_status=current.status,
+                    to_status=TaskStatus.FAILED,
+                    payload={
+                        "outcome": decision.outcome.value,
+                        "requirements": list(current.request.authorization_requirements),
+                        "denied_requirements": list(decision.denied_requirements),
+                        "unknown_requirements": list(decision.unknown_requirements),
+                        "policy_context_fingerprint": decision.policy_context_fingerprint,
+                        "policy_reference": decision.policy_reference,
+                        "reason": decision.reason,
+                        "task_version": current.version,
+                    },
+                    occurred_at=now,
+                )
+
+        return TaskRecord(
+            id=current.id,
+            request=current.request,
+            status=TaskStatus.FAILED,
+            created_at=current.created_at,
+            updated_at=now,
+            version=next_version,
+            parent_task_id=current.parent_task_id,
+            attempt_count=current.attempt_count,
+            current_attempt_id=current.current_attempt_id,
+        )
+
+    def approve_task(
+        self,
+        task_id: UUID | str,
+        *,
+        expected_version: int,
+        evidence: ApprovalEvidence,
+        expected_policy_context_fingerprint: str | None = None,
+    ) -> TaskRecord:
+        """Atomically record human approval and transition WAITING_FOR_APPROVAL -> READY."""
+        if not isinstance(evidence, ApprovalEvidence):
+            raise TypeError("evidence must be an ApprovalEvidence.")
+        payload = evidence.to_payload()
+        validate_no_sensitive_data(payload, context_label="approval evidence")
+
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        leases = f"{self._schema}.frank_worker_leases"
+        now = datetime.now(timezone.utc)
+
+        with self.database.connect(purpose="task.approve") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+
+                if current.status != TaskStatus.WAITING_FOR_APPROVAL:
+                    raise InvalidTaskTransition(
+                        f"Cannot approve task in status '{current.status.value}'."
+                    )
+
+                task_reqs = current.request.authorization_requirements
+                if (
+                    set(evidence.requirements_covered) != set(task_reqs)
+                    or len(evidence.requirements_covered) != len(task_reqs)
+                ):
+                    raise RepositoryError(
+                        "Approval requirements do not match current task requirements."
+                    )
+
+                if (
+                    expected_policy_context_fingerprint is not None
+                    and evidence.policy_context_fingerprint
+                    != expected_policy_context_fingerprint
+                ):
+                    raise RepositoryError(
+                        "Approval policy-context fingerprint does not match current policy context."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT payload
+                    FROM {events}
+                    WHERE task_id = %s AND event_type = %s
+                    ORDER BY sequence DESC
+                    LIMIT 1
+                    """,
+                    (str(task_id), "authorization.approval_requested"),
+                )
+                req_row = cursor.fetchone()
+                if req_row is not None and isinstance(req_row[0], Mapping):
+                    req_payload = req_row[0]
+                    req_fp = req_payload.get("policy_context_fingerprint")
+                    if (
+                        isinstance(req_fp, str)
+                        and req_fp
+                        and req_fp != evidence.policy_context_fingerprint
+                    ):
+                        raise RepositoryError(
+                            "Stale approval: policy-context fingerprint changed since approval request."
+                        )
+                    requested_reqs = req_payload.get("requirements")
+                    if (
+                        isinstance(requested_reqs, list)
+                        and set(requested_reqs) != set(task_reqs)
+                    ):
+                        raise RepositoryError(
+                            "Stale approval: task requirements changed since approval request."
+                        )
+
+                cursor.execute(
+                    f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise RepositoryError(
+                        "Cannot approve task while a worker lease exists."
+                    )
+
+                transition_task(
+                    current.status,
+                    TaskStatus.READY,
+                    reason=evidence.reason or "Human approval granted.",
+                    actor=evidence.approver_id,
+                )
+
+                next_version = current.version + 1
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        version = %s,
+                        updated_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        TaskStatus.READY.value,
+                        next_version,
+                        now,
+                        str(task_id),
+                        expected_version,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                payload["task_version"] = current.version
+                seq = self._next_event_sequence(cursor, task_id)
+                self._insert_event(
+                    cursor,
+                    task_id=task_id,
+                    sequence=seq,
+                    event_type="authorization.approved",
+                    actor=evidence.approver_id,
+                    from_status=current.status,
+                    to_status=TaskStatus.READY,
+                    payload=payload,
+                    occurred_at=now,
+                )
+
+        return TaskRecord(
+            id=current.id,
+            request=current.request,
+            status=TaskStatus.READY,
+            created_at=current.created_at,
+            updated_at=now,
+            version=next_version,
+            parent_task_id=current.parent_task_id,
+            attempt_count=current.attempt_count,
+            current_attempt_id=current.current_attempt_id,
+        )
+
+    def reject_task(
+        self,
+        task_id: UUID | str,
+        *,
+        expected_version: int,
+        evidence: RejectionEvidence,
+        target_status: TaskStatus = TaskStatus.CANCELLED,
+    ) -> TaskRecord:
+        """Atomically record human rejection and transition WAITING_FOR_APPROVAL -> CANCELLED/FAILED."""
+        if not isinstance(evidence, RejectionEvidence):
+            raise TypeError("evidence must be a RejectionEvidence.")
+        if target_status not in (TaskStatus.CANCELLED, TaskStatus.FAILED):
+            raise ValueError(
+                "Rejection target_status must be CANCELLED or FAILED."
+            )
+        payload = evidence.to_payload()
+        validate_no_sensitive_data(payload, context_label="rejection evidence")
+
+        tasks = self._table("frank_tasks")
+        leases = f"{self._schema}.frank_worker_leases"
+        now = datetime.now(timezone.utc)
+
+        with self.database.connect(purpose="task.reject") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+
+                if current.status != TaskStatus.WAITING_FOR_APPROVAL:
+                    raise InvalidTaskTransition(
+                        f"Cannot reject task in status '{current.status.value}'."
+                    )
+
+                task_reqs = current.request.authorization_requirements
+                if (
+                    set(evidence.requirements_rejected) != set(task_reqs)
+                    or len(evidence.requirements_rejected) != len(task_reqs)
+                ):
+                    raise RepositoryError(
+                        "Rejection requirements do not match current task requirements."
+                    )
+
+                cursor.execute(
+                    f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    raise RepositoryError(
+                        "Cannot reject task while a worker lease exists."
+                    )
+
+                transition_task(
+                    current.status,
+                    target_status,
+                    reason=evidence.reason or "Human approval rejected.",
+                    actor=evidence.approver_id,
+                )
+
+                next_version = current.version + 1
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        version = %s,
+                        updated_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        target_status.value,
+                        next_version,
+                        now,
+                        str(task_id),
+                        expected_version,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                payload["task_version"] = current.version
+                seq = self._next_event_sequence(cursor, task_id)
+                self._insert_event(
+                    cursor,
+                    task_id=task_id,
+                    sequence=seq,
+                    event_type="authorization.rejected",
+                    actor=evidence.approver_id,
+                    from_status=current.status,
+                    to_status=target_status,
+                    payload=payload,
+                    occurred_at=now,
+                )
+
+        return TaskRecord(
+            id=current.id,
+            request=current.request,
+            status=target_status,
+            created_at=current.created_at,
+            updated_at=now,
+            version=next_version,
+            parent_task_id=current.parent_task_id,
+            attempt_count=current.attempt_count,
+            current_attempt_id=current.current_attempt_id,
+        )
+
+    def revoke_authorization(
+        self,
+        task_id: UUID | str,
+        *,
+        expected_version: int,
+        actor: str,
+        reason: str,
+        policy_reference: str = "manual-revocation",
+    ) -> TaskRecord:
+        """Atomically record authorization revocation and increment task version."""
+        trimmed_actor = validate_approver_identity(actor)
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("A non-empty revocation reason is required.")
+        if not isinstance(policy_reference, str) or not policy_reference.strip():
+            raise ValueError("A non-empty policy_reference is required.")
+
+        tasks = self._table("frank_tasks")
+        now = datetime.now(timezone.utc)
+
+        with self.database.connect(purpose="task.authorization.revoke") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+
+                next_version = current.version + 1
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET version = %s,
+                        updated_at = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (next_version, now, str(task_id), expected_version),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+
+                seq = self._next_event_sequence(cursor, task_id)
+                self._insert_event(
+                    cursor,
+                    task_id=task_id,
+                    sequence=seq,
+                    event_type="authorization.revoked",
+                    actor=trimmed_actor,
+                    from_status=current.status,
+                    to_status=current.status,
+                    payload={
+                        "revoked_by": trimmed_actor,
+                        "reason": reason.strip(),
+                        "policy_reference": policy_reference.strip(),
+                        "requirements": list(current.request.authorization_requirements),
+                        "task_version": current.version,
+                    },
+                    occurred_at=now,
+                )
+
+        return TaskRecord(
+            id=current.id,
+            request=current.request,
+            status=current.status,
+            created_at=current.created_at,
+            updated_at=now,
+            version=next_version,
+            parent_task_id=current.parent_task_id,
+            attempt_count=current.attempt_count,
+            current_attempt_id=current.current_attempt_id,
+        )

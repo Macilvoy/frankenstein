@@ -7,9 +7,17 @@ components. It does not execute harnesses.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Sequence
+from datetime import datetime, timezone
+from typing import Any, Callable, Sequence
 
 from .models import TaskRecord, TaskRequest, TaskStatus
+from core.policies.authorization import (
+    ApprovalEvidence,
+    AuthorizationContext,
+    AuthorizationDecision,
+    AuthorizationPolicyEvaluator,
+    RejectionEvidence,
+)
 from .planning import (
     EscalationPolicy,
     ExecutionPlan,
@@ -525,5 +533,209 @@ class OrchestrationService:
         except Exception as exc:
             raise OrchestrationServiceError(
                 f"Execution finalization failed: {type(exc).__name__}"
+            ) from exc
+
+    def find_ready_task(self) -> TaskRecord | None:
+        """Identify a READY task without acquiring a lease."""
+        if self._workers is None:
+            raise OrchestrationServiceError(
+                "Worker coordination is not configured"
+            )
+        try:
+            return self._workers.peek_ready_task()
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Ready task lookup failed: {type(exc).__name__}"
+            ) from exc
+
+    def claim_authorized_task(
+        self,
+        *,
+        worker_id: str,
+        task_id: str,
+        expected_version: int,
+        expected_requirements: tuple[str, ...],
+        decision: AuthorizationDecision,
+        evaluator: AuthorizationPolicyEvaluator,
+        auth_context_builder: Callable[[TaskRecord, Any], AuthorizationContext],
+        lease_seconds: int = 60,
+    ) -> Any | None:
+        """Atomically revalidate and claim an authorized READY task."""
+        if self._workers is None:
+            raise OrchestrationServiceError(
+                "Worker coordination is not configured"
+            )
+        try:
+            return self._workers.claim_authorized_task(
+                worker_id,
+                task_id=task_id,
+                expected_version=expected_version,
+                expected_requirements=expected_requirements,
+                decision=decision,
+                evaluator=evaluator,
+                auth_context_builder=auth_context_builder,
+                lease_seconds=lease_seconds,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Authorized task claim failed: {type(exc).__name__}"
+            ) from exc
+
+    def record_approval_required(
+        self,
+        task_id: str,
+        *,
+        expected_version: int,
+        decision: AuthorizationDecision,
+        actor: str = "orchestrator",
+    ) -> TaskRecord:
+        """Atomically move a READY task to WAITING_FOR_APPROVAL."""
+        method = getattr(self._tasks, "record_approval_required", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support record_approval_required"
+            )
+        try:
+            return method(
+                task_id,
+                expected_version=expected_version,
+                decision=decision,
+                actor=actor,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Recording approval requirement failed: {type(exc).__name__}"
+            ) from exc
+
+    def record_authorization_failure(
+        self,
+        task_id: str,
+        *,
+        expected_version: int,
+        decision: AuthorizationDecision,
+        actor: str = "orchestrator",
+    ) -> TaskRecord:
+        """Atomically fail a READY task on denied or unknown authorization."""
+        method = getattr(self._tasks, "record_authorization_failure", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support record_authorization_failure"
+            )
+        try:
+            return method(
+                task_id,
+                expected_version=expected_version,
+                decision=decision,
+                actor=actor,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Recording authorization failure failed: {type(exc).__name__}"
+            ) from exc
+
+    def approve_task(
+        self,
+        task_id: str,
+        *,
+        expected_version: int,
+        approver_id: str,
+        requirements_covered: Sequence[str],
+        policy_reference: str,
+        policy_context_fingerprint: str,
+        reason: str = "",
+        expected_policy_context_fingerprint: str | None = None,
+        decided_at: datetime | None = None,
+    ) -> TaskRecord:
+        """Atomically approve a WAITING_FOR_APPROVAL task -> READY."""
+        method = getattr(self._tasks, "approve_task", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support approve_task"
+            )
+        evidence = ApprovalEvidence(
+            approver_id=approver_id,
+            decided_at=decided_at or datetime.now(timezone.utc),
+            requirements_covered=tuple(requirements_covered),
+            policy_reference=policy_reference,
+            policy_context_fingerprint=policy_context_fingerprint,
+            reason=reason,
+        )
+        try:
+            return method(
+                task_id,
+                expected_version=expected_version,
+                evidence=evidence,
+                expected_policy_context_fingerprint=expected_policy_context_fingerprint,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task approval failed: {type(exc).__name__}"
+            ) from exc
+
+    def reject_task(
+        self,
+        task_id: str,
+        *,
+        expected_version: int,
+        approver_id: str,
+        requirements_rejected: Sequence[str],
+        policy_reference: str,
+        policy_context_fingerprint: str,
+        reason: str = "",
+        target_status: TaskStatus = TaskStatus.CANCELLED,
+        decided_at: datetime | None = None,
+    ) -> TaskRecord:
+        """Atomically reject a WAITING_FOR_APPROVAL task."""
+        method = getattr(self._tasks, "reject_task", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support reject_task"
+            )
+        evidence = RejectionEvidence(
+            approver_id=approver_id,
+            decided_at=decided_at or datetime.now(timezone.utc),
+            requirements_rejected=tuple(requirements_rejected),
+            policy_reference=policy_reference,
+            policy_context_fingerprint=policy_context_fingerprint,
+            reason=reason,
+        )
+        try:
+            return method(
+                task_id,
+                expected_version=expected_version,
+                evidence=evidence,
+                target_status=target_status,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task rejection failed: {type(exc).__name__}"
+            ) from exc
+
+    def revoke_authorization(
+        self,
+        task_id: str,
+        *,
+        expected_version: int,
+        actor: str,
+        reason: str,
+        policy_reference: str = "manual-revocation",
+    ) -> TaskRecord:
+        """Atomically revoke authorization for a task."""
+        method = getattr(self._tasks, "revoke_authorization", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support revoke_authorization"
+            )
+        try:
+            return method(
+                task_id,
+                expected_version=expected_version,
+                actor=actor,
+                reason=reason,
+                policy_reference=policy_reference,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Authorization revocation failed: {type(exc).__name__}"
             ) from exc
 
