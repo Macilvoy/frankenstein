@@ -206,3 +206,20 @@ def test_application_rejects_duplicate_required_service_ids():
             application.start_required_services(("postgresql", "POSTGRESQL"))
     finally:
         application.close()
+
+
+
+def test_application_automatically_starts_postgresql_when_orchestration_is_configured():
+    service_manager = StubServiceManager()
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(service_manager),
+        context=ContextEngine(),
+        orchestration=object(),
+    )
+
+    try:
+        results = application.start_required_services()
+        assert len(results) == 1
+        assert service_manager.started == ["postgresql"]
+    finally:
+        application.close()
