@@ -50,14 +50,27 @@ def test_codex_persists_only_redacted_managed_credential_events(
 
     class FakeProcess:
         pid = 45678
-        returncode = 0
+        returncode = None
         def __init__(self):
             self.stdin = io.BytesIO()
-            self.stdout = io.BytesIO(
+            self.stdout = FakeStream(self)
+
+    class FakeStream:
+        def __init__(self, process):
+            self.process = process
+            self.stream = io.BytesIO(
                 ("\n".join(json.dumps(event) for event in events) + "\n").encode()
             )
-        def poll(self):
-            return self.returncode
+        def read1(self, size):
+            chunk = self.stream.read1(size)
+            if not chunk:
+                self.process.returncode = 0
+            return chunk
+        def close(self):
+            self.stream.close()
+
+    def poll_process(process):
+        return process.returncode
 
     def fake_popen(command, **kwargs):
         captured.update(kwargs["env"])
