@@ -182,7 +182,7 @@ def test_credential_bearing_interrupted_execution_is_not_reattached(
         HarnessExecutionError,
         match="Credential-bearing Codex execution cannot be reattached",
     ):
-        CodexAdapter().get_result(execution_id)
+        CodexAdapter()._reattach(execution_id)
 
     # Interrupted managed-secret runs remain unresolved, never silently resumed.
     unchanged = json.loads(manifest_path.read_text(encoding="utf-8"))
