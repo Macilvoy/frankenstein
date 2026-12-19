@@ -220,8 +220,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if application.diagnostics:
                 for diagnostic in application.diagnostics:
                     print(f"Notice: {diagnostic}")
-            return _interactive(application.environment, application.orchestration)
-        return _dispatch(args, application.environment, application.orchestration)
+            return _interactive(application.environment, getattr(application, "orchestration", None))
+        return _dispatch(args, application.environment, getattr(application, "orchestration", None))
     except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
