@@ -190,5 +190,7 @@
 - Uses the metadata-only list command, disables ambient extension discovery, does not force an online refresh, does not execute command-backed credentials, and sends no model prompt.
 - Codex and Hermes do not yet have equivalent non-interactive catalog providers connected. They remain undiscovered rather than receiving guessed model lists.
 - Added `tests/test_model_discovery.py` for catalog parsing, identity, compatibility snapshot invalidation, invalid payloads, command failures, output limits, and unsupported harnesses.
-- Commits: `d1e9830` (provider), `1d7f826` (tests).
+- Added `ApplicationRuntime.discover_capabilities()` as an explicit, lazy entry point that composes the default harness registry with the OMP catalog provider. Application startup remains free of model-catalog subprocess calls.
+- Added `tests/test_capability_application.py` for application-level discovery wiring and lifecycle guards.
+- Commits: `d1e9830` (provider), `1d7f826` (provider tests), `3a2b7c4` (application wiring), `4bd3058` (application tests).
 - **Not yet locally verified.**
