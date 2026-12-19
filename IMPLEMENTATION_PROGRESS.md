@@ -52,6 +52,7 @@
 - Final review found that unrelated task events between an approval request and its human decision increment the task version. The prior exact-adjacency check incorrectly rejected otherwise valid approvals/rejections. The repository now accepts a valid request version older than the current task version while still requiring a non-negative integer strictly earlier than the decision version.
 - Added regression coverage for both approval and rejection after an intervening audit event.
 - Removed duplicate `peek_ready_task` and `claim_authorized_task` definitions from `core/orchestrator/workers.py`.
+- Reserved `authorization.*` and `worker.*` event namespaces from generic `append_event`, blocked generic `WAITING_FOR_APPROVAL -> READY` transitions, and required approval-event actor identity to match the recorded approver.
 - **Verification pending:** the previously recorded 1102 passed / 8 skipped result predates these final-review changes. Rerun the full suite locally before treating this branch as verified.
 
 ## Notes
