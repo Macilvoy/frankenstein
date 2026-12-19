@@ -35,6 +35,8 @@ class _Adapter:
 
 
 class _DiscoveryProvider:
+    harness_id = "omp"
+
     def list_models(self, harness_id):
         assert harness_id == "omp"
         return (ModelDescriptor(
