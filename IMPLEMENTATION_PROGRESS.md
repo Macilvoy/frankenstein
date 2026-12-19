@@ -48,6 +48,12 @@
 ## Remaining Tasks
 - None. Feature implementation and verification complete.
 
+## Final Review Follow-up
+- Final review found that unrelated task events between an approval request and its human decision increment the task version. The prior exact-adjacency check incorrectly rejected otherwise valid approvals/rejections. The repository now accepts a valid request version older than the current task version while still requiring a non-negative integer strictly earlier than the decision version.
+- Added regression coverage for both approval and rejection after an intervening audit event.
+- Removed duplicate `peek_ready_task` and `claim_authorized_task` definitions from `core/orchestrator/workers.py`.
+- **Verification pending:** the previously recorded 1102 passed / 8 skipped result predates these final-review changes. Rerun the full suite locally before treating this branch as verified.
+
 ## Notes
 - **Migrations**: No schema migration was required; all authorization, approval, rejection, and revocation evidence is stored atomically in `frank_tasks` and `frank_task_events`.
 - **Verification scope**: Database persistence and concurrency tests run against an in-memory transactional PostgreSQL double (`InMemoryDatabase`) rather than a live PostgreSQL server; SQL syntax and transaction boundaries match `PostgresTaskRepository` and `WorkerCoordinator`.
