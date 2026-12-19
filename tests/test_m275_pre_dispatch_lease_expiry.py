@@ -17,8 +17,8 @@ def test_pre_dispatch_finalization_checks_lease_expiry():
     )
     segment = ast.get_source_segment(source, method)
     assert (
-        'SELECT worker_id, lease_token, expires_at > CURRENT_TIMESTAMP, '
-        'CURRENT_TIMESTAMP' in segment
+        'SELECT worker_id, lease_token, expires_at > clock_timestamp(), '
+        'clock_timestamp()' in segment
     )
     assert 'not lease_row[2]' in segment
     assert 'now = lease_row[3]' in segment

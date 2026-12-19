@@ -438,7 +438,7 @@ def test_heartbeat_renews_exact_lease_and_returns_updated_timestamps():
     sql, params = cursor.update_params[0]
     assert "worker_id = %s" in sql
     assert "lease_token = %s" in sql
-    assert "expires_at > CURRENT_TIMESTAMP" in sql
+    assert "expires_at > clock_timestamp()" in sql
     assert params[1:4] == (str(TASK), "worker-a", str(TOKEN))
 
 

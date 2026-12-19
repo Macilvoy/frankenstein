@@ -101,4 +101,6 @@
 - Standardized worker coordination SQL on PostgreSQL `clock_timestamp()` rather than transaction-start `CURRENT_TIMESTAMP` for claim eligibility, lease creation/expiry, heartbeat, release, recovery, task/event timestamps, and finalization.
 - Added database-boundary regression coverage for claim, heartbeat, release, expired-lease recovery, and finalization clock semantics.
 - Updated terminal-recovery query assertions to require the wall-clock function.
-- **Verification pending:** run focused worker/recovery/database tests, then the complete suite. Live PostgreSQL concurrency validation remains outstanding.
+- Focused worker/recovery/database validation passed locally: 107 passed.
+- Full-suite validation exposed two stale SQL-string assertions still expecting `CURRENT_TIMESTAMP`; production SQL correctly uses `clock_timestamp()`. Updated those assertions to match the new database wall-clock contract.
+- **Verification pending:** rerun the two affected tests and the complete suite. Live PostgreSQL concurrency validation remains outstanding.
