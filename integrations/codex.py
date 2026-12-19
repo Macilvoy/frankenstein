@@ -1348,9 +1348,12 @@ class CodexAdapter:
             )
 
         try:
+            output_exists = output_path.is_file()
+            if manifest.get("credential_bearing") is True and state == "succeeded" and not output_exists:
+                raise OSError("redacted completion output is missing")
             output = (
                 output_path.read_text(encoding="utf-8", errors="replace")
-                if output_path.is_file()
+                if output_exists
                 else ""
             )
         except OSError:
