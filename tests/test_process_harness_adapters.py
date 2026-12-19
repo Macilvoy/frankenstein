@@ -184,13 +184,21 @@ def test_credential_environment_is_narrow_and_output_is_redacted(
         environment_bindings={"token": "HERMES_TEST_TOKEN"},
     )
 
+    class FakeStream:
+        def __init__(self):
+            payload = f"before {secret} after".encode("utf-8")
+            split = payload.index(secret.encode("utf-8")) + 9
+            self.chunks = [payload[:split], payload[split:]]
+        def read1(self, _size):
+            return self.chunks.pop(0) if self.chunks else b""
+        def close(self):
+            self.chunks.clear()
+
     class FakeProcess:
         pid = 67890
         returncode = 0
         def __init__(self):
-            self.stdout = io.BytesIO(
-                f"before {secret} after".encode("utf-8")
-            )
+            self.stdout = FakeStream()
         def poll(self):
             return self.returncode
         def wait(self, timeout=None):
