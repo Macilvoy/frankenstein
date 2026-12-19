@@ -1083,6 +1083,24 @@ def test_event_atomicity_and_sensitive_data_rejection():
     repo = PostgresTaskRepository(db)
     task = repo.get_task(tid)
     fp = compute_policy_context_fingerprint(requirements=("req-1",))
+    db.events.append({
+        "id": str(uuid4()),
+        "task_id": tid,
+        "sequence": 2,
+        "event_type": "authorization.approval_requested",
+        "actor": "orchestrator",
+        "from_status": TaskStatus.READY.value,
+        "to_status": TaskStatus.WAITING_FOR_APPROVAL.value,
+        "payload": {
+            "outcome": AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL.value,
+            "requirements": ["req-1"],
+            "approval_required_requirements": ["req-1"],
+            "policy_context_fingerprint": fp,
+            "policy_reference": "policy:test-v1",
+            "task_version": task.version - 1,
+        },
+        "occurred_at": datetime.now(timezone.utc),
+    })
 
     # Sensitive data rejected in context / approval
     with pytest.raises(SensitiveDataError):

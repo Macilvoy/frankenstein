@@ -1448,6 +1448,12 @@ class PostgresTaskRepository:
                         "Approval policy-context fingerprint does not match current policy context."
                     )
 
+                cursor.execute(
+                    f"""SELECT payload FROM {events}
+                        WHERE task_id = %s AND event_type = %s
+                        ORDER BY sequence DESC LIMIT 1""",
+                    (str(task_id), "authorization.approval_requested"),
+                )
                 req_row = cursor.fetchone()
                 if req_row is None or not isinstance(req_row[0], Mapping):
                     raise RepositoryError("Cannot approve task: approval-request evidence is missing or malformed.")

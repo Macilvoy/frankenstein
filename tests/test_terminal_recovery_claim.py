@@ -86,7 +86,7 @@ def build(status="succeeded"):
         "recovery_blocked": True,
         "native_exit_confirmed": False,
     }
-    candidate = (UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", status, metadata)
+    candidate = (UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", status, metadata, 1)
     cursor = FakeCursor(candidate)
     database = FakeDatabase(cursor)
     return WorkerCoordinator(database), cursor, database
@@ -127,6 +127,7 @@ def test_contradictory_reconciliation_metadata_is_rejected():
     cursor.candidate = (
         UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", "succeeded",
         {"last_reconciled_at": "2026-12-17T18:12:56Z", "last_native_status": "failed"},
+        1,
     )
     assert coordinator.claim_recoverable_task("recovery-test-worker") is None
     assert len(cursor.calls) == 1
