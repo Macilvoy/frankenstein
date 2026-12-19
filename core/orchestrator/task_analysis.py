@@ -90,3 +90,70 @@ class TaskAnalyzer(Protocol):
 
     def analyze(self, request: TaskRequest) -> TaskAnalysis:
         ...
+
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovedTaskAnalysis:
+    """Explicitly approved planning inputs derived from an analysis review."""
+
+    task_type: str | None
+    required_capabilities: tuple[str, ...]
+    acceptance_criteria: tuple[str, ...]
+    approved_by: str
+    analyzer_id: str
+
+    def __post_init__(self) -> None:
+        if self.task_type is not None and (
+            not isinstance(self.task_type, str) or not self.task_type.strip()
+        ):
+            raise ValueError("Approved task type must be non-empty when supplied")
+        for name in ("required_capabilities", "acceptance_criteria"):
+            values = getattr(self, name)
+            if not isinstance(values, tuple) or any(
+                not isinstance(value, str) or not value.strip() for value in values
+            ):
+                raise ValueError(f"{name} must be a tuple of non-empty strings")
+        if len({value.casefold() for value in self.required_capabilities}) != len(
+            self.required_capabilities
+        ):
+            raise ValueError("Approved capabilities must be unique")
+        for name in ("approved_by", "analyzer_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be non-empty")
+
+
+def analyze_task_request(
+    request: TaskRequest,
+    analyzer: TaskAnalyzer,
+) -> TaskAnalysis:
+    """Run an explicitly supplied analyzer and validate evidence provenance."""
+    if not isinstance(request, TaskRequest):
+        raise TypeError("request must be a TaskRequest")
+    if not callable(getattr(analyzer, "analyze", None)):
+        raise TypeError("analyzer must implement analyze(request)")
+    result = analyzer.analyze(request)
+    return validate_task_analysis(request, result)
+
+
+def approve_task_analysis(
+    request: TaskRequest,
+    analysis: TaskAnalysis,
+    *,
+    approved_by: str,
+    task_type: str | None,
+    required_capabilities: tuple[str, ...],
+    acceptance_criteria: tuple[str, ...],
+) -> ApprovedTaskAnalysis:
+    """Create planning inputs only from values explicitly supplied at approval."""
+    validate_task_analysis(request, analysis)
+    if not isinstance(approved_by, str) or not approved_by.strip():
+        raise ValueError("approved_by must be non-empty")
+    return ApprovedTaskAnalysis(
+        task_type=task_type,
+        required_capabilities=required_capabilities,
+        acceptance_criteria=acceptance_criteria,
+        approved_by=approved_by,
+        analyzer_id=analysis.analyzer_id,
+    )
