@@ -1332,3 +1332,15 @@ def test_task_analysis_approval_rejects_changed_analysis_after_proposal():
         repo.approve_task_analysis(
             tid, changed, approval, expected_version=current.version,
         )
+
+
+def test_generic_event_append_cannot_forge_task_analysis_events():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task()
+    repo = PostgresTaskRepository(db)
+
+    with pytest.raises(ValueError, match="reserved"):
+        repo.append_event(
+            tid, event_type="task_analysis.approved",
+            payload={"approved": True}, actor="reviewer",
+        )
