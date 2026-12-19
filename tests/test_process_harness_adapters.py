@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import io
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -58,6 +59,8 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
     class FakeProcess:
         pid = 12345
         returncode = None
+        def __init__(self):
+            self.stdout = io.BytesIO(output)
         def poll(self):
             return self.returncode
         def wait(self, timeout=None):
@@ -66,8 +69,7 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
             self.returncode = -9
 
     def fake_popen(command, **kwargs):
-        kwargs["stdout"].write(output)
-        kwargs["stdout"].flush()
+        assert kwargs["stdout"] == subprocess.PIPE
         return FakeProcess()
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
@@ -76,6 +78,7 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
         data_dir=tmp_path / "runs",
     )
     execution = adapter.start(request(tmp_path))
+    adapter._executions[execution.execution_id].reader.join(timeout=1)
     result = adapter.get_result(execution.execution_id)
     assert execution.status == "running"
     assert result.status == "running"
@@ -90,14 +93,16 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
 def test_terminal_process_result(adapter_type, exit_code, expected, tmp_path, monkeypatch):
     class FakeProcess:
         pid = 54321
+        returncode = exit_code
+        def __init__(self):
+            self.stdout = io.BytesIO(b"finished")
         def poll(self):
-            return exit_code
+            return self.returncode
         def wait(self, timeout=None):
-            return exit_code
+            return self.returncode
 
     def fake_popen(command, **kwargs):
-        kwargs["stdout"].write(b"finished")
-        kwargs["stdout"].flush()
+        assert kwargs["stdout"] == subprocess.PIPE
         return FakeProcess()
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
