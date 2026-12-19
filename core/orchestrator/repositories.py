@@ -768,6 +768,8 @@ class PostgresTaskRepository:
         expected_version: int,
         actor: str = "orchestrator",
         reason: str = "execution plan prepared",
+        required_analysis_fingerprint: str | None = None,
+        required_request_fingerprint: str | None = None,
     ) -> ExecutionAttempt:
         """Atomically persist the first queued attempt and make a task READY.
 
@@ -815,6 +817,52 @@ class PostgresTaskRepository:
                     reason=reason,
                     actor=actor,
                 )
+                if (required_analysis_fingerprint is None) != (
+                    required_request_fingerprint is None
+                ):
+                    raise ValueError(
+                        "Both task-analysis and request fingerprints are required together"
+                    )
+                if required_analysis_fingerprint is not None:
+                    if not all(
+                        isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+                        for value in (
+                            required_analysis_fingerprint,
+                            required_request_fingerprint,
+                        )
+                    ):
+                        raise ValueError("Invalid task-analysis approval fingerprint")
+                    cursor.execute(
+                        f"""SELECT event_type, sequence, payload
+                            FROM {events}
+                            WHERE task_id = %s
+                              AND event_type IN (%s, %s)
+                            ORDER BY sequence DESC LIMIT 1""",
+                        (
+                            str(attempt.task_id),
+                            "task_analysis.proposed",
+                            "task_analysis.approved",
+                        ),
+                    )
+                    approval_row = cursor.fetchone()
+                    if (
+                        approval_row is None
+                        or approval_row[0] != "task_analysis.approved"
+                        or not isinstance(approval_row[2], Mapping)
+                    ):
+                        raise RepositoryError(
+                            "Execution requires a durable task-analysis approval"
+                        )
+                    approved_payload = approval_row[2]
+                    if (
+                        approved_payload.get("analysis_fingerprint")
+                        != required_analysis_fingerprint
+                        or approved_payload.get("request_fingerprint")
+                        != required_request_fingerprint
+                    ):
+                        raise RepositoryError(
+                            "Durable task-analysis approval is stale or does not match"
+                        )
                 if current_status != TaskStatus.PLANNING:
                     raise InvalidTaskTransition(
                         "Execution preparation requires a task in PLANNING state."
