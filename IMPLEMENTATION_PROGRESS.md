@@ -129,3 +129,19 @@
 - Added service-boundary and repository SQL-contract tests. Focused and full local test runs are pending.
 
 **Next integration step:** connect task validation/context preparation and real capability discovery to this preparation boundary, then expose an independently managed worker lifecycle. Do not mark a task READY until context, routing, and authorization prerequisites are satisfied.
+
+
+## M27.8 — Evidence-backed capability inventory
+
+**Implementation added; local verification pending.**
+
+- Added `core/orchestrator/capabilities.py` with a read-only `CapabilityCatalog` over the registered harness adapters.
+- The catalog accepts explicit model-catalog and harness/model compatibility providers. Both must be configured together; no model names or capabilities are inferred.
+- Only harnesses reporting confirmed availability are considered for model discovery. Only explicitly compatible model/harness pairs are included in the executable-target inventory.
+- Only capabilities carrying `EvidenceStatus.VERIFIED` are exposed as verified routing capabilities. Detected/configured/inferred evidence is not promoted.
+- Discovery failures are isolated per harness/model and recorded as bounded diagnostics; raw exception messages are not copied into the inventory.
+- The catalog deliberately does not fabricate quality, latency, cost, context capacity, or model compatibility. Those measurements remain explicit inputs to later routing integration.
+- Added focused tests for verified evidence, missing providers, unavailable harnesses, identity mismatch, unverified compatibility, and isolated inspection failure.
+- **Verification pending:** pull the feature branch and run `tests/test_orchestration_capabilities.py`, followed by the full suite.
+
+**Remaining integration:** supply real model catalog and compatibility providers, bind the inventory into task analysis/role selection and routing, then connect authorization and context preparation before M27.7 atomic READY preparation.
