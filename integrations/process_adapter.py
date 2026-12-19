@@ -297,7 +297,10 @@ class ProcessHarnessAdapter:
                 pass
             if record.process.poll() is None:
                 record.capture_failed = True
-                self._terminate(record.process)
+                try:
+                    self._terminate(record.process)
+                except Exception:
+                    pass
             if record.prepared_credentials is not None:
                 record.prepared_credentials.close()
 
