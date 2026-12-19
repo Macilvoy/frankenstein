@@ -74,7 +74,7 @@ class InMemoryCursor:
         self._results = []
         self.rowcount = 0
 
-        if norm.startswith("SELECT t.id, t.request, t.status, t.created_at, updated_at") and "JOIN" in norm and "frank_execution_attempts" in norm:
+        if norm.startswith("SELECT t.id, t.request, t.status, t.created_at, t.updated_at,") and "JOIN" in norm and "frank_execution_attempts" in norm:
             # Model the read-only native-recovery candidate lookup. Keep this
             # test double aligned with the production query's eligibility rules.
             target_id = params[-1]
