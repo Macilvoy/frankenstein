@@ -223,3 +223,18 @@
 - Updated the application discovery fixture to identify its fake OMP provider.
 - Commits: `29ffee0` (Codex provider and composite dispatch), `2be6135` (tests), `a58c45b` (application wiring), `3588295` (fixture update).
 - **Not yet locally verified.**
+
+
+
+## M27.8 — Hermes active model discovery
+
+**Implementation committed; local verification pending — 2026-12-20.**
+
+- Added `HermesModelDiscoveryProvider` using the installed CLI's read-only `hermes config get model --json` command.
+- Treats the result strictly as the active configured model/provider, not a provider-wide catalog. Does not invoke the model, inspect credential stores, start a session, or contact the inference endpoint.
+- Retains only the `default` model and `provider` identity. API-key, base URL, and all other configuration fields are discarded; stderr is suppressed and diagnostics contain no command output.
+- Compatibility means only that the model matches the latest successful active Hermes configuration. Authentication and live request acceptance remain unverified.
+- Added tests for active model parsing, command contract, API-key non-retention, snapshot invalidation, malformed configuration, command failure, output limits, and unsupported harness identity.
+- Wired Hermes into the lazy application capability-discovery composite alongside Codex and OMP. Application startup remains free of discovery subprocess calls.
+- User-provided CLI evidence: active Hermes model is `unsloth/Qwen4-35B-A3B-GGUF`, provider `custom`; Hermes status reports the local endpoint at `localhost:8888`. The endpoint URL and credential are not copied into model metadata.
+- **Not yet locally verified.** A successful discovery will establish active-model configuration only; it will not establish a complete Hermes provider catalog.
