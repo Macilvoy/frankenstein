@@ -547,6 +547,16 @@ Frankenstein is successful when a user can express an intended outcome and the p
 The system must maximize useful work per unit of resource while preserving quality, correctness, reliability, security, and user control.
 
 
+
+
+### M27.8 routing integration update — 2026-12-20
+
+- [x] Add a strict bridge from verified capability inventory to routing candidates, with explicit routing profiles for non-discovery metrics.
+- [ ] Add provider-backed model catalogs and compatibility evidence for supported harnesses.
+- [ ] Integrate task analysis and task-type/capability extraction with planning.
+- [ ] Enforce authorization and trusted project context before atomic READY preparation.
+- [ ] Expose an independently managed worker lifecycle and connect CLI run controls.
+
 ## M27.8 — Evidence-backed capability inventory
 
 - [x] Add a read-only inventory boundary over registered harness adapters.
