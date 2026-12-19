@@ -3,7 +3,9 @@ from __future__ import annotations
 import pytest
 
 from core.orchestrator.models import TaskRequest
-from core.orchestrator.task_analysis import TaskAnalysis, TaskEvidence, TaskAnalyzer
+from core.orchestrator.task_analysis import (
+    TaskAnalysis, TaskEvidence, TaskAnalyzer, validate_task_analysis,
+)
 
 
 def test_analysis_keeps_capabilities_advisory():
@@ -58,3 +60,47 @@ def test_analyzer_protocol_is_structural():
 
     analyzer: TaskAnalyzer = FixtureAnalyzer()
     assert analyzer.analyze(TaskRequest("Build a feature")).analyzer_id == "fixture"
+
+
+
+def test_evidence_validation_accepts_exact_request_excerpt():
+    request = TaskRequest("Implement the feature and add tests")
+    analysis = TaskAnalysis(
+        suggested_capabilities=("coding",),
+        evidence=(TaskEvidence("request", "Implement the feature", 0, 21),),
+    )
+    assert validate_task_analysis(request, analysis) is analysis
+
+
+def test_evidence_validation_rejects_forged_request_excerpt():
+    request = TaskRequest("Implement the feature")
+    analysis = TaskAnalysis(
+        evidence=(TaskEvidence("request", "Delete the project", 0, 18),),
+    )
+    with pytest.raises(ValueError, match="does not match"):
+        validate_task_analysis(request, analysis)
+
+
+def test_evidence_validation_checks_structured_request_fields():
+    request = TaskRequest(
+        "Build it",
+        explicit_requirements=("Must support Python",),
+    )
+    valid = TaskAnalysis(
+        evidence=(TaskEvidence("explicit_requirements", "support Python"),),
+    )
+    invalid = TaskAnalysis(
+        evidence=(TaskEvidence("explicit_requirements", "support Rust"),),
+    )
+    assert validate_task_analysis(request, valid) is valid
+    with pytest.raises(ValueError, match="not present"):
+        validate_task_analysis(request, invalid)
+
+
+def test_evidence_validation_rejects_out_of_range_offsets():
+    request = TaskRequest("Short request")
+    analysis = TaskAnalysis(
+        evidence=(TaskEvidence("request", "x", 0, 99),),
+    )
+    with pytest.raises(ValueError, match="exceed"):
+        validate_task_analysis(request, analysis)
