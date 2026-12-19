@@ -553,7 +553,7 @@ The system must maximize useful work per unit of resource while preserving quali
 
 - [x] Add a planning entry point that consumes only verified inventory capabilities and explicit routing profiles.
 - [x] Add a strict bridge from verified capability inventory to routing candidates, with explicit routing profiles for non-discovery metrics.
-- [ ] Add provider-backed model catalogs and compatibility evidence for supported harnesses.
+- [x] Add an evidence-backed OMP model catalog and compatibility provider; [ ] add equivalent non-interactive providers for Codex and Hermes.
 - [ ] Integrate task analysis and task-type/capability extraction with planning.
 - [ ] Enforce authorization and trusted project context before atomic READY preparation.
 - [ ] Expose an independently managed worker lifecycle and connect CLI run controls.
@@ -565,7 +565,7 @@ The system must maximize useful work per unit of resource while preserving quali
 - [x] Admit only available harnesses and explicitly verified model/harness compatibility.
 - [x] Preserve capability evidence levels; only verified capabilities qualify for routing.
 - [x] Keep discovery failures isolated and avoid persisting raw exception details.
-- [ ] Implement and connect real model catalog providers.
+- [x] Implement the OMP model catalog and compatibility provider using its metadata-only JSON CLI; [ ] implement equivalent providers for Codex and Hermes.
 - [ ] Connect verified inventory to task analysis, role selection, and routing.
 - [ ] Complete task authorization and project-isolated context preparation before READY.
 - [ ] Wire prepared tasks into a separately managed worker lifecycle.
@@ -575,3 +575,12 @@ The system must maximize useful work per unit of resource while preserving quali
 ### Latest verified orchestration progress — 2026-12-20
 
 M27.7 atomic execution preparation and M27.8 evidence-backed capability inventory are locally verified. The focused M27.8 tests pass (8/8); the full suite passes (1,161 passed, 18 skipped, 2 expected registry-recovery warnings). The inventory remains a discovery boundary only: real model catalogs, verified harness/model compatibility providers, planning/routing integration, pre-READY authorization/context preparation, and an independent worker lifecycle remain open.
+
+
+### M27.8 OMP model discovery update — 2026-12-20
+
+- [x] Discover OMP chat models from its machine-readable CLI catalog without sending model prompts.
+- [x] Preserve provider-qualified model IDs and catalog-reported context/output limits.
+- [x] Verify compatibility only for entries in the latest successful OMP catalog snapshot.
+- [x] Keep authentication and live request acceptance explicitly unverified at discovery time.
+- [ ] Add equivalent evidence-backed model catalog providers for Codex and Hermes.
