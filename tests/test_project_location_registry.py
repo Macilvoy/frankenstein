@@ -673,3 +673,54 @@ def test_inspect_path_rejects_symlinked_manifest(tmp_path):
 
     with pytest.raises(ProjectManifestError):
         ProjectLocationRegistry._inspect_path(checkout)
+
+
+
+def test_relocate_rejects_stale_result_after_concurrent_relocation(
+    registry, tmp_path, monkeypatch
+):
+    original = make_project(tmp_path / "original")
+    first_destination = make_project(tmp_path / "first-destination")
+    second_destination = make_project(tmp_path / "second-destination")
+    registered = registry.register(original)
+
+    original_inspect = registry._inspect_path
+    nested_relocation = {"performed": False}
+
+    def inspect_then_relocate(path):
+        result = original_inspect(path)
+
+        if (
+            Path(path) == first_destination.resolve()
+            and not nested_relocation["performed"]
+        ):
+            nested_relocation["performed"] = True
+            registry.relocate(
+                "test-project",
+                registered.location_id,
+                second_destination,
+            )
+
+        return result
+
+    monkeypatch.setattr(registry, "_inspect_path", inspect_then_relocate)
+
+    with pytest.raises(
+        ProjectLocationVerificationError,
+        match="changed during relocation",
+    ):
+        registry.relocate(
+            "test-project",
+            registered.location_id,
+            first_destination,
+        )
+
+    current = registry.get_location(
+        "test-project", registered.location_id
+    )
+
+    assert current.location_id == registered.location_id
+    assert current.canonical_path == second_destination.resolve()
+    assert original.is_dir()
+    assert first_destination.is_dir()
+    assert second_destination.is_dir()

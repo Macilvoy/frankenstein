@@ -347,6 +347,17 @@ class ProjectLocationStorage:
         return destination
 
     def _load_unlocked(self) -> ProjectLocationRegistryData:
+        # Never follow registry-file symlinks or recover around them.
+        # Doing so could silently trust or overwrite an external target.
+        for path, label in (
+            (self.registry_path, "primary registry"),
+            (self.backup_path, "registry backup"),
+        ):
+            if path.is_symlink():
+                raise ProjectLocationStorageError(
+                    f"The {label} file must not be a symlink: '{path}'."
+                )
+
         # is_symlink() also detects broken symlinks, which exists()
         # intentionally reports as False.
         primary_exists = (
