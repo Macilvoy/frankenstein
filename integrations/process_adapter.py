@@ -261,8 +261,7 @@ class ProcessHarnessAdapter:
             },
         )
 
-    @staticmethod
-    def _capture_output(record: _ProcessRecord) -> None:
+    def _capture_output(self, record: _ProcessRecord) -> None:
         """Persist only redacted process output; discard capture on any failure."""
         assert record.process.stdout is not None
         try:
@@ -298,6 +297,9 @@ class ProcessHarnessAdapter:
                 pass
             if record.process.poll() is None:
                 record.capture_failed = True
+                self._terminate(record.process)
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
 
     def _read_output(self, path: Path) -> str:
         try:
