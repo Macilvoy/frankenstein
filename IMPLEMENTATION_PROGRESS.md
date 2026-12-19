@@ -80,3 +80,16 @@
 - Classify the 18 skipped tests and inspect both warnings from the latest run.
 - Exercise representative end-to-end workflows across planning, authorization, dispatch, recovery, and result collection.
 - Establish measured task-quality, reliability, and efficiency baselines.
+
+
+## Control-interface and automatic service-startup foundation — 2026-12-20
+
+- Added `ApplicationRuntime.start_required_services()` as a shared lifecycle entrypoint. It starts only explicitly required services, defaults to PostgreSQL when orchestration is configured, and requires a successful operation plus a healthy `ready` inspection before continuing.
+- Reuses the existing `EnvironmentManager.services` / `ServiceManager`; no parallel service lifecycle implementation was introduced.
+- Persistent PostgreSQL is not stopped when the application closes. Startup reuses an already healthy service and refuses to continue when a required dependency is degraded or unhealthy.
+- Added the initial `frank` console entrypoint and interactive terminal prompt, plus `status`, `doctor`, and `services list|start|stop` commands.
+- CLI startup composes the shared application runtime. It enables automatic PostgreSQL startup only when all local orchestration database and credential configuration files are present; otherwise it opens in diagnostic/service-management mode without starting unrelated services.
+- Added focused tests for application service startup policy, readiness failure, duplicate dependency rejection, CLI command parsing, service controls, and failure exit status.
+- Updated README with current CLI commands and explicit limitations.
+- **Verification pending:** changes were committed directly to the active feature branch; no local test execution is available through the GitHub editing workflow. User should pull and run focused tests before full-suite verification.
+- **Not yet implemented:** task submission/interactive task workflows, shared Control API transport, dashboard startup integration, dashboard UI, Windows boot-time service startup, and automatic configuration/bootstrap of the orchestration database and application credential.
