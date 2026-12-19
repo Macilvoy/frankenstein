@@ -668,6 +668,16 @@ def verify_recovery_authorization(
         )
         if not ok:
             return False, reason
+        approval_payload = getattr(latest_approval, "payload", None)
+        if not isinstance(approval_payload, Mapping):
+            return False, "Original human approval payload is malformed."
+        claimed_policy_reference = claim_payload.get("policy_reference")
+        if (
+            not isinstance(claimed_policy_reference, str)
+            or not claimed_policy_reference.strip()
+            or approval_payload.get("policy_reference") != claimed_policy_reference
+        ):
+            return False, "Human approval does not match the original dispatch policy reference."
 
     return True, "Original authorization evidence remains valid."
 

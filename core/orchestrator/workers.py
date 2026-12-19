@@ -682,6 +682,8 @@ class WorkerCoordinator:
                         return None
                     if original_claims[-1].payload.get("authorization_outcome") != authorization_decision.outcome.value:
                         return None
+                    if original_claims[-1].payload.get("policy_reference") != authorization_decision.policy_reference:
+                        return None
                     valid,_=verify_recovery_authorization(
                         recovery_events,requirements=expected_requirements,
                         policy_context_fingerprint=policy_context_fingerprint)
