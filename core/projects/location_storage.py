@@ -82,7 +82,22 @@ class ProjectLocationStorage:
     @contextmanager
     def _locked(self) -> Iterator[None]:
         """Acquire an exclusive cross-process lock."""
+        if self.registry_dir.is_symlink():
+            raise ProjectLocationStorageError(
+                "Registry directory must not be a symlink."
+            )
+
         self.registry_dir.mkdir(parents=True, exist_ok=True)
+
+        if self.registry_dir.is_symlink() or not self.registry_dir.is_dir():
+            raise ProjectLocationStorageError(
+                "Registry directory must be a real directory."
+            )
+
+        if self.lock_path.is_symlink():
+            raise ProjectLocationStorageError(
+                "Registry lock file must not be a symlink."
+            )
 
         with self.lock_path.open("a+b") as lock_file:
             if os.name == "nt":
@@ -261,6 +276,11 @@ class ProjectLocationStorage:
         return document
 
     def _read_valid_file(self, path: Path) -> tuple[bytes, dict]:
+        if path.is_symlink() or not path.is_file():
+            raise ProjectLocationStorageError(
+                f"Registry file must be a regular, non-symlink file: '{path}'."
+            )
+
         try:
             raw = path.read_bytes()
         except OSError as exc:
@@ -327,8 +347,14 @@ class ProjectLocationStorage:
         return destination
 
     def _load_unlocked(self) -> ProjectLocationRegistryData:
-        primary_exists = self.registry_path.exists()
-        backup_exists = self.backup_path.exists()
+        # is_symlink() also detects broken symlinks, which exists()
+        # intentionally reports as False.
+        primary_exists = (
+            self.registry_path.exists() or self.registry_path.is_symlink()
+        )
+        backup_exists = (
+            self.backup_path.exists() or self.backup_path.is_symlink()
+        )
 
         if not primary_exists and not backup_exists:
             return self._empty_data()

@@ -872,3 +872,22 @@ def test_rollback_rejects_prepared_history_entry(tmp_path):
 
     assert lock_path.read_bytes() == current_bytes
 
+
+
+def test_transition_lock_rejects_symlinked_lock_file(tmp_path):
+    lock_path = tmp_path / "resource-lock.yaml"
+    lock_path.write_text("resources: []\n", encoding="utf-8")
+
+    external = tmp_path / "external-lock"
+    external.write_bytes(b"external")
+
+    transition_lock = tmp_path / ".resource-lock.yaml.frankenstein.lock"
+
+    try:
+        transition_lock.symlink_to(external)
+    except (OSError, NotImplementedError):
+        pytest.skip("File symlinks are unavailable.")
+
+    with pytest.raises(ResourceUpdateError):
+        with ResourceUpdateManager._transition_lock(lock_path):
+            pass

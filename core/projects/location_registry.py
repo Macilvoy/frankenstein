@@ -97,9 +97,16 @@ class ProjectLocationRegistry:
                 f"Cannot resolve project checkout path '{selected_path}': {exc}"
             ) from exc
 
-        manifest_path = canonical_path / ".frankenstein" / "project.yaml"
+        metadata_path = canonical_path / ".frankenstein"
+        manifest_path = metadata_path / "project.yaml"
 
-        if not manifest_path.is_file():
+        if metadata_path.is_symlink() or not metadata_path.is_dir():
+            raise ProjectManifestError(
+                f"Project metadata directory must be a real directory: "
+                f"{metadata_path}"
+            )
+
+        if manifest_path.is_symlink() or not manifest_path.is_file():
             raise ProjectManifestError(
                 f"Project manifest not found: {manifest_path}"
             )
@@ -449,20 +456,24 @@ class ProjectLocationRegistry:
 
         return self.storage.update(mutate).projects[project_id]
 
+
+
     def relocate(
         self,
         project_id: str,
         location_id: UUID,
         new_path: str | Path,
     ) -> ProjectLocation:
-        display_path, canonical_path, manifest, fingerprint = (
-            self._inspect_path(new_path)
+        initial_location = self.get_location(project_id, location_id)
+
+        display_path, canonical_path, manifest, fingerprint = self._inspect_path(
+            new_path
         )
 
         if manifest["id"] != project_id:
             raise ProjectLocationVerificationError(
-                f"New checkout has project ID '{manifest['id']}', "
-                f"expected '{project_id}'."
+                f"Manifest project ID changed from '{project_id}' "
+                f"to '{manifest['id']}'."
             )
 
         now = _timestamp()
@@ -470,19 +481,39 @@ class ProjectLocationRegistry:
         def mutate(data: ProjectLocationRegistryData):
             project = self._require_project(data, project_id)
             old_location = project.get_location(location_id)
+
             if old_location is None:
                 raise ProjectLocationNotFoundError(
                     f"Location '{location_id}' is not registered for "
                     f"project '{project_id}'."
                 )
 
+            # Reject relocation if another operation changed this location
+            # while the destination checkout was being inspected.
+            if (
+                old_location.display_path != initial_location.display_path
+                or old_location.canonical_path != initial_location.canonical_path
+                or old_location.registered_at != initial_location.registered_at
+                or old_location.manifest_sha256 != initial_location.manifest_sha256
+            ):
+                raise ProjectLocationVerificationError(
+                    f"Location '{location_id}' changed during relocation; "
+                    "retry relocation."
+                )
+
             existing_path = self._find_registered_path(data, canonical_path)
+
             if existing_path is not None:
-                existing_project_id, existing_location = existing_path
-                if existing_location.location_id != location_id:
+                existing_project_id, existing_location_id = existing_path
+
+                if (
+                    existing_project_id != project_id
+                    or existing_location_id != location_id
+                ):
                     raise ProjectPathAlreadyRegisteredError(
-                        f"Path '{canonical_path}' is already registered "
-                        f"to project '{existing_project_id}'."
+                        f"Checkout path '{canonical_path}' is already registered "
+                        f"as location '{existing_location_id}' for project "
+                        f"'{existing_project_id}'."
                     )
 
             updated_location = ProjectLocation(
@@ -511,8 +542,8 @@ class ProjectLocationRegistry:
                 projects=MappingProxyType(projects),
             )
 
-        self.storage.update(mutate)
-        return self.get_location(project_id, location_id)
+        updated = self.storage.update(mutate)
+        return updated.projects[project_id].get_location(location_id)
 
     def unregister(
         self,
@@ -678,6 +709,19 @@ class ProjectLocationRegistry:
                     f"Location '{location_id}' is no longer registered."
                 )
 
+            # The filesystem inspection happened outside the storage lock.
+            # Reject stale results if the registered checkout changed meanwhile.
+            if (
+                current.display_path != location.display_path
+                or current.canonical_path != location.canonical_path
+                or current.registered_at != location.registered_at
+                or current.manifest_sha256 != location.manifest_sha256
+            ):
+                raise ProjectLocationVerificationError(
+                    f"Location '{location_id}' changed during verification; "
+                    "retry verification."
+                )
+
             refreshed = ProjectLocation(
                 location_id=current.location_id,
                 display_path=current.display_path,
@@ -703,5 +747,5 @@ class ProjectLocationRegistry:
                 projects=MappingProxyType(projects),
             )
 
-        self.storage.update(mutate)
-        return self.get_location(project_id, location_id)
+        updated = self.storage.update(mutate)
+        return updated.projects[project_id].get_location(location_id)

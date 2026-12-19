@@ -152,7 +152,7 @@ For example:
 - `..` resolves to the repository root.
 - `../backend` resolves to the backend directory.
 
-The existing schema default of `.` must be reconciled before implementation.
+The project schema and manifest loader use `..` as the default, resolving to the checkout root.
 
 The resolved source root must be validated and exposed separately from the checkout root.
 

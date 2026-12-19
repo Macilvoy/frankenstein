@@ -49,6 +49,29 @@ class ResourceLockHistory:
     def __init__(self, history_root: str | Path):
         self.root = Path(history_root)
 
+    def _validate_root_path(self) -> None:
+        """Reject symlinked history directories and their project ancestors."""
+        candidates = [self.root, self.root.parent]
+
+        # Registered project history normally lives at:
+        # project/.frankenstein/history/resource-lock
+        if self.root.parent.name == "history":
+            metadata_path = self.root.parent.parent
+            candidates.append(metadata_path)
+            candidates.append(metadata_path.parent)
+
+        for candidate in candidates:
+            if candidate.is_symlink():
+                raise ResourceLockHistoryError(
+                    f"History path component must not be a symlink: "
+                    f"{candidate}"
+                )
+
+        if self.root.exists() and not self.root.is_dir():
+            raise ResourceLockHistoryError(
+                "History root must be a real directory."
+            )
+
     @staticmethod
     def _sha256(content: bytes) -> str:
         return hashlib.sha256(content).hexdigest()
@@ -184,8 +207,10 @@ class ResourceLockHistory:
         }
 
         try:
+            self._validate_root_path()
             self.root.mkdir(parents=True, exist_ok=True)
-            if self.root.is_symlink() or not self.root.is_dir():
+            self._validate_root_path()
+            if not self.root.is_dir():
                 raise ResourceLockHistoryError(
                     "History root must be a real directory."
                 )
@@ -332,6 +357,7 @@ class ResourceLockHistory:
         return content
 
     def get_entry(self, history_id: str) -> ResourceLockHistoryEntry:
+        self._validate_root_path()
         history_id = self._entry_id(history_id)
         directory = self.root / history_id
 
@@ -457,7 +483,8 @@ class ResourceLockHistory:
 
     def list_entries(self) -> tuple[ResourceLockHistoryEntry, ...]:
         """Return all valid entries in timestamp and ID order."""
-        if not self.root.exists():
+        self._validate_root_path()
+        if not self.root.exists() and not self.root.is_symlink():
             return ()
 
         try:

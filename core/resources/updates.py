@@ -495,6 +495,16 @@ class ResourceUpdateManager:
             f".{lock_path.name}.frankenstein.lock"
         )
 
+        if lock_path.is_symlink() or lock_path.parent.is_symlink():
+            raise ResourceUpdateError(
+                "Resource lock path and parent must not be symlinks."
+            )
+
+        if lock_file_path.is_symlink():
+            raise ResourceUpdateError(
+                "Resource transition lock file must not be a symlink."
+            )
+
         with lock_file_path.open("a+b") as lock_file:
             if os.name == "nt":
                 import msvcrt
