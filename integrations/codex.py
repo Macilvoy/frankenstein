@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .credential_runtime import build_subprocess_environment
+from .identity import validate_execution_id
 from .contracts import (
     AvailabilityStatus,
     CapabilityEvidence,
@@ -538,7 +539,12 @@ class CodexAdapter:
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
         delivery = request.prepared_credentials
-        execution_id = request.execution_id or str(uuid.uuid4())
+        try:
+            execution_id = validate_execution_id(
+                request.execution_id or str(uuid.uuid4())
+            )
+        except ValueError:
+            raise HarnessExecutionError("Invalid Codex execution ID.") from None
         if delivery is not None and (
             delivery.execution_id != execution_id
             or delivery.harness_id != self.identifier
@@ -843,15 +849,10 @@ class CodexAdapter:
 
     def _reattach(self, execution_id: str) -> _Execution:
         """Reattach only to a process whose persisted identity can be verified."""
-        import uuid as _uuid
-
         try:
-            canonical_id = str(_uuid.UUID(execution_id))
-        except (ValueError, TypeError, AttributeError):
+            canonical_id = validate_execution_id(execution_id)
+        except ValueError:
             raise HarnessExecutionError("Invalid Codex execution ID.") from None
-
-        if canonical_id != execution_id:
-            raise HarnessExecutionError("Non-canonical Codex execution ID.")
 
         root = _execution_data_root().resolve()
         directory = (root / canonical_id).resolve()
@@ -1178,15 +1179,10 @@ class CodexAdapter:
         self, execution_id: str
     ) -> HarnessExecutionResult | None:
         """Recover only a fully persisted terminal result after process restart."""
-        import uuid as _uuid
-
         try:
-            canonical_id = str(_uuid.UUID(execution_id))
-        except (ValueError, TypeError, AttributeError):
+            canonical_id = validate_execution_id(execution_id)
+        except ValueError:
             raise HarnessExecutionError("Invalid Codex execution ID.") from None
-
-        if canonical_id != execution_id:
-            raise HarnessExecutionError("Non-canonical Codex execution ID.")
 
         root = _execution_data_root().resolve()
         directory = (root / canonical_id).resolve()
