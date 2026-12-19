@@ -287,8 +287,8 @@ class ProcessHarnessAdapter:
                 record.process.stdout.close()
             except OSError:
                 pass
-            if record.prepared_credentials is not None:
-                record.prepared_credentials.close()
+            if record.process.poll() is None:
+                record.capture_failed = True
 
     def _read_output(self, path: Path) -> str:
         try:
@@ -328,9 +328,24 @@ class ProcessHarnessAdapter:
                     record.output_path.unlink(missing_ok=True)
                 except OSError:
                     pass
-        output = self._read_output(record.output_path)
         if record.capture_failed:
+            if return_code is None:
+                self._terminate(record.process)
+                return_code = record.process.poll()
+                if record.reader is not None:
+                    record.reader.join(timeout=10)
+            if record.redactor is not None:
+                record.redactor.abort()
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
+            try:
+                record.output_path.unlink(missing_ok=True)
+            except OSError:
+                pass
             raise HarnessExecutionError("Output capture failed; persisted output was discarded.")
+        if return_code is not None and record.prepared_credentials is not None:
+            record.prepared_credentials.close()
+        output = self._read_output(record.output_path)
         if return_code is None:
             return HarnessExecutionResult(
                 execution_id=execution_id,
@@ -340,7 +355,9 @@ class ProcessHarnessAdapter:
             )
 
         if record.finished_at is None:
-            record.finished_at = _utc_now()
+            if record.prepared_credentials is not None:
+            record.prepared_credentials.close()
+        record.finished_at = _utc_now()
         if record.cancelled:
             status = "cancelled"
             category = "cancelled"
