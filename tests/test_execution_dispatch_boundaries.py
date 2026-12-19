@@ -5,6 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from core.orchestrator.models import ExecutionAttempt, AttemptStatus
+from core.credentials.delivery import HarnessCredentialCapabilities
+from core.credentials.leases import CredentialLease
+from core.credentials.preparation import prepare_credential_delivery
+from core.credentials.providers import CredentialValue
 from integrations.contracts import HarnessExecutionRequest
 from integrations.execution import (
     HarnessExecutionCoordinator,
@@ -363,3 +367,46 @@ def test_adapter_execution_identity_mismatch_persists_ambiguity_and_cancels():
         repository.attempt.metadata["dispatch_error_type"]
         == "ExecutionIdentityMismatch"
     )
+
+
+def test_unverified_adapter_credential_delivery_is_rejected_before_dispatch():
+    secret = "coordinator-managed-secret"
+    lease = CredentialLease(
+        execution_id="coordinator-credential-execution",
+        harness_id=HARNESS_ID,
+        credentials={"token": CredentialValue(secret)},
+        allowed_credential_ids=frozenset({"token"}),
+    )
+    capabilities = HarnessCredentialCapabilities(
+        harness_id=HARNESS_ID,
+        supported_methods=frozenset({"environment"}),
+        environment_allowlist=frozenset({"TEST_TOKEN"}),
+        subprocess_environment_control=True,
+        prevents_model_context_exposure=True,
+        execution_isolation=True,
+    )
+    delivery = prepare_credential_delivery(
+        lease=lease,
+        capabilities=capabilities,
+        method="environment",
+        credential_ids=("token",),
+        environment_bindings={"token": "TEST_TOKEN"},
+    )
+    request = replace(
+        make_request(),
+        execution_id="coordinator-credential-execution",
+        prepared_credentials=delivery,
+    )
+    attempt = make_attempt()
+    coordinator, repository, _, adapter = make_coordinator(attempt)
+
+    with pytest.raises(
+        HarnessExecutionCoordinatorError,
+        match="verified model-isolated",
+    ):
+        coordinator.start(request)
+
+    assert lease.closed
+    assert adapter.start_calls == []
+    assert repository.update_calls == []
+    assert repository.attempt is attempt

@@ -153,6 +153,11 @@ class HarnessExecutionCoordinator:
                     raise HarnessExecutionCoordinatorError(
                         "Prepared credential delivery does not match assigned harness."
                     )
+                if getattr(adapter, "supports_managed_credentials", False) is not True:
+                    raise HarnessExecutionCoordinatorError(
+                        "Assigned harness does not support a verified model-isolated "
+                        "managed credential delivery channel."
+                    )
     
             if self._credential_validator is not None:
                 self._credential_validator(harness_id, request)

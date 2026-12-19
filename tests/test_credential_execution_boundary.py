@@ -38,6 +38,7 @@ def test_codex_rejects_unverified_managed_credential_delivery(
         pytest.fail("Codex must not start with an unverified credential channel.")
 
     monkeypatch.setattr("integrations.codex.subprocess.Popen", forbidden_popen)
+    monkeypatch.setattr("integrations.codex._execution_data_root", lambda: tmp_path)
     adapter = CodexAdapter(executable="codex-test")
     request = HarnessExecutionRequest(
         task_id="task-codex-secret",

@@ -296,6 +296,7 @@ class CodexAdapter:
     """
 
     identifier = "codex"
+    supports_managed_credentials = False
 
     def __init__(
         self,
