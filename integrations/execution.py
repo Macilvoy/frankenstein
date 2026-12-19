@@ -157,7 +157,7 @@ class HarnessExecutionCoordinator:
             if self._credential_validator is not None:
                 self._credential_validator(harness_id, request)
     
-            except Exception:
+        except Exception:
             if request.prepared_credentials is not None:
                 request.prepared_credentials.close()
             raise
