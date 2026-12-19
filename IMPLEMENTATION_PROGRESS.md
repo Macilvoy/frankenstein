@@ -103,8 +103,12 @@
 - Updated terminal-recovery query assertions to require the wall-clock function.
 - Focused worker/recovery/database validation passed locally: 107 passed.
 - Full-suite validation exposed two stale SQL-string assertions still expecting `CURRENT_TIMESTAMP`; production SQL correctly uses `clock_timestamp()`. Updated those assertions to match the new database wall-clock contract.
-- **Verification pending:** rerun the two affected tests and the complete suite. Live PostgreSQL concurrency validation remains outstanding.
+- Focused and full-suite verification are recorded below; the live PostgreSQL validation is tracked separately.
 
 - User-reported focused verification after the assertion updates: `.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_m275_control_claim_boundaries.py::test_heartbeat_renews_exact_lease_and_returns_updated_timestamps tests\\test_m275_pre_dispatch_lease_expiry.py` -> **2 passed** in 0.42s.
 - User-reported complete verification: `.\\.venv\\Scripts\\python.exe -m pytest -q -ra` -> **1,140 passed, 18 skipped, 2 warnings** in 31.37s; no failures. The skips are Windows/POSIX permission and symlink capability limitations. The two warnings are expected project-registry backup recovery warnings.
-- Mocked database-boundary verification is complete. **Outstanding:** validate lease expiry, concurrent claims, worker recovery, and shutdown behavior against an isolated live PostgreSQL test database; do not use or mutate the user's normal application database.
+- Mocked database-boundary verification is complete.
+- Added opt-in live PostgreSQL integration coverage in `tests/test_live_postgres_worker_integration.py` for concurrent claims, expired-lease retention and recovery handoff, and shutdown behavior that blocks new dispatch while permitting existing-execution reattachment.
+- The integration fixture uses the existing local credential-backed database runtime, creates a fresh random schema, applies migrations there, and drops only that schema during cleanup. It does not connect to or mutate the configured application schema.
+- Enable the live tests in PowerShell with `$env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"`, then run `& .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_worker_integration.py`. The tests are skipped by default.
+- **Live verification pending:** the new integration tests have not yet been run against the user's local PostgreSQL instance.
