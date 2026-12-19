@@ -238,3 +238,23 @@
 - Wired Hermes into the lazy application capability-discovery composite alongside Codex and OMP. Application startup remains free of discovery subprocess calls.
 - User-provided CLI evidence: active Hermes model is `unsloth/Qwen4-35B-A3B-GGUF`, provider `custom`; Hermes status reports the local endpoint at `localhost:8888`. The endpoint URL and credential are not copied into model metadata.
 - **Not yet locally verified.** A successful discovery will establish active-model configuration only; it will not establish a complete Hermes provider catalog.
+
+
+## M27.8 — Live multi-harness discovery verification — 2026-12-20
+
+- User-reported full-suite verification after Codex, Hermes, and OMP discovery integration: **1,206 passed, 18 skipped, 2 warnings** in **31.46s**.
+- User ran live capability discovery on the installed environment and confirmed four targets: two Codex models, the configured Hermes active model, and the OMP catalog model.
+- Live discovery diagnostics were empty: `DIAGNOSTICS: ()`.
+- Hermes is reported as provider `custom`, model `unsloth/Qwen4-35B-A3B-GGUF`; its context window and capabilities remain unknown rather than inferred.
+- This verifies metadata discovery only, not authenticated model execution.
+
+## M28.1 — Typed task analysis and evidence validation
+
+- Added immutable `TaskAnalysis` and `TaskEvidence` contracts plus the pluggable `TaskAnalyzer` protocol.
+- Analysis outputs distinguish suggested task types and capabilities from hard requirements. Suggestions do not become routing constraints automatically.
+- Added `validate_task_analysis()` to verify cited excerpts against the exact original `TaskRequest` source fields and request offsets.
+- Evidence validation establishes source provenance only; it does not claim semantic correctness or approve inferred capabilities.
+- Added focused tests for conservative empty analysis, advisory-only suggestions, source validation, offset matching, forged/missing evidence, duplicate suggestions, and confidence bounds.
+- Commits: `da822f0` (contracts), `9dc98b1` (initial tests), `ff96edb` (evidence validation), `49da7f3` (validation tests).
+- User-reported verification of the initial contract: **17 passed** across task analysis, capability planning, and capability routing.
+- Evidence-validation additions are committed; local verification is pending.
