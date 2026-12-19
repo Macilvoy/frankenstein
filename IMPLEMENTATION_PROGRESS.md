@@ -163,3 +163,16 @@
 - Added six focused tests in `tests/test_capability_routing.py`.
 - Commits: `323a5f8` (routing bridge), `372ebb7` (tests).
 - **Not yet locally verified.** User should pull and run the focused and full test commands before this slice is marked verified.
+
+
+## M27.8 — Inventory-backed planning entry point
+
+**Implementation committed; local verification pending — 2026-12-20.**
+
+- Added `build_discovered_execution_plan()` as the planning entry point over the verified capability inventory and strict routing-profile bridge.
+- The planner accepts task type, required capabilities, role definitions, and routing measurements as explicit inputs. It does not pretend to infer task intent from raw text.
+- Only verified inventory capabilities can satisfy role/routing requirements. A detected-only capability does not qualify.
+- Missing routing profiles result in no route; unmet verified capability requirements trigger escalation rather than silently weakening constraints.
+- Added three focused planning tests. Fixtures are self-contained and do not depend on test-module import behavior.
+- Commits: `23e1fc4` (planner), `613db79` (initial tests), `6104f3b` (fixture isolation).
+- **Not yet locally verified.**
