@@ -29,6 +29,9 @@ from core.orchestrator.repositories import (
     RepositoryError,
 )
 from core.orchestrator.service import OrchestrationService, OrchestrationServiceError
+from core.orchestrator.task_analysis import (
+    TaskAnalysis, TaskEvidence, approve_task_analysis,
+)
 from core.orchestrator.state_machine import InvalidTaskTransition, transition_task
 from core.orchestrator.workers import WorkerCoordinator
 from core.policies.authorization import (
@@ -1252,3 +1255,80 @@ def test_low_level_custom_worker_compatibility():
     session = worker.claim_and_dispatch()
     assert session is not None
     assert session.execution_id == "exec-1"
+
+
+
+def test_task_analysis_proposal_and_approval_are_durable_and_do_not_authorize_execution():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task()
+    repo = PostgresTaskRepository(db)
+    orch = OrchestrationService(task_repository=repo)
+    task = repo.get_task(tid)
+    analysis = TaskAnalysis(
+        suggested_task_type="implementation",
+        suggested_capabilities=("coding",),
+        evidence=(TaskEvidence("request", "Run authorized task", 0, 19),),
+        analyzer_id="fixture",
+    )
+
+    proposal = orch.record_task_analysis(
+        tid, analysis, expected_version=task.version,
+    )
+    current = repo.get_task(tid)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type="implementation", required_capabilities=("coding",),
+        acceptance_criteria=(),
+    )
+    event = orch.approve_task_analysis(
+        tid, analysis, approval, expected_version=current.version,
+    )
+
+    assert proposal.event_type == "task_analysis.proposed"
+    assert event.event_type == "task_analysis.approved"
+    assert event.actor == "reviewer"
+    assert repo.get_task(tid).status == TaskStatus.READY
+    assert db.leases == {}
+    assert not any(e["event_type"].startswith("authorization.") for e in db.events)
+    assert [e["event_type"] for e in db.events if e["event_type"].startswith("task_analysis.")] == [
+        "task_analysis.proposed", "task_analysis.approved",
+    ]
+
+
+def test_task_analysis_approval_requires_latest_matching_persisted_proposal():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task()
+    repo = PostgresTaskRepository(db)
+    task = repo.get_task(tid)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    approval = approve_task_analysis(
+        task.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+
+    with pytest.raises(RepositoryError, match="proposal"):
+        repo.approve_task_analysis(
+            tid, analysis, approval, expected_version=task.version,
+        )
+
+
+def test_task_analysis_approval_rejects_changed_analysis_after_proposal():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task()
+    repo = PostgresTaskRepository(db)
+    task = repo.get_task(tid)
+    original = TaskAnalysis(analyzer_id="fixture")
+    repo.record_task_analysis(
+        tid, original, expected_version=task.version, actor="fixture",
+    )
+    current = repo.get_task(tid)
+    changed = TaskAnalysis(suggested_capabilities=("shell",), analyzer_id="fixture")
+    approval = approve_task_analysis(
+        current.request, changed, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+
+    with pytest.raises(RepositoryError, match="stale"):
+        repo.approve_task_analysis(
+            tid, changed, approval, expected_version=current.version,
+        )
