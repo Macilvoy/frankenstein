@@ -104,3 +104,7 @@
 - Focused worker/recovery/database validation passed locally: 107 passed.
 - Full-suite validation exposed two stale SQL-string assertions still expecting `CURRENT_TIMESTAMP`; production SQL correctly uses `clock_timestamp()`. Updated those assertions to match the new database wall-clock contract.
 - **Verification pending:** rerun the two affected tests and the complete suite. Live PostgreSQL concurrency validation remains outstanding.
+
+- User-reported focused verification after the assertion updates: `.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_m275_control_claim_boundaries.py::test_heartbeat_renews_exact_lease_and_returns_updated_timestamps tests\\test_m275_pre_dispatch_lease_expiry.py` -> **2 passed** in 0.42s.
+- User-reported complete verification: `.\\.venv\\Scripts\\python.exe -m pytest -q -ra` -> **1,140 passed, 18 skipped, 2 warnings** in 31.37s; no failures. The skips are Windows/POSIX permission and symlink capability limitations. The two warnings are expected project-registry backup recovery warnings.
+- Mocked database-boundary verification is complete. **Outstanding:** validate lease expiry, concurrent claims, worker recovery, and shutdown behavior against an isolated live PostgreSQL test database; do not use or mutate the user's normal application database.
