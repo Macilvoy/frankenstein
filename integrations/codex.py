@@ -607,6 +607,10 @@ class CodexAdapter:
                     close_fds=True,
                     **process_options,
                 )
+                environment.clear()
+            except BaseException:
+                environment.clear()
+                raise
             finally:
                 if event_stream is not None:
                     event_stream.close()
