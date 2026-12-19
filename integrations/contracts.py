@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Mapping, Protocol, Sequence, TYPE_CHECKING
 
+from .identity import validate_execution_id
+
 if TYPE_CHECKING:
     from core.credentials.preparation import PreparedCredentialDelivery
 
@@ -135,8 +137,8 @@ class HarnessExecutionRequest:
                 raise ValueError(f"{name} is required")
         if not isinstance(self.prompt, str) or not self.prompt.strip():
             raise ValueError("prompt cannot be empty")
-        if self.execution_id is not None and (not isinstance(self.execution_id, str) or not self.execution_id.strip()):
-            raise ValueError("execution_id must be non-empty when supplied")
+        if self.execution_id is not None:
+            validate_execution_id(self.execution_id)
         if self.prepared_credentials is not None:
             from core.credentials.preparation import PreparedCredentialDelivery
 
