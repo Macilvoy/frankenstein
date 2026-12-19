@@ -5,7 +5,10 @@ from core.orchestrator.capability_planning import (
     build_discovered_execution_plan,
     build_approved_discovered_execution_plan,
 )
-from core.orchestrator.task_analysis import ApprovedTaskAnalysis
+from core.orchestrator.models import TaskRequest
+from core.orchestrator.task_analysis import (
+    TaskAnalysis, approve_task_analysis,
+)
 from core.orchestrator.planning import RoleDefinition, RoutingCandidate
 from integrations.contracts import (
     AvailabilityStatus,
@@ -134,12 +137,12 @@ def test_plan_does_not_create_candidates_without_explicit_profiles():
 
 
 def test_approved_analysis_is_the_only_source_of_task_routing_constraints():
-    approval = ApprovedTaskAnalysis(
-        task_type="implementation",
-        required_capabilities=("coding",),
+    request = TaskRequest("Build an implementation")
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    approval = approve_task_analysis(
+        request, analysis, approved_by="reviewer",
+        task_type="implementation", required_capabilities=("coding",),
         acceptance_criteria=("Tests pass",),
-        approved_by="reviewer",
-        analyzer_id="fixture",
     )
     plan = build_approved_discovered_execution_plan(
         inventory=_inventory(),
@@ -159,12 +162,12 @@ def test_approved_analysis_is_the_only_source_of_task_routing_constraints():
 
 
 def test_approved_analysis_rejects_unverified_capability_requirements():
-    approval = ApprovedTaskAnalysis(
-        task_type="implementation",
-        required_capabilities=("browser",),
+    request = TaskRequest("Build an implementation")
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    approval = approve_task_analysis(
+        request, analysis, approved_by="reviewer",
+        task_type="implementation", required_capabilities=("browser",),
         acceptance_criteria=(),
-        approved_by="reviewer",
-        analyzer_id="fixture",
     )
     plan = build_approved_discovered_execution_plan(
         inventory=_inventory(),
