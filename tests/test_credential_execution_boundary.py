@@ -1,6 +1,3 @@
-import io
-import json
-
 import pytest
 
 from core.credentials.delivery import HarnessCredentialCapabilities
@@ -8,10 +5,10 @@ from core.credentials.leases import CredentialLease
 from core.credentials.preparation import prepare_credential_delivery
 from core.credentials.providers import CredentialValue
 from integrations.codex import CodexAdapter
-from integrations.contracts import HarnessExecutionRequest
+from integrations.contracts import HarnessExecutionError, HarnessExecutionRequest
 
 
-def test_codex_persists_only_redacted_managed_credential_events(
+def test_codex_rejects_unverified_managed_credential_delivery(
     tmp_path, monkeypatch
 ):
     secret = "codex-managed-secret-value"
@@ -36,57 +33,12 @@ def test_codex_persists_only_redacted_managed_credential_events(
         credential_ids=("token",),
         environment_bindings={"token": "CODEX_TEST_TOKEN"},
     )
-    session_id = "codex-session-test"
-    events = [
-        {"type": "thread.started", "thread_id": session_id},
-        {
-            "type": "item.completed",
-            "item": {
-                "type": "agent_message",
-                "text": f"safe response {secret}",
-            },
-        },
-        {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}},
-    ]
-    captured = {}
 
-    class FakeProcess:
-        pid = 45678
-        returncode = None
-        def __init__(self):
-            self.stdin = io.BytesIO()
-            self.stdout = FakeStream(self)
-        def poll(self):
-            return self.returncode
+    def forbidden_popen(*_args, **_kwargs):
+        pytest.fail("Codex must not start with an unverified credential channel.")
 
-    class FakeStream:
-        def __init__(self, process):
-            self.process = process
-            self.stream = io.BytesIO(
-                ("\n".join(json.dumps(event) for event in events) + "\n").encode()
-            )
-        def read1(self, size):
-            chunk = self.stream.read1(size)
-            if not chunk:
-                self.process.returncode = 0
-            return chunk
-        def close(self):
-            self.stream.close()
-
-    def fake_popen(command, **kwargs):
-        captured.update(kwargs["env"])
-        assert kwargs["stdout"] == __import__("subprocess").PIPE
-        assert "--output-last-message" not in command
-        return FakeProcess()
-
-    monkeypatch.setattr("integrations.codex._execution_data_root", lambda: tmp_path)
-    monkeypatch.setattr("integrations.codex._windows_process_identity", lambda _pid: "123")
-    monkeypatch.setattr("integrations.codex.subprocess.Popen", fake_popen)
-
-    adapter = CodexAdapter(
-        executable="codex-test",
-        start_timeout_seconds=2,
-    )
+    monkeypatch.setattr("integrations.codex.subprocess.Popen", forbidden_popen)
+    adapter = CodexAdapter(executable="codex-test")
     request = HarnessExecutionRequest(
         task_id="task-codex-secret",
         attempt_id="attempt-codex-secret",
@@ -96,21 +48,11 @@ def test_codex_persists_only_redacted_managed_credential_events(
         prepared_credentials=delivery,
     )
 
-    execution = adapter.start(request)
-    record = adapter._executions[execution.execution_id]
-    assert record.reader is not None
-    record.reader.join(timeout=1)
-    result = adapter.get_result(execution.execution_id)
+    with pytest.raises(HarnessExecutionError, match="verified model-isolated"):
+        adapter.start(request)
 
-    persisted_events = record.event_log_path.read_text(encoding="utf-8")
-    assert captured["CODEX_TEST_TOKEN"] == secret
-    assert secret not in persisted_events
-    assert "[REDACTED]" in persisted_events
-    assert secret not in record.output
-    assert record.output == "safe response [REDACTED]"
     assert lease.closed
-    assert result.status == "succeeded"
-
+    assert not (tmp_path / "codex-credential-execution").exists()
 
 
 @pytest.mark.parametrize(

@@ -544,6 +544,11 @@ class CodexAdapter:
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
         delivery = request.prepared_credentials
+        if delivery is not None:
+            delivery.close()
+            raise HarnessExecutionError(
+                "Codex has no verified model-isolated credential delivery channel."
+            )
         try:
             execution_id = validate_execution_id(
                 request.execution_id or str(uuid.uuid4())

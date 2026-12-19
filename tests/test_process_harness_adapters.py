@@ -157,15 +157,13 @@ def test_missing_working_directory_is_rejected(tmp_path):
 
 
 
-def test_credential_environment_is_narrow_and_output_is_redacted(
+def test_harness_rejects_unverified_managed_credential_delivery(
     tmp_path, monkeypatch
 ):
-    secret = "managed-test-secret-value"
-    monkeypatch.setenv("UNRELATED_PARENT_SECRET", "must-not-be-inherited")
     lease = CredentialLease(
         execution_id="credential-execution-1",
         harness_id="hermes",
-        credentials={"token": CredentialValue(secret)},
+        credentials={"token": CredentialValue("managed-test-secret-value")},
         allowed_credential_ids=frozenset({"token"}),
     )
     capabilities = HarnessCredentialCapabilities(
@@ -184,35 +182,10 @@ def test_credential_environment_is_narrow_and_output_is_redacted(
         environment_bindings={"token": "HERMES_TEST_TOKEN"},
     )
 
-    class FakeStream:
-        def __init__(self):
-            payload = f"before {secret} after".encode("utf-8")
-            split = payload.index(secret.encode("utf-8")) + 9
-            self.chunks = [payload[:split], payload[split:]]
-        def read1(self, _size):
-            return self.chunks.pop(0) if self.chunks else b""
-        def close(self):
-            self.chunks.clear()
+    def forbidden_popen(*_args, **_kwargs):
+        pytest.fail("Harness process must not start with an unverified credential channel.")
 
-    class FakeProcess:
-        pid = 67890
-        returncode = 0
-        def __init__(self):
-            self.stdout = FakeStream()
-        def poll(self):
-            return self.returncode
-        def wait(self, timeout=None):
-            return self.returncode
-        def kill(self):
-            self.returncode = -9
-
-    captured = {}
-    def fake_popen(command, **kwargs):
-        captured.update(kwargs["env"])
-        assert kwargs["stdout"] == subprocess.PIPE
-        return FakeProcess()
-
-    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(subprocess, "Popen", forbidden_popen)
     adapter = HermesAdapter(
         executable="fake-hermes",
         data_dir=tmp_path / "runs",
@@ -227,18 +200,11 @@ def test_credential_environment_is_narrow_and_output_is_redacted(
         prepared_credentials=delivery,
     )
 
-    execution = adapter.start(req)
-    record = adapter._executions[execution.execution_id]
-    record.reader.join(timeout=1)
+    with pytest.raises(HarnessExecutionError, match="verified model-isolated"):
+        adapter.start(req)
 
-    assert captured["HERMES_TEST_TOKEN"] == secret
-    assert "UNRELATED_PARENT_SECRET" not in captured
-    persisted = record.output_path.read_text(encoding="utf-8")
-    assert secret not in persisted
-    assert "[REDACTED]" in persisted
-    result = adapter.get_result(execution.execution_id)
     assert lease.closed
-    assert result.output == "before [REDACTED] after"
+    assert not (tmp_path / "runs" / "credential-execution-1").exists()
 
 
 def test_prepared_credentials_require_matching_execution_identity(tmp_path):

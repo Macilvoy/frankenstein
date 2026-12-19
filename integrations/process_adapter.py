@@ -173,6 +173,11 @@ class ProcessHarnessAdapter:
         cwd = self._working_directory(request)
         command = self._build_command(request)
         delivery = request.prepared_credentials
+        if delivery is not None:
+            delivery.close()
+            raise HarnessExecutionError(
+                "This harness has no verified model-isolated credential delivery channel."
+            )
         execution_id = validate_execution_id(
             request.execution_id or str(uuid.uuid4())
         )
