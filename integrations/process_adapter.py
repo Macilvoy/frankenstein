@@ -181,6 +181,7 @@ class ProcessHarnessAdapter:
         try:
             directory.mkdir(parents=True, exist_ok=False)
         except OSError as exc:
+            environment.clear()
             if redactor is not None:
                 redactor.abort()
             if delivery is not None:
