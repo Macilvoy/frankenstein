@@ -1148,11 +1148,14 @@ class CodexAdapter:
             )
     
         try:
-            output = (
-                output_path.read_text(encoding="utf-8", errors="strict")
-                if output_path.is_file()
-                else recovered_output
-            )
+            if manifest.get("credential_bearing") is True:
+                output = recovered_output
+            else:
+                output = (
+                    output_path.read_text(encoding="utf-8", errors="strict")
+                    if output_path.is_file()
+                    else recovered_output
+                )
             if manifest.get("credential_bearing") is True and not output:
                 raise OSError("redacted completion output is unavailable")
         except (OSError, UnicodeDecodeError):
