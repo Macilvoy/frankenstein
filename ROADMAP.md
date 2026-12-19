@@ -553,7 +553,7 @@ The system must maximize useful work per unit of resource while preserving quali
 
 - [x] Add a planning entry point that consumes only verified inventory capabilities and explicit routing profiles.
 - [x] Add a strict bridge from verified capability inventory to routing candidates, with explicit routing profiles for non-discovery metrics.
-- [x] Add an evidence-backed OMP model catalog and compatibility provider; [ ] add equivalent non-interactive providers for Codex and Hermes.
+- [x] Add evidence-backed OMP and Codex model catalog/compatibility providers; [ ] add an equivalent provider for Hermes.
 - [ ] Integrate task analysis and task-type/capability extraction with planning.
 - [ ] Enforce authorization and trusted project context before atomic READY preparation.
 - [ ] Expose an independently managed worker lifecycle and connect CLI run controls.
@@ -565,7 +565,7 @@ The system must maximize useful work per unit of resource while preserving quali
 - [x] Admit only available harnesses and explicitly verified model/harness compatibility.
 - [x] Preserve capability evidence levels; only verified capabilities qualify for routing.
 - [x] Keep discovery failures isolated and avoid persisting raw exception details.
-- [x] Implement the OMP model catalog and compatibility provider using its metadata-only JSON CLI; [ ] implement equivalent providers for Codex and Hermes.
+- [x] Implement OMP discovery through its metadata-only JSON CLI and Codex discovery through the App Server metadata protocol; [ ] implement Hermes discovery.
 - [ ] Connect verified inventory to task analysis, role selection, and routing.
 - [ ] Complete task authorization and project-isolated context preparation before READY.
 - [ ] Wire prepared tasks into a separately managed worker lifecycle.
@@ -584,3 +584,13 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Verify compatibility only for entries in the latest successful OMP catalog snapshot.
 - [x] Keep authentication and live request acceptance explicitly unverified at discovery time.
 - [ ] Add equivalent evidence-backed model catalog providers for Codex and Hermes.
+
+
+### M27.8 Codex model discovery update — 2026-12-20
+
+- [x] Discover the active Codex model provider through `modelProvider/list`.
+- [x] Discover picker-visible models through `model/list` without creating a thread or starting a turn.
+- [x] Preserve provider identity and model selection IDs; expose only catalog-reported text/image input modalities as verified capability evidence.
+- [x] Compose Codex and OMP providers behind one harness-dispatched discovery interface.
+- [ ] Verify Codex discovery against the installed CLI and run focused/full test suites.
+- [ ] Add equivalent evidence-backed model discovery for Hermes.
