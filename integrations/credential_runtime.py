@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
 
 from core.credentials.preparation import PreparedCredentialDelivery
 from core.credentials.delivery import CredentialDeliveryError
@@ -57,7 +56,10 @@ def build_subprocess_environment(
                 raise HarnessExecutionError(
                     "Prepared credential environment binding is missing."
                 )
-            if environment_name in environment:
+            if any(
+                name.casefold() == environment_name.casefold()
+                for name in environment
+            ):
                 raise HarnessExecutionError(
                     "Credential environment binding collides with the base environment."
                 )
