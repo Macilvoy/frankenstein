@@ -165,3 +165,25 @@ def test_rejects_incomplete_trailing_jsonl_record(tmp_path, monkeypatch):
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["state"] == "running"
+
+
+
+def test_credential_bearing_interrupted_execution_is_not_reattached(
+    tmp_path, monkeypatch
+):
+    execution_id, manifest_path = _make_execution(
+        tmp_path, monkeypatch, _valid_events()
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["credential_bearing"] = True
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(
+        HarnessExecutionError,
+        match="Credential-bearing Codex execution cannot be reattached",
+    ):
+        CodexAdapter().get_result(execution_id)
+
+    # Interrupted managed-secret runs remain unresolved, never silently resumed.
+    unchanged = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert unchanged["state"] == "running"
