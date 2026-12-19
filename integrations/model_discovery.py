@@ -441,6 +441,126 @@ class CodexModelDiscoveryProvider:
         )
 
 
+class HermesModelDiscoveryProvider:
+    """Discover the active Hermes model from its read-only config command.
+
+    Hermes currently exposes the active model/provider through
+    `hermes config get model --json`. This is configuration discovery, not a
+    provider-wide catalog. The command may include an API key; only the model
+    and provider fields are retained, and diagnostics never include output.
+    """
+
+    harness_id = "hermes"
+
+    def __init__(
+        self,
+        executable: str | None = None,
+        *,
+        timeout_seconds: float = 10.0,
+        max_output_chars: int = 256_000,
+    ) -> None:
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        if max_output_chars < 1024:
+            raise ValueError("max_output_chars must be at least 1024")
+        self.executable = executable or shutil.which("hermes")
+        self.timeout_seconds = timeout_seconds
+        self.max_output_chars = max_output_chars
+        self._lock = threading.RLock()
+        self._last_snapshot: dict[tuple[str, str], ModelDescriptor] = {}
+
+    @staticmethod
+    def _parse_active_model(payload: object) -> ModelDescriptor:
+        if not isinstance(payload, Mapping):
+            raise ValueError("Hermes model configuration has an invalid structure")
+        identifier = payload.get("default")
+        provider = payload.get("provider")
+        if not isinstance(identifier, str) or not identifier.strip():
+            raise ValueError("Hermes model configuration has no active model")
+        if not isinstance(provider, str) or not provider.strip():
+            raise ValueError("Hermes model configuration has no active provider")
+        try:
+            return ModelDescriptor(
+                identifier=identifier,
+                provider=provider,
+                display_name=identifier,
+                local=None,
+            )
+        except (TypeError, ValueError):
+            raise ValueError("Hermes model configuration has invalid model identity") from None
+
+    def list_models(self, harness_id: str) -> tuple[ModelDescriptor, ...]:
+        if harness_id.casefold() != self.harness_id:
+            raise NotImplementedError(
+                f"No model catalog provider is configured for {harness_id}"
+            )
+        if not self.executable:
+            raise RuntimeError("Hermes executable was not found")
+
+        command = [self.executable, "config", "get", "model", "--json"]
+        environment, _ = build_subprocess_environment(
+            None, harness_id=self.harness_id
+        )
+        try:
+            result = subprocess.run(
+                command,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="strict",
+                timeout=self.timeout_seconds,
+                check=False,
+                shell=False,
+            )
+        finally:
+            environment.clear()
+
+        if result.returncode != 0:
+            raise RuntimeError("Hermes active model configuration command failed")
+        output = result.stdout or ""
+        if len(output) > self.max_output_chars:
+            raise ValueError("Hermes model configuration output exceeded its limit")
+        try:
+            payload: Any = json.loads(output)
+        except (json.JSONDecodeError, TypeError):
+            raise ValueError("Hermes model configuration returned invalid JSON") from None
+
+        model = self._parse_active_model(payload)
+        key = (model.provider.casefold(), model.identifier.casefold())
+        with self._lock:
+            self._last_snapshot = {key: model}
+        return (model,)
+
+    def resolve(
+        self,
+        harness: HarnessInspection,
+        model: ModelDescriptor,
+    ) -> ExecutionCompatibility:
+        harness_id = harness.descriptor.identifier
+        key = (model.provider.casefold(), model.identifier.casefold())
+        with self._lock:
+            discovered = self._last_snapshot.get(key)
+        compatible = (
+            harness_id.casefold() == self.harness_id and discovered is not None
+        )
+        return ExecutionCompatibility(
+            harness_id=harness_id,
+            model_id=model.identifier,
+            provider_id=model.provider,
+            compatible=compatible,
+            diagnostic=(
+                "Model matches the active Hermes configuration; this is not a "
+                "provider-wide catalog, and authentication/live request acceptance "
+                "have not been tested."
+                if compatible
+                else "Model does not match the latest active Hermes model configuration."
+            ),
+        )
+
+
 class CompositeModelDiscoveryProvider:
     """Dispatch model catalog and compatibility requests to harness providers."""
 
