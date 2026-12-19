@@ -11,6 +11,11 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Sequence
 
 from .models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskRequest, TaskStatus
+from .task_analysis import (
+    ApprovedTaskAnalysis,
+    TaskAnalysis,
+    validate_approved_task_analysis,
+)
 from core.policies.authorization import (
     ApprovalEvidence,
     AuthorizationContext,
@@ -664,6 +669,64 @@ class OrchestrationService:
         except Exception as exc:
             raise OrchestrationServiceError(
                 f"Authorized task claim failed: {type(exc).__name__}"
+            ) from exc
+
+    def record_task_analysis(
+        self,
+        task_id: str,
+        analysis: TaskAnalysis,
+        *,
+        expected_version: int,
+        actor: str | None = None,
+    ) -> Any:
+        """Persist an advisory proposal; this does not approve or authorize it."""
+        task = self.get_task(task_id)
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        method = getattr(self._tasks, "record_task_analysis", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support durable task-analysis proposals"
+            )
+        try:
+            return method(
+                task_id, analysis, expected_version=expected_version,
+                actor=actor or analysis.analyzer_id,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task-analysis persistence failed: {type(exc).__name__}"
+            ) from exc
+
+    def approve_task_analysis(
+        self,
+        task_id: str,
+        analysis: TaskAnalysis,
+        approval: ApprovedTaskAnalysis,
+        *,
+        expected_version: int,
+    ) -> Any:
+        """Persist human planning approval without changing task state or execution authorization."""
+        task = self.get_task(task_id)
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        validate_approved_task_analysis(task.request, analysis, approval)
+        method = getattr(self._tasks, "approve_task_analysis", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support durable task-analysis approval"
+            )
+        try:
+            return method(
+                task_id, analysis, approval, expected_version=expected_version,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task-analysis approval persistence failed: {type(exc).__name__}"
             ) from exc
 
     def record_approval_required(
