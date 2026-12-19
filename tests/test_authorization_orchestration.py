@@ -1493,3 +1493,38 @@ def test_service_default_keeps_legacy_execution_preparation_behavior():
     )
 
     assert result.task.status == TaskStatus.READY
+
+
+def test_service_prepares_execution_with_matching_durable_analysis_approval():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    service = OrchestrationService(
+        task_repository=repo, require_approved_task_analysis=True,
+    )
+    task = repo.get_task(tid)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    service.record_task_analysis(
+        tid, analysis, expected_version=task.version, actor="fixture",
+    )
+    current = repo.get_task(tid)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    service.approve_task_analysis(
+        tid, analysis, approval, expected_version=current.version,
+    )
+    current = repo.get_task(tid)
+    plan = build_execution_plan(
+        roles=(RoleDefinition("coder"),),
+        candidates=(RoutingCandidate("codex", "gpt-5"),),
+    )
+
+    result = service.prepare_execution(
+        tid, plan, expected_version=current.version,
+        approved_analysis=approval, task_analysis=analysis,
+    )
+
+    assert result.task.status == TaskStatus.READY
+    assert db.events[-1]["event_type"] == "execution.prepared"
