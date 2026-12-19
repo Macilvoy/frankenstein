@@ -220,18 +220,23 @@ class HarnessExecutionCoordinator:
             ) from exc
 
         execution_id = getattr(execution, "execution_id", None)
-        if (
+        identity_mismatch = (
             request.execution_id is not None
             and execution_id != request.execution_id
-        ):
-            raise HarnessExecutionCoordinatorError(
-                "Adapter execution identity differs from the prepared request identity."
-            )
-        if not isinstance(execution_id, str) or not execution_id:
+        )
+        if not isinstance(execution_id, str) or not execution_id or identity_mismatch:
+            if request.prepared_credentials is not None:
+                request.prepared_credentials.close()
+            if identity_mismatch and isinstance(execution_id, str) and execution_id:
+                try:
+                    adapter.cancel(execution_id)
+                except Exception:
+                    pass
             ambiguous_metadata = dict(dispatch_intent.metadata or {})
             ambiguous_metadata["dispatch_state"] = "ambiguous"
             ambiguous_metadata["dispatch_error_type"] = (
-                "MissingExecutionIdentifier"
+                "ExecutionIdentityMismatch"
+                if identity_mismatch else "MissingExecutionIdentifier"
             )
             ambiguous_metadata["dispatch_ambiguous_at"] = (
                 datetime.now(timezone.utc).isoformat()
@@ -253,8 +258,8 @@ class HarnessExecutionCoordinator:
                     "could not be persisted. Do not retry this attempt."
                 ) from persist_exc
             raise HarnessExecutionCoordinatorError(
-                "Adapter returned no execution ID; dispatch is ambiguous "
-                "and automatic retry is blocked."
+                "Adapter execution identity is missing or mismatched; dispatch "
+                "is ambiguous and automatic retry is blocked."
             )
 
         metadata = dict(attempt.metadata or {})
