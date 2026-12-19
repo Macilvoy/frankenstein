@@ -258,3 +258,15 @@
 - Commits: `da822f0` (contracts), `9dc98b1` (initial tests), `ff96edb` (evidence validation), `49da7f3` (validation tests).
 - User-reported verification of the initial contract: **17 passed** across task analysis, capability planning, and capability routing.
 - Evidence-validation additions are committed; local verification is pending.
+
+
+## M28.1 — Analyzer invocation, explicit approval, and planning bridge
+
+- Added `analyze_task_request()` to invoke an explicitly configured analyzer and reject outputs whose evidence does not match the original request.
+- Added `ExplicitTaskAnalyzer`, a no-model baseline that preserves only user-authored acceptance criteria. It does not guess task type or capability requirements and incurs no inference call.
+- Added `ApprovedTaskAnalysis` and `approve_task_analysis()`. Planning inputs are copied only from values explicitly supplied at approval; inferred acceptance criteria and capability suggestions are not auto-promoted.
+- Added `build_approved_discovered_execution_plan()`, which accepts only an `ApprovedTaskAnalysis` and continues to enforce the verified capability inventory and routing-profile boundary.
+- The approval object is currently an in-memory decision contract, not a durable authenticated approval record. Durable approval, actor authorization, and audit persistence must be integrated before this can authorize real execution preparation.
+- Added tests for analyzer invocation, forged evidence rejection, conservative no-model behavior, explicit approval values, and approved planning against verified capabilities.
+- Commits: `2d530ba` (approval contract and analyzer invocation), `6dabeba` (approved planning bridge), `7e54ab1` (analysis/approval tests), `d63c7a4` (planning tests), `8e34233` (no-model analyzer), `24e60d6` (no-model analyzer tests).
+- User-reported verification before this integration batch: **21 passed** across task analysis, capability planning, and capability routing. New integration tests are committed; local verification is pending.
