@@ -677,6 +677,11 @@ class WorkerCoordinator:
                         (str(task_id),),
                     )
                     recovery_events=tuple(_event_from_row(erow) for erow in cursor.fetchall())
+                    original_claims=[event for event in recovery_events if event.event_type == "worker.task_claimed"]
+                    if not original_claims or not isinstance(original_claims[-1].payload, dict):
+                        return None
+                    if original_claims[-1].payload.get("authorization_outcome") != authorization_decision.outcome.value:
+                        return None
                     valid,_=verify_recovery_authorization(
                         recovery_events,requirements=expected_requirements,
                         policy_context_fingerprint=policy_context_fingerprint)

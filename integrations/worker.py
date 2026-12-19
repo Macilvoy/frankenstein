@@ -724,9 +724,9 @@ class HarnessWorker:
             # later recovery attempt; never redispatch from this path.
             raise HarnessWorkerError(
                 "Existing Codex execution could not be safely reattached. "
-                "No redispatch was attempted. The attempt was marked "
-                "recovery-blocked if it remained running. Inspect the "
-                "recovery lease before any further action."
+                "No redispatch was attempted. The execution evidence was "
+                "preserved so a later recovery attempt can retry. Inspect "
+                "the recovery lease before any further action."
             ) from exc
 
     def heartbeat(

@@ -1561,6 +1561,7 @@ class PostgresTaskRepository:
         validate_no_sensitive_data(payload, context_label="rejection evidence")
 
         tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
         leases = f"{self._schema}.frank_worker_leases"
         now = datetime.now(timezone.utc)
 
