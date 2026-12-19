@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Sequence
 
-from .models import TaskRecord, TaskRequest, TaskStatus
+from .models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskRequest, TaskStatus
 from core.policies.authorization import (
     ApprovalEvidence,
     AuthorizationContext,
@@ -156,6 +156,72 @@ class OrchestrationService:
                 },
             )
         return plan
+
+    def prepare_execution(
+        self,
+        task_id: str,
+        plan: ExecutionPlan,
+        *,
+        expected_version: int,
+        actor: str = "orchestrator",
+    ) -> TaskSubmission:
+        """Persist the selected plan as a queued attempt and atomically READY it.
+
+        The repository owns the transaction that binds attempt creation to the
+        PLANNING -> READY transition. No worker dispatch occurs in this method.
+        """
+        task = self.get_task(task_id)
+        if task.status != TaskStatus.PLANNING:
+            raise OrchestrationServiceError(
+                f"Cannot prepare execution for a task in state {task.status}"
+            )
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        if not isinstance(plan, ExecutionPlan):
+            raise TypeError("plan must be an ExecutionPlan")
+        selected = plan.route.selected
+        if selected is None or plan.role is None:
+            raise OrchestrationServiceError(
+                "Execution plan must contain both an eligible role and route"
+            )
+        if plan.escalation.required:
+            raise OrchestrationServiceError(
+                "An escalation-required plan cannot be dispatched as a normal attempt"
+            )
+
+        attempt = ExecutionAttempt(
+            task_id=str(task.id),
+            status=AttemptStatus.QUEUED,
+            role_id=plan.role.role_id,
+            harness_id=selected.harness_id,
+            model_id=selected.model_id,
+            metadata={
+                "plan_version": plan.plan_version,
+                "route_score": plan.route.score,
+                "route_rationale": plan.route.rationale,
+                "role_rationale": plan.role.rationale,
+                "prepared_at": plan.created_at.isoformat(),
+            },
+        )
+        prepare = getattr(self._tasks, "prepare_execution", None)
+        if not callable(prepare):
+            raise OrchestrationServiceError(
+                "Task repository does not support atomic execution preparation"
+            )
+        try:
+            prepare(
+                attempt,
+                expected_version=expected_version,
+                actor=actor,
+            )
+            updated = self.get_task(task_id)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Execution preparation failed: {type(exc).__name__}"
+            ) from exc
+        return TaskSubmission(task=updated, plan=plan)
 
     def claim_next_task(
         self,
