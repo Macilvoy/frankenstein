@@ -138,8 +138,17 @@ class HarnessExecutionRequest:
         if self.execution_id is not None and (not isinstance(self.execution_id, str) or not self.execution_id.strip()):
             raise ValueError("execution_id must be non-empty when supplied")
         if self.prepared_credentials is not None:
-            if self.execution_id is None or self.prepared_credentials.execution_id != self.execution_id:
-                raise ValueError("Prepared credentials must match the request execution_id")
+            from core.credentials.preparation import PreparedCredentialDelivery
+
+            if not isinstance(self.prepared_credentials, PreparedCredentialDelivery):
+                raise TypeError("prepared_credentials must be a PreparedCredentialDelivery")
+            if (
+                self.execution_id is None
+                or self.prepared_credentials.execution_id != self.execution_id
+            ):
+                raise ValueError(
+                    "Prepared credentials must match the request execution_id"
+                )
 
 
 @dataclass(frozen=True, slots=True)
