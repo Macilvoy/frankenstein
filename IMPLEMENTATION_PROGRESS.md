@@ -283,3 +283,17 @@
 - Reserved the `task_analysis.*` event namespace from generic `append_event()` so callers cannot forge proposal or approval events outside the dedicated atomic methods.
 - Added transactional-double tests for proposal/approval persistence, status separation, missing/stale proposal rejection, and generic-event forgery prevention.
 - **Still in progress:** local focused tests and full-suite verification are pending. After verification, M28.4 will enforce the approved analysis at execution preparation where an analysis requirement is explicitly configured; legacy tasks must not be blocked by default.
+
+
+## M28.3 — Durable task-analysis approval
+
+- Focused local verification reported by the user: **50 passed** across `test_task_analysis.py`, `test_capability_planning.py`, and `test_authorization_orchestration.py`.
+- Durable proposal and approval events are committed atomically with task version increments. The approval remains separate from execution authorization and does not change task status.
+
+## M28.4 — Approved-analysis execution gate (in progress)
+
+- Added an opt-in `require_approved_task_analysis` setting to `OrchestrationService`. It defaults to `False`, preserving existing task behavior; deployments that require reviewed analysis can enable it explicitly.
+- Execution preparation can now receive the reviewed `TaskAnalysis` and its `ApprovedTaskAnalysis`. The service verifies that both match the current request, and the repository rechecks the matching approval event while holding the task-row lock in the same transaction that creates the attempt and moves the task to READY.
+- The repository checks the latest task-analysis event, so a newer proposal invalidates an older approval. The event's request and analysis fingerprints must both match.
+- Added tests for successful gated preparation, missing approval, and invalidation by a newer proposal. Focused verification is pending.
+- Legacy callers remain compatible when the gate is disabled; the repository's existing preparation contract remains unchanged when no analysis fingerprints are supplied.
