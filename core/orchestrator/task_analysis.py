@@ -222,6 +222,8 @@ def approve_task_analysis(
 ) -> ApprovedTaskAnalysis:
     """Create planning inputs only from values explicitly supplied at approval."""
     validate_task_analysis(request, analysis)
+    if not isinstance(approved_by, str) or not approved_by.strip():
+        raise ValueError("approved_by must be non-empty")
     return ApprovedTaskAnalysis(
         task_type=task_type,
         required_capabilities=required_capabilities,
