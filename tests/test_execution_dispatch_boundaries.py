@@ -353,7 +353,7 @@ def test_adapter_execution_identity_mismatch_persists_ambiguity_and_cancels():
 
     with pytest.raises(
         HarnessExecutionCoordinatorError,
-        match="identity is missing or mismatched",
+        match="identity is mismatched",
     ):
         coordinator.start(request)
 
