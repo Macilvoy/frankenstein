@@ -211,7 +211,9 @@ class ProcessHarnessAdapter:
                 close_fds=True,
                 **process_options,
             )
+            environment.clear()
         except (OSError, ValueError) as exc:
+            environment.clear()
             if redactor is not None:
                 redactor.abort()
             if delivery is not None:
