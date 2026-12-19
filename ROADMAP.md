@@ -30,9 +30,9 @@ The roadmap prioritizes reducing total task cost and effort, not merely reducing
 | 2 | Repository and core infrastructure | Foundation established |
 | 3 | Project and resource system | Near completion |
 | 4 | Context Engine | Implementation complete; real-world validation outstanding |
-| 5 | Orchestration Engine | Not started |
-| 6 | Harness integrations | Not started |
-| 7 | Real-world validation | Not started |
+| 5 | Orchestration Engine | Operational baseline implemented; validation ongoing |
+| 6 | Harness integrations | Three adapters implemented and live-validated; remaining compatibility targets deferred |
+| 7 | Real-world validation | Outstanding |
 
 Statuses describe the current known project state. They do not imply that every acceptance criterion has passed.
 
@@ -295,6 +295,29 @@ responsible for real-world validation.
 
 ## Phase 5 — Orchestration Engine
 
+**Status: operational baseline implemented; validation ongoing.**
+
+The repository contains task lifecycle and persistence, planning foundations,
+worker coordination, dispatch and recovery, context preparation integration,
+model/harness execution coordination, authorization and human-approval
+orchestration, and execution-boundary enforcement.
+
+The authorization and approval lifecycle has dedicated integration coverage.
+The latest recorded full-suite baseline in the implementation progress log
+predates its final-review follow-up changes, so it must not be treated as
+current verification evidence. Database transaction and concurrency coverage
+uses an in-memory transactional PostgreSQL double; live PostgreSQL validation
+remains distinct.
+
+**Remaining validation and completion work:**
+- Re-run the complete test suite after the final authorization review changes.
+- Validate persistence and concurrency against a live PostgreSQL instance.
+- Exercise representative end-to-end task workflows across planning,
+  authorization, dispatch, recovery, and result collection.
+- Establish measured task-quality, reliability, and efficiency baselines.
+- Reconcile remaining implementation gaps against the exit criteria below.
+
+
 **Objective:** Implement Frankenstein's central task coordination and execution lifecycle.
 
 ### Scope
@@ -348,6 +371,31 @@ responsible for real-world validation.
 ---
 
 ## Phase 6 — Harness Integrations
+
+**Status: partially implemented and live-validated.**
+
+Active adapters:
+- Codex — implemented and live end-to-end validated.
+- Hermes — implemented and live coordinator validated.
+- Oh My Pi (OMP) — implemented and live coordinator validated.
+
+Claude Code, Pi, Antigravity, ChatGPT, and Mistral Vibe remain compatibility
+targets rather than implemented adapters. OpenCode is excluded.
+
+Managed credential delivery is deliberately disabled for the active adapters
+until a trusted, model-isolated delivery mechanism is implemented and
+verified. The proposed brokered-operation boundary is documented in
+`docs/architecture/SECRET_AND_CREDENTIAL_MANAGEMENT.md`; it is not yet an
+implemented capability.
+
+**Remaining work:**
+- Continue adapter failure, cancellation, recovery, and compatibility
+  validation.
+- Implement additional adapters only when their value and security contracts
+  justify the work.
+- Do not claim general Phase 6 completion while compatibility targets and
+  end-to-end validation remain outstanding.
+
 
 **Objective:** Connect Frankenstein to external execution systems without replacing their native execution loops.
 
