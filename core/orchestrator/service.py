@@ -246,16 +246,18 @@ class OrchestrationService:
                 "Task repository does not support atomic execution preparation"
             )
         try:
-            prepare(
-                attempt,
-                expected_version=expected_version,
-                actor=actor,
-                required_analysis_fingerprint=required_analysis_fingerprint,
-                required_request_fingerprint=(
-                    approved_analysis.request_fingerprint
-                    if approved_analysis is not None else None
-                ),
-            )
+            if required_analysis_fingerprint is None:
+                prepare(
+                    attempt, expected_version=expected_version, actor=actor,
+                )
+            else:
+                prepare(
+                    attempt,
+                    expected_version=expected_version,
+                    actor=actor,
+                    required_analysis_fingerprint=required_analysis_fingerprint,
+                    required_request_fingerprint=approved_analysis.request_fingerprint,
+                )
             updated = self.get_task(task_id)
         except Exception as exc:
             raise OrchestrationServiceError(
