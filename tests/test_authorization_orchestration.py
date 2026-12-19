@@ -760,6 +760,15 @@ def test_approval_and_rejection_lifecycle_and_no_lease_on_approval():
         req_event = [e for e in events if e.event_type == "authorization.approval_requested"][-1]
         fp = req_event.payload["policy_context_fingerprint"]
 
+        # An unrelated audit event must not invalidate the pending approval request.
+        repo.append_event(
+            tid,
+            event_type="authorization.review_note",
+            payload={"note": "Additional review context recorded."},
+            actor="reviewer",
+        )
+        task = repo.get_task(tid)
+
         # Approve: WAITING_FOR_APPROVAL -> READY (no lease, no attempt, no process)
         approved_task = orch.approve_task(
             tid,
