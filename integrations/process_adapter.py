@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Sequence
 
 from .credential_runtime import build_subprocess_environment
-from core.credentials.redaction import SecretRedactionError
 
 from .contracts import (
     AvailabilityStatus,
@@ -328,8 +327,8 @@ class ProcessHarnessAdapter:
 
         if record.finished_at is None:
             if record.reader is not None:
-            record.reader.join(timeout=10)
-        record.finished_at = _utc_now()
+                record.reader.join(timeout=10)
+            record.finished_at = _utc_now()
         if record.cancelled:
             status = "cancelled"
             category = "cancelled"
