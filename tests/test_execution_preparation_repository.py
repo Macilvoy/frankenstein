@@ -34,7 +34,8 @@ class Cursor:
         if "SELECT status, version" in self.sql:
             return (self.status, self.version)
         if "MAX(attempt_number)" in self.sql:
-            return (1,)
+            # The repository query returns COALESCE(MAX(...), 0) + 1.
+            return (2,)
         if "MAX(sequence)" in self.sql:
             return (3,)
         return None
