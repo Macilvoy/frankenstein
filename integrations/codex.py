@@ -423,8 +423,7 @@ class CodexAdapter:
         command.append("-")
         return command, cwd
 
-    @staticmethod
-    def _capture_events(record: _Execution) -> None:
+    def _capture_events(self, record: _Execution) -> None:
         """Capture Codex JSONL through redaction before durable persistence."""
         assert record.process.stdout is not None
         try:
@@ -460,6 +459,9 @@ class CodexAdapter:
                 pass
             if record.process.poll() is None:
                 record.capture_failed = True
+                self._terminate(record)
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
 
     def _consume(self, record: _Execution) -> None:
         """Read complete JSONL records from the durable event log."""
