@@ -188,6 +188,8 @@ class HarnessExecutionCoordinator:
         try:
             execution = adapter.start(request)
         except Exception as exc:
+            if request.prepared_credentials is not None:
+                request.prepared_credentials.close()
             # A start exception does not prove that native execution
             # never began. Preserve the attempt and block redispatch.
             ambiguous_metadata = dict(dispatch_intent.metadata or {})
