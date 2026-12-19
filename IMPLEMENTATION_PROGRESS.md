@@ -270,3 +270,12 @@
 - Added tests for analyzer invocation, forged evidence rejection, conservative no-model behavior, explicit approval values, and approved planning against verified capabilities.
 - Commits: `2d530ba` (approval contract and analyzer invocation), `6dabeba` (approved planning bridge), `7e54ab1` (analysis/approval tests), `d63c7a4` (planning tests), `8e34233` (no-model analyzer), `24e60d6` (no-model analyzer tests).
 - User-reported verification before this integration batch: **21 passed** across task analysis, capability planning, and capability routing. New integration tests are committed; local verification is pending.
+
+
+## M28.3 — Durable task-analysis approval (in progress)
+
+- Added canonical SHA-256 fingerprints for the complete persisted `TaskRequest` and typed `TaskAnalysis`, including evidence provenance.
+- `ApprovedTaskAnalysis` now requires both fingerprints and a validated human reviewer identity. The planning approval contract can therefore be checked against the exact request and analysis that were reviewed.
+- Added a non-secret event-payload representation for the approved planning values. It records the request/analysis fingerprints and approved routing inputs, while excluding evidence excerpts and reviewer identity from this planning payload; the append-only event envelope supplies the actor identity.
+- Added validation that rejects reuse when the request or analysis changes, and updated capability-planning tests to construct approvals through the explicit approval function rather than directly instantiating an unbound approval.
+- **Not yet complete:** this is a bound approval contract, not yet a durable repository transaction. The next slice must atomically persist the proposal/approval events, verify the latest proposal fingerprint and request under the task-row lock, and expose the operation through `OrchestrationService`. It must not change task lifecycle status or imply execution authorization.
