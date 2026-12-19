@@ -562,6 +562,7 @@ class CodexAdapter:
         output_path = directory_path / "last-message.txt"
         event_log_path = directory_path / "events.jsonl"
         manifest_path = directory_path / "manifest.json"
+        event_log_path.touch()
         started_at = _now()
 
         manifest = {
