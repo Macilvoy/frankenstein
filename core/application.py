@@ -73,6 +73,67 @@ class ApplicationRuntime:
     authorization_evaluator: AuthorizationPolicyEvaluator | None = None
     policy_context_provider: Any = None
 
+    def start_required_services(
+        self,
+        required_service_ids: tuple[str, ...] | None = None,
+    ) -> tuple:
+        """Start and verify services required by the configured application.
+
+        By default, PostgreSQL is required only when orchestration is
+        configured. Callers may provide an explicit service list for other
+        capability-specific startup paths. Existing healthy services are
+        reused; installation and database migrations remain separate steps.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+
+        if required_service_ids is None:
+            required_service_ids = (
+                ("postgresql",) if self.orchestration is not None else ()
+            )
+
+        if not isinstance(required_service_ids, tuple) or any(
+            not isinstance(item, str) or not item.strip()
+            for item in required_service_ids
+        ):
+            raise TypeError("required_service_ids must be a tuple of non-empty strings.")
+
+        if len({item.casefold() for item in required_service_ids}) != len(
+            required_service_ids
+        ):
+            raise ValueError("Required service identifiers must be unique.")
+
+        if not required_service_ids:
+            return ()
+
+        service_manager = getattr(self.environment, "services", None)
+        if service_manager is None:
+            raise RuntimeError(
+                "Required services cannot be started: Environment Manager "
+                "does not expose a service manager."
+            )
+
+        results = []
+        for identifier in required_service_ids:
+            operation = service_manager.start(identifier)
+            inspection = service_manager.health_check(identifier)
+            if (
+                not operation.success
+                or inspection.state != "ready"
+                or inspection.healthy is not True
+            ):
+                diagnostic = inspection.diagnostic or operation.diagnostic
+                raise RuntimeError(
+                    f"Required service {identifier!r} is not ready: "
+                    f"{diagnostic or inspection.state}."
+                )
+            results.append(operation)
+            self.diagnostics.append(
+                f"Required service {identifier} is ready."
+            )
+
+        return tuple(results)
+
     def create_harness_worker(
         self,
         *,
