@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import io
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -60,11 +61,26 @@ def test_metadata_model_overrides_request_model(tmp_path):
 @pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
 def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
     output = b"partial output"
+    class FakeStream:
+        def __init__(self):
+            self.first = True
+            self.waiting = threading.Event()
+            self.finished = threading.Event()
+        def read1(self, _size):
+            if self.first:
+                self.first = False
+                return output
+            self.waiting.set()
+            self.finished.wait(timeout=2)
+            return b""
+        def close(self):
+            self.finished.set()
+
     class FakeProcess:
         pid = 12345
         returncode = None
         def __init__(self):
-            self.stdout = io.BytesIO(output)
+            self.stdout = FakeStream()
         def poll(self):
             return self.returncode
         def wait(self, timeout=None):
@@ -82,11 +98,16 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
         data_dir=tmp_path / "runs",
     )
     execution = adapter.start(request(tmp_path))
-    adapter._executions[execution.execution_id].reader.join(timeout=1)
+    record = adapter._executions[execution.execution_id]
+    assert record.process.stdout.waiting.wait(timeout=1)
     result = adapter.get_result(execution.execution_id)
     assert execution.status == "running"
     assert result.status == "running"
     assert result.output == "partial output"
+    record.process.returncode = 0
+    record.process.stdout.finished.set()
+    record.reader.join(timeout=1)
+    assert adapter.get_result(execution.execution_id).status == "succeeded"
 
 
 @pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
