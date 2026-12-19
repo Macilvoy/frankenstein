@@ -123,11 +123,19 @@ frank services list
 frank services start postgresql
 ```
 
-Running `frank` opens the interactive prompt. The current CLI foundation
-supports service inspection and lifecycle controls; task submission and the
-dashboard are not yet connected. When local orchestration database and
-credential configuration is present, CLI startup uses the shared application
-lifecycle to start and verify PostgreSQL. Without that configuration it opens
-in infrastructure/diagnostic mode and does not start unrelated services.
+Running `frank` opens the interactive prompt. The CLI supports service
+inspection and lifecycle controls, plus persisted task submission and lookup:
+
+```powershell
+frank task submit "Implement the next TrendScope milestone" --project trendscope
+frank task show TASK_ID
+```
+
+Task submission creates a durable task record through the shared
+`OrchestrationService`; it does not yet plan, dispatch, or execute the task.
+When local orchestration database and credential configuration is present,
+CLI startup uses the shared application lifecycle to start and verify
+PostgreSQL. Without that configuration it opens in infrastructure/diagnostic
+mode and task operations remain unavailable.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
