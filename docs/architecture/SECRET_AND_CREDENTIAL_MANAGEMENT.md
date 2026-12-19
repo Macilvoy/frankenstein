@@ -381,6 +381,24 @@ Frankenstein must not claim it can erase credential copies already read into pro
 - Never change credential identity, scope, or authorization during retries.
 - Never silently fall back to another provider or plaintext storage.
 
+
+### 17.7 Supervised harness execution boundary
+
+The execution request may carry a prepared credential delivery bound to one execution ID and harness ID. Adapters must reject identity mismatches before launching a process.
+
+The current supervised Codex, Hermes, and Oh My Pi adapters:
+
+- Build child environments from a narrow operating-system baseline rather than inheriting the full parent environment.
+- Accept managed credentials only through prepared, explicitly allowlisted environment delivery. Other delivery methods remain unsupported and fail closed at these adapters.
+- Register delivered values with an execution-local streaming redactor.
+- Capture credential-bearing stdout and stderr through a supervised pipe and redact before writing durable event or output files.
+- Remove Codex's direct last-message output-file path; the final message is persisted only from redacted event data.
+- Keep the existing file-backed Codex output path for executions without managed credentials so process reattachment remains available.
+- Refuse Codex process reattachment after supervisor interruption when the persisted manifest marks the execution as credential-bearing.
+- Close the credential lease when the process reaches a terminal boundary or capture/dispatch fails. If capture cannot be completed safely, discard the affected persisted output.
+
+This is a partial integration, not a claim that every harness supports every secure delivery method. Real-harness behavior, process-crash termination, platform-specific environment handling, and the complete output-sink test matrix still require verification.
+
 ## 18. Implementation acceptance criteria
 
 The implementation is not complete until all of the following are demonstrated:
