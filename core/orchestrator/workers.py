@@ -105,7 +105,7 @@ class WorkerCoordinator:
                     SELECT id, status
                     FROM {tasks}
                     WHERE status = %s
-                      AND (available_at IS NULL OR available_at <= CURRENT_TIMESTAMP)
+                      AND (available_at IS NULL OR available_at <= clock_timestamp())
                     ORDER BY created_at ASC, id ASC
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
@@ -123,8 +123,8 @@ class WorkerCoordinator:
                         task_id, worker_id, lease_token,
                         leased_at, heartbeat_at, expires_at
                     ) VALUES (
-                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                        %s, %s, %s, clock_timestamp(), clock_timestamp(),
+                        clock_timestamp() + (%s * INTERVAL '1 second')
                     )
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
@@ -145,7 +145,7 @@ class WorkerCoordinator:
                     SET status = %s,
                         available_at = NULL,
                         version = version + 1,
-                        updated_at = CURRENT_TIMESTAMP
+                        updated_at = clock_timestamp()
                     WHERE id = %s AND status = %s
                     RETURNING version
                     """,
@@ -177,7 +177,7 @@ class WorkerCoordinator:
                         id, task_id, sequence, event_type, actor,
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                     )
                     """,
                     (
@@ -210,7 +210,7 @@ class WorkerCoordinator:
                            current_attempt_id
                     FROM {tasks}
                     WHERE status = %s
-                      AND (available_at IS NULL OR available_at <= CURRENT_TIMESTAMP)
+                      AND (available_at IS NULL OR available_at <= clock_timestamp())
                     ORDER BY created_at ASC, id ASC
                     LIMIT 1
                     """,
@@ -344,8 +344,8 @@ class WorkerCoordinator:
                         task_id, worker_id, lease_token,
                         leased_at, heartbeat_at, expires_at
                     ) VALUES (
-                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                        %s, %s, %s, clock_timestamp(), clock_timestamp(),
+                        clock_timestamp() + (%s * INTERVAL '1 second')
                     )
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
@@ -368,7 +368,7 @@ class WorkerCoordinator:
                     SET status = %s,
                         available_at = NULL,
                         version = version + 1,
-                        updated_at = CURRENT_TIMESTAMP
+                        updated_at = clock_timestamp()
                     WHERE id = %s AND status = %s AND version = %s
                     RETURNING version
                     """,
@@ -410,7 +410,7 @@ class WorkerCoordinator:
                         id, task_id, sequence, event_type, actor,
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                     )
                     """,
                     (
@@ -451,12 +451,12 @@ class WorkerCoordinator:
                 cursor.execute(
                     f"""
                     UPDATE {leases}
-                    SET heartbeat_at = CURRENT_TIMESTAMP,
-                        expires_at = CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                    SET heartbeat_at = clock_timestamp(),
+                        expires_at = clock_timestamp() + (%s * INTERVAL '1 second')
                     WHERE task_id = %s
                       AND worker_id = %s
                       AND lease_token = %s
-                      AND expires_at > CURRENT_TIMESTAMP
+                      AND expires_at > clock_timestamp()
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
                     (
@@ -514,7 +514,7 @@ class WorkerCoordinator:
                     WHERE task_id = %s
                       AND worker_id = %s
                       AND lease_token = %s
-                      AND expires_at > CURRENT_TIMESTAMP
+                      AND expires_at > clock_timestamp()
                     """,
                     (
                         str(lease.task_id),
@@ -549,7 +549,7 @@ class WorkerCoordinator:
                           AND NULLIF(a.metadata->>'native_manifest_path','') IS NOT NULL
                           AND NULLIF(a.metadata->>'native_session_id','') IS NOT NULL
                           AND (%s::uuid IS NULL OR t.id=%s)
-                          AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>CURRENT_TIMESTAMP)
+                          AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
@@ -618,7 +618,7 @@ class WorkerCoordinator:
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
-                            AND l.expires_at > CURRENT_TIMESTAMP
+                            AND l.expires_at > clock_timestamp()
                       )
                       AND NOT EXISTS (
                           SELECT 1 FROM {controls} AS c
@@ -721,7 +721,7 @@ class WorkerCoordinator:
 
                 cursor.execute(
                     f"""
-                    SELECT worker_id, expires_at > CURRENT_TIMESTAMP
+                    SELECT worker_id, expires_at > clock_timestamp()
                     FROM {leases}
                     WHERE task_id = %s
                     FOR UPDATE
@@ -738,7 +738,7 @@ class WorkerCoordinator:
                     f"""
                     DELETE FROM {leases}
                     WHERE task_id = %s
-                      AND expires_at <= CURRENT_TIMESTAMP
+                      AND expires_at <= clock_timestamp()
                     """,
                     (str(task_id),),
                 )
@@ -750,8 +750,8 @@ class WorkerCoordinator:
                         task_id, worker_id, lease_token,
                         leased_at, heartbeat_at, expires_at
                     ) VALUES (
-                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                        %s, %s, %s, clock_timestamp(), clock_timestamp(),
+                        clock_timestamp() + (%s * INTERVAL '1 second')
                     )
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
@@ -766,7 +766,7 @@ class WorkerCoordinator:
                 cursor.execute(
                     f"""
                     UPDATE {tasks}
-                    SET status = %s, version = version + 1, updated_at = CURRENT_TIMESTAMP
+                    SET status = %s, version = version + 1, updated_at = clock_timestamp()
                     WHERE id = %s AND status = %s
                     RETURNING version
                     """,
@@ -808,7 +808,7 @@ class WorkerCoordinator:
                         id, task_id, sequence, event_type, actor,
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                     )
                     """,
                     (
@@ -850,7 +850,7 @@ class WorkerCoordinator:
                            t.current_attempt_id, l.expires_at
                     FROM {leases} AS l
                     JOIN {tasks} AS t ON t.id = l.task_id
-                    WHERE l.expires_at <= CURRENT_TIMESTAMP
+                    WHERE l.expires_at <= clock_timestamp()
                     ORDER BY l.expires_at ASC
                     LIMIT %s
                     FOR UPDATE OF l, t SKIP LOCKED
@@ -984,7 +984,7 @@ class WorkerCoordinator:
                                     id, task_id, sequence, event_type, actor,
                                     from_status, to_status, payload, occurred_at
                                 ) VALUES (
-                                    %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                                    %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                                 )
                                 """,
                                 (
@@ -1085,7 +1085,7 @@ class WorkerCoordinator:
 
                 cursor.execute(
                     f"""
-                    SELECT worker_id, lease_token, expires_at > CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                    SELECT worker_id, lease_token, expires_at > clock_timestamp(), clock_timestamp()
                     FROM {leases}
                     WHERE task_id = %s
                     FOR UPDATE
@@ -1191,7 +1191,7 @@ class WorkerCoordinator:
                     UPDATE {tasks}
                     SET status = %s,
                         version = version + 2,
-                        updated_at = CURRENT_TIMESTAMP,
+                        updated_at = clock_timestamp(),
                         completed_at = NULL
                     WHERE id = %s AND version = %s
                     """,
@@ -1331,7 +1331,7 @@ class WorkerCoordinator:
 
                 cursor.execute(
                     f"""
-                    SELECT worker_id, lease_token, expires_at > CURRENT_TIMESTAMP
+                    SELECT worker_id, lease_token, expires_at > clock_timestamp()
                     FROM {leases}
                     WHERE task_id = %s
                     FOR UPDATE
@@ -1369,8 +1369,8 @@ class WorkerCoordinator:
                     UPDATE {tasks}
                     SET status = %s,
                         version = version + 1,
-                        updated_at = CURRENT_TIMESTAMP,
-                        completed_at = CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE NULL END
+                        updated_at = clock_timestamp(),
+                        completed_at = CASE WHEN %s THEN clock_timestamp() ELSE NULL END
                     WHERE id = %s AND version = %s
                     """,
                     (
@@ -1402,7 +1402,7 @@ class WorkerCoordinator:
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
                         %s, %s, %s, %s, %s, %s, %s,
-                        %s::jsonb, CURRENT_TIMESTAMP
+                        %s::jsonb, clock_timestamp()
                     )
                     """,
                     (
