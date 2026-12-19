@@ -187,3 +187,30 @@ def test_credential_bearing_interrupted_execution_is_not_reattached(
     # Interrupted managed-secret runs remain unresolved, never silently resumed.
     unchanged = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert unchanged["state"] == "running"
+
+
+
+def test_completed_credential_execution_recovers_only_redacted_event_output(
+    tmp_path, monkeypatch
+):
+    events = [
+        {"type": "thread.started", "thread_id": "codex-session-recovery-test"},
+        {
+            "type": "item.completed",
+            "item": {"type": "agent_message", "text": "safe [REDACTED] result"},
+        },
+        {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 2}},
+    ]
+    execution_id, manifest_path = _make_execution(
+        tmp_path, monkeypatch, events
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["credential_bearing"] = True
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    (manifest_path.parent / "last-message.txt").unlink()
+
+    result = CodexAdapter().get_result(execution_id)
+
+    assert result.status == "succeeded"
+    assert result.output == "safe [REDACTED] result"
+    assert "secret" not in result.output
