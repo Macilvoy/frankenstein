@@ -157,17 +157,19 @@ def test_missing_working_directory_is_rejected(tmp_path):
 
 
 
+@pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
 def test_harness_rejects_unverified_managed_credential_delivery(
-    tmp_path, monkeypatch
+    adapter_type, tmp_path, monkeypatch
 ):
+    harness_id = "hermes" if adapter_type is HermesAdapter else "omp"
     lease = CredentialLease(
         execution_id="credential-execution-1",
-        harness_id="hermes",
+        harness_id=harness_id,
         credentials={"token": CredentialValue("managed-test-secret-value")},
         allowed_credential_ids=frozenset({"token"}),
     )
     capabilities = HarnessCredentialCapabilities(
-        harness_id="hermes",
+        harness_id=harness_id,
         supported_methods=frozenset({"environment"}),
         environment_allowlist=frozenset({"HERMES_TEST_TOKEN"}),
         subprocess_environment_control=True,
@@ -186,8 +188,8 @@ def test_harness_rejects_unverified_managed_credential_delivery(
         pytest.fail("Harness process must not start with an unverified credential channel.")
 
     monkeypatch.setattr(subprocess, "Popen", forbidden_popen)
-    adapter = HermesAdapter(
-        executable="fake-hermes",
+    adapter = adapter_type(
+        executable="fake-harness",
         data_dir=tmp_path / "runs",
     )
     req = HarnessExecutionRequest(

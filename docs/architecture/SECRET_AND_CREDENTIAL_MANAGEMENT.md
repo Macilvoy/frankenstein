@@ -389,15 +389,12 @@ The execution request may carry a prepared credential delivery bound to one exec
 The current supervised Codex, Hermes, and Oh My Pi adapters:
 
 - Build child environments from a narrow operating-system baseline rather than inheriting the full parent environment.
-- Accept managed credentials only through prepared, explicitly allowlisted environment delivery. Other delivery methods remain unsupported and fail closed at these adapters.
-- Register delivered values with an execution-local streaming redactor.
-- Capture credential-bearing stdout and stderr through a supervised pipe and redact before writing durable event or output files.
-- Remove Codex's direct last-message output-file path; the final message is persisted only from redacted event data.
+- Reject all prepared managed-credential deliveries at the Codex, Hermes, and Oh My Pi adapter boundaries until a delivery channel with demonstrated model-context isolation exists. The adapter closes the supplied lease and refuses to launch the harness.
+- Do not treat environment allowlisting, process-environment control, or outer-process output redaction as proof that a harness cannot read a secret and forward it into model context.
+- Retain supervised output capture and redaction infrastructure as defense in depth, not as a substitute for model isolation.
 - Keep the existing file-backed Codex output path for executions without managed credentials so process reattachment remains available.
-- Refuse Codex process reattachment after supervisor interruption when the persisted manifest marks the execution as credential-bearing.
-- Close the credential lease when the process reaches a terminal boundary or capture/dispatch fails. If capture cannot be completed safely, discard the affected persisted output.
 
-This is a partial integration, not a claim that every harness supports every secure delivery method. Real-harness behavior, process-crash termination, platform-specific environment handling, and the complete output-sink test matrix still require verification.
+Managed credential delivery is intentionally disabled in these adapters. The preparation and lease foundations remain available to a future verified integration, but caller-supplied capability declarations cannot override the adapter's fail-closed policy. Real-harness behavior, a demonstrably isolated delivery channel, process-crash termination, platform-specific environment handling, and the complete output-sink test matrix still require verification.
 
 ## 18. Implementation acceptance criteria
 
