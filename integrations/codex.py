@@ -557,12 +557,32 @@ class CodexAdapter:
             delivery, harness_id=self.identifier
         )
         directory_path = _execution_data_root() / execution_id
-        directory_path.mkdir(parents=True, exist_ok=False)
+        try:
+            directory_path.mkdir(parents=True, exist_ok=False)
+        except OSError as exc:
+            environment.clear()
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
+            raise HarnessExecutionError(
+                "Could not create Codex execution directory."
+            ) from exc
 
         output_path = directory_path / "last-message.txt"
         event_log_path = directory_path / "events.jsonl"
         manifest_path = directory_path / "manifest.json"
-        event_log_path.touch()
+        try:
+            event_log_path.touch()
+        except OSError as exc:
+            environment.clear()
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
+            raise HarnessExecutionError(
+                "Could not initialize Codex event capture."
+            ) from exc
         started_at = _now()
 
         manifest = {
@@ -576,7 +596,15 @@ class CodexAdapter:
             "output_path": str(output_path),
             "manifest_path": str(manifest_path),
         }
-        _atomic_json_write(manifest_path, manifest)
+        try:
+            _atomic_json_write(manifest_path, manifest)
+        except OSError:
+            environment.clear()
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
+            raise
 
         process = None
         record = None
