@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .credential_runtime import build_subprocess_environment
+from .identity import validate_execution_id
 
 from .contracts import (
     AvailabilityStatus,
@@ -172,7 +173,9 @@ class ProcessHarnessAdapter:
         cwd = self._working_directory(request)
         command = self._build_command(request)
         delivery = request.prepared_credentials
-        execution_id = request.execution_id or str(uuid.uuid4())
+        execution_id = validate_execution_id(
+            request.execution_id or str(uuid.uuid4())
+        )
         if delivery is not None and delivery.execution_id != execution_id:
             raise HarnessExecutionError("Prepared credentials do not match execution identity.")
         if delivery is not None and delivery.harness_id != self.identifier:
