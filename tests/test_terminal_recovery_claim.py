@@ -112,7 +112,7 @@ def test_query_excludes_active_leases_and_pending_controls():
     coordinator, cursor, _ = build()
     coordinator.claim_recoverable_task("recovery-test-worker")
     query = cursor.calls[0][0]
-    assert "expires_at > clock_timestamp()" in query
+    assert "expires_at > CURRENT_TIMESTAMP" in query
     assert "frank_task_controls" in query
     assert "last_reconciled_at" in query
 

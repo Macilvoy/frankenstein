@@ -637,27 +637,27 @@ def test_worker_lease_lifecycle_uses_database_wall_clock():
     ])
     coordinator = build_service(WorkerCoordinator, claim_cursor)
     coordinator.claim_ready_task(WORKER)
-    claim_sql = nl.join(sql for sql, _ in claim_cursor.calls)
+    claim_sql = chr(10).join(sql for sql, _ in claim_cursor.calls)
     assert "clock_timestamp()" in claim_sql
     assert "CURRENT_TIMESTAMP" not in claim_sql
 
     heartbeat_cursor = Cursor([(NOW, NOW, FUTURE)])
     coordinator = build_service(WorkerCoordinator, heartbeat_cursor)
     coordinator.heartbeat(lease())
-    heartbeat_sql = nl.join(sql for sql, _ in heartbeat_cursor.calls)
+    heartbeat_sql = chr(10).join(sql for sql, _ in heartbeat_cursor.calls)
     assert "clock_timestamp()" in heartbeat_sql
     assert "CURRENT_TIMESTAMP" not in heartbeat_sql
 
     release_cursor = Cursor([("ready",)])
     coordinator = build_service(WorkerCoordinator, release_cursor)
     assert coordinator.release(lease()) is True
-    release_sql = nl.join(sql for sql, _ in release_cursor.calls)
+    release_sql = chr(10).join(sql for sql, _ in release_cursor.calls)
     assert "clock_timestamp()" in release_sql
     assert "CURRENT_TIMESTAMP" not in release_sql
 
     final_cursor = finalize_cursor()
     finalize(final_cursor)
-    final_sql = nl.join(sql for sql, _ in final_cursor.calls)
+    final_sql = chr(10).join(sql for sql, _ in final_cursor.calls)
     assert "clock_timestamp()" in final_sql
     assert "CURRENT_TIMESTAMP" not in final_sql
 
@@ -666,6 +666,6 @@ def test_expired_lease_recovery_uses_database_wall_clock():
     cursor = Cursor([[]])
     coordinator = build_service(WorkerCoordinator, cursor)
     assert coordinator.recover_expired_leases() == ()
-    sql = nl.join(statement for statement, _ in cursor.calls)
+    sql = chr(10).join(statement for statement, _ in cursor.calls)
     assert "clock_timestamp()" in sql
     assert "CURRENT_TIMESTAMP" not in sql
