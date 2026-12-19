@@ -61,6 +61,30 @@ class TaskAnalysis:
             raise ValueError("Analyzer identifier must be non-empty")
 
 
+def validate_task_analysis(request: TaskRequest, analysis: TaskAnalysis) -> TaskAnalysis:
+    """Verify that every cited excerpt exists in the supplied task request.
+
+    This validates provenance, not semantic correctness. Suggestions remain
+    advisory even after their evidence has been checked.
+    """
+    if not isinstance(request, TaskRequest):
+        raise TypeError("request must be a TaskRequest")
+    if not isinstance(analysis, TaskAnalysis):
+        raise TypeError("analysis must be a TaskAnalysis")
+
+    for item in analysis.evidence:
+        source = getattr(request, item.source_field)
+        candidates = source if isinstance(source, tuple) else (source,)
+        if item.start is not None:
+            if item.end > len(request.request):
+                raise ValueError("Evidence offsets exceed the request length")
+            if request.request[item.start:item.end] != item.excerpt:
+                raise ValueError("Evidence excerpt does not match its request offsets")
+        elif not any(item.excerpt in candidate for candidate in candidates):
+            raise ValueError("Evidence excerpt is not present in its source field")
+    return analysis
+
+
 class TaskAnalyzer(Protocol):
     """Produces advisory analysis without executing the task."""
 
