@@ -182,7 +182,7 @@
 
 ## M27.8 — OMP model catalog discovery
 
-**Implementation committed; local verification pending — 2026-12-20.**
+**Implemented and locally verified — 2026-12-20.**
 
 - Added `integrations/model_discovery.py` with `OmpModelDiscoveryProvider`, implementing both the model-catalog and compatibility provider contracts.
 - Reads the documented machine-readable `omp models --json` chat catalog and preserves provider-qualified model identity, display name, context window, and output-token limit when supplied.
@@ -193,4 +193,15 @@
 - Added `ApplicationRuntime.discover_capabilities()` as an explicit, lazy entry point that composes the default harness registry with the OMP catalog provider. Application startup remains free of model-catalog subprocess calls.
 - Added `tests/test_capability_application.py` for application-level discovery wiring and lifecycle guards.
 - Commits: `d1e9830` (provider), `1d7f826` (provider tests), `3a2b7c4` (application wiring), `4bd3058` (application tests).
-- **Not yet locally verified.**
+- User-reported focused verification: **34 passed** across model discovery, application wiring, planning, routing, and capability inventory tests.
+- User-reported full-suite verification: **1,187 passed, 18 skipped, 2 warnings** in **31.56s**.
+- User-reported live discovery found `omp / unsloth/unsloth/Qwen4-35B-A3B-GGUF`, with a catalog-reported context window of **69,000 tokens**. Codex and Hermes correctly reported that their model providers are not implemented yet.
+
+
+## M27.8 — Installed-environment capability discovery verification
+
+- User ran the explicit discovery command against the installed harness registry.
+- Confirmed live inventory target: `omp / unsloth/unsloth/Qwen4-35B-A3B-GGUF`.
+- OMP catalog reported context window: **69,000 tokens**.
+- Codex and Hermes diagnostics were `model discovery failed (NotImplementedError)`, as expected until their providers are implemented.
+- This verifies OMP discovery end-to-end through the capability catalog on the user's machine. It does not verify provider authentication or live model execution.
