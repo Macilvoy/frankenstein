@@ -306,7 +306,7 @@ submission is intentionally distinct from planning and execution.
 
 Live PostgreSQL worker claim/recovery/shutdown tests have passed. The
 user-reported full suite, with the live integration opt-in enabled, is
-**1,143 passed, 18 skipped, 2 warnings in 31.35s** (2026-12-20). The skipped
+**1,161 passed, 18 skipped, 2 warnings in 30.07s** (2026-12-20; latest user-reported full-suite run). The skipped
 tests are Windows permission/symlink capability limitations; warnings are
 expected project-registry backup recovery.
 
@@ -559,3 +559,8 @@ The system must maximize useful work per unit of resource while preserving quali
 - [ ] Complete task authorization and project-isolated context preparation before READY.
 - [ ] Wire prepared tasks into a separately managed worker lifecycle.
 
+
+
+### Latest verified orchestration progress — 2026-12-20
+
+M27.7 atomic execution preparation and M27.8 evidence-backed capability inventory are locally verified. The focused M27.8 tests pass (8/8); the full suite passes (1,161 passed, 18 skipped, 2 expected registry-recovery warnings). The inventory remains a discovery boundary only: real model catalogs, verified harness/model compatibility providers, planning/routing integration, pre-READY authorization/context preparation, and an independent worker lifecycle remain open.
