@@ -563,7 +563,9 @@ class HarnessWorker:
                 policy_context_fingerprint=auth_context.policy_context_fingerprint,
             )
             if not valid:
-                raise HarnessWorkerError(f"Recovery blocked by authorization evidence: {reason}")
+                raise HarnessWorkerError(
+                    f"Execution could not be safely reattached: {reason}"
+                )
             if decision.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
                 approved, reason = verify_approval_for_dispatch(
                     events,
