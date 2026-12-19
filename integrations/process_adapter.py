@@ -355,9 +355,7 @@ class ProcessHarnessAdapter:
             )
 
         if record.finished_at is None:
-            if record.prepared_credentials is not None:
-            record.prepared_credentials.close()
-        record.finished_at = _utc_now()
+            record.finished_at = _utc_now()
         if record.cancelled:
             status = "cancelled"
             category = "cancelled"
@@ -437,4 +435,6 @@ class ProcessHarnessAdapter:
                     record.output_path.unlink(missing_ok=True)
                 except OSError:
                     pass
+        if record.prepared_credentials is not None:
+            record.prepared_credentials.close()
         record.finished_at = _utc_now()
