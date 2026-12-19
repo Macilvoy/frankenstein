@@ -75,6 +75,7 @@ class OrchestrationService:
         retry_policy: RetryPolicy | None = None,
         routing_policy: RoutingPolicy | None = None,
         escalation_policy: EscalationPolicy | None = None,
+        require_approved_task_analysis: bool = False,
     ) -> None:
         if task_repository is None:
             raise ValueError("task_repository is required")
@@ -84,6 +85,9 @@ class OrchestrationService:
         self._retry_policy = retry_policy or RetryPolicy()
         self._routing_policy = routing_policy or RoutingPolicy()
         self._escalation_policy = escalation_policy or EscalationPolicy()
+        if not isinstance(require_approved_task_analysis, bool):
+            raise TypeError("require_approved_task_analysis must be a boolean")
+        self._require_approved_task_analysis = require_approved_task_analysis
 
     @property
     def task_repository(self) -> Any:
@@ -169,6 +173,7 @@ class OrchestrationService:
         *,
         expected_version: int,
         actor: str = "orchestrator",
+        approved_analysis: ApprovedTaskAnalysis | None = None,
     ) -> TaskSubmission:
         """Persist the selected plan as a queued attempt and atomically READY it.
 
@@ -196,6 +201,26 @@ class OrchestrationService:
                 "An escalation-required plan cannot be dispatched as a normal attempt"
             )
 
+        required_analysis_fingerprint = None
+        if self._require_approved_task_analysis:
+            if approved_analysis is None:
+                raise OrchestrationServiceError(
+                    "Execution requires an explicitly approved task analysis"
+                )
+            validate_approved_task_analysis(
+                task.request,
+                self._load_analysis_for_validation(task_id, approved_analysis),
+                approved_analysis,
+            )
+            required_analysis_fingerprint = approved_analysis.analysis_fingerprint
+        elif approved_analysis is not None:
+            validate_approved_task_analysis(
+                task.request,
+                self._load_analysis_for_validation(task_id, approved_analysis),
+                approved_analysis,
+            )
+            required_analysis_fingerprint = approved_analysis.analysis_fingerprint
+
         attempt = ExecutionAttempt(
             task_id=str(task.id),
             status=AttemptStatus.QUEUED,
@@ -220,6 +245,11 @@ class OrchestrationService:
                 attempt,
                 expected_version=expected_version,
                 actor=actor,
+                required_analysis_fingerprint=required_analysis_fingerprint,
+                required_request_fingerprint=(
+                    approved_analysis.request_fingerprint
+                    if approved_analysis is not None else None
+                ),
             )
             updated = self.get_task(task_id)
         except Exception as exc:
@@ -227,6 +257,26 @@ class OrchestrationService:
                 f"Execution preparation failed: {type(exc).__name__}"
             ) from exc
         return TaskSubmission(task=updated, plan=plan)
+
+    def _load_analysis_for_validation(
+        self, task_id: str, approval: ApprovedTaskAnalysis
+    ) -> TaskAnalysis:
+        """Resolve the analysis object associated with a supplied approval.
+
+        This service does not reconstruct analyzer output from an event payload;
+        callers must supply the reviewed analysis through the approval workflow.
+        """
+        getter = getattr(self._tasks, "get_task_analysis", None)
+        if not callable(getter):
+            raise OrchestrationServiceError(
+                "Task repository cannot load the persisted analysis for approval validation"
+            )
+        analysis = getter(task_id, fingerprint=approval.analysis_fingerprint)
+        if not isinstance(analysis, TaskAnalysis):
+            raise OrchestrationServiceError(
+                "The approved task analysis is unavailable or stale"
+            )
+        return analysis
 
     def claim_next_task(
         self,
