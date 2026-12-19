@@ -53,7 +53,7 @@
 - Added regression coverage for both approval and rejection after an intervening audit event.
 - Removed duplicate `peek_ready_task` and `claim_authorized_task` definitions from `core/orchestrator/workers.py`.
 - Reserved `authorization.*` and `worker.*` event namespaces from generic `append_event`, blocked generic `WAITING_FOR_APPROVAL -> READY` transitions, and required approval-event actor identity to match the recorded approver.
-- **Verification pending:** the previously recorded 1102 passed / 8 skipped result predates these final-review changes. Rerun the full suite locally before treating this branch as verified.
+- **Verification superseded:** see the 2026-12-20 full-suite verification record below.
 
 ## Notes
 - **Migrations**: No schema migration was required; all authorization, approval, rejection, and revocation evidence is stored atomically in `frank_tasks` and `frank_task_events`.
@@ -64,3 +64,19 @@
 - Added a registered-checkout resource service boundary for preview, activation, rollback, history inspection, and recovery reconciliation.
 - Added a read-only retention reference inventory covering current locks and both snapshots of every validated history entry across registered checkouts.
 - Retention inventory fails closed when any registered checkout or snapshot cannot be inspected. No automatic deletion is enabled; immutable package versions remain preserved.
+
+
+## Full-suite verification — 2026-12-20
+
+- User-reported command: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
+- Result: **1,130 passed, 18 skipped, 2 warnings** in **27.30s**.
+- This run supersedes the earlier 1,102 passed / 8 skipped result and verifies the current local checkout after the authorization final-review changes.
+- The skipped tests and warning details were not included in the run summary; their causes remain unclassified here.
+- This is automated test-suite evidence, not live PostgreSQL validation or a substitute for representative end-to-end workload evaluation.
+
+## Outstanding validation
+
+- Run persistence and concurrency tests against a live PostgreSQL instance; current repository tests use an in-memory transactional PostgreSQL double.
+- Classify the 18 skipped tests and inspect both warnings from the latest run.
+- Exercise representative end-to-end workflows across planning, authorization, dispatch, recovery, and result collection.
+- Establish measured task-quality, reliability, and efficiency baselines.

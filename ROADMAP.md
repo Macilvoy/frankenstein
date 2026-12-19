@@ -274,9 +274,9 @@ The application-boundary checks pass for registered checkout resolution,
 preparation metrics, and rejection of conflicting checkout selections.
 Synthetic evaluation aggregation scenarios also pass.
 
-The Context Engine exposes a stable contract for Phase 5. The Orchestration
-Engine itself has not been implemented; orchestration integration belongs
-to Phase 5.
+The Context Engine exposes a stable contract consumed by the operational
+Orchestration Engine baseline in Phase 5. Phase 5 implementation is underway;
+its live-database, end-to-end workload, and efficiency validation remain open.
 
 **Outstanding validation — not Phase 4 implementation blockers:**
 - Real task-quality and end-to-end efficiency comparisons.
@@ -310,7 +310,7 @@ uses an in-memory transactional PostgreSQL double; live PostgreSQL validation
 remains distinct.
 
 **Remaining validation and completion work:**
-- Re-run the complete test suite after the final authorization review changes.
+- Full suite rerun after the final authorization review changes: **1,130 passed, 18 skipped, 2 warnings in 27.30s** (user-reported, 2026-12-20). The skip and warning details remain to be classified.
 - Validate persistence and concurrency against a live PostgreSQL instance.
 - Exercise representative end-to-end task workflows across planning,
   authorization, dispatch, recovery, and result collection.
