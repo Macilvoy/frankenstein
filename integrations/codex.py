@@ -716,6 +716,27 @@ class CodexAdapter:
 
                 if process.poll() is not None:
                     self._finish(record)
+                    if record.capture_failed:
+                        raise HarnessExecutionError(
+                            "Codex output capture failed before startup completed."
+                        )
+                    if record.session_id:
+                        return HarnessExecution(
+                            execution_id=execution_id,
+                            harness_id=self.identifier,
+                            task_id=request.task_id,
+                            attempt_id=request.attempt_id,
+                            status="running",
+                            started_at=started_at,
+                            native_session_id=record.session_id,
+                            metadata={
+                                "process_id": str(process.pid),
+                                "dispatch_mode": "codex_exec",
+                                "manifest_path": str(manifest_path),
+                                "event_log_path": str(event_log_path),
+                                "output_path": str(output_path),
+                            },
+                        )
                     raise HarnessExecutionError(
                         record.diagnostic or
                         f"Codex exited before thread.started "
