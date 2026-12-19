@@ -311,8 +311,11 @@ tests are Windows permission/symlink capability limitations; warnings are
 expected project-registry backup recovery.
 
 **Remaining validation and completion work:**
-- Connect task submission to trusted context preparation, planning/routing,
-  persisted attempt creation, and worker dispatch.
+- Connect task validation and trusted context preparation to real
+  capability discovery, planning/routing, and the atomic execution-preparation
+  boundary. The repository/service now persist a queued attempt and transition
+  PLANNING -> READY in one transaction; automatic task preparation is not yet
+  wired into submission.
 - Provide an explicit worker lifecycle that remains independent of CLI
   terminal lifetime and supports recovery after restart.
 - Complete task inspection, approval/rejection, cancellation, result and
