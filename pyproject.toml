@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
+frank = "core.cli:main"
 frankenstein-credentials = "core.credentials.cli:main"
 
 [project.optional-dependencies]
