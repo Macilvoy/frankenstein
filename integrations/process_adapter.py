@@ -256,7 +256,7 @@ class ProcessHarnessAdapter:
         try:
             with record.output_path.open("wb") as output_stream:
                 while True:
-                    chunk = record.process.stdout.read(8192)
+                    chunk = record.process.stdout.read1(8192)
                     if not chunk:
                         break
                     if record.redactor is None:
