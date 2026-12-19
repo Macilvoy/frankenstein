@@ -17,6 +17,14 @@ from typing import Any, Mapping
 from uuid import UUID, uuid4
 
 from core.orchestrator.database import DatabaseRuntime
+from core.orchestrator.task_analysis import (
+    ApprovedTaskAnalysis,
+    TaskAnalysis,
+    task_analysis_fingerprint,
+    task_request_fingerprint,
+    validate_approved_task_analysis,
+    validate_task_analysis,
+)
 from core.orchestrator.models import (
     AttemptStatus,
     ExecutionAttempt,
@@ -1253,6 +1261,157 @@ class PostgresTaskRepository:
                 )
                 rows = cursor.fetchall()
         return tuple(_attempt_from_row(row) for row in rows)
+
+    def record_task_analysis(
+        self,
+        task_id: UUID | str,
+        analysis: TaskAnalysis,
+        *,
+        expected_version: int,
+        actor: str,
+    ) -> TaskEvent:
+        """Persist an advisory proposal without changing task lifecycle or authorization."""
+        if not isinstance(analysis, TaskAnalysis):
+            raise TypeError("analysis must be a TaskAnalysis")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 128:
+            raise ValueError("Invalid analysis actor")
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 0:
+            raise ValueError("expected_version must be a non-negative integer")
+
+        tasks = self._table("frank_tasks")
+        now = datetime.now(timezone.utc)
+        with self.database.connect(purpose="task.analysis.propose") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT id, request, status, created_at, updated_at,
+                               version, parent_task_id, attempt_count,
+                               current_attempt_id
+                        FROM {tasks} WHERE id = %s FOR UPDATE""",
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+                validate_task_analysis(current.request, analysis)
+                payload = {
+                    "schema_version": 1,
+                    "analysis_fingerprint": task_analysis_fingerprint(analysis),
+                    "request_fingerprint": task_request_fingerprint(current.request),
+                    "suggested_task_type": analysis.suggested_task_type,
+                    "suggested_capabilities": list(analysis.suggested_capabilities),
+                    "acceptance_criteria": list(analysis.acceptance_criteria),
+                    "evidence": [
+                        {
+                            "source_field": item.source_field,
+                            "excerpt": item.excerpt,
+                            "start": item.start,
+                            "end": item.end,
+                        }
+                        for item in analysis.evidence
+                    ],
+                    "confidence": analysis.confidence,
+                    "analyzer_id": analysis.analyzer_id,
+                }
+                validate_no_sensitive_data(payload, context_label="task analysis event")
+                cursor.execute(
+                    f"""UPDATE {tasks}
+                        SET version = version + 1, updated_at = %s
+                        WHERE id = %s AND version = %s""",
+                    (now, str(task_id), expected_version),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+                seq = self._next_event_sequence(cursor, task_id)
+                self._insert_event(
+                    cursor, task_id=task_id, sequence=seq,
+                    event_type="task_analysis.proposed", actor=actor.strip(),
+                    from_status=current.status, to_status=current.status,
+                    payload=payload, occurred_at=now,
+                )
+        return TaskEvent(
+            task_id=UUID(str(task_id)), sequence=seq,
+            event_type="task_analysis.proposed", actor=actor.strip(),
+            from_status=current.status, to_status=current.status,
+            payload=payload, occurred_at=now,
+        )
+
+    def approve_task_analysis(
+        self,
+        task_id: UUID | str,
+        analysis: TaskAnalysis,
+        approval: ApprovedTaskAnalysis,
+        *,
+        expected_version: int,
+    ) -> TaskEvent:
+        """Atomically approve the latest persisted analysis without authorizing execution."""
+        if not isinstance(analysis, TaskAnalysis):
+            raise TypeError("analysis must be a TaskAnalysis")
+        if not isinstance(approval, ApprovedTaskAnalysis):
+            raise TypeError("approval must be an ApprovedTaskAnalysis")
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        now = datetime.now(timezone.utc)
+        with self.database.connect(purpose="task.analysis.approve") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT id, request, status, created_at, updated_at,
+                               version, parent_task_id, attempt_count,
+                               current_attempt_id
+                        FROM {tasks} WHERE id = %s FOR UPDATE""",
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(task_id))
+                current = _task_from_row(row)
+                if current.version != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {current.version}."
+                    )
+                validate_approved_task_analysis(current.request, analysis, approval)
+                cursor.execute(
+                    f"""SELECT payload FROM {events}
+                        WHERE task_id = %s AND event_type = %s
+                        ORDER BY sequence DESC LIMIT 1""",
+                    (str(task_id), "task_analysis.proposed"),
+                )
+                proposal_row = cursor.fetchone()
+                if proposal_row is None or not isinstance(proposal_row[0], Mapping):
+                    raise RepositoryError("No persisted task-analysis proposal exists")
+                proposal = proposal_row[0]
+                if (
+                    proposal.get("request_fingerprint") != task_request_fingerprint(current.request)
+                    or proposal.get("analysis_fingerprint") != task_analysis_fingerprint(analysis)
+                ):
+                    raise RepositoryError("Task-analysis proposal is stale or does not match approval")
+                payload = approval.to_event_payload()
+                validate_no_sensitive_data(payload, context_label="approved task analysis")
+                cursor.execute(
+                    f"""UPDATE {tasks}
+                        SET version = version + 1, updated_at = %s
+                        WHERE id = %s AND version = %s""",
+                    (now, str(task_id), expected_version),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(task_id))
+                seq = self._next_event_sequence(cursor, task_id)
+                self._insert_event(
+                    cursor, task_id=task_id, sequence=seq,
+                    event_type="task_analysis.approved", actor=approval.approved_by,
+                    from_status=current.status, to_status=current.status,
+                    payload=payload, occurred_at=now,
+                )
+        return TaskEvent(
+            task_id=UUID(str(task_id)), sequence=seq,
+            event_type="task_analysis.approved", actor=approval.approved_by,
+            from_status=current.status, to_status=current.status,
+            payload=payload, occurred_at=now,
+        )
 
     def _next_event_sequence(self, cursor: Any, task_id: UUID | str) -> int:
         events = self._table("frank_task_events")
