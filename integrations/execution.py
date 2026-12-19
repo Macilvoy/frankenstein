@@ -312,6 +312,8 @@ class HarnessExecutionCoordinator:
                 adapter.cancel(execution_id)
             except Exception:
                 pass
+            if request.prepared_credentials is not None:
+                request.prepared_credentials.close()
             raise HarnessExecutionCoordinatorError(
                 "Native execution started but persistence failed; "
                 "cancellation was attempted."
