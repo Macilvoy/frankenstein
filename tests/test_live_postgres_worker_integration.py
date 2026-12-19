@@ -292,6 +292,7 @@ def test_shutdown_blocks_dispatch_but_allows_existing_execution_reattachment(
     # WorkerCoordinator, which owns database leases and recovery claims.
     orchestration = SimpleNamespace(
         claim_next_task=lambda *args, **kwargs: None,
+        claim_recoverable_task=coordinator.claim_recoverable_task,
         heartbeat=coordinator.heartbeat,
     )
     worker = HarnessWorker(
