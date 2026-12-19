@@ -74,9 +74,14 @@ def _rpc_output(
     return "".join(json.dumps(item) + "\n" for item in messages)
 
 
+class _RecordingStdin(io.StringIO):
+    def close(self):
+        self.flush()
+
+
 class _FakeProcess:
     def __init__(self, output, returncode=0):
-        self.stdin = io.StringIO()
+        self.stdin = _RecordingStdin()
         self.stdout = io.StringIO(output)
         self.returncode = returncode
         self._terminated = False
