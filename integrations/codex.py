@@ -634,7 +634,7 @@ class CodexAdapter:
                 self._executions[execution_id] = record
 
             assert process.stdin is not None
-            process.stdin.write(request.prompt)
+            process.stdin.write(request.prompt.encode("utf-8"))
             process.stdin.close()
 
             timeout = self._metadata(request, "start_timeout_seconds")
@@ -685,6 +685,8 @@ class CodexAdapter:
             )
 
         except BaseException:
+            if delivery is not None:
+                delivery.close()
             if record is not None:
                 try:
                     if record.process.poll() is None:
@@ -703,6 +705,11 @@ class CodexAdapter:
                     except Exception:
                         pass
 
+                try:
+                    if process.stdout is not None:
+                        process.stdout.close()
+                except OSError:
+                    pass
                 manifest["state"] = "start_interrupted"
                 manifest["diagnostic"] = (
                     "Adapter failed before execution supervision was established."
@@ -944,6 +951,7 @@ class CodexAdapter:
         saw_turn_completed = False
         saw_turn_failed = False
         usage: dict[str, Any] | None = None
+        recovered_output = ""
     
         for line_number, line in enumerate(decoded.splitlines(), start=1):
             if not line.strip():
@@ -1015,6 +1023,13 @@ class CodexAdapter:
                     )
                 saw_thread_start = True
     
+            elif event_type == "item.completed":
+                item = event.get("item")
+                if isinstance(item, dict) and item.get("type") == "agent_message":
+                    text_value = item.get("text")
+                    if isinstance(text_value, str):
+                        recovered_output = text_value
+    
             elif event_type == "turn.completed":
                 if not saw_thread_start:
                     raise HarnessExecutionError(
@@ -1052,8 +1067,10 @@ class CodexAdapter:
             output = (
                 output_path.read_text(encoding="utf-8", errors="strict")
                 if output_path.is_file()
-                else ""
+                else recovered_output
             )
+            if manifest.get("credential_bearing") is True and not output:
+                raise OSError("redacted completion output is unavailable")
         except (OSError, UnicodeDecodeError):
             raise HarnessExecutionError(
                 "Persisted Codex output cannot be safely read."
