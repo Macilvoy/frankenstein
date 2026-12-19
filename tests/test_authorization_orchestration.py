@@ -33,6 +33,7 @@ from core.orchestrator.task_analysis import (
     TaskAnalysis, TaskEvidence, approve_task_analysis,
 )
 from core.orchestrator.state_machine import InvalidTaskTransition, transition_task
+from core.orchestrator.planning import RoleDefinition, RoutingCandidate, build_execution_plan
 from core.orchestrator.workers import WorkerCoordinator
 from core.policies.authorization import (
     ApprovalEvidence,
@@ -1453,3 +1454,42 @@ def test_new_analysis_proposal_invalidates_previous_approval_for_execution():
             required_request_fingerprint=approval.request_fingerprint,
         )
     assert repo.get_task(tid).status == TaskStatus.PLANNING
+
+
+def test_service_opt_in_gate_blocks_execution_without_approved_analysis():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    service = OrchestrationService(
+        task_repository=repo, require_approved_task_analysis=True,
+    )
+    task = repo.get_task(tid)
+    plan = build_execution_plan(
+        roles=(RoleDefinition("coder"),),
+        candidates=(RoutingCandidate("codex", "gpt-5"),),
+    )
+
+    with pytest.raises(OrchestrationServiceError, match="approved task analysis"):
+        service.prepare_execution(
+            tid, plan, expected_version=task.version,
+        )
+    assert repo.get_task(tid).status == TaskStatus.PLANNING
+    assert len(db.attempts) == 1
+
+
+def test_service_default_keeps_legacy_execution_preparation_behavior():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    service = OrchestrationService(task_repository=repo)
+    task = repo.get_task(tid)
+    plan = build_execution_plan(
+        roles=(RoleDefinition("coder"),),
+        candidates=(RoutingCandidate("codex", "gpt-5"),),
+    )
+
+    result = service.prepare_execution(
+        tid, plan, expected_version=task.version,
+    )
+
+    assert result.task.status == TaskStatus.READY
