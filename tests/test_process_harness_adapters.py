@@ -10,6 +10,10 @@ import pytest
 from integrations.contracts import HarnessExecutionError, HarnessExecutionRequest
 from integrations.hermes import HermesAdapter
 from integrations.omp import OmpAdapter
+from core.credentials.delivery import HarnessCredentialCapabilities
+from core.credentials.leases import CredentialLease
+from core.credentials.preparation import prepare_credential_delivery
+from core.credentials.providers import CredentialValue
 
 
 def request(tmp_path: Path, **metadata: str) -> HarnessExecutionRequest:
@@ -129,3 +133,114 @@ def test_missing_working_directory_is_rejected(tmp_path):
     req = request(tmp_path, cwd=str(tmp_path / "missing"))
     with pytest.raises(HarnessExecutionError, match="working directory"):
         adapter.start(req)
+
+
+
+def test_credential_environment_is_narrow_and_output_is_redacted(
+    tmp_path, monkeypatch
+):
+    secret = "managed-test-secret-value"
+    monkeypatch.setenv("UNRELATED_PARENT_SECRET", "must-not-be-inherited")
+    lease = CredentialLease(
+        execution_id="credential-execution-1",
+        harness_id="hermes",
+        credentials={"token": CredentialValue(secret)},
+        allowed_credential_ids=frozenset({"token"}),
+    )
+    capabilities = HarnessCredentialCapabilities(
+        harness_id="hermes",
+        supported_methods=frozenset({"environment"}),
+        environment_allowlist=frozenset({"HERMES_TEST_TOKEN"}),
+        subprocess_environment_control=True,
+        prevents_model_context_exposure=True,
+        execution_isolation=True,
+    )
+    delivery = prepare_credential_delivery(
+        lease=lease,
+        capabilities=capabilities,
+        method="environment",
+        credential_ids=("token",),
+        environment_bindings={"token": "HERMES_TEST_TOKEN"},
+    )
+
+    class FakeProcess:
+        pid = 67890
+        returncode = 0
+        def __init__(self):
+            self.stdout = io.BytesIO(
+                f"before {secret} after".encode("utf-8")
+            )
+        def poll(self):
+            return self.returncode
+        def wait(self, timeout=None):
+            return self.returncode
+        def kill(self):
+            self.returncode = -9
+
+    captured = {}
+    def fake_popen(command, **kwargs):
+        captured.update(kwargs["env"])
+        assert kwargs["stdout"] == subprocess.PIPE
+        return FakeProcess()
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    adapter = HermesAdapter(
+        executable="fake-hermes",
+        data_dir=tmp_path / "runs",
+    )
+    req = HarnessExecutionRequest(
+        task_id="task-credential",
+        attempt_id="attempt-credential",
+        role_id="implementer",
+        prompt="Run with a managed credential",
+        metadata={"cwd": str(tmp_path)},
+        execution_id="credential-execution-1",
+        prepared_credentials=delivery,
+    )
+
+    execution = adapter.start(req)
+    record = adapter._executions[execution.execution_id]
+    record.reader.join(timeout=1)
+
+    assert captured["HERMES_TEST_TOKEN"] == secret
+    assert "UNRELATED_PARENT_SECRET" not in captured
+    persisted = record.output_path.read_text(encoding="utf-8")
+    assert secret not in persisted
+    assert "[REDACTED]" in persisted
+    assert lease.closed
+    assert adapter.get_result(execution.execution_id).output == (
+        "before [REDACTED] after"
+    )
+
+
+def test_prepared_credentials_require_matching_execution_identity(tmp_path):
+    lease = CredentialLease(
+        execution_id="lease-execution",
+        harness_id="hermes",
+        credentials={"token": CredentialValue("secret-value")},
+        allowed_credential_ids=frozenset({"token"}),
+    )
+    capabilities = HarnessCredentialCapabilities(
+        harness_id="hermes",
+        supported_methods=frozenset({"environment"}),
+        environment_allowlist=frozenset({"HERMES_TEST_TOKEN"}),
+        subprocess_environment_control=True,
+        prevents_model_context_exposure=True,
+        execution_isolation=True,
+    )
+    delivery = prepare_credential_delivery(
+        lease=lease,
+        capabilities=capabilities,
+        method="environment",
+        credential_ids=("token",),
+        environment_bindings={"token": "HERMES_TEST_TOKEN"},
+    )
+    with pytest.raises(ValueError, match="execution_id"):
+        HarnessExecutionRequest(
+            task_id="task",
+            attempt_id="attempt",
+            role_id="implementer",
+            prompt="test",
+            execution_id="different-execution",
+            prepared_credentials=delivery,
+        )
