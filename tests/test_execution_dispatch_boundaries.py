@@ -342,3 +342,24 @@ def test_successful_dispatch_uses_persisted_harness_assignment():
     assert registry.lookup_calls == [HARNESS_ID]
     assert repository.attempt.harness_id == HARNESS_ID
     assert repository.attempt.status == AttemptStatus.RUNNING
+
+
+
+def test_adapter_execution_identity_mismatch_persists_ambiguity_and_cancels():
+    attempt = make_attempt()
+    adapter = FakeAdapter()
+    coordinator, repository, _, _ = make_coordinator(attempt, adapter)
+    request = replace(make_request(), execution_id="expected-execution-id")
+
+    with pytest.raises(
+        HarnessExecutionCoordinatorError,
+        match="identity is missing or mismatched",
+    ):
+        coordinator.start(request)
+
+    assert adapter.cancel_calls == ["fake-execution-1"]
+    assert repository.attempt.metadata["dispatch_state"] == "ambiguous"
+    assert (
+        repository.attempt.metadata["dispatch_error_type"]
+        == "ExecutionIdentityMismatch"
+    )
