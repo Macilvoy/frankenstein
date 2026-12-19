@@ -13,6 +13,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
+from .credential_runtime import build_subprocess_environment
+from core.credentials.redaction import SecretRedactionError
+
 from .contracts import (
     AvailabilityStatus,
     CapabilityEvidence,
@@ -39,6 +42,10 @@ class _ProcessRecord:
     started_at: datetime
     cancelled: bool = False
     finished_at: datetime | None = None
+    reader: threading.Thread | None = None
+    prepared_credentials: object | None = None
+    redactor: object | None = None
+    capture_failed: bool = False
 
 
 class ProcessHarnessAdapter:
@@ -162,7 +169,15 @@ class ProcessHarnessAdapter:
 
         cwd = self._working_directory(request)
         command = self._build_command(request)
-        execution_id = str(uuid.uuid4())
+        delivery = request.prepared_credentials
+        execution_id = request.execution_id or str(uuid.uuid4())
+        if delivery is not None and delivery.execution_id != execution_id:
+            raise HarnessExecutionError("Prepared credentials do not match execution identity.")
+        if delivery is not None and delivery.harness_id != self.identifier:
+            raise HarnessExecutionError("Prepared credentials do not match harness identity.")
+        environment, redactor = build_subprocess_environment(
+            delivery, harness_id=self.identifier
+        )
         directory = self.data_dir / execution_id
         try:
             directory.mkdir(parents=True, exist_ok=False)
@@ -182,19 +197,22 @@ class ProcessHarnessAdapter:
             process_options["start_new_session"] = True
 
         try:
-            with output_path.open("wb") as output_stream:
-                process = subprocess.Popen(
-                    command,
-                    cwd=str(cwd),
-                    env=os.environ.copy(),
-                    stdin=subprocess.DEVNULL,
-                    stdout=output_stream,
-                    stderr=subprocess.STDOUT,
-                    shell=False,
-                    close_fds=True,
-                    **process_options,
-                )
+            process = subprocess.Popen(
+                command,
+                cwd=str(cwd),
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                shell=False,
+                close_fds=True,
+                **process_options,
+            )
         except (OSError, ValueError) as exc:
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
             raise HarnessExecutionError(
                 f"Could not start {self.display_name} process: {type(exc).__name__}"
             ) from exc
@@ -204,7 +222,16 @@ class ProcessHarnessAdapter:
             process=process,
             output_path=output_path,
             started_at=started_at,
+            prepared_credentials=delivery,
+            redactor=redactor,
         )
+        record.reader = threading.Thread(
+            target=self._capture_output,
+            args=(record,),
+            name=f"frankenstein-{self.identifier}-capture",
+            daemon=True,
+        )
+        record.reader.start()
         with self._lock:
             self._executions[execution_id] = record
 
@@ -221,6 +248,44 @@ class ProcessHarnessAdapter:
                 "output_path": str(output_path),
             },
         )
+
+    @staticmethod
+    def _capture_output(record: _ProcessRecord) -> None:
+        """Persist only redacted process output; discard capture on any failure."""
+        assert record.process.stdout is not None
+        try:
+            with record.output_path.open("wb") as output_stream:
+                while True:
+                    chunk = record.process.stdout.read(8192)
+                    if not chunk:
+                        break
+                    if record.redactor is None:
+                        safe = chunk
+                    else:
+                        safe = record.redactor.feed_bytes(chunk).encode("utf-8")
+                    if safe:
+                        output_stream.write(safe)
+                if record.redactor is not None:
+                    tail = record.redactor.flush().encode("utf-8")
+                    if tail:
+                        output_stream.write(tail)
+                output_stream.flush()
+                os.fsync(output_stream.fileno())
+        except Exception:
+            record.capture_failed = True
+            if record.redactor is not None:
+                record.redactor.abort()
+            try:
+                record.output_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        finally:
+            try:
+                record.process.stdout.close()
+            except OSError:
+                pass
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
 
     def _read_output(self, path: Path) -> str:
         try:
@@ -248,7 +313,11 @@ class ProcessHarnessAdapter:
             )
 
         return_code = record.process.poll()
+        if return_code is not None and record.reader is not None:
+            record.reader.join(timeout=10)
         output = self._read_output(record.output_path)
+        if record.capture_failed:
+            raise HarnessExecutionError("Output capture failed; persisted output was discarded.")
         if return_code is None:
             return HarnessExecutionResult(
                 execution_id=execution_id,
@@ -258,7 +327,9 @@ class ProcessHarnessAdapter:
             )
 
         if record.finished_at is None:
-            record.finished_at = _utc_now()
+            if record.reader is not None:
+            record.reader.join(timeout=10)
+        record.finished_at = _utc_now()
         if record.cancelled:
             status = "cancelled"
             category = "cancelled"
