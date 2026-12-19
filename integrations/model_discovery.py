@@ -243,7 +243,7 @@ class CodexModelDiscoveryProvider:
 
         def send(message: Mapping[str, object]) -> None:
             assert process is not None and process.stdin is not None
-            process.stdin.write(json.dumps(message, separators=(",", ":")) + "\\n")
+            process.stdin.write(json.dumps(message, separators=(",", ":")) + "\n")
             process.stdin.flush()
 
         def receive(request_id: int) -> Mapping[str, object]:
