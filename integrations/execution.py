@@ -114,57 +114,56 @@ class HarnessExecutionCoordinator:
         if not isinstance(request, HarnessExecutionRequest):
             raise TypeError("request must be a HarnessExecutionRequest")
 
-        attempt = self._attempt(request.task_id, request.attempt_id)
-        if (attempt.metadata or {}).get("dispatch_state") in {
-            "starting", "started", "ambiguous"
-        }:
-            raise HarnessExecutionCoordinatorError(
-                "This attempt already has a dispatch record; "
-                "automatic redispatch is blocked."
-            )
-        if attempt.status != AttemptStatus.QUEUED:
-            raise HarnessExecutionCoordinatorError(
-                f"Attempt is not queued: {attempt.status.value}"
-            )
-
-        requested_harness = request.metadata.get("harness_id")
-        harness_id = attempt.harness_id or requested_harness
-        if not isinstance(harness_id, str) or not harness_id.strip():
-            raise HarnessExecutionCoordinatorError(
-                "Assign harness_id on the attempt or request metadata."
-            )
-        if attempt.harness_id and requested_harness and (
-            attempt.harness_id != requested_harness
-        ):
-            raise HarnessExecutionCoordinatorError(
-                "Request harness conflicts with the persisted attempt assignment."
-            )
-
-        adapter = self._adapter(harness_id)
-
-        delivery = request.prepared_credentials
-        if delivery is not None:
-            if request.execution_id != delivery.execution_id:
+        try:
+            attempt = self._attempt(request.task_id, request.attempt_id)
+            if (attempt.metadata or {}).get("dispatch_state") in {
+                "starting", "started", "ambiguous"
+            }:
                 raise HarnessExecutionCoordinatorError(
-                    "Prepared credential delivery does not match request execution identity."
+                    "This attempt already has a dispatch record; "
+                    "automatic redispatch is blocked."
                 )
-            if delivery.harness_id != harness_id:
+            if attempt.status != AttemptStatus.QUEUED:
                 raise HarnessExecutionCoordinatorError(
-                    "Prepared credential delivery does not match assigned harness."
+                    f"Attempt is not queued: {attempt.status.value}"
                 )
-
-        if self._credential_validator is not None:
-            self._credential_validator(harness_id, request)
+    
+            requested_harness = request.metadata.get("harness_id")
+            harness_id = attempt.harness_id or requested_harness
+            if not isinstance(harness_id, str) or not harness_id.strip():
+                raise HarnessExecutionCoordinatorError(
+                    "Assign harness_id on the attempt or request metadata."
+                )
+            if attempt.harness_id and requested_harness and (
+                attempt.harness_id != requested_harness
+            ):
+                raise HarnessExecutionCoordinatorError(
+                    "Request harness conflicts with the persisted attempt assignment."
+                )
+    
+            adapter = self._adapter(harness_id)
+    
+            delivery = request.prepared_credentials
+            if delivery is not None:
+                if request.execution_id != delivery.execution_id:
+                    raise HarnessExecutionCoordinatorError(
+                        "Prepared credential delivery does not match request execution identity."
+                    )
+                if delivery.harness_id != harness_id:
+                    raise HarnessExecutionCoordinatorError(
+                        "Prepared credential delivery does not match assigned harness."
+                    )
+    
+            if self._credential_validator is not None:
+                self._credential_validator(harness_id, request)
+    
+            except Exception:
+            if request.prepared_credentials is not None:
+                request.prepared_credentials.close()
+            raise
 
         started_at = datetime.now(timezone.utc)
         dispatch_metadata = dict(attempt.metadata or {})
-        if dispatch_metadata.get("dispatch_state") in {
-            "starting", "started", "ambiguous"
-        }:
-            raise HarnessExecutionCoordinatorError(
-                "This attempt already has a dispatch record; "
-                "automatic redispatch is blocked."
-            )
         dispatch_metadata["dispatch_state"] = "starting"
         dispatch_metadata["dispatch_requested_at"] = (
             started_at.isoformat()
@@ -181,6 +180,8 @@ class HarnessExecutionCoordinator:
                 actor=actor,
             )
         except Exception as exc:
+            if request.prepared_credentials is not None:
+                request.prepared_credentials.close()
             raise HarnessExecutionCoordinatorError(
                 "Could not persist dispatch intent; harness was not started."
             ) from exc
