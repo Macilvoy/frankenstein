@@ -205,3 +205,21 @@
 - OMP catalog reported context window: **69,000 tokens**.
 - Codex and Hermes diagnostics were `model discovery failed (NotImplementedError)`, as expected until their providers are implemented.
 - This verifies OMP discovery end-to-end through the capability catalog on the user's machine. It does not verify provider authentication or live model execution.
+
+
+## M27.8 — Codex App Server model catalog
+
+**Implementation committed; local verification pending — 2026-12-20.**
+
+- Added `CodexModelDiscoveryProvider` using the documented Codex App Server stdio JSONL protocol.
+- Performs only `initialize`, `modelProvider/list`, and `model/list` metadata requests. It does not create a thread, start a turn, or send a prompt.
+- Reads the active default provider ID and the model selection identifiers from the same app-server process, avoiding guessed provider identities.
+- Uses picker-visible models only and rejects catalogs that exceed the configured single-page limit rather than silently truncating.
+- Preserves only documented input modalities as verified capabilities (`text-input`, `image-input`). Context capacity, locality, cost, latency, and authentication remain unknown unless another evidence source supplies them.
+- Compatibility is limited to the latest successful snapshot for the exact active provider/model pair. This is catalog compatibility, not proof of a successful authenticated execution.
+- Added `CompositeModelDiscoveryProvider` to dispatch model catalog and compatibility requests by harness identity.
+- Updated `ApplicationRuntime.discover_capabilities()` to include Codex and OMP providers. Hermes remains explicitly undiscovered.
+- Added `tests/test_codex_model_discovery.py` covering protocol messages, provider identity, model selection, modality evidence, snapshot invalidation, RPC errors, pagination limits, output bounds, and provider dispatch.
+- Updated the application discovery fixture to identify its fake OMP provider.
+- Commits: `29ffee0` (Codex provider and composite dispatch), `2be6135` (tests), `a58c45b` (application wiring), `3588295` (fixture update).
+- **Not yet locally verified.**
