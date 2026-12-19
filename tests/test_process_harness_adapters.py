@@ -236,10 +236,9 @@ def test_credential_environment_is_narrow_and_output_is_redacted(
     persisted = record.output_path.read_text(encoding="utf-8")
     assert secret not in persisted
     assert "[REDACTED]" in persisted
+    result = adapter.get_result(execution.execution_id)
     assert lease.closed
-    assert adapter.get_result(execution.execution_id).output == (
-        "before [REDACTED] after"
-    )
+    assert result.output == "before [REDACTED] after"
 
 
 def test_prepared_credentials_require_matching_execution_identity(tmp_path):
