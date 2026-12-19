@@ -106,3 +106,14 @@
 - Skips are attributable to Windows environment limitations: POSIX permission tests and symlink creation privileges are unavailable. The two warnings are expected project-registry backup-recovery warnings (corrupt primary recovered from validated backup; missing primary recovered from validated backup).
 - This closes the M27.6 live PostgreSQL worker claim/recovery/shutdown validation and confirms the full suite passes on the user's Windows environment.
 - Broader representative end-to-end workflow evaluation and measured task-quality, reliability, and efficiency baselines remain outstanding.
+
+
+## CLI task submission foundation — 2026-12-20
+
+- Added `frank task submit "INSTRUCTION" [--project ID] [--checkout UUID]` and `frank task show TASK_ID`, with equivalent interactive prompt commands.
+- CLI operations call the existing `OrchestrationService.create_task()` and `get_task()`; no task lifecycle or persistence logic is duplicated in the interface.
+- Submission persists a `TaskRequest` and reports its authoritative initial status. The CLI explicitly states that submission does not yet dispatch execution.
+- Task operations fail closed when persistent orchestration is not configured. Existing service-management commands remain usable in diagnostic mode.
+- Added parser, persistence-delegation, task-inspection, and unavailable-runtime tests in `tests/test_cli.py`.
+- **Verification pending:** implementation was committed through GitHub; no local test execution is available in this editing workflow. Pull the branch and run the focused CLI tests before relying on the new commands.
+- **Next implementation slice:** connect task preparation, planning/routing, persisted attempt creation, and trusted worker dispatch to an explicit run/worker lifecycle. Do not equate task submission with execution.
