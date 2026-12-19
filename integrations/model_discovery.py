@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import queue
 import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -218,8 +220,89 @@ class CodexModelDiscoveryProvider:
         if not self.executable:
             raise RuntimeError("Codex executable was not found")
 
-        requests = (
-            self._rpc_request(
+        command = [self.executable, "app-server", "--listen", "stdio://"]
+        environment, _ = build_subprocess_environment(
+            None, harness_id=self.harness_id
+        )
+        process = None
+        output_chars = 0
+        responses: dict[int, Mapping[str, object]] = {}
+        messages: queue.Queue[object] = queue.Queue()
+
+        def read_stdout() -> None:
+            try:
+                assert process is not None and process.stdout is not None
+                for line in process.stdout:
+                    messages.put(line)
+            except BaseException as exc:
+                messages.put(exc)
+            finally:
+                messages.put(None)
+
+        deadline = time.monotonic() + self.timeout_seconds
+
+        def send(message: Mapping[str, object]) -> None:
+            assert process is not None and process.stdin is not None
+            process.stdin.write(json.dumps(message, separators=(",", ":")) + "\\n")
+            process.stdin.flush()
+
+        def receive(request_id: int) -> Mapping[str, object]:
+            nonlocal output_chars
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, self.timeout_seconds)
+                try:
+                    line = messages.get(timeout=remaining)
+                except queue.Empty:
+                    raise subprocess.TimeoutExpired(command, self.timeout_seconds) from None
+                if line is None:
+                    raise ValueError("Codex app-server response is incomplete")
+                if isinstance(line, BaseException):
+                    raise RuntimeError("Codex app-server output could not be read") from None
+                output_chars += len(line)
+                if output_chars > self.max_output_chars:
+                    raise ValueError("Codex model catalog output exceeded its limit")
+                try:
+                    message = json.loads(line)
+                except (json.JSONDecodeError, TypeError):
+                    raise ValueError("Codex app-server returned invalid JSONL") from None
+                if not isinstance(message, Mapping) or message.get("id") != request_id:
+                    continue
+                if "error" in message:
+                    label = {
+                        0: "initialize",
+                        1: "provider list",
+                        2: "model list",
+                    }[request_id]
+                    raise ValueError(
+                        f"Codex app-server {label} request failed"
+                    )
+                response = message.get("result")
+                if not isinstance(response, Mapping):
+                    raise ValueError("Codex app-server returned an invalid response")
+                return response
+
+        try:
+            process = subprocess.Popen(
+                command,
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="strict",
+                bufsize=1,
+                shell=False,
+            )
+        finally:
+            environment.clear()
+
+        reader = threading.Thread(target=read_stdout, daemon=True)
+        reader.start()
+        try:
+            send(self._rpc_request(
                 "initialize",
                 0,
                 {
@@ -229,69 +312,37 @@ class CodexModelDiscoveryProvider:
                         "version": "0.1.0",
                     }
                 },
-            ),
-            {"method": "initialized", "params": {}},
-            self._rpc_request("modelProvider/list", 1, {}),
-            self._rpc_request(
+            ))
+            receive(0)
+            send({"method": "initialized", "params": {}})
+            send(self._rpc_request("modelProvider/list", 1, {}))
+            send(self._rpc_request(
                 "model/list",
                 2,
                 {"limit": self.page_limit, "includeHidden": False},
-            ),
-        )
-        payload = "".join(
-            json.dumps(item, separators=(",", ":")) + "\n"
-            for item in requests
-        )
-        environment, _ = build_subprocess_environment(
-            None, harness_id=self.harness_id
-        )
-        try:
-            result = subprocess.run(
-                [self.executable, "app-server", "--listen", "stdio://"],
-                input=payload,
-                env=environment,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="strict",
-                timeout=self.timeout_seconds,
-                check=False,
-                shell=False,
-            )
+            ))
+            responses[1] = receive(1)
+            responses[2] = receive(2)
+            assert process.stdin is not None
+            process.stdin.close()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(command, self.timeout_seconds)
+            return_code = process.wait(timeout=remaining)
+            if return_code != 0:
+                raise RuntimeError("Codex app-server model discovery failed")
+        except (BrokenPipeError, OSError):
+            raise RuntimeError("Codex app-server model discovery failed") from None
         finally:
-            environment.clear()
-
-        if result.returncode != 0:
-            raise RuntimeError("Codex app-server model discovery failed")
-        output = result.stdout or ""
-        if len(output) > self.max_output_chars:
-            raise ValueError("Codex model catalog output exceeded its limit")
-
-        responses: dict[int, Mapping[str, object]] = {}
-        try:
-            for line in output.splitlines():
-                if not line.strip():
-                    continue
-                message = json.loads(line)
-                if not isinstance(message, Mapping):
-                    continue
-                request_id = message.get("id")
-                if request_id not in (0, 1, 2):
-                    continue
-                if "error" in message:
-                    raise ValueError(
-                        f"Codex app-server {('initialize', 'provider list', 'model list')[request_id]} request failed"
-                    )
-                response = message.get("result")
-                if not isinstance(response, Mapping):
-                    raise ValueError("Codex app-server returned an invalid response")
-                responses[request_id] = response
-        except (json.JSONDecodeError, TypeError):
-            raise ValueError("Codex app-server returned invalid JSONL") from None
-
-        if set(responses) != {0, 1, 2}:
-            raise ValueError("Codex app-server response is incomplete")
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            if process.stdout is not None:
+                process.stdout.close()
 
         provider_id = responses[1].get("defaultProviderId")
         if not isinstance(provider_id, str) or not provider_id.strip():
