@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 
@@ -73,6 +74,26 @@ def _rpc_output(
     return "".join(json.dumps(item) + "\n" for item in messages)
 
 
+class _FakeProcess:
+    def __init__(self, output, returncode=0):
+        self.stdin = io.StringIO()
+        self.stdout = io.StringIO(output)
+        self.returncode = returncode
+        self._terminated = False
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def poll(self):
+        return None if not self._terminated else self.returncode
+
+    def terminate(self):
+        self._terminated = True
+
+    def kill(self):
+        self._terminated = True
+
+
 def _install_rpc(monkeypatch, output, *, returncode=0):
     calls = []
     environment = {"PATH": "safe-path", "HOME": "safe-home"}
@@ -82,19 +103,17 @@ def _install_rpc(monkeypatch, output, *, returncode=0):
         assert harness_id == "codex"
         return environment, None
 
-    def run(command, **kwargs):
-        calls.append((command, kwargs))
-        return subprocess.CompletedProcess(
-            command, returncode, stdout=output, stderr="private diagnostic"
-        )
+    def popen(command, **kwargs):
+        process = _FakeProcess(output, returncode)
+        calls.append((command, kwargs, process))
+        return process
 
     monkeypatch.setattr(
         "integrations.model_discovery.build_subprocess_environment",
         build_environment,
     )
-    monkeypatch.setattr("integrations.model_discovery.subprocess.run", run)
+    monkeypatch.setattr("integrations.model_discovery.subprocess.Popen", popen)
     return calls, environment
-
 
 def test_codex_catalog_uses_app_server_provider_and_model_list(monkeypatch):
     calls, environment = _install_rpc(monkeypatch, _rpc_output())
@@ -116,13 +135,13 @@ def test_codex_catalog_uses_app_server_provider_and_model_list(monkeypatch):
     }
     assert all(item.status.value == "verified" for item in model.capabilities)
 
-    command, kwargs = calls[0]
+    command, kwargs, process = calls[0]
     assert command == [
         "codex-test", "app-server", "--listen", "stdio://"
     ]
-    assert kwargs["timeout"] == 9
+    assert kwargs["bufsize"] == 1
     assert kwargs["shell"] is False
-    requests = [json.loads(line) for line in kwargs["input"].splitlines()]
+    requests = [json.loads(line) for line in process.stdin.getvalue().splitlines()]
     assert [item["method"] for item in requests] == [
         "initialize", "initialized", "modelProvider/list", "model/list"
     ]
@@ -154,14 +173,14 @@ def test_codex_catalog_snapshot_invalidates_removed_models(monkeypatch):
         _rpc_output(models=[]),
     ]
 
-    def run(command, **kwargs):
-        return subprocess.CompletedProcess(command, 0, outputs.pop(0), "")
+    def popen(command, **kwargs):
+        return _FakeProcess(outputs.pop(0))
 
     monkeypatch.setattr(
         "integrations.model_discovery.build_subprocess_environment",
         lambda delivery, *, harness_id: ({"PATH": "safe"}, None),
     )
-    monkeypatch.setattr("integrations.model_discovery.subprocess.run", run)
+    monkeypatch.setattr("integrations.model_discovery.subprocess.Popen", popen)
     provider = CodexModelDiscoveryProvider(executable="codex-test")
     model, = provider.list_models("codex")
     assert provider.resolve(_inspection(), model).compatible is True
