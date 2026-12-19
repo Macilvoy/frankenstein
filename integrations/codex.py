@@ -118,7 +118,6 @@ class _Execution:
     cancelled: bool = False
     return_code: int | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
-    reader: threading.Thread | None = None
     prepared_credentials: Any = None
     redactor: Any = None
     capture_failed: bool = False
@@ -592,17 +591,24 @@ class CodexAdapter:
             else:
                 process_options["start_new_session"] = True
 
-            process = subprocess.Popen(
-                command,
-                cwd=str(cwd),
-                env=environment,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                shell=False,
-                close_fds=True,
-                **process_options,
+            event_stream = (
+                event_log_path.open("wb") if delivery is None else None
             )
+            try:
+                process = subprocess.Popen(
+                    command,
+                    cwd=str(cwd),
+                    env=environment,
+                    stdin=subprocess.PIPE,
+                    stdout=(event_stream if event_stream is not None else subprocess.PIPE),
+                    stderr=subprocess.STDOUT,
+                    shell=False,
+                    close_fds=True,
+                    **process_options,
+                )
+            finally:
+                if event_stream is not None:
+                    event_stream.close()
 
             process_identity = _windows_process_identity(process.pid)
             record = _Execution(
@@ -622,13 +628,14 @@ class CodexAdapter:
             _persist_manifest(record)
             record.prepared_credentials = delivery
             record.redactor = redactor
-            record.reader = threading.Thread(
-                target=self._capture_events,
-                args=(record,),
-                name="frankenstein-codex-event-capture",
-                daemon=True,
-            )
-            record.reader.start()
+            if delivery is not None:
+                record.reader = threading.Thread(
+                    target=self._capture_events,
+                    args=(record,),
+                    name="frankenstein-codex-event-capture",
+                    daemon=True,
+                )
+                record.reader.start()
 
             with self._lock:
                 self._executions[execution_id] = record
@@ -754,6 +761,7 @@ class CodexAdapter:
                 and record.turn_completed
                 and not record.turn_failed
                 and not record.cancelled
+                and not record.capture_failed
             )
             record.manifest.update({
                 "state": (
