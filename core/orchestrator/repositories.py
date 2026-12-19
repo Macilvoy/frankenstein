@@ -1475,7 +1475,10 @@ class PostgresTaskRepository:
                     or not set(requested_approval_reqs).issubset(set(task_reqs))
                     or not isinstance(req_fp, str) or not req_fp.strip()
                     or not isinstance(req_policy, str) or not req_policy.strip()
-                    or not isinstance(req_version, int) or req_version != expected_version - 1
+                    or isinstance(req_version, bool)
+                    or not isinstance(req_version, int)
+                    or req_version < 0
+                    or req_version >= expected_version
                 ):
                     raise RepositoryError("Cannot approve task: approval-request evidence failed validation.")
                 if req_fp != evidence.policy_context_fingerprint:
@@ -1635,7 +1638,10 @@ class PostgresTaskRepository:
                     or not set(requested_approval_reqs).issubset(set(task_reqs))
                     or not isinstance(req_fp, str) or not req_fp.strip()
                     or not isinstance(req_policy, str) or not req_policy.strip()
-                    or not isinstance(req_version, int) or req_version != expected_version - 1
+                    or isinstance(req_version, bool)
+                    or not isinstance(req_version, int)
+                    or req_version < 0
+                    or req_version >= expected_version
                 ):
                     raise RepositoryError("Cannot reject task: approval-request evidence failed validation.")
                 if req_fp != evidence.policy_context_fingerprint:
