@@ -124,6 +124,23 @@ class ApprovedTaskAnalysis:
                 raise ValueError(f"{name} must be non-empty")
 
 
+class ExplicitTaskAnalyzer:
+    """Conservative no-model analyzer that preserves only user-authored criteria."""
+
+    def analyze(self, request: TaskRequest) -> TaskAnalysis:
+        if not isinstance(request, TaskRequest):
+            raise TypeError("request must be a TaskRequest")
+        return TaskAnalysis(
+            acceptance_criteria=request.acceptance_criteria,
+            evidence=tuple(
+                TaskEvidence("acceptance_criteria", criterion)
+                for criterion in request.acceptance_criteria
+            ),
+            confidence=1.0,
+            analyzer_id="explicit-request",
+        )
+
+
 def analyze_task_request(
     request: TaskRequest,
     analyzer: TaskAnalyzer,
