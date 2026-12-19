@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .credential_runtime import build_subprocess_environment
 from .contracts import (
     AvailabilityStatus,
     CapabilityEvidence,
@@ -117,6 +118,10 @@ class _Execution:
     cancelled: bool = False
     return_code: int | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
+    reader: threading.Thread | None = None
+    prepared_credentials: Any = None
+    redactor: Any = None
+    capture_failed: bool = False
 
 
 
@@ -404,8 +409,6 @@ class CodexAdapter:
             "--json",
             "--sandbox",
             sandbox,
-            "--output-last-message",
-            str(output_path),
         ]
 
         model = self._metadata(request, "model") or request.model_id
@@ -428,6 +431,44 @@ class CodexAdapter:
         finally:
             record.events.put("")
 
+
+    @staticmethod
+    def _capture_events(record: _Execution) -> None:
+        """Capture Codex JSONL through redaction before durable persistence."""
+        assert record.process.stdout is not None
+        try:
+            with record.event_log_path.open("wb") as stream:
+                while True:
+                    chunk = record.process.stdout.read(8192)
+                    if not chunk:
+                        break
+                    safe = (
+                        chunk if record.redactor is None
+                        else record.redactor.feed_bytes(chunk).encode("utf-8")
+                    )
+                    if safe:
+                        stream.write(safe)
+                if record.redactor is not None:
+                    tail = record.redactor.flush().encode("utf-8")
+                    if tail:
+                        stream.write(tail)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except Exception:
+            record.capture_failed = True
+            if record.redactor is not None:
+                record.redactor.abort()
+            try:
+                record.event_log_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        finally:
+            try:
+                record.process.stdout.close()
+            except OSError:
+                pass
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
 
     def _consume(self, record: _Execution) -> None:
         """Read complete JSONL records from the durable event log."""
@@ -506,7 +547,16 @@ class CodexAdapter:
 
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
-        execution_id = str(uuid.uuid4())
+        delivery = request.prepared_credentials
+        execution_id = request.execution_id or str(uuid.uuid4())
+        if delivery is not None and (
+            delivery.execution_id != execution_id
+            or delivery.harness_id != self.identifier
+        ):
+            raise HarnessExecutionError("Prepared credentials do not match this Codex execution.")
+        environment, redactor = build_subprocess_environment(
+            delivery, harness_id=self.identifier
+        )
         directory_path = _execution_data_root() / execution_id
         directory_path.mkdir(parents=True, exist_ok=False)
 
@@ -520,6 +570,7 @@ class CodexAdapter:
             "execution_id": execution_id,
             "harness_id": self.identifier,
             "state": "starting",
+            "credential_bearing": delivery is not None,
             "started_at": started_at.isoformat(),
             "event_log_path": str(event_log_path),
             "output_path": str(output_path),
@@ -532,7 +583,6 @@ class CodexAdapter:
 
         try:
             command, cwd = self._command(request, output_path)
-            environment = os.environ.copy()
             process_options: dict[str, Any] = {}
 
             if os.name == "nt":
@@ -542,24 +592,17 @@ class CodexAdapter:
             else:
                 process_options["start_new_session"] = True
 
-            with event_log_path.open(
-                "w", encoding="utf-8", newline=""
-            ) as event_stream:
-                process = subprocess.Popen(
-                    command,
-                    cwd=str(cwd),
-                    env=environment,
-                    stdin=subprocess.PIPE,
-                    stdout=event_stream,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    bufsize=1,
-                    shell=False,
-                    close_fds=True,
-                    **process_options,
-                )
+            process = subprocess.Popen(
+                command,
+                cwd=str(cwd),
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                shell=False,
+                close_fds=True,
+                **process_options,
+            )
 
             process_identity = _windows_process_identity(process.pid)
             record = _Execution(
@@ -577,6 +620,15 @@ class CodexAdapter:
                 },
             )
             _persist_manifest(record)
+            record.prepared_credentials = delivery
+            record.redactor = redactor
+            record.reader = threading.Thread(
+                target=self._capture_events,
+                args=(record,),
+                name="frankenstein-codex-event-capture",
+                daemon=True,
+            )
+            record.reader.start()
 
             with self._lock:
                 self._executions[execution_id] = record
@@ -670,19 +722,24 @@ class CodexAdapter:
             if record.finished_at is not None:
                 return
 
+            if record.reader is not None:
+                record.reader.join(timeout=15)
+            if record.capture_failed:
+                record.diagnostic = "Codex output capture failed; durable output was discarded."
+                record.output = ""
             self._consume(record)
             record.return_code = record.process.poll()
 
             try:
-                if record.output_path.is_file():
-                    saved = record.output_path.read_text(
-                        encoding="utf-8",
-                        errors="replace",
+                if record.capture_failed:
+                    record.output_path.unlink(missing_ok=True)
+                else:
+                    record.output_path.write_text(
+                        record.output, encoding="utf-8"
                     )
-                    if saved:
-                        record.output = saved
             except OSError:
-                pass
+                record.capture_failed = True
+                record.output = ""
 
             record.finished_at = _now()
             success = (
@@ -750,6 +807,11 @@ class CodexAdapter:
         ):
             raise HarnessExecutionError(
                 "Execution manifest identity validation failed."
+            )
+
+        if manifest.get("state") == "running" and manifest.get("credential_bearing") is True:
+            raise HarnessExecutionError(
+                "Credential-bearing Codex execution cannot be reattached after supervisor interruption."
             )
 
         if manifest.get("state") != "running":
