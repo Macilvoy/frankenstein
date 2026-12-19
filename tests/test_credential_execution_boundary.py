@@ -1,6 +1,8 @@
 import io
 import json
 
+import pytest
+
 from core.credentials.delivery import HarnessCredentialCapabilities
 from core.credentials.leases import CredentialLease
 from core.credentials.preparation import prepare_credential_delivery
@@ -108,3 +110,19 @@ def test_codex_persists_only_redacted_managed_credential_events(
     assert record.output == "safe response [REDACTED]"
     assert lease.closed
     assert result.status == "succeeded"
+
+
+
+@pytest.mark.parametrize(
+    "execution_id",
+    ["../outside", "..\\outside", "/absolute", "two/parts", "contains space", ""],
+)
+def test_execution_request_rejects_unsafe_storage_identifiers(execution_id):
+    with pytest.raises(ValueError, match="execution_id"):
+        HarnessExecutionRequest(
+            task_id="task",
+            attempt_id="attempt",
+            role_id="implementer",
+            prompt="test",
+            execution_id=execution_id,
+        )
