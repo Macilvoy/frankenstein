@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+from core.orchestrator.capabilities import CapabilityCatalog
+from core.orchestrator.capability_planning import build_discovered_execution_plan
+from core.orchestrator.planning import RoleDefinition, RoutingCandidate
+from tests.test_capability_routing import Adapter, Compatibility, Models
+from integrations.registry import HarnessRegistry, HarnessSpec
+
+
+def _inventory():
+    registry = HarnessRegistry(
+        specs=(HarnessSpec("fake", "Fake"),),
+        adapters=(Adapter(),),
+    )
+    return CapabilityCatalog(
+        registry=registry,
+        model_provider=Models(),
+        compatibility_provider=Compatibility(),
+    ).discover()
+
+
+def test_plan_uses_only_verified_inventory_capabilities():
+    plan = build_discovered_execution_plan(
+        inventory=_inventory(),
+        profiles=(RoutingCandidate(
+            "fake", "model-a",
+            capabilities=frozenset({"invented"}),
+            quality_score=0.9,
+            latency_seconds=1.0,
+            estimated_cost=0.0,
+        ),),
+        roles=(RoleDefinition(
+            "coder",
+            capabilities=frozenset({"coding"}),
+            task_types=frozenset({"implementation"}),
+        ),),
+        required_capabilities=("coding",),
+        task_type="implementation",
+    )
+
+    assert plan.role is not None
+    assert plan.role.role_id == "coder"
+    assert plan.route.selected is not None
+    assert plan.route.selected.harness_id == "fake"
+    assert plan.route.selected.capabilities == frozenset({"coding", "tool-use"})
+    assert plan.escalation.required is False
+
+
+def test_plan_escalates_when_required_capability_is_not_verified():
+    plan = build_discovered_execution_plan(
+        inventory=_inventory(),
+        profiles=(RoutingCandidate("fake", "model-a"),),
+        roles=(RoleDefinition("coder", capabilities=frozenset({"browser"})),),
+        required_capabilities=("browser",),
+    )
+
+    assert plan.route.selected is None
+    assert plan.escalation.required is True
+    assert plan.escalation.reason == "no_eligible_route"
+
+
+def test_plan_does_not_create_candidates_without_explicit_profiles():
+    plan = build_discovered_execution_plan(
+        inventory=_inventory(),
+        profiles=(),
+        roles=(RoleDefinition("general"),),
+    )
+
+    assert plan.route.selected is None
+    assert plan.escalation.required is True
