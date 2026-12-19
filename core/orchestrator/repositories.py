@@ -753,6 +753,148 @@ class PostgresTaskRepository:
                 rows = cursor.fetchall()
         return tuple(_event_from_row(row) for row in rows)
 
+    def prepare_execution(
+        self,
+        attempt: ExecutionAttempt,
+        *,
+        expected_version: int,
+        actor: str = "orchestrator",
+        reason: str = "execution plan prepared",
+    ) -> ExecutionAttempt:
+        """Atomically persist the first queued attempt and make a task READY.
+
+        Planning and attempt creation must be committed together so a crash
+        cannot leave a PLANNING task with an orphaned or undispatchable attempt.
+        """
+        if not isinstance(attempt, ExecutionAttempt):
+            raise TypeError("attempt must be an ExecutionAttempt")
+        if attempt.status != AttemptStatus.QUEUED:
+            raise ValueError("A prepared execution attempt must be QUEUED")
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 0:
+            raise ValueError("expected_version must be a non-negative integer")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 128:
+            raise ValueError("Invalid event actor.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("A preparation reason is required.")
+
+        attempts = self._table("frank_execution_attempts")
+        tasks = self._table("frank_tasks")
+        events = self._table("frank_task_events")
+        now = datetime.now(timezone.utc)
+
+        with self.database.connect(purpose="attempt.prepare") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT status, version
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(attempt.task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    raise TaskNotFoundError(str(attempt.task_id))
+                current_status = TaskStatus(task_row[0])
+                if task_row[1] != expected_version:
+                    raise ConcurrentTaskUpdateError(
+                        f"Expected version {expected_version}; found {task_row[1]}."
+                    )
+                transition_task(
+                    current_status,
+                    TaskStatus.READY,
+                    reason=reason,
+                    actor=actor,
+                )
+                if current_status != TaskStatus.PLANNING:
+                    raise InvalidTaskTransition(
+                        "Execution preparation requires a task in PLANNING state."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(attempt_number), 0) + 1
+                    FROM {attempts}
+                    WHERE task_id = %s
+                    """,
+                    (str(attempt.task_id),),
+                )
+                attempt_number = cursor.fetchone()[0]
+                metadata = _json_value(attempt.metadata or {})
+                validate_no_sensitive_data(metadata, context_label="execution attempt metadata")
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {attempts} (
+                        id, task_id, attempt_number, status,
+                        role_id, harness_id, model_id, metadata,
+                        failure_category, started_at, finished_at, created_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s,
+                        %s::jsonb, %s, %s, %s, %s
+                    )
+                    """,
+                    (
+                        str(attempt.id), str(attempt.task_id), attempt_number,
+                        attempt.status.value, attempt.role_id, attempt.harness_id,
+                        attempt.model_id, json.dumps(metadata), attempt.failure_category,
+                        attempt.started_at, attempt.finished_at, now,
+                    ),
+                )
+
+                next_version = expected_version + 1
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s, attempt_count = %s,
+                        current_attempt_id = %s, updated_at = %s, version = %s
+                    WHERE id = %s AND version = %s
+                    """,
+                    (
+                        TaskStatus.READY.value, attempt_number, str(attempt.id),
+                        now, next_version, str(attempt.task_id), expected_version,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ConcurrentTaskUpdateError(str(attempt.task_id))
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(attempt.task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+                payload = {
+                    "attempt_id": str(attempt.id),
+                    "attempt_number": attempt_number,
+                    "attempt_status": attempt.status.value,
+                    "role_id": attempt.role_id,
+                    "harness_id": attempt.harness_id,
+                    "model_id": attempt.model_id,
+                    "reason": reason.strip(),
+                }
+                validate_no_sensitive_data(payload, context_label="task event")
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                    """,
+                    (
+                        str(uuid4()), str(attempt.task_id), sequence,
+                        "execution.prepared", actor.strip(),
+                        TaskStatus.PLANNING.value, TaskStatus.READY.value,
+                        json.dumps(payload, allow_nan=False), now,
+                    ),
+                )
+
+        return attempt
+
     def create_attempt(self, attempt: ExecutionAttempt) -> ExecutionAttempt:
         """Persist an attempt and its task event atomically."""
         attempts = self._table("frank_execution_attempts")
