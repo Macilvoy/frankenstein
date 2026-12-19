@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from core.application import ApplicationRuntime, create_application
+from core.environment import EnvironmentManager
 
 
 def _build_parser() -> argparse.ArgumentParser:
