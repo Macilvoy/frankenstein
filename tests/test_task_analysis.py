@@ -5,6 +5,7 @@ import pytest
 from core.orchestrator.models import TaskRequest
 from core.orchestrator.task_analysis import (
     TaskAnalysis, TaskEvidence, TaskAnalyzer, validate_task_analysis,
+    ExplicitTaskAnalyzer,
     analyze_task_request, approve_task_analysis,
 )
 
@@ -186,3 +187,19 @@ def test_approval_requires_reviewer_identity():
             required_capabilities=(),
             acceptance_criteria=(),
         )
+
+
+
+def test_explicit_analyzer_preserves_only_user_authored_criteria_without_inference():
+    request = TaskRequest(
+        "Create an application",
+        explicit_requirements=("Use Python",),
+        acceptance_criteria=("All tests pass", "Document setup"),
+    )
+    analysis = analyze_task_request(request, ExplicitTaskAnalyzer())
+
+    assert analysis.suggested_task_type is None
+    assert analysis.suggested_capabilities == ()
+    assert analysis.acceptance_criteria == request.acceptance_criteria
+    assert all(item.source_field == "acceptance_criteria" for item in analysis.evidence)
+    assert analysis.analyzer_id == "explicit-request"
