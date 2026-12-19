@@ -1,8 +1,7 @@
 """Frankenstein command-line interface.
 
-The CLI is intentionally a thin control surface over shared environment
-services. Task submission and dashboard transport are added through the
-shared application/control API rather than reimplemented here.
+The CLI is a thin control surface over shared application services. It does
+not implement task lifecycle, planning, or execution independently.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from pathlib import Path
 
 from core.application import ApplicationRuntime, create_application
 from core.environment import EnvironmentManager
+from core.orchestrator.models import TaskRequest
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -33,6 +33,15 @@ def _build_parser() -> argparse.ArgumentParser:
     for action in ("start", "stop"):
         action_parser = service_actions.add_parser(action, help=f"{action.title()} a managed service.")
         action_parser.add_argument("identifier", help="Registered service identifier.")
+
+    tasks = commands.add_parser("task", help="Create or inspect orchestration tasks.")
+    task_actions = tasks.add_subparsers(dest="task_action", required=True)
+    submit = task_actions.add_parser("submit", help="Persist a new task request.")
+    submit.add_argument("request", nargs="+", help="Task instruction.")
+    submit.add_argument("--project", dest="project_id", help="Registered project identifier.")
+    submit.add_argument("--checkout", dest="checkout_id", help="Registered checkout location UUID.")
+    show = task_actions.add_parser("show", help="Show a persisted task.")
+    show.add_argument("task_id", help="Task identifier.")
 
     return parser
 
@@ -59,7 +68,20 @@ def _print_services(environment: EnvironmentManager) -> int:
     return 0
 
 
-def _dispatch(args: argparse.Namespace, environment: EnvironmentManager) -> int:
+def _print_task(task) -> None:
+    status = getattr(task.status, "value", task.status)
+    print(f"Task: {task.id}")
+    print(f"Status: {status}")
+    print(f"Version: {task.version}")
+    print(f"Created: {task.created_at.isoformat()}")
+    print(f"Request: {task.request.request}")
+
+
+def _dispatch(
+    args: argparse.Namespace,
+    environment: EnvironmentManager,
+    orchestration=None,
+) -> int:
     if args.command in (None, "status"):
         return _print_services(environment)
 
@@ -94,10 +116,31 @@ def _dispatch(args: argparse.Namespace, environment: EnvironmentManager) -> int:
                 print(result.diagnostic)
             return 0 if result.success else 1
 
+    if args.command == "task":
+        if orchestration is None:
+            raise RuntimeError(
+                "Task operations are unavailable: persistent orchestration "
+                "database configuration is not loaded."
+            )
+        if args.task_action == "submit":
+            request = TaskRequest(
+                request=" ".join(args.request),
+                project_id=args.project_id,
+                checkout_id=args.checkout_id,
+            )
+            task = orchestration.create_task(request)
+            print(f"Task created: {task.id}")
+            print(f"Status: {getattr(task.status, 'value', task.status)}")
+            print("The request is persisted; execution has not been dispatched.")
+            return 0
+        if args.task_action == "show":
+            _print_task(orchestration.get_task(args.task_id))
+            return 0
+
     return 2
 
 
-def _interactive(environment: EnvironmentManager) -> int:
+def _interactive(environment: EnvironmentManager, orchestration=None) -> int:
     print("Frankenstein")
     print("Local-first AI orchestration")
     print("Type 'help' for commands; 'exit' to quit.")
@@ -113,13 +156,14 @@ def _interactive(environment: EnvironmentManager) -> int:
         if line.casefold() in {"exit", "quit"}:
             return 0
         if line.casefold() in {"help", "?"}:
-            print("Commands: status, services [list|start ID|stop ID], doctor, exit")
-            print("Task submission is not yet connected to this CLI.")
+            print("Commands: status, services [list|start ID|stop ID], doctor")
+            print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
+            print("          task show TASK_ID, exit")
             continue
 
         try:
             args = _build_parser().parse_args(shlex.split(line))
-            code = _dispatch(args, environment)
+            code = _dispatch(args, environment, orchestration)
             if code:
                 print(f"Command failed (exit code {code}).", file=sys.stderr)
         except SystemExit as exc:
@@ -150,8 +194,8 @@ def _create_cli_application() -> ApplicationRuntime:
         raise
     if not database_configured:
         application.diagnostics.append(
-            "Persistent orchestration is not configured; task execution "
-            "commands remain unavailable until local database and credential "
+            "Persistent orchestration is not configured; task operations "
+            "remain unavailable until local database and credential "
             "configuration is completed."
         )
     return application
@@ -176,8 +220,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if application.diagnostics:
                 for diagnostic in application.diagnostics:
                     print(f"Notice: {diagnostic}")
-            return _interactive(application.environment)
-        return _dispatch(args, application.environment)
+            return _interactive(application.environment, application.orchestration)
+        return _dispatch(args, application.environment, application.orchestration)
     except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
