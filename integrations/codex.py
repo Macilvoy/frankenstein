@@ -694,6 +694,8 @@ class CodexAdapter:
         except BaseException:
             if delivery is not None:
                 delivery.close()
+            if redactor is not None and (record is None or record.reader is None):
+                redactor.abort()
             if record is not None:
                 try:
                     if record.process.poll() is None:
@@ -738,6 +740,12 @@ class CodexAdapter:
 
             if record.reader is not None:
                 record.reader.join(timeout=15)
+                if record.reader.is_alive():
+                    record.capture_failed = True
+                    try:
+                        record.event_log_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
             if record.capture_failed:
                 record.diagnostic = "Codex output capture failed; durable output was discarded."
                 record.output = ""
@@ -1101,6 +1109,10 @@ class CodexAdapter:
             ),
         })
     
+        if not output_path.is_file():
+            temporary_output = output_path.with_name(output_path.name + ".tmp")
+            temporary_output.write_text(output, encoding="utf-8")
+            os.replace(temporary_output, output_path)
         _atomic_json_write(manifest_path, recovered_manifest)
 
     def _recover_terminal_result(
@@ -1333,6 +1345,7 @@ class CodexAdapter:
             record.return_code == 0
             and record.turn_completed
             and not record.turn_failed
+            and not record.capture_failed
         )
 
         return HarnessExecutionResult(
