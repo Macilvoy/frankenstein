@@ -1,10 +1,28 @@
 """Typed advisory task-analysis contracts."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+from dataclasses import asdict, dataclass
 from typing import Protocol
 
 from core.orchestrator.models import TaskRequest
+from core.policies.authorization import validate_approver_identity
+
+
+def _fingerprint(value: object) -> str:
+    encoded = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def task_request_fingerprint(request: TaskRequest) -> str:
+    """Return a stable digest binding an approval to the exact persisted request."""
+    if not isinstance(request, TaskRequest):
+        raise TypeError("request must be a TaskRequest")
+    return _fingerprint(asdict(request))
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,10 +73,17 @@ class TaskAnalysis:
             raise ValueError("Suggested capabilities must be unique")
         if not isinstance(self.evidence, tuple) or any(not isinstance(x, TaskEvidence) for x in self.evidence):
             raise TypeError("evidence must contain TaskEvidence values")
-        if not isinstance(self.confidence, (int, float)) or not 0.0 <= self.confidence <= 1.0:
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)) or not 0.0 <= self.confidence <= 1.0:
             raise ValueError("Analysis confidence must be between 0 and 1")
         if not isinstance(self.analyzer_id, str) or not self.analyzer_id.strip():
             raise ValueError("Analyzer identifier must be non-empty")
+
+
+def task_analysis_fingerprint(analysis: TaskAnalysis) -> str:
+    """Return a stable digest of suggestions and their evidence provenance."""
+    if not isinstance(analysis, TaskAnalysis):
+        raise TypeError("analysis must be a TaskAnalysis")
+    return _fingerprint(asdict(analysis))
 
 
 def validate_task_analysis(request: TaskRequest, analysis: TaskAnalysis) -> TaskAnalysis:
@@ -92,16 +117,17 @@ class TaskAnalyzer(Protocol):
         ...
 
 
-
 @dataclass(frozen=True, slots=True)
 class ApprovedTaskAnalysis:
-    """Explicitly approved planning inputs derived from an analysis review."""
+    """Explicitly approved planning inputs bound to one request and analysis."""
 
     task_type: str | None
     required_capabilities: tuple[str, ...]
     acceptance_criteria: tuple[str, ...]
     approved_by: str
     analyzer_id: str
+    request_fingerprint: str
+    analysis_fingerprint: str
 
     def __post_init__(self) -> None:
         if self.task_type is not None and (
@@ -118,10 +144,41 @@ class ApprovedTaskAnalysis:
             self.required_capabilities
         ):
             raise ValueError("Approved capabilities must be unique")
-        for name in ("approved_by", "analyzer_id"):
+        object.__setattr__(self, "approved_by", validate_approver_identity(self.approved_by))
+        for name in ("analyzer_id", "request_fingerprint", "analysis_fingerprint"):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be non-empty")
+
+    def to_event_payload(self) -> dict[str, object]:
+        """Return a non-secret durable record without copying source excerpts."""
+        return {
+            "schema_version": 1,
+            "task_type": self.task_type,
+            "required_capabilities": list(self.required_capabilities),
+            "acceptance_criteria": list(self.acceptance_criteria),
+            "analyzer_id": self.analyzer_id,
+            "request_fingerprint": self.request_fingerprint,
+            "analysis_fingerprint": self.analysis_fingerprint,
+        }
+
+
+def validate_approved_task_analysis(
+    request: TaskRequest,
+    analysis: TaskAnalysis,
+    approved: ApprovedTaskAnalysis,
+) -> ApprovedTaskAnalysis:
+    """Reject reuse when either the request or analyzed evidence has changed."""
+    validate_task_analysis(request, analysis)
+    if not isinstance(approved, ApprovedTaskAnalysis):
+        raise TypeError("approved must be an ApprovedTaskAnalysis")
+    if approved.request_fingerprint != task_request_fingerprint(request):
+        raise ValueError("Approved task analysis is stale for the current request")
+    if approved.analysis_fingerprint != task_analysis_fingerprint(analysis):
+        raise ValueError("Approved task analysis is stale for the current analysis")
+    if approved.analyzer_id != analysis.analyzer_id:
+        raise ValueError("Approved task analysis analyzer does not match")
+    return approved
 
 
 class ExplicitTaskAnalyzer:
@@ -165,12 +222,12 @@ def approve_task_analysis(
 ) -> ApprovedTaskAnalysis:
     """Create planning inputs only from values explicitly supplied at approval."""
     validate_task_analysis(request, analysis)
-    if not isinstance(approved_by, str) or not approved_by.strip():
-        raise ValueError("approved_by must be non-empty")
     return ApprovedTaskAnalysis(
         task_type=task_type,
         required_capabilities=required_capabilities,
         acceptance_criteria=acceptance_criteria,
         approved_by=approved_by,
         analyzer_id=analysis.analyzer_id,
+        request_fingerprint=task_request_fingerprint(request),
+        analysis_fingerprint=task_analysis_fingerprint(analysis),
     )
