@@ -84,9 +84,12 @@ def test_main_returns_service_failure(monkeypatch, capsys):
     class StubEnvironment:
         def __init__(self):
             self.services = BrokenServices()
-        def close(self):
-            pass
 
-    monkeypatch.setattr("core.cli.EnvironmentManager", StubEnvironment)
+    application = SimpleNamespace(
+        environment=StubEnvironment(),
+        diagnostics=[],
+        close=lambda: None,
+    )
+    monkeypatch.setattr("core.cli._create_cli_application", lambda: application)
     assert main(["services", "start", "postgresql"]) == 1
     assert "startup failed" in capsys.readouterr().out
