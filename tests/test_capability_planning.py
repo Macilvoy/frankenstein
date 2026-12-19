@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from core.orchestrator.capabilities import CapabilityCatalog
-from core.orchestrator.capability_planning import build_discovered_execution_plan
+from core.orchestrator.capability_planning import (
+    build_discovered_execution_plan,
+    build_approved_discovered_execution_plan,
+)
+from core.orchestrator.task_analysis import ApprovedTaskAnalysis
 from core.orchestrator.planning import RoleDefinition, RoutingCandidate
 from integrations.contracts import (
     AvailabilityStatus,
@@ -122,6 +126,51 @@ def test_plan_does_not_create_candidates_without_explicit_profiles():
         inventory=_inventory(),
         profiles=(),
         roles=(RoleDefinition("general"),),
+    )
+
+    assert plan.route.selected is None
+    assert plan.escalation.required is True
+
+
+
+def test_approved_analysis_is_the_only_source_of_task_routing_constraints():
+    approval = ApprovedTaskAnalysis(
+        task_type="implementation",
+        required_capabilities=("coding",),
+        acceptance_criteria=("Tests pass",),
+        approved_by="reviewer",
+        analyzer_id="fixture",
+    )
+    plan = build_approved_discovered_execution_plan(
+        inventory=_inventory(),
+        profiles=(RoutingCandidate("fake", "model-a"),),
+        roles=(RoleDefinition(
+            "coder",
+            capabilities=frozenset({"coding"}),
+            task_types=frozenset({"implementation"}),
+        ),),
+        approval=approval,
+    )
+
+    assert plan.role is not None
+    assert plan.role.role_id == "coder"
+    assert plan.route.selected is not None
+    assert plan.route.selected.capabilities == frozenset({"coding", "tool-use"})
+
+
+def test_approved_analysis_rejects_unverified_capability_requirements():
+    approval = ApprovedTaskAnalysis(
+        task_type="implementation",
+        required_capabilities=("browser",),
+        acceptance_criteria=(),
+        approved_by="reviewer",
+        analyzer_id="fixture",
+    )
+    plan = build_approved_discovered_execution_plan(
+        inventory=_inventory(),
+        profiles=(RoutingCandidate("fake", "model-a"),),
+        roles=(RoleDefinition("browser", capabilities=frozenset({"browser"})),),
+        approval=approval,
     )
 
     assert plan.route.selected is None
