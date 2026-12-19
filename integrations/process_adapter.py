@@ -276,6 +276,9 @@ class ProcessHarnessAdapter:
                         safe = record.redactor.feed_bytes(chunk).encode("utf-8")
                     if safe:
                         output_stream.write(safe)
+                        # Running executions must expose complete redacted chunks
+                        # to get_result without waiting for process termination.
+                        output_stream.flush()
                 if record.redactor is not None:
                     tail = record.redactor.flush().encode("utf-8")
                     if tail:
