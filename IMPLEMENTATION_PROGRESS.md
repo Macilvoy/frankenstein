@@ -153,7 +153,7 @@
 
 ## M27.8 — Verified capability to routing bridge
 
-**Implementation committed; local verification pending — 2026-12-20.**
+**Implemented and locally verified — 2026-12-20.**
 
 - Added `core/orchestrator/capability_routing.py` to bind explicit routing profiles to discovered, verified harness/model targets.
 - Discovery remains authoritative for target identity, availability, verified capabilities, and known model context capacity.
@@ -162,12 +162,13 @@
 - Duplicate profiles and identity mismatches are rejected. Missing profiles produce no routing candidate.
 - Added six focused tests in `tests/test_capability_routing.py`.
 - Commits: `323a5f8` (routing bridge), `372ebb7` (tests).
-- **Not yet locally verified.** User should pull and run the focused and full test commands before this slice is marked verified.
+- User-reported focused verification: **17 passed** across planning, routing, and capability inventory tests.
+- User-reported full-suite verification after the planning entry point: **1,170 passed, 18 skipped, 2 warnings** in **30.09s**. User should pull and run the focused and full test commands before this slice is marked verified.
 
 
 ## M27.8 — Inventory-backed planning entry point
 
-**Implementation committed; local verification pending — 2026-12-20.**
+**Implemented and locally verified — 2026-12-20.**
 
 - Added `build_discovered_execution_plan()` as the planning entry point over the verified capability inventory and strict routing-profile bridge.
 - The planner accepts task type, required capabilities, role definitions, and routing measurements as explicit inputs. It does not pretend to infer task intent from raw text.
@@ -175,4 +176,19 @@
 - Missing routing profiles result in no route; unmet verified capability requirements trigger escalation rather than silently weakening constraints.
 - Added three focused planning tests. Fixtures are self-contained and do not depend on test-module import behavior.
 - Commits: `23e1fc4` (planner), `613db79` (initial tests), `6104f3b` (fixture isolation).
+- User-reported focused verification: **17 passed** across planning, routing, and capability inventory tests.
+- User-reported full-suite verification after the planning entry point: **1,170 passed, 18 skipped, 2 warnings** in **30.09s**.
+
+
+## M27.8 — OMP model catalog discovery
+
+**Implementation committed; local verification pending — 2026-12-20.**
+
+- Added `integrations/model_discovery.py` with `OmpModelDiscoveryProvider`, implementing both the model-catalog and compatibility provider contracts.
+- Reads the documented machine-readable `omp models --json` chat catalog and preserves provider-qualified model identity, display name, context window, and output-token limit when supplied.
+- Compatibility is accepted only for models present in the latest successful OMP catalog snapshot. A catalog entry proves that OMP exposes the model as a chat selection; it does not prove credentials are valid or that a live request will succeed.
+- Uses the metadata-only list command, disables ambient extension discovery, does not force an online refresh, does not execute command-backed credentials, and sends no model prompt.
+- Codex and Hermes do not yet have equivalent non-interactive catalog providers connected. They remain undiscovered rather than receiving guessed model lists.
+- Added `tests/test_model_discovery.py` for catalog parsing, identity, compatibility snapshot invalidation, invalid payloads, command failures, output limits, and unsupported harnesses.
+- Commits: `d1e9830` (provider), `1d7f826` (tests).
 - **Not yet locally verified.**
