@@ -1419,3 +1419,37 @@ def test_execution_preparation_rejects_unapproved_or_superseded_analysis():
         )
     assert task_repo.get_task(tid).status == TaskStatus.PLANNING
     assert len(db.attempts) == 1
+
+
+def test_new_analysis_proposal_invalidates_previous_approval_for_execution():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    task = repo.get_task(tid)
+    original = TaskAnalysis(analyzer_id="fixture")
+    repo.record_task_analysis(
+        tid, original, expected_version=task.version, actor="fixture",
+    )
+    current = repo.get_task(tid)
+    approval = approve_task_analysis(
+        current.request, original, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    repo.approve_task_analysis(
+        tid, original, approval, expected_version=current.version,
+    )
+    current = repo.get_task(tid)
+    revised = TaskAnalysis(suggested_capabilities=("coding",), analyzer_id="fixture")
+    repo.record_task_analysis(
+        tid, revised, expected_version=current.version, actor="fixture",
+    )
+    current = repo.get_task(tid)
+
+    with pytest.raises(RepositoryError, match="approval"):
+        repo.prepare_execution(
+            ExecutionAttempt(task_id=tid, status=AttemptStatus.QUEUED),
+            expected_version=current.version,
+            required_analysis_fingerprint=approval.analysis_fingerprint,
+            required_request_fingerprint=approval.request_fingerprint,
+        )
+    assert repo.get_task(tid).status == TaskStatus.PLANNING
