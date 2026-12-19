@@ -181,6 +181,10 @@ class ProcessHarnessAdapter:
         try:
             directory.mkdir(parents=True, exist_ok=False)
         except OSError as exc:
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
             raise HarnessExecutionError(
                 "Could not create harness execution directory"
             ) from exc
@@ -314,6 +318,12 @@ class ProcessHarnessAdapter:
         return_code = record.process.poll()
         if return_code is not None and record.reader is not None:
             record.reader.join(timeout=10)
+            if record.reader.is_alive():
+                record.capture_failed = True
+                try:
+                    record.output_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         output = self._read_output(record.output_path)
         if record.capture_failed:
             raise HarnessExecutionError("Output capture failed; persisted output was discarded.")
@@ -396,4 +406,12 @@ class ProcessHarnessAdapter:
             raise HarnessExecutionError("Unknown harness execution ID")
         record.cancelled = True
         self._terminate(record.process)
+        if record.reader is not None:
+            record.reader.join(timeout=10)
+            if record.reader.is_alive():
+                record.capture_failed = True
+                try:
+                    record.output_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         record.finished_at = _utc_now()
