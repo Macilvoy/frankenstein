@@ -493,3 +493,23 @@ def test_shutdown_snapshot_requires_no_active_sessions_before_exit():
     assert snapshot["active_session_count"] == 1
     assert snapshot["can_exit"] is False
     assert coordinator.release_calls == []
+
+def test_stale_session_cleanup_does_not_remove_newer_heartbeat_session():
+    worker, *_ = make_worker()
+
+    original = worker.recover_next_execution()
+    assert original is not None
+
+    worker._orchestration.heartbeat = lambda lease, **kwargs: lease
+    renewed = worker.heartbeat(original)
+
+    assert renewed is not original
+    assert worker._active_sessions[(original.task_id, original.attempt_id)] is renewed
+
+    worker._forget_session(original)
+
+    assert worker._active_sessions[(original.task_id, original.attempt_id)] is renewed
+
+    worker._forget_session(renewed)
+
+    assert (original.task_id, original.attempt_id) not in worker._active_sessions

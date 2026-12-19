@@ -1003,9 +1003,10 @@ class HarnessWorker:
         return session
 
     def _forget_session(self, session: HarnessWorkerSession) -> None:
-        """Forget a session only when its task/attempt identity matches."""
+        """Forget a session only if it is still the currently registered object."""
         key = (session.task_id, session.attempt_id)
-        self._active_sessions.pop(key, None)
+        if self._active_sessions.get(key) is session:
+            self._active_sessions.pop(key, None)
 
     def request_shutdown(self) -> dict[str, object]:
         """Stop new claims without cancelling or releasing active executions."""
