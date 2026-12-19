@@ -188,6 +188,13 @@ explicitly isolated.
 
 ---
 
+
+### Resource lifecycle integration
+
+- Registered-checkout service boundary exposes validated update preview, activation, rollback, history, and recovery operations.
+- Read-only retention inventory accounts for current locks and historical before/after snapshots across registered checkouts.
+- Incomplete inventories fail closed; automatic package deletion remains disabled pending complete reference coverage.
+
 ## Phase 4 — Context Engine
 
 **Objective:** Build an intelligent context system that supplies each execution with the minimum sufficient information for high-quality results.
