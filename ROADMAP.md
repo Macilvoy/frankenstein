@@ -551,6 +551,7 @@ The system must maximize useful work per unit of resource while preserving quali
 
 ### M27.8 routing integration update — 2026-12-20
 
+- [x] Add a planning entry point that consumes only verified inventory capabilities and explicit routing profiles.
 - [x] Add a strict bridge from verified capability inventory to routing candidates, with explicit routing profiles for non-discovery metrics.
 - [ ] Add provider-backed model catalogs and compatibility evidence for supported harnesses.
 - [ ] Integrate task analysis and task-type/capability extraction with planning.
