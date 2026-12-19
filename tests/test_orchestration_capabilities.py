@@ -200,3 +200,23 @@ def test_catalog_requires_model_and_compatibility_providers_together():
         assert "configured together" in str(exc)
     else:
         raise AssertionError("expected provider configuration validation")
+
+
+def test_catalog_rejects_inconsistent_harness_availability_evidence():
+    inspection = HarnessInspection(
+        descriptor=HarnessDescriptor(
+            identifier="fake",
+            display_name="Fake",
+            availability=AvailabilityStatus.UNKNOWN,
+        ),
+        availability=AvailabilityStatus.AVAILABLE,
+    )
+    inventory = CapabilityCatalog(
+        registry=_registry(FakeAdapter(inspection=inspection))
+    ).discover()
+
+    assert inventory.targets == ()
+    assert any(
+        "inconsistent inspection availability" in item
+        for item in inventory.diagnostics
+    )
