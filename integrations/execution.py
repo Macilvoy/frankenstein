@@ -142,6 +142,17 @@ class HarnessExecutionCoordinator:
 
         adapter = self._adapter(harness_id)
 
+        delivery = request.prepared_credentials
+        if delivery is not None:
+            if request.execution_id != delivery.execution_id:
+                raise HarnessExecutionCoordinatorError(
+                    "Prepared credential delivery does not match request execution identity."
+                )
+            if delivery.harness_id != harness_id:
+                raise HarnessExecutionCoordinatorError(
+                    "Prepared credential delivery does not match assigned harness."
+                )
+
         if self._credential_validator is not None:
             self._credential_validator(harness_id, request)
 
@@ -207,6 +218,13 @@ class HarnessExecutionCoordinator:
             ) from exc
 
         execution_id = getattr(execution, "execution_id", None)
+        if (
+            request.execution_id is not None
+            and execution_id != request.execution_id
+        ):
+            raise HarnessExecutionCoordinatorError(
+                "Adapter execution identity differs from the prepared request identity."
+            )
         if not isinstance(execution_id, str) or not execution_id:
             ambiguous_metadata = dict(dispatch_intent.metadata or {})
             ambiguous_metadata["dispatch_state"] = "ambiguous"
