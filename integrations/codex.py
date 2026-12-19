@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import ctypes
 import os
-import queue
 import shutil
 import signal
 import subprocess
@@ -106,7 +105,6 @@ class _Execution:
     started_at: datetime
     event_offset: int = 0
     manifest: dict[str, Any] = field(default_factory=dict)
-    events: queue.Queue[str] = field(default_factory=queue.Queue)
     reader: threading.Thread | None = None
     session_id: str | None = None
     output: str = ""
@@ -423,16 +421,6 @@ class CodexAdapter:
 
         command.append("-")
         return command, cwd
-
-    @staticmethod
-    def _read_stdout(record: _Execution) -> None:
-        assert record.process.stdout is not None
-        try:
-            for line in record.process.stdout:
-                record.events.put(line.rstrip("\r\n"))
-        finally:
-            record.events.put("")
-
 
     @staticmethod
     def _capture_events(record: _Execution) -> None:
