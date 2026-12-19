@@ -466,8 +466,8 @@ class CodexAdapter:
                 record.process.stdout.close()
             except OSError:
                 pass
-            if record.prepared_credentials is not None:
-                record.prepared_credentials.close()
+            if record.process.poll() is None:
+                record.capture_failed = True
 
     def _consume(self, record: _Execution) -> None:
         """Read complete JSONL records from the durable event log."""
@@ -658,6 +658,11 @@ class CodexAdapter:
 
             while time.monotonic() < deadline:
                 self._consume(record)
+                if record.capture_failed:
+                    self.cancel(execution_id)
+                    raise HarnessExecutionError(
+                        "Codex output capture ended before process termination."
+                    )
 
                 if record.session_id:
                     return HarnessExecution(
@@ -751,6 +756,8 @@ class CodexAdapter:
                         record.event_log_path.unlink(missing_ok=True)
                     except OSError:
                         pass
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
             if record.capture_failed:
                 record.diagnostic = "Codex output capture failed; durable output was discarded."
                 record.output = ""
@@ -1333,6 +1340,9 @@ class CodexAdapter:
 
         self._consume(record)
         if record.capture_failed:
+            if record.process.poll() is None:
+                self._terminate(record)
+            self._finish(record)
             raise HarnessExecutionError(
                 "Codex output capture failed; durable event data was discarded."
             )
