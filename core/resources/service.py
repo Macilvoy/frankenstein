@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 import yaml
@@ -10,8 +9,12 @@ import yaml
 from core.projects.loader import load_project
 from core.projects.location_registry import ProjectLocationRegistry
 from core.resources.catalog import ResourceCatalog
-from core.resources.history import ResourceLockHistory, ResourceLockHistoryError
-from core.resources.resolver import ResourceResolutionError, ResourceResolver
+from core.resources.history import (
+    ResourceLockHistory,
+    ResourceLockHistoryEntry,
+    ResourceLockHistoryError,
+)
+from core.resources.resolver import ResourceResolver
 from core.resources.updates import (
     ResourceRecoveryInspection,
     ResourceUpdateError,
@@ -67,23 +70,123 @@ class ProjectResourceService:
     ) -> None:
         self.project_id = project_id
         self.location_id = location_id
-        self.checkout_root = checkout_root
-        self.lock_path = lock_path
         self.registry = registry
+
+        # Enforce the registration boundary here, not only in the factory.
+        # This prevents callers from bypassing checkout identity validation
+        # by constructing the service directly.
+        try:
+            status = registry.get_location_status(project_id, location_id)
+            if status.status != "available":
+                raise ProjectResourceServiceError(
+                    f"Registered checkout is not available: {status.status}: "
+                    f"{status.reason}"
+                )
+
+            registered = registry.get_location(project_id, location_id)
+            canonical_checkout = Path(checkout_root).resolve(strict=True)
+            registered_checkout = registered.canonical_path.resolve(strict=True)
+            if canonical_checkout != registered_checkout:
+                raise ProjectResourceServiceError(
+                    "Supplied checkout does not match the registered location."
+                )
+
+            config = load_project(canonical_checkout)
+            if config.manifest.get("id") != project_id:
+                raise ProjectResourceServiceError(
+                    "Checkout manifest project ID does not match the requested project."
+                )
+
+            configured_lock = config.manifest.get(
+                "resource_lock", "resource-lock.yaml"
+            )
+            expected_lock = self._validated_lock_path(
+                canonical_checkout / ".frankenstein",
+                configured_lock,
+            )
+            supplied_lock = Path(lock_path).resolve(strict=True)
+            if supplied_lock != expected_lock:
+                raise ProjectResourceServiceError(
+                    "Supplied resource lock does not match the project manifest."
+                )
+        except ProjectResourceServiceError:
+            raise
+        except Exception as exc:
+            raise ProjectResourceServiceError(
+                f"Registered checkout could not be verified: {exc}"
+            ) from exc
+
+        self.checkout_root = canonical_checkout
+        self.lock_path = expected_lock
+
+        # Builtin and global roots are trusted application configuration.
+        # Resolve them once to canonical paths; unlike project-controlled
+        # lock paths, symlinks here are permitted by the trust model.
+        builtin_root = Path(builtin_root).resolve(strict=True)
+        global_root = Path(global_root).resolve(strict=True)
+
         self.resolver = ResourceResolver(
             builtin_root=builtin_root,
             global_root=global_root,
-            project_root=checkout_root / ".frankenstein" / "resources",
+            project_root=canonical_checkout / ".frankenstein" / "resources",
         )
         self.catalog = ResourceCatalog(
             builtin_root=builtin_root,
             global_root=global_root,
-            project_root=checkout_root / ".frankenstein" / "resources",
+            project_root=canonical_checkout / ".frankenstein" / "resources",
         )
         self.updates = ResourceUpdateManager(
             catalog=self.catalog,
             resolver=self.resolver,
         )
+
+    @staticmethod
+    def _validated_lock_path(config_dir: Path, lock_name: str | Path) -> Path:
+        """Resolve a project lock path while rejecting symlink components."""
+        config_dir = Path(config_dir)
+
+        if config_dir.is_symlink() or not config_dir.is_dir():
+            raise ProjectResourceServiceError(
+                "Project metadata directory is missing or unsafe."
+            )
+
+        candidate = Path(lock_name)
+        if candidate.is_absolute() or not candidate.parts:
+            raise ProjectResourceServiceError(
+                "Project resource lock path must be relative."
+            )
+        if any(part in {"..", ""} for part in candidate.parts):
+            raise ProjectResourceServiceError(
+                "Project resource lock path contains an unsafe component."
+            )
+
+        current = config_dir
+        for index, part in enumerate(candidate.parts):
+            current = current / part
+            if current.is_symlink():
+                raise ProjectResourceServiceError(
+                    "Project resource lock path contains a symlink."
+                )
+            if index < len(candidate.parts) - 1 and not current.is_dir():
+                raise ProjectResourceServiceError(
+                    "Project resource lock parent directory is missing."
+                )
+
+        try:
+            canonical_config = config_dir.resolve(strict=True)
+            canonical_lock = current.resolve(strict=True)
+            canonical_lock.relative_to(canonical_config)
+        except (OSError, ValueError) as exc:
+            raise ProjectResourceServiceError(
+                "Project resource lock path is missing or escapes .frankenstein."
+            ) from exc
+
+        if not canonical_lock.is_file():
+            raise ProjectResourceServiceError(
+                "Project resource lock is not a regular file."
+            )
+
+        return canonical_lock
 
     @classmethod
     def for_registered_project(
@@ -97,52 +200,57 @@ class ProjectResourceService:
     ) -> "ProjectResourceService":
         snapshot = registry.get_snapshot(project_id, location_id)
         try:
-            verified = registry.verify_location(project_id, snapshot.location_id)
-            checkout = verified.canonical_path.resolve(strict=True)
-            checkout.relative_to(snapshot.canonical_path.resolve(strict=True))
+            registered = registry.get_location(
+                project_id, snapshot.location_id
+            )
+            checkout = registered.canonical_path.resolve(strict=True)
             config = load_project(checkout)
+            lock_path = cls._validated_lock_path(
+                checkout / ".frankenstein",
+                config.manifest.get("resource_lock", "resource-lock.yaml"),
+            )
+        except ProjectResourceServiceError:
+            raise
         except Exception as exc:
             raise ProjectResourceServiceError(
                 f"Registered checkout could not be verified and loaded: {exc}"
             ) from exc
-
-        config_dir = checkout / ".frankenstein"
-        lock_name = config.manifest.get("resource_lock", "resource-lock.yaml")
-        candidate = Path(lock_name)
-        if candidate.is_absolute():
-            raise ProjectResourceServiceError("Project resource lock path must be relative.")
-        lock_path = (config_dir / candidate).resolve()
-        try:
-            lock_path.relative_to(config_dir.resolve())
-        except ValueError as exc:
-            raise ProjectResourceServiceError(
-                "Project resource lock path escapes .frankenstein."
-            ) from exc
-        if not lock_path.is_file() or lock_path.is_symlink():
-            raise ProjectResourceServiceError("Project resource lock is missing or unsafe.")
 
         return cls(
             project_id=project_id,
             location_id=snapshot.location_id,
             checkout_root=checkout,
             lock_path=lock_path,
-            builtin_root=Path(builtin_root).resolve(),
-            global_root=Path(global_root).resolve(),
+            builtin_root=Path(builtin_root),
+            global_root=Path(global_root),
             registry=registry,
         )
 
     def _verify_pin(self) -> None:
-        """Recheck location identity before every state-changing operation."""
+        """Recheck registered checkout identity without mutating the registry."""
         try:
-            current = self.registry.verify_location(self.project_id, self.location_id)
+            status = self.registry.get_location_status(
+                self.project_id, self.location_id
+            )
+            if status.status != "available":
+                raise ProjectResourceServiceError(
+                    f"Registered checkout is not available: {status.status}: "
+                    f"{status.reason}"
+                )
+
+            current = self.registry.get_location(
+                self.project_id, self.location_id
+            )
             if current.canonical_path.resolve(strict=True) != self.checkout_root:
                 raise ProjectResourceServiceError(
                     "Registered checkout path changed after service creation."
                 )
+
             config = load_project(self.checkout_root)
-            expected = (self.checkout_root / ".frankenstein" / config.manifest.get(
-                "resource_lock", "resource-lock.yaml"
-            )).resolve()
+            expected = self._validated_lock_path(
+                self.checkout_root / ".frankenstein",
+                config.manifest.get("resource_lock", "resource-lock.yaml"),
+            )
             if expected != self.lock_path:
                 raise ProjectResourceServiceError(
                     "Project resource lock configuration changed after service creation."
@@ -170,7 +278,7 @@ class ProjectResourceService:
         self._verify_pin()
         return self.updates.rollback(self.lock_path, history_id)
 
-    def list_history(self):
+    def list_history(self) -> tuple[ResourceLockHistoryEntry, ...]:
         self._verify_pin()
         return self.updates.list_history(self.lock_path)
 
@@ -178,7 +286,9 @@ class ProjectResourceService:
         self._verify_pin()
         return self.updates.inspect_recovery(self.lock_path)
 
-    def reconcile_recovery(self, history_id: str, action: str):
+    def reconcile_recovery(
+        self, history_id: str, action: str
+    ) -> ResourceLockHistoryEntry:
         self._verify_pin()
         return self.updates.reconcile_recovery(self.lock_path, history_id, action)
 
@@ -220,8 +330,10 @@ class ProjectResourceService:
     ) -> ResourceRetentionInventory:
         """Inspect all registered checkouts, active locks, and both history snapshots.
 
-        Any inaccessible checkout or malformed history makes the inventory
-        incomplete. No version is ever marked safe to prune.
+        Any inaccessible checkout, pending transition directory, malformed
+        lock, or invalid history snapshot makes the inventory incomplete.
+        Only validated canonical history entries are counted. No version is
+        ever marked safe to prune; this inventory is not a deletion authority.
         """
         references: list[ResourceVersionReference] = []
         inspected: list[tuple[str, UUID]] = []
@@ -244,19 +356,29 @@ class ProjectResourceService:
                     checkout = registered_location.canonical_path.resolve(strict=True)
                     config = load_project(checkout)
                     config_dir = checkout / ".frankenstein"
-                    lock_candidate = Path(config.manifest.get("resource_lock", "resource-lock.yaml"))
-                    if lock_candidate.is_absolute():
-                        raise ProjectResourceServiceError("Resource lock path is absolute.")
-                    lock_path = (config_dir / lock_candidate).resolve()
-                    lock_path.relative_to(config_dir.resolve())
-                    if lock_path.is_symlink() or not lock_path.is_file():
-                        raise ProjectResourceServiceError("Resource lock is missing or unsafe.")
+                    lock_path = cls._validated_lock_path(
+                        config_dir,
+                        config.manifest.get("resource_lock", "resource-lock.yaml"),
+                    )
                     references.extend(cls._read_lock_references(
                         lock_path.read_bytes(), project_id=project.project_id,
                         location_id=location.location_id, lock_kind="current",
                     ))
 
-                    history = ResourceLockHistory(ResourceUpdateManager._history_root(lock_path))
+                    history_root = ResourceUpdateManager._history_root(lock_path)
+                    if history_root.is_symlink():
+                        raise ProjectResourceServiceError(
+                            "Resource lock history root must not be a symlink."
+                        )
+                    if history_root.exists():
+                        pending = tuple(history_root.glob(".pending-*"))
+                        if pending:
+                            raise ProjectResourceServiceError(
+                                "Resource lock history contains unresolved pending "
+                                "transition directories."
+                            )
+
+                    history = ResourceLockHistory(history_root)
                     for entry in history.list_entries():
                         for side in (False, True):
                             snapshot = history.read_snapshot(entry.history_id, after=side)
