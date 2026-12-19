@@ -1,10 +1,4 @@
-"""Read-only model discovery for supported harness CLIs.
-
-The OMP provider consumes its documented machine-readable model catalog. It
-never refreshes the catalog explicitly, invokes command-backed credentials, or
-loads ambient extensions. Authentication and live execution remain separate
-checks.
-"""
+"""Read-only model discovery providers for supported harness CLIs."""
 from __future__ import annotations
 
 import json
@@ -15,6 +9,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from integrations.contracts import (
+    CapabilityEvidence,
+    EvidenceStatus,
     ExecutionCompatibility,
     HarnessInspection,
     ModelDescriptor,
@@ -181,3 +177,247 @@ class OmpModelDiscoveryProvider:
                 else "Model is not present in the latest OMP chat catalog."
             ),
         )
+
+
+class CodexModelDiscoveryProvider:
+    """Discover the active Codex provider's picker-visible models via app-server.
+
+    Uses only the documented initialize, modelProvider/list and model/list
+    metadata RPCs. It does not create a thread, start a turn, or send a prompt.
+    The provider and model catalog are read from the same app-server process.
+    """
+
+    harness_id = "codex"
+
+    def __init__(
+        self,
+        executable: str | None = None,
+        *,
+        timeout_seconds: float = 20.0,
+        max_output_chars: int = 4_000_000,
+        page_limit: int = 500,
+    ) -> None:
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        if max_output_chars < 1024:
+            raise ValueError("max_output_chars must be at least 1024")
+        if not 1 <= page_limit <= 1000:
+            raise ValueError("page_limit must be between 1 and 1000")
+        self.executable = executable or shutil.which("codex")
+        self.timeout_seconds = timeout_seconds
+        self.max_output_chars = max_output_chars
+        self.page_limit = page_limit
+        self._lock = threading.RLock()
+        self._last_snapshot: dict[tuple[str, str], ModelDescriptor] = {}
+
+    @staticmethod
+    def _rpc_request(method: str, request_id: int, params: Mapping[str, object]) -> dict:
+        return {"method": method, "id": request_id, "params": dict(params)}
+
+    def _read_catalog(self) -> tuple[str, list[object]]:
+        if not self.executable:
+            raise RuntimeError("Codex executable was not found")
+
+        requests = (
+            self._rpc_request(
+                "initialize",
+                0,
+                {
+                    "clientInfo": {
+                        "name": "frankenstein",
+                        "title": "Frankenstein",
+                        "version": "0.1.0",
+                    }
+                },
+            ),
+            {"method": "initialized", "params": {}},
+            self._rpc_request("modelProvider/list", 1, {}),
+            self._rpc_request(
+                "model/list",
+                2,
+                {"limit": self.page_limit, "includeHidden": False},
+            ),
+        )
+        payload = "".join(
+            json.dumps(item, separators=(",", ":")) + "\n"
+            for item in requests
+        )
+        environment, _ = build_subprocess_environment(
+            None, harness_id=self.harness_id
+        )
+        try:
+            result = subprocess.run(
+                [self.executable, "app-server", "--listen", "stdio://"],
+                input=payload,
+                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="strict",
+                timeout=self.timeout_seconds,
+                check=False,
+                shell=False,
+            )
+        finally:
+            environment.clear()
+
+        if result.returncode != 0:
+            raise RuntimeError("Codex app-server model discovery failed")
+        output = result.stdout or ""
+        if len(output) > self.max_output_chars:
+            raise ValueError("Codex model catalog output exceeded its limit")
+
+        responses: dict[int, Mapping[str, object]] = {}
+        try:
+            for line in output.splitlines():
+                if not line.strip():
+                    continue
+                message = json.loads(line)
+                if not isinstance(message, Mapping):
+                    continue
+                request_id = message.get("id")
+                if request_id not in (0, 1, 2):
+                    continue
+                if "error" in message:
+                    raise ValueError(
+                        f"Codex app-server {('initialize', 'provider list', 'model list')[request_id]} request failed"
+                    )
+                response = message.get("result")
+                if not isinstance(response, Mapping):
+                    raise ValueError("Codex app-server returned an invalid response")
+                responses[request_id] = response
+        except (json.JSONDecodeError, TypeError):
+            raise ValueError("Codex app-server returned invalid JSONL") from None
+
+        if set(responses) != {0, 1, 2}:
+            raise ValueError("Codex app-server response is incomplete")
+
+        provider_id = responses[1].get("defaultProviderId")
+        if not isinstance(provider_id, str) or not provider_id.strip():
+            raise ValueError("Codex app-server did not identify its default model provider")
+        model_data = responses[2].get("data")
+        if not isinstance(model_data, list):
+            raise ValueError("Codex app-server model catalog has an invalid structure")
+        if responses[2].get("nextCursor") is not None:
+            raise ValueError(
+                "Codex model catalog exceeds the configured single-page discovery limit"
+            )
+        return provider_id, model_data
+
+    @staticmethod
+    def _parse_model(row: object, provider_id: str) -> ModelDescriptor | None:
+        if not isinstance(row, Mapping):
+            return None
+        identifier = row.get("model")
+        if not isinstance(identifier, str) or not identifier.strip():
+            return None
+        display_name = row.get("displayName")
+        if not isinstance(display_name, str) or not display_name.strip():
+            display_name = identifier
+
+        modalities = row.get("inputModalities")
+        capabilities: list[CapabilityEvidence] = []
+        if isinstance(modalities, list):
+            for modality in modalities:
+                if modality == "text":
+                    capabilities.append(CapabilityEvidence(
+                        "text-input",
+                        EvidenceStatus.VERIFIED,
+                        source="codex.app-server.model/list",
+                    ))
+                elif modality == "image":
+                    capabilities.append(CapabilityEvidence(
+                        "image-input",
+                        EvidenceStatus.VERIFIED,
+                        source="codex.app-server.model/list",
+                    ))
+
+        try:
+            return ModelDescriptor(
+                identifier=identifier,
+                provider=provider_id,
+                display_name=display_name,
+                local=None,
+                capabilities=tuple(capabilities),
+            )
+        except (TypeError, ValueError):
+            return None
+
+    def list_models(self, harness_id: str) -> tuple[ModelDescriptor, ...]:
+        if harness_id.casefold() != self.harness_id:
+            raise NotImplementedError(
+                f"No model catalog provider is configured for {harness_id}"
+            )
+        provider_id, rows = self._read_catalog()
+        models: list[ModelDescriptor] = []
+        snapshot: dict[tuple[str, str], ModelDescriptor] = {}
+        for row in rows:
+            model = self._parse_model(row, provider_id)
+            if model is None:
+                continue
+            key = (provider_id.casefold(), model.identifier.casefold())
+            if key in snapshot:
+                continue
+            snapshot[key] = model
+            models.append(model)
+        with self._lock:
+            self._last_snapshot = snapshot
+        return tuple(models)
+
+    def resolve(
+        self,
+        harness: HarnessInspection,
+        model: ModelDescriptor,
+    ) -> ExecutionCompatibility:
+        harness_id = harness.descriptor.identifier
+        key = (model.provider.casefold(), model.identifier.casefold())
+        with self._lock:
+            discovered = self._last_snapshot.get(key)
+        compatible = harness_id.casefold() == self.harness_id and discovered is not None
+        return ExecutionCompatibility(
+            harness_id=harness_id,
+            model_id=model.identifier,
+            provider_id=model.provider,
+            compatible=compatible,
+            diagnostic=(
+                "Model is present in the active Codex app-server provider catalog; "
+                "authentication and live request acceptance have not been tested."
+                if compatible
+                else "Model is not present in the latest Codex provider catalog."
+            ),
+        )
+
+
+class CompositeModelDiscoveryProvider:
+    """Dispatch model catalog and compatibility requests to harness providers."""
+
+    def __init__(self, providers: tuple[object, ...]) -> None:
+        mapping: dict[str, object] = {}
+        for provider in providers:
+            harness_id = getattr(provider, "harness_id", None)
+            if not isinstance(harness_id, str) or not harness_id.strip():
+                raise ValueError("Every model discovery provider needs a harness_id")
+            key = harness_id.casefold()
+            if key in mapping:
+                raise ValueError(f"Duplicate model discovery provider for {harness_id}")
+            mapping[key] = provider
+        self._providers = mapping
+
+    def _provider(self, harness_id: str):
+        provider = self._providers.get(harness_id.casefold())
+        if provider is None:
+            raise NotImplementedError(
+                f"No model catalog provider is configured for {harness_id}"
+            )
+        return provider
+
+    def list_models(self, harness_id: str) -> tuple[ModelDescriptor, ...]:
+        return tuple(self._provider(harness_id).list_models(harness_id))
+
+    def resolve(
+        self,
+        harness: HarnessInspection,
+        model: ModelDescriptor,
+    ) -> ExecutionCompatibility:
+        return self._provider(harness.descriptor.identifier).resolve(harness, model)
