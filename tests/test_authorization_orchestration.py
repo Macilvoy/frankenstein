@@ -1360,3 +1360,62 @@ def test_generic_event_append_cannot_forge_task_analysis_events():
             tid, event_type="task_analysis.approved",
             payload={"approved": True}, actor="reviewer",
         )
+
+
+def test_execution_preparation_requires_latest_durable_analysis_approval_when_requested():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    task_repo = PostgresTaskRepository(db)
+    task = task_repo.get_task(tid)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    proposal = task_repo.record_task_analysis(
+        tid, analysis, expected_version=task.version, actor="fixture",
+    )
+    current = task_repo.get_task(tid)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    task_repo.approve_task_analysis(
+        tid, analysis, approval, expected_version=current.version,
+    )
+    current = task_repo.get_task(tid)
+    attempt = ExecutionAttempt(
+        task_id=tid, status=AttemptStatus.QUEUED,
+        role_id="coder", harness_id="codex", model_id="gpt-5",
+    )
+
+    task_repo.prepare_execution(
+        attempt,
+        expected_version=current.version,
+        required_analysis_fingerprint=approval.analysis_fingerprint,
+        required_request_fingerprint=approval.request_fingerprint,
+    )
+
+    assert task_repo.get_task(tid).status == TaskStatus.READY
+
+
+def test_execution_preparation_rejects_unapproved_or_superseded_analysis():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    task_repo = PostgresTaskRepository(db)
+    task = task_repo.get_task(tid)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    task_repo.record_task_analysis(
+        tid, analysis, expected_version=task.version, actor="fixture",
+    )
+    current = task_repo.get_task(tid)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+
+    with pytest.raises(RepositoryError, match="approval"):
+        task_repo.prepare_execution(
+            ExecutionAttempt(task_id=tid, status=AttemptStatus.QUEUED),
+            expected_version=current.version,
+            required_analysis_fingerprint=approval.analysis_fingerprint,
+            required_request_fingerprint=approval.request_fingerprint,
+        )
+    assert task_repo.get_task(tid).status == TaskStatus.PLANNING
+    assert len(db.attempts) == 1
