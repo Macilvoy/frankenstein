@@ -4,7 +4,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Mapping, Protocol, Sequence
+from typing import Mapping, Protocol, Sequence, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core.credentials.preparation import PreparedCredentialDelivery
 
 
 def utc_now() -> datetime:
@@ -123,6 +126,8 @@ class HarnessExecutionRequest:
     checkout_id: str | None = None
     constraints: tuple[str, ...] = ()
     metadata: Mapping[str, str] = field(default_factory=dict)
+    execution_id: str | None = None
+    prepared_credentials: "PreparedCredentialDelivery | None" = None
 
     def __post_init__(self) -> None:
         for name in ("task_id", "attempt_id", "role_id"):
@@ -130,6 +135,11 @@ class HarnessExecutionRequest:
                 raise ValueError(f"{name} is required")
         if not isinstance(self.prompt, str) or not self.prompt.strip():
             raise ValueError("prompt cannot be empty")
+        if self.execution_id is not None and (not isinstance(self.execution_id, str) or not self.execution_id.strip()):
+            raise ValueError("execution_id must be non-empty when supplied")
+        if self.prepared_credentials is not None:
+            if self.execution_id is None or self.prepared_credentials.execution_id != self.execution_id:
+                raise ValueError("Prepared credentials must match the request execution_id")
 
 
 @dataclass(frozen=True, slots=True)
