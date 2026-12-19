@@ -3,8 +3,66 @@ from __future__ import annotations
 from core.orchestrator.capabilities import CapabilityCatalog
 from core.orchestrator.capability_planning import build_discovered_execution_plan
 from core.orchestrator.planning import RoleDefinition, RoutingCandidate
-from tests.test_capability_routing import Adapter, Compatibility, Models
+from integrations.contracts import (
+    AvailabilityStatus,
+    CapabilityEvidence,
+    EvidenceStatus,
+    ExecutionCompatibility,
+    HarnessDescriptor,
+    HarnessInspection,
+    ModelDescriptor,
+)
 from integrations.registry import HarnessRegistry, HarnessSpec
+
+
+class Adapter:
+    identifier = "fake"
+
+    def inspect(self):
+        return HarnessInspection(
+            descriptor=HarnessDescriptor(
+                identifier="fake",
+                display_name="Fake",
+                availability=AvailabilityStatus.AVAILABLE,
+            ),
+            availability=AvailabilityStatus.AVAILABLE,
+        )
+
+    def start(self, request):
+        raise NotImplementedError
+
+    def get_result(self, execution_id):
+        raise NotImplementedError
+
+    def cancel(self, execution_id):
+        raise NotImplementedError
+
+
+class Models:
+    def list_models(self, harness_id):
+        return (ModelDescriptor(
+            identifier="model-a",
+            provider="local",
+            context_window=32768,
+            local=True,
+            capabilities=(
+                CapabilityEvidence("coding", EvidenceStatus.VERIFIED, source="catalog"),
+                CapabilityEvidence("browser", EvidenceStatus.DETECTED, source="catalog"),
+            ),
+        ),)
+
+
+class Compatibility:
+    def resolve(self, harness, model):
+        return ExecutionCompatibility(
+            harness_id=harness.descriptor.identifier,
+            model_id=model.identifier,
+            provider_id=model.provider,
+            compatible=True,
+            capabilities=(
+                CapabilityEvidence("tool-use", EvidenceStatus.VERIFIED, source="compatibility"),
+            ),
+        )
 
 
 def _inventory():
