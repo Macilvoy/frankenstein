@@ -800,6 +800,14 @@ def test_approval_and_rejection_lifecycle_and_no_lease_on_approval():
             if e.event_type == "authorization.approval_requested"
         ][-1].payload["policy_context_fingerprint"]
 
+        repo.append_event(
+            tid2,
+            event_type="authorization.review_note",
+            payload={"note": "Additional rejection review context recorded."},
+            actor="reviewer",
+        )
+        task2 = repo.get_task(tid2)
+
         rejected = orch.reject_task(
             tid2,
             expected_version=task2.version,
