@@ -295,27 +295,31 @@ responsible for real-world validation.
 
 ## Phase 5 — Orchestration Engine
 
-**Status: operational baseline implemented; validation ongoing.**
+**Status: operational baseline implemented; end-to-end user workflow integration ongoing.**
 
 The repository contains task lifecycle and persistence, planning foundations,
 worker coordination, dispatch and recovery, context preparation integration,
 model/harness execution coordination, authorization and human-approval
-orchestration, and execution-boundary enforcement.
+orchestration, and execution-boundary enforcement. The CLI now supports
+durable task submission and lookup through the existing `OrchestrationService`;
+submission is intentionally distinct from planning and execution.
 
-The authorization and approval lifecycle has dedicated integration coverage.
-The latest recorded full-suite baseline in the implementation progress log
-predates its final-review follow-up changes, so it must not be treated as
-current verification evidence. Database transaction and concurrency coverage
-uses an in-memory transactional PostgreSQL double; live PostgreSQL validation
-remains distinct.
+Live PostgreSQL worker claim/recovery/shutdown tests have passed. The
+user-reported full suite, with the live integration opt-in enabled, is
+**1,143 passed, 18 skipped, 2 warnings in 31.35s** (2026-12-20). The skipped
+tests are Windows permission/symlink capability limitations; warnings are
+expected project-registry backup recovery.
 
 **Remaining validation and completion work:**
-- Full suite rerun after the final authorization review changes: **1,130 passed, 18 skipped, 2 warnings in 27.30s** (user-reported, 2026-12-20). The skip and warning details remain to be classified.
-- Validate persistence and concurrency against a live PostgreSQL instance.
+- Connect task submission to trusted context preparation, planning/routing,
+  persisted attempt creation, and worker dispatch.
+- Provide an explicit worker lifecycle that remains independent of CLI
+  terminal lifetime and supports recovery after restart.
+- Complete task inspection, approval/rejection, cancellation, result and
+  artifact retrieval through the CLI/shared control boundary.
 - Exercise representative end-to-end task workflows across planning,
   authorization, dispatch, recovery, and result collection.
 - Establish measured task-quality, reliability, and efficiency baselines.
-- Reconcile remaining implementation gaps against the exit criteria below.
 
 
 **Objective:** Implement Frankenstein's central task coordination and execution lifecycle.
