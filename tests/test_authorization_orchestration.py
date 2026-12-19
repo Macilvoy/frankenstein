@@ -74,6 +74,51 @@ class InMemoryCursor:
         self._results = []
         self.rowcount = 0
 
+        if norm.startswith("SELECT t.id, t.request, t.status, t.created_at, updated_at") and "JOIN" in norm and "frank_execution_attempts" in norm:
+            # Model the read-only native-recovery candidate lookup. Keep this
+            # test double aligned with the production query's eligibility rules.
+            target_id = params[-1]
+            now = datetime.now(timezone.utc)
+            matches = []
+            for task in self._db.tasks.values():
+                if target_id is not None and task["id"] != str(target_id):
+                    continue
+                attempt = self._db.attempts.get(task["current_attempt_id"])
+                if attempt is None or attempt["task_id"] != task["id"]:
+                    continue
+                metadata = attempt["metadata"] or {}
+                running_candidate = (
+                    attempt["status"] == "running"
+                    and task["status"] in ("waiting", "executing")
+                    and metadata.get("recovery_blocked", "false") != "true"
+                )
+                reconciled_candidate = (
+                    task["status"] == "executing"
+                    and attempt["status"] in ("succeeded", "failed", "cancelled", "interrupted")
+                    and bool(metadata.get("last_reconciled_at"))
+                    and metadata.get("last_native_status") == attempt["status"]
+                )
+                if not (running_candidate or reconciled_candidate):
+                    continue
+                if attempt["harness_id"] != "codex" or metadata.get("dispatch_state") != "started":
+                    continue
+                required_metadata = (
+                    "harness_execution_id",
+                    "native_process_id",
+                    "native_manifest_path",
+                    "native_session_id",
+                )
+                if any(not metadata.get(key) for key in required_metadata):
+                    continue
+                lease = self._db.leases.get(task["id"])
+                if lease is not None and lease["expires_at"] > now:
+                    continue
+                matches.append(task)
+            matches.sort(key=lambda task: (task["updated_at"], task["id"]))
+            if matches:
+                self._results = [self._task_row(matches[0])]
+            return
+
         if norm.startswith("SELECT id, request, status, created_at, updated_at"):
             if "WHERE status = %s" in norm:
                 status = params[0]
