@@ -112,3 +112,10 @@
 - The integration fixture uses the existing local credential-backed database runtime, creates a fresh random schema, applies migrations there, and drops only that schema during cleanup. It does not connect to or mutate the configured application schema.
 - Enable the live tests in PowerShell with `$env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"`, then run `& .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_worker_integration.py`. The tests are skipped by default.
 - **Live verification pending:** the new integration tests have not yet been run against the user's local PostgreSQL instance.
+## Live PostgreSQL verification — 2026-12-20
+
+- User-reported command: `& .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_worker_integration.py` with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`.
+- Result: **3 passed** in **2.33s** against the configured local PostgreSQL service.
+- Verified concurrent claim exclusivity, expired execution lease retention/reclamation without redispatch, and shutdown behavior that blocks new dispatch while allowing existing Codex execution reattachment.
+- Each test ran in a fresh isolated schema; fixture cleanup drops only that generated schema.
+- This closes the outstanding live PostgreSQL validation for M27.6's worker claim/recovery/shutdown scenarios. The broader end-to-end workflow and quality/reliability baselines remain separate outstanding work.
