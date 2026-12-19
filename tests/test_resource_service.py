@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from core.projects.location_registry import (
+    ProjectLocationRegistry,
+    ProjectNotRegisteredError,
+)
+from core.resources.history import ResourceLockHistory
+from core.resources.service import (
+    ProjectResourceService,
+    ProjectResourceServiceError,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "docs" / "examples" / "project-configs" / "trendscope"
+
+
+def make_project(tmp_path: Path, name: str = "checkout") -> Path:
+    target = tmp_path / name
+    shutil.copytree(EXAMPLE, target)
+    lock = {
+        "schema_version": 1,
+        "lock_version": 1,
+        "generated_by": "resource-service-test",
+        "resources": [{
+            "id": "core.safety-baseline",
+            "type": "instruction",
+            "version": "1.0.0",
+            "source": "builtin",
+        }],
+    }
+    (target / ".frankenstein" / "resource-lock.yaml").write_text(
+        yaml.safe_dump(lock, sort_keys=False), encoding="utf-8"
+    )
+    return target
+
+
+def test_service_is_bound_to_verified_registered_checkout(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    location = registry.register(checkout)
+    global_root = tmp_path / "global"
+    global_root.mkdir()
+
+    service = ProjectResourceService.for_registered_project(
+        "trendscope", builtin_root=ROOT / "resources",
+        global_root=global_root, registry=registry,
+        location_id=location.location_id,
+    )
+    assert service.project_id == "trendscope"
+    assert service.location_id == location.location_id
+    assert service.lock_path == checkout.resolve() / ".frankenstein" / "resource-lock.yaml"
+
+
+def test_service_rejects_unregistered_project(tmp_path):
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    global_root = tmp_path / "global"
+    global_root.mkdir()
+    with pytest.raises(ProjectNotRegisteredError):
+        ProjectResourceService.for_registered_project(
+            "trendscope", builtin_root=ROOT / "resources",
+            global_root=global_root, registry=registry,
+        )
+
+
+def test_retention_inventory_includes_registered_checkout_and_never_prunes(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    location = registry.register(checkout)
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert inventory.complete
+    assert inventory.inspected_locations == (("trendscope", location.location_id),)
+    assert any(
+        item.resource_id == "core.safety-baseline"
+        and item.version == "1.0.0"
+        and item.lock_kind == "current"
+        for item in inventory.references
+    )
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_fails_closed_for_unavailable_checkout(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    shutil.rmtree(checkout)
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert inventory.problems
+    assert inventory.safe_to_prune == ()
+
+
+def test_direct_constructor_cannot_bypass_registered_checkout_boundary(tmp_path):
+    checkout = make_project(tmp_path)
+    unregistered = make_project(tmp_path, "unregistered")
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    location = registry.register(checkout)
+    global_root = tmp_path / "global"
+    global_root.mkdir()
+
+    with pytest.raises(ProjectResourceServiceError, match="does not match"):
+        ProjectResourceService(
+            project_id="trendscope",
+            location_id=location.location_id,
+            checkout_root=unregistered,
+            lock_path=unregistered / ".frankenstein" / "resource-lock.yaml",
+            builtin_root=ROOT / "resources",
+            global_root=global_root,
+            registry=registry,
+        )
+
+
+def test_read_only_service_operations_do_not_update_registry_verification_time(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    location = registry.register(checkout)
+    global_root = tmp_path / "global"
+    global_root.mkdir()
+
+    service = ProjectResourceService.for_registered_project(
+        "trendscope",
+        builtin_root=ROOT / "resources",
+        global_root=global_root,
+        registry=registry,
+        location_id=location.location_id,
+    )
+
+    before = registry.get_location("trendscope", location.location_id).last_verified_at
+    service.list_history()
+    service.inspect_recovery()
+    after = registry.get_location("trendscope", location.location_id).last_verified_at
+
+    assert after == before
+
+
+def test_retention_inventory_includes_both_snapshots_of_valid_history(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    location = registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    before = lock_path.read_bytes()
+    after_data = yaml.safe_load(before.decode("utf-8"))
+    after_data["resources"][0]["version"] = "2.0.0"
+    after = yaml.safe_dump(after_data, sort_keys=False).encode("utf-8")
+
+    history_root = (
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    history = ResourceLockHistory(history_root)
+    entry = history.prepare_transition(
+        before,
+        after,
+        operation="activate",
+        summary=(),
+    )
+    history.mark_committed(entry.history_id)
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert inventory.complete
+    assert any(
+        item.lock_kind == f"history:{entry.history_id}:before"
+        and item.version == "1.0.0"
+        for item in inventory.references
+    )
+    assert any(
+        item.lock_kind == f"history:{entry.history_id}:after"
+        and item.version == "2.0.0"
+        for item in inventory.references
+    )
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_fails_closed_for_corrupt_history_snapshot(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    history_root = (
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    history = ResourceLockHistory(history_root)
+    raw = lock_path.read_bytes()
+    entry = history.prepare_transition(
+        raw,
+        raw + b"\n# alternate snapshot\n",
+        operation="activate",
+        summary=(),
+    )
+    (history_root / entry.history_id / "before.yaml").write_bytes(
+        b"tampered snapshot"
+    )
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert inventory.problems
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_inspects_other_checkout_when_one_lock_is_invalid(tmp_path):
+    first = make_project(tmp_path, "checkout-one")
+    second = make_project(tmp_path, "checkout-two")
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    first_location = registry.register(first)
+    second_location = registry.register(second, make_active=False)
+
+    (second / ".frankenstein" / "resource-lock.yaml").write_text(
+        "resources: [this is not a valid resource entry shape]",
+        encoding="utf-8",
+    )
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert ("trendscope", first_location.location_id) in inventory.inspected_locations
+    assert ("trendscope", second_location.location_id) not in inventory.inspected_locations
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_rejects_symlinked_lock_path(tmp_path):
+    checkout = make_project(tmp_path)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(
+        (checkout / ".frankenstein" / "resource-lock.yaml").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
+    )
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    original = lock_path.read_bytes()
+    lock_path.unlink()
+
+    try:
+        lock_path.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not permitted in this environment.")
+
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert inventory.problems
+    assert inventory.safe_to_prune == ()

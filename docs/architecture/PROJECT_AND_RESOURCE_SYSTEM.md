@@ -215,3 +215,32 @@ See ADR-0002 for project isolation, ADR-0003 for project and resource storage, a
 A documented requirement is not automatically an implemented feature. A feature should only be marked implemented, tested, or verified when supported by the corresponding code and test evidence.
 
 Phase 3 of `ROADMAP.md` remains in progress until its remaining implementation and verification criteria are satisfied. Cross-system tests that require future harness pipelines remain tracked for the appropriate later phases.
+
+### Resource retention inventory safety boundary
+
+The project resource retention inventory is a read-only reference report, not
+a garbage-collection authorization mechanism. It examines each registered
+checkout independently, reads its active resource lock, and includes the
+before/after snapshots of validated canonical history entries. A malformed
+lock, unavailable checkout, invalid history record or snapshot, or unresolved
+pending transition directory makes the overall inventory incomplete. A
+failure in one checkout does not prevent inspection of other registered
+checkouts.
+
+Temporary `.pending-*` history directories are not canonical history entries.
+They may represent an interrupted transition and therefore cause the inventory
+to fail closed rather than being treated as committed history. No resource
+version is currently considered safe to prune: external consumers and other
+references may exist outside the inventory's scope.
+
+Checkout identity and lock-path components are revalidated before service
+operations. Symlink components in the configured lock path are rejected.
+These checks reduce path-substitution risk but do not provide an atomic
+filesystem snapshot; concurrent filesystem mutation remains outside this
+path-based validation guarantee.
+
+Builtin and global resource roots are trusted application configuration.
+Their paths are resolved to canonical locations during service construction;
+symlinks are permitted for these roots under the current trust model.
+Project-controlled resource lock paths remain subject to the stricter
+symlink and containment checks described above.

@@ -58,3 +58,9 @@
 ## Notes
 - **Migrations**: No schema migration was required; all authorization, approval, rejection, and revocation evidence is stored atomically in `frank_tasks` and `frank_task_events`.
 - **Verification scope**: Database persistence and concurrency tests run against an in-memory transactional PostgreSQL double (`InMemoryDatabase`) rather than a live PostgreSQL server; SQL syntax and transaction boundaries match `PostgresTaskRepository` and `WorkerCoordinator`.
+
+### Resource lifecycle integration batch
+
+- Added a registered-checkout resource service boundary for preview, activation, rollback, history inspection, and recovery reconciliation.
+- Added a read-only retention reference inventory covering current locks and both snapshots of every validated history entry across registered checkouts.
+- Retention inventory fails closed when any registered checkout or snapshot cannot be inspected. No automatic deletion is enabled; immutable package versions remain preserved.

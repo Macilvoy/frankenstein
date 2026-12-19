@@ -208,6 +208,24 @@ class ApplicationRuntime:
         )
         return ContextBuildOutcome(result=result, metrics=metrics)
 
+    def resource_service(self, project_id: str, *, location_id: UUID | None = None):
+        """Return resource lifecycle operations bound to a verified checkout."""
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        if self.location_registry is None:
+            raise RuntimeError("Project location registry is not configured.")
+        if self.builtin_resource_root is None or self.global_resource_root is None:
+            raise RuntimeError("Built-in and global resource roots are required.")
+        from core.resources.service import ProjectResourceService
+
+        return ProjectResourceService.for_registered_project(
+            project_id,
+            builtin_root=self.builtin_resource_root,
+            global_root=self.global_resource_root,
+            registry=self.location_registry,
+            location_id=location_id,
+        )
+
     def _build_context_result(
         self,
         request: ContextRequest,
