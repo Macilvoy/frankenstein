@@ -7,6 +7,7 @@ from core.orchestrator.task_analysis import (
     TaskAnalysis, TaskEvidence, TaskAnalyzer, validate_task_analysis,
     ExplicitTaskAnalyzer,
     analyze_task_request, approve_task_analysis,
+    validate_approved_task_analysis,
 )
 
 
@@ -203,3 +204,64 @@ def test_explicit_analyzer_preserves_only_user_authored_criteria_without_inferen
     assert analysis.acceptance_criteria == request.acceptance_criteria
     assert all(item.source_field == "acceptance_criteria" for item in analysis.evidence)
     assert analysis.analyzer_id == "explicit-request"
+
+
+
+def test_approved_analysis_is_bound_to_exact_request_and_analysis():
+    request = TaskRequest("Build a website")
+    analysis = TaskAnalysis(
+        suggested_capabilities=("coding",),
+        evidence=(TaskEvidence("request", "Build a website", 0, 15),),
+        analyzer_id="fixture",
+    )
+    approved = approve_task_analysis(
+        request, analysis, approved_by="reviewer",
+        task_type="implementation", required_capabilities=("coding",),
+        acceptance_criteria=("Tests pass",),
+    )
+
+    assert validate_approved_task_analysis(request, analysis, approved) is approved
+    payload = approved.to_event_payload()
+    assert payload["request_fingerprint"]
+    assert payload["analysis_fingerprint"]
+    assert "evidence" not in payload
+    assert "approved_by" not in payload
+
+
+def test_approved_analysis_cannot_be_reused_for_changed_request():
+    request = TaskRequest("Build a website")
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    approved = approve_task_analysis(
+        request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+
+    with pytest.raises(ValueError, match="stale"):
+        validate_approved_task_analysis(
+            TaskRequest("Delete a website"), analysis, approved
+        )
+
+
+def test_approved_analysis_cannot_be_reused_for_changed_analysis():
+    request = TaskRequest("Build a website")
+    analysis = TaskAnalysis(suggested_capabilities=("coding",), analyzer_id="fixture")
+    approved = approve_task_analysis(
+        request, analysis, approved_by="reviewer",
+        task_type="implementation", required_capabilities=("coding",),
+        acceptance_criteria=(),
+    )
+
+    with pytest.raises(ValueError, match="stale"):
+        validate_approved_task_analysis(
+            request, TaskAnalysis(suggested_capabilities=("shell",), analyzer_id="fixture"),
+            approved,
+        )
+
+
+def test_approved_analysis_requires_a_human_reviewer_identity():
+    with pytest.raises(ValueError, match="reserved"):
+        approve_task_analysis(
+            TaskRequest("Build a website"), TaskAnalysis(),
+            approved_by="orchestrator", task_type=None,
+            required_capabilities=(), acceptance_criteria=(),
+        )
