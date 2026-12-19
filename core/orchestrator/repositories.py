@@ -1478,8 +1478,8 @@ class PostgresTaskRepository:
                     or not isinstance(req_version, int) or req_version != expected_version - 1
                 ):
                     raise RepositoryError("Cannot approve task: approval-request evidence failed validation.")
-                if req_fp != evidence.policy_context_fingerprint or req_policy != evidence.policy_reference:
-                    raise RepositoryError("Stale approval: policy fingerprint or policy reference changed since request.")
+                if req_fp != evidence.policy_context_fingerprint:
+                    raise RepositoryError("Stale approval: policy-context fingerprint changed since request.")
                 if (
                     expected_policy_context_fingerprint is not None
                     and req_fp != expected_policy_context_fingerprint
@@ -1638,8 +1638,8 @@ class PostgresTaskRepository:
                     or not isinstance(req_version, int) or req_version != expected_version - 1
                 ):
                     raise RepositoryError("Cannot reject task: approval-request evidence failed validation.")
-                if req_fp != evidence.policy_context_fingerprint or req_policy != evidence.policy_reference:
-                    raise RepositoryError("Rejection evidence does not match the pending approval request.")
+                if req_fp != evidence.policy_context_fingerprint:
+                    raise RepositoryError("Rejection evidence does not match the pending approval request fingerprint.")
 
                 cursor.execute(
                     f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
