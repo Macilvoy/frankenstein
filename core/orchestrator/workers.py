@@ -6,11 +6,22 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 from uuid import UUID, uuid4
 
 from core.orchestrator.database import DatabaseRuntime
-from core.orchestrator.models import TaskStatus
+from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskStatus
+from core.orchestrator.repositories import _attempt_from_row, _event_from_row, _task_from_row
+from core.policies.authorization import (
+    AuthorizationContext,
+    AuthorizationDecision,
+    AuthorizationOutcome,
+    AuthorizationPolicyEvaluator,
+    evaluate_authorization,
+    validate_no_sensitive_data,
+    verify_approval_for_dispatch,
+    verify_recovery_authorization,
+)
 
 
 class WorkerCoordinationError(RuntimeError):
@@ -187,6 +198,242 @@ class WorkerCoordinator:
             expires_at=lease_row[2],
         )
 
+    def peek_ready_task(self) -> TaskRecord | None:
+        """Identify the oldest READY task without acquiring a lease."""
+        tasks = self._table("frank_tasks")
+        with self.database.connect(purpose="worker.peek") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE status = %s
+                      AND (available_at IS NULL OR available_at <= CURRENT_TIMESTAMP)
+                    ORDER BY created_at ASC, id ASC
+                    LIMIT 1
+                    """,
+                    (TaskStatus.READY.value,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                return _task_from_row(row)
+
+    def claim_authorized_task(
+        self,
+        worker_id: str,
+        *,
+        task_id: UUID | str,
+        expected_version: int,
+        expected_requirements: tuple[str, ...],
+        decision: AuthorizationDecision,
+        evaluator: AuthorizationPolicyEvaluator,
+        auth_context_builder: Callable[
+            [TaskRecord, ExecutionAttempt | None], AuthorizationContext
+        ],
+        lease_seconds: int = 60,
+    ) -> WorkerLease | None:
+        """Atomically revalidate task, version, and authorization, then claim lease."""
+        self._validate_worker(worker_id)
+        self._validate_duration(lease_seconds)
+        if not isinstance(decision, AuthorizationDecision):
+            raise TypeError("decision must be an AuthorizationDecision.")
+        if decision.outcome not in (
+            AuthorizationOutcome.SATISFIED,
+            AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+        ):
+            return None
+
+        tasks = self._table("frank_tasks")
+        attempts = self._table("frank_execution_attempts")
+        leases = self._table("frank_worker_leases")
+        events = self._table("frank_task_events")
+        token = uuid4()
+
+        with self.database.connect(purpose="worker.claim.authorized") as connection:
+            with connection.cursor() as cursor:
+                # Lock order: task -> attempt -> lease.
+                cursor.execute(
+                    f"""
+                    SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+
+                current = _task_from_row(row)
+                if (
+                    current.status != TaskStatus.READY
+                    or current.version != expected_version
+                    or current.request.authorization_requirements != expected_requirements
+                ):
+                    return None
+
+                current_attempt: ExecutionAttempt | None = None
+                if current.current_attempt_id is not None:
+                    cursor.execute(
+                        f"""
+                        SELECT id, task_id, status, role_id, harness_id,
+                               model_id, started_at, finished_at,
+                               failure_category, metadata
+                        FROM {attempts}
+                        WHERE id = %s AND task_id = %s
+                        FOR UPDATE
+                        """,
+                        (str(current.current_attempt_id), str(task_id)),
+                    )
+                    attempt_row = cursor.fetchone()
+                    if attempt_row is None:
+                        return None
+                    current_attempt = _attempt_from_row(attempt_row)
+                    if current_attempt.status != AttemptStatus.QUEUED:
+                        return None
+                    if (current_attempt.metadata or {}).get("dispatch_state"):
+                        return None
+
+                cursor.execute(
+                    f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    return None
+
+                cursor.execute(
+                    f"""
+                    SELECT id, task_id, sequence, event_type, actor,
+                           from_status, to_status, payload, occurred_at
+                    FROM {events}
+                    WHERE task_id = %s
+                    ORDER BY sequence ASC
+                    """,
+                    (str(task_id),),
+                )
+                task_events = tuple(_event_from_row(erow) for erow in cursor.fetchall())
+
+                auth_context = auth_context_builder(current, current_attempt)
+                rechecked = evaluate_authorization(evaluator, auth_context)
+                if rechecked.outcome not in (
+                    AuthorizationOutcome.SATISFIED,
+                    AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+                ):
+                    return None
+                if rechecked.policy_context_fingerprint != decision.policy_context_fingerprint:
+                    return None
+
+                if rechecked.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
+                    approved, _ = verify_approval_for_dispatch(
+                        task_events,
+                        requirements=current.request.authorization_requirements,
+                        policy_context_fingerprint=rechecked.policy_context_fingerprint,
+                    )
+                    if not approved:
+                        return None
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {leases} (
+                        task_id, worker_id, lease_token,
+                        leased_at, heartbeat_at, expires_at
+                    ) VALUES (
+                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                    )
+                    RETURNING leased_at, heartbeat_at, expires_at
+                    """,
+                    (
+                        str(task_id),
+                        worker_id,
+                        str(token),
+                        lease_seconds,
+                    ),
+                )
+                lease_row = cursor.fetchone()
+                if lease_row is None:
+                    raise WorkerCoordinationError(
+                        "Database did not return the created lease timestamps."
+                    )
+
+                cursor.execute(
+                    f"""
+                    UPDATE {tasks}
+                    SET status = %s,
+                        available_at = NULL,
+                        version = version + 1,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s AND status = %s AND version = %s
+                    RETURNING version
+                    """,
+                    (
+                        TaskStatus.EXECUTING.value,
+                        str(task_id),
+                        TaskStatus.READY.value,
+                        expected_version,
+                    ),
+                )
+                updated = cursor.fetchone()
+                if updated is None:
+                    raise WorkerCoordinationError(
+                        "Task changed while being claimed."
+                    )
+
+                cursor.execute(
+                    f"""
+                    SELECT COALESCE(MAX(sequence), 0) + 1
+                    FROM {events}
+                    WHERE task_id = %s
+                    """,
+                    (str(task_id),),
+                )
+                sequence = cursor.fetchone()[0]
+
+                claim_payload = {
+                    "lease_created": True,
+                    "authorization_outcome": rechecked.outcome.value,
+                    "policy_context_fingerprint": rechecked.policy_context_fingerprint,
+                    "requirements": list(current.request.authorization_requirements),
+                    "policy_reference": rechecked.policy_reference,
+                }
+                validate_no_sensitive_data(claim_payload, context_label="claim event")
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {events} (
+                        id, task_id, sequence, event_type, actor,
+                        from_status, to_status, payload, occurred_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                    )
+                    """,
+                    (
+                        str(uuid4()),
+                        str(task_id),
+                        sequence,
+                        "worker.task_claimed",
+                        worker_id,
+                        TaskStatus.READY.value,
+                        TaskStatus.EXECUTING.value,
+                        json.dumps(claim_payload, allow_nan=False),
+                    ),
+                )
+
+        return WorkerLease(
+            task_id=UUID(str(task_id)),
+            worker_id=worker_id,
+            token=token,
+            leased_at=lease_row[0],
+            heartbeat_at=lease_row[1],
+            expires_at=lease_row[2],
+        )
+
     def heartbeat(
         self,
         lease: WorkerLease,
@@ -277,14 +524,54 @@ class WorkerCoordinator:
                 )
                 return cursor.rowcount == 1
 
+    def peek_recoverable_task(self, task_id: UUID | str | None = None) -> TaskRecord | None:
+        """Read a recoverable native execution candidate without taking a lease."""
+        tasks = self._table("frank_tasks")
+        attempts = self._table("frank_execution_attempts")
+        leases = self._table("frank_worker_leases")
+        controls = self._table("frank_task_controls")
+        target = UUID(str(task_id)) if task_id is not None else None
+        with self.database.connect(purpose="worker.recovery.peek") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT t.id, t.request, t.status, t.created_at, t.updated_at,
+                               t.version, t.parent_task_id, t.attempt_count, t.current_attempt_id
+                        FROM {tasks} t JOIN {attempts} a
+                          ON a.id=t.current_attempt_id AND a.task_id=t.id
+                        WHERE ((a.status=%s AND t.status IN (%s,%s)
+                                AND COALESCE(a.metadata->>'recovery_blocked','false') <> 'true')
+                           OR (t.status=%s AND a.status IN (%s,%s,%s,%s)
+                               AND NULLIF(a.metadata->>'last_reconciled_at','') IS NOT NULL
+                               AND a.metadata->>'last_native_status'=a.status))
+                          AND a.harness_id='codex' AND a.metadata->>'dispatch_state'='started'
+                          AND NULLIF(a.metadata->>'harness_execution_id','') IS NOT NULL
+                          AND NULLIF(a.metadata->>'native_process_id','') IS NOT NULL
+                          AND NULLIF(a.metadata->>'native_manifest_path','') IS NOT NULL
+                          AND NULLIF(a.metadata->>'native_session_id','') IS NOT NULL
+                          AND (%s::uuid IS NULL OR t.id=%s)
+                          AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>CURRENT_TIMESTAMP)
+                          AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
+                        ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
+                    ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
+                     TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
+                     str(target) if target else None,str(target) if target else None),
+                )
+                row=cursor.fetchone()
+        return _task_from_row(row) if row is not None else None
+
     def claim_recoverable_task(
         self,
         worker_id: str,
         *,
         lease_seconds: int = 60,
         task_id: UUID | str | None = None,
+        expected_attempt_id: UUID | str | None = None,
+        expected_task_version: int | None = None,
+        expected_requirements: tuple[str, ...] | None = None,
+        policy_context_fingerprint: str | None = None,
+        authorization_decision: AuthorizationDecision | None = None,
     ) -> WorkerLease | None:
-        """Reclaim an existing execution or reconciled terminal result."""
+        """Reclaim an existing execution after atomic authorization verification."""
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
 
@@ -302,7 +589,7 @@ class WorkerCoordinator:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT t.id, a.id, t.status, a.status, a.metadata
+                    SELECT t.id, a.id, t.status, a.status, a.metadata, t.version
                     FROM {tasks} AS t
                     JOIN {attempts} AS a
                       ON a.id = t.current_attempt_id
@@ -363,6 +650,51 @@ class WorkerCoordinator:
                 previous_status = str(row[2])
                 attempt_status = str(row[3])
                 metadata = row[4] or {}
+                current_task_version = int(row[5])
+                supplied_auth = any(value is not None for value in (
+                    expected_attempt_id, expected_task_version, expected_requirements,
+                    policy_context_fingerprint, authorization_decision,
+                ))
+                if supplied_auth:
+                    if (expected_attempt_id is None or expected_task_version is None
+                        or expected_requirements is None
+                        or not isinstance(policy_context_fingerprint, str)
+                        or not policy_context_fingerprint.strip()
+                        or not isinstance(authorization_decision, AuthorizationDecision)
+                        or current_task_version != expected_task_version
+                        or str(attempt_id) != str(expected_attempt_id)
+                        or authorization_decision.outcome not in (
+                            AuthorizationOutcome.SATISFIED,
+                            AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL,
+                        )
+                        or authorization_decision.policy_context_fingerprint != policy_context_fingerprint
+                        or set(authorization_decision.requirements_evaluated) != set(expected_requirements)
+                        or len(authorization_decision.requirements_evaluated) != len(expected_requirements)):
+                        return None
+                    cursor.execute(
+                        f"""SELECT id,task_id,sequence,event_type,actor,from_status,to_status,payload,occurred_at
+                            FROM {events} WHERE task_id=%s ORDER BY sequence ASC""",
+                        (str(task_id),),
+                    )
+                    recovery_events=tuple(_event_from_row(erow) for erow in cursor.fetchall())
+                    original_claims=[event for event in recovery_events if event.event_type == "worker.task_claimed"]
+                    if not original_claims or not isinstance(original_claims[-1].payload, dict):
+                        return None
+                    if original_claims[-1].payload.get("authorization_outcome") != authorization_decision.outcome.value:
+                        return None
+                    if original_claims[-1].payload.get("policy_reference") != authorization_decision.policy_reference:
+                        return None
+                    valid,_=verify_recovery_authorization(
+                        recovery_events,requirements=expected_requirements,
+                        policy_context_fingerprint=policy_context_fingerprint)
+                    if not valid:
+                        return None
+                    if authorization_decision.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
+                        approved,_=verify_approval_for_dispatch(
+                            recovery_events,requirements=expected_requirements,
+                            policy_context_fingerprint=policy_context_fingerprint)
+                        if not approved:
+                            return None
 
                 if isinstance(metadata, str):
                     try:

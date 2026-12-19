@@ -285,7 +285,7 @@ def test_recovery_reattaches_existing_execution_without_dispatch():
     assert repository.update_calls == []
 
 
-def test_failed_reattachment_persists_block_and_never_releases_lease():
+def test_failed_reattachment_preserves_evidence_and_never_releases_lease():
     (
         worker,
         repository,
@@ -304,18 +304,12 @@ def test_failed_reattachment_persists_block_and_never_releases_lease():
     assert worker_coordinator.release_calls == []
 
     assert repository.attempt.status == AttemptStatus.RUNNING
-    assert repository.attempt.metadata["recovery_blocked"] is True
-    assert repository.attempt.metadata["recovery_block_reason"] == "RuntimeError"
-    assert repository.attempt.metadata["recovery_blocked_at"]
-
-    assert len(repository.update_calls) == 1
-    updated, expected_status, actor = repository.update_calls[0]
-    assert updated.id == ATTEMPT_ID
-    assert expected_status == AttemptStatus.RUNNING
-    assert actor == "recovery:recovery-test-worker"
+    assert repository.attempt.metadata.get("recovery_blocked") is not True
+    assert repository.attempt.metadata["native_session_id"] == SESSION_ID
+    assert repository.update_calls == []
 
 
-def test_blocked_state_persistence_failure_is_reported():
+def test_failed_reattachment_can_be_retried_without_persisting_a_permanent_block():
     (
         worker,
         repository,
@@ -327,19 +321,22 @@ def test_blocked_state_persistence_failure_is_reported():
 
     repository.fail_update = True
 
-    with pytest.raises(
-        HarnessWorkerError,
-        match="blocked state could not be confirmed as persisted",
-    ):
-        worker.recover_next_execution()
+    for _ in range(2):
+        with pytest.raises(
+            HarnessWorkerError,
+            match="execution evidence was preserved",
+        ):
+            worker.recover_next_execution()
 
-    assert len(repository.update_calls) == 1
+    assert len(orchestration.claim_calls) == 2
+    assert len(executions.poll_calls) == 2
+    assert repository.update_calls == []
     assert repository.attempt.metadata.get("recovery_blocked") is not True
     assert executions.start_calls == []
     assert worker_coordinator.release_calls == []
 
 
-def test_ineligible_attempt_is_blocked_without_poll_or_dispatch():
+def test_ineligible_attempt_preserves_evidence_without_poll_or_dispatch():
     attempt = make_attempt()
     attempt = replace(
         attempt,
@@ -366,8 +363,9 @@ def test_ineligible_attempt_is_blocked_without_poll_or_dispatch():
     assert executions.poll_calls == []
     assert executions.start_calls == []
     assert worker_coordinator.release_calls == []
-    assert repository.attempt.metadata["recovery_blocked"] is True
-    assert repository.attempt.metadata["recovery_block_reason"] == "HarnessWorkerError"
+    assert repository.attempt.metadata.get("recovery_blocked") is not True
+    assert repository.attempt.metadata["native_session_id"] == ""
+    assert repository.update_calls == []
 
 
 def test_no_recoverable_task_returns_none_without_side_effects():

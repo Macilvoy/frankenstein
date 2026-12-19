@@ -30,6 +30,8 @@ _TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     }),
     TaskStatus.READY: frozenset({
         TaskStatus.EXECUTING,
+        TaskStatus.WAITING_FOR_APPROVAL,
+        TaskStatus.FAILED,
         TaskStatus.CANCELLED,
     }),
     TaskStatus.EXECUTING: frozenset({
@@ -58,7 +60,7 @@ _TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
         TaskStatus.CANCELLED,
     }),
     TaskStatus.WAITING_FOR_APPROVAL: frozenset({
-        TaskStatus.EXECUTING,
+        TaskStatus.READY,
         TaskStatus.FAILED,
         TaskStatus.CANCELLED,
     }),
