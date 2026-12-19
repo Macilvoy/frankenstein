@@ -113,4 +113,21 @@ python -m pip install -e ".[dev]"
 python -m pytest -q
 ```
 
+After the editable install, the initial terminal control interface is available as:
+
+```powershell
+frank
+frank status
+frank doctor
+frank services list
+frank services start postgresql
+```
+
+Running `frank` opens the interactive prompt. The current CLI foundation
+supports service inspection and lifecycle controls; task submission and the
+dashboard are not yet connected. When local orchestration database and
+credential configuration is present, CLI startup uses the shared application
+lifecycle to start and verify PostgreSQL. Without that configuration it opens
+in infrastructure/diagnostic mode and does not start unrelated services.
+
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
