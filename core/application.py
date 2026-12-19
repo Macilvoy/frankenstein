@@ -146,9 +146,16 @@ class ApplicationRuntime:
             raise RuntimeError("Harness registry is not configured.")
 
         from core.orchestrator.capabilities import CapabilityCatalog
-        from integrations.model_discovery import OmpModelDiscoveryProvider
+        from integrations.model_discovery import (
+            CodexModelDiscoveryProvider,
+            CompositeModelDiscoveryProvider,
+            OmpModelDiscoveryProvider,
+        )
 
-        provider = OmpModelDiscoveryProvider()
+        provider = CompositeModelDiscoveryProvider((
+            CodexModelDiscoveryProvider(),
+            OmpModelDiscoveryProvider(),
+        ))
         catalog = CapabilityCatalog(
             registry=self.harness_registry,
             model_provider=provider,
