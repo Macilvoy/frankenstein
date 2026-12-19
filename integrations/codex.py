@@ -439,7 +439,7 @@ class CodexAdapter:
         try:
             with record.event_log_path.open("wb") as stream:
                 while True:
-                    chunk = record.process.stdout.read(8192)
+                    chunk = record.process.stdout.read1(8192)
                     if not chunk:
                         break
                     safe = (
