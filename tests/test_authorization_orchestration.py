@@ -194,6 +194,22 @@ class InMemoryCursor:
                 self._results = [self._event_row(e) for e in matches]
             return
 
+        if norm.startswith("SELECT event_type, sequence, payload FROM") and "frank_task_events" in norm:
+            tid = str(params[0])
+            allowed = set(params[1:])
+            matches = [
+                e for e in self._db.events
+                if e["task_id"] == tid and e["event_type"] in allowed
+            ]
+            matches.sort(key=lambda e: e["sequence"], reverse=True)
+            if matches:
+                event = matches[0]
+                self._results = [(
+                    event["event_type"], event["sequence"],
+                    copy.deepcopy(event["payload"]),
+                )]
+            return
+
         if norm.startswith("SELECT payload FROM") and "frank_task_events" in norm:
             tid, etype = str(params[0]), params[1]
             matches = [
