@@ -159,6 +159,7 @@ def test_targeted_claim_does_not_claim_a_different_task():
         "executing",
         "succeeded",
         build()[1].candidate[4],
+        1,
     )
 
     lease = coordinator.claim_recoverable_task(
