@@ -5,6 +5,7 @@ import os
 from collections.abc import Mapping
 
 from core.credentials.preparation import PreparedCredentialDelivery
+from core.credentials.delivery import CredentialDeliveryError
 from core.credentials.redaction import SecretRedactor
 from .contracts import HarnessExecutionError
 
@@ -34,6 +35,18 @@ def build_subprocess_environment(
         raise HarnessExecutionError(
             "This adapter supports only explicitly prepared environment delivery."
         )
+    if set(delivery.environment_bindings) != set(delivery.credential_ids):
+        raise HarnessExecutionError("Prepared credential bindings are incomplete.")
+    try:
+        delivery._capabilities.validate_delivery(
+            delivery.method,
+            credential_ids=tuple(delivery.credential_ids),
+            environment_names=tuple(delivery.environment_bindings.values()),
+        )
+    except CredentialDeliveryError:
+        raise HarnessExecutionError(
+            "Prepared credential delivery failed capability validation."
+        ) from None
 
     redactor = SecretRedactor()
     try:
