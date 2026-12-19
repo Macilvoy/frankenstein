@@ -149,11 +149,13 @@ class ApplicationRuntime:
         from integrations.model_discovery import (
             CodexModelDiscoveryProvider,
             CompositeModelDiscoveryProvider,
+            HermesModelDiscoveryProvider,
             OmpModelDiscoveryProvider,
         )
 
         provider = CompositeModelDiscoveryProvider((
             CodexModelDiscoveryProvider(),
+            HermesModelDiscoveryProvider(),
             OmpModelDiscoveryProvider(),
         ))
         catalog = CapabilityCatalog(
