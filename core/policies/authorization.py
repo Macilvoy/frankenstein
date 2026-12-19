@@ -534,10 +534,14 @@ def verify_approval_for_dispatch(
         return False, "Approval approver identity is missing or malformed."
 
     try:
-        validate_approver_identity(approver)
+        normalized_approver = validate_approver_identity(approver)
         covered = validate_requirements(payload.get("requirements_covered", ()))
     except AuthorizationError as exc:
         return False, f"Approval evidence is invalid: {exc}"
+
+    event_actor = getattr(latest_approval, "actor", None)
+    if not isinstance(event_actor, str) or event_actor.strip() != normalized_approver:
+        return False, "Approval event actor does not match the recorded human approver."
 
     if len(covered) != len(expected_reqs) or set(covered) != set(expected_reqs):
         return False, "Approval requirements do not match current task requirements."
