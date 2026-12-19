@@ -343,6 +343,7 @@ class CodexModelDiscoveryProvider:
                     process.wait()
             if process.stdout is not None:
                 process.stdout.close()
+            reader.join(timeout=1)
 
         provider_id = responses[1].get("defaultProviderId")
         if not isinstance(provider_id, str) or not provider_id.strip():
