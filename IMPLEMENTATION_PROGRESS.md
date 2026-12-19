@@ -117,3 +117,15 @@
 - Added parser, persistence-delegation, task-inspection, and unavailable-runtime tests in `tests/test_cli.py`.
 - **Verification pending:** implementation was committed through GitHub; no local test execution is available in this editing workflow. Pull the branch and run the focused CLI tests before relying on the new commands.
 - **Next implementation slice:** connect task preparation, planning/routing, persisted attempt creation, and trusted worker dispatch to an explicit run/worker lifecycle. Do not equate task submission with execution.
+
+
+## M27.7 — Atomic execution preparation
+
+**Implementation added; local verification pending.**
+
+- Added `PostgresTaskRepository.prepare_execution()` to atomically insert a queued execution attempt, assign it to the task, transition `PLANNING -> READY`, increment the task version, and append an `execution.prepared` event in one database transaction.
+- Added `OrchestrationService.prepare_execution()` to validate the persisted task version and selected plan, reject missing routes/roles and escalation-required plans, and delegate to the atomic repository boundary.
+- The worker remains unchanged: it still consumes an already-persisted READY task and its current queued attempt. Preparation does not dispatch or start a harness.
+- Added service-boundary and repository SQL-contract tests. Focused and full local test runs are pending.
+
+**Next integration step:** connect task validation/context preparation and real capability discovery to this preparation boundary, then expose an independently managed worker lifecycle. Do not mark a task READY until context, routing, and authorization prerequisites are satisfied.
