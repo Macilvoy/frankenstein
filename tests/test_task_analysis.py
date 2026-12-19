@@ -164,7 +164,7 @@ def test_approval_uses_only_explicitly_supplied_planning_values():
 def test_approval_revalidates_evidence_before_accepting():
     request = TaskRequest("Build a website")
     analysis = TaskAnalysis(
-        evidence=(TaskEvidence("request", "Run shell commands", 0, 18),),
+        evidence=(TaskEvidence("request", "Run shell", 0, 9),),
     )
     with pytest.raises(ValueError, match="does not match"):
         approve_task_analysis(
