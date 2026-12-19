@@ -459,7 +459,10 @@ class CodexAdapter:
                 pass
             if record.process.poll() is None:
                 record.capture_failed = True
-                self._terminate(record)
+                try:
+                    self._terminate(record)
+                except Exception:
+                    pass
             if record.prepared_credentials is not None:
                 record.prepared_credentials.close()
 
