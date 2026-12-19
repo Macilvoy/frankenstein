@@ -44,12 +44,13 @@ def test_codex_persists_only_redacted_managed_credential_events(
                 "text": f"safe response {secret}",
             },
         },
+        {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}},
     ]
     captured = {}
 
     class FakeProcess:
         pid = 45678
-        returncode = None
+        returncode = 0
         def __init__(self):
             self.stdin = io.BytesIO()
             self.stdout = io.BytesIO(
@@ -85,7 +86,7 @@ def test_codex_persists_only_redacted_managed_credential_events(
     record = adapter._executions[execution.execution_id]
     assert record.reader is not None
     record.reader.join(timeout=1)
-    adapter._consume(record)
+    result = adapter.get_result(execution.execution_id)
 
     persisted_events = record.event_log_path.read_text(encoding="utf-8")
     assert captured["CODEX_TEST_TOKEN"] == secret
@@ -94,3 +95,4 @@ def test_codex_persists_only_redacted_managed_credential_events(
     assert secret not in record.output
     assert record.output == "safe response [REDACTED]"
     assert lease.closed
+    assert result.status == "succeeded"
