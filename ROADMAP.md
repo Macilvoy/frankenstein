@@ -545,3 +545,17 @@ Keep architecture, roadmap, implementation status, and test evidence synchronize
 Frankenstein is successful when a user can express an intended outcome and the platform can reliably coordinate the necessary context, models, harnesses, tools, and workflows to achieve it with minimal unnecessary cost and user effort.
 
 The system must maximize useful work per unit of resource while preserving quality, correctness, reliability, security, and user control.
+
+
+## M27.8 — Evidence-backed capability inventory
+
+- [x] Add a read-only inventory boundary over registered harness adapters.
+- [x] Require explicit model discovery and compatibility providers as a pair.
+- [x] Admit only available harnesses and explicitly verified model/harness compatibility.
+- [x] Preserve capability evidence levels; only verified capabilities qualify for routing.
+- [x] Keep discovery failures isolated and avoid persisting raw exception details.
+- [ ] Implement and connect real model catalog providers.
+- [ ] Connect verified inventory to task analysis, role selection, and routing.
+- [ ] Complete task authorization and project-isolated context preparation before READY.
+- [ ] Wire prepared tasks into a separately managed worker lifecycle.
+
