@@ -396,6 +396,57 @@ The current supervised Codex, Hermes, and Oh My Pi adapters:
 
 Managed credential delivery is intentionally disabled in these adapters. The preparation and lease foundations remain available to a future verified integration, but caller-supplied capability declarations cannot override the adapter's fail-closed policy. Real-harness behavior, a demonstrably isolated delivery channel, process-crash termination, platform-specific environment handling, and the complete output-sink test matrix still require verification.
 
+### 17.8 Brokered authenticated operations — proposed boundary
+
+Raw managed credentials must not be delivered to a model-driven harness, including
+through environment variables, stdin, IPC, files, or another channel that the
+harness can expose to its model or shell tools.
+
+The next integration direction is a broker for narrowly defined authenticated
+operations. This is a proposed architecture boundary, not an implemented or
+verified capability.
+
+A brokered operation must satisfy all of the following:
+
+- The model may select only a statically registered operation identifier and
+  provide structured arguments validated against that operation's schema.
+- The operation handler is trusted code running outside the model-controlled
+  harness process. It receives the credential internally and never returns the
+  credential, authentication headers, provider objects, or unrestricted process
+  state to the caller.
+- The handler performs one bounded operation. It must not accept arbitrary
+  shell commands, executable paths, scripts, dynamic module names, unrestricted
+  URLs, or model-supplied handler code.
+- Credential authorization is evaluated for the specific operation, execution,
+  project, task, requester, and credential reference. Missing policy layers,
+  invalid arguments, expired credentials, and ambiguous identity fail closed.
+- The broker resolves the credential only after authorization, uses it only
+  within the trusted handler, and releases execution-scoped values promptly.
+  It does not create a credential lease for the general-purpose harness.
+- Results are constrained by an operation-specific output schema, size limits,
+  and safe error mapping. The broker must not return raw provider responses
+  without validation or allow secret-bearing fields to reach model context.
+- Audit events record safe operation identifiers, execution identity, credential
+  reference identity, outcome, and timestamps. They never record secret values,
+  authentication headers, or unrestricted arguments that may contain secrets.
+- Revocation and expiration are checked before each operation. Long-running
+  handlers require an explicit cancellation and revocation strategy.
+- Operation registration is controlled by trusted application configuration.
+  A harness or model cannot register, replace, or widen an operation's
+  permissions.
+
+The broker is not a generic credential proxy and must not expose a reusable
+authenticated HTTP client, arbitrary request forwarding, or a general-purpose
+"run with this secret" interface. Each supported operation needs a concrete
+handler, argument schema, output schema, authorization policy, timeout, and
+security tests.
+
+Implementation should begin with one narrowly scoped operation whose handler
+and result contract can be independently reviewed. Until such an operation is
+implemented and tested end to end, managed credential delivery to Codex,
+Hermes, and Oh My Pi remains disabled. Environment allowlisting, process
+isolation, and outer output redaction do not satisfy this boundary.
+
 ## 18. Implementation acceptance criteria
 
 The implementation is not complete until all of the following are demonstrated:
