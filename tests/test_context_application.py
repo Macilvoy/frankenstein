@@ -118,3 +118,91 @@ def test_application_rejects_conflicting_checkout_selection(tmp_path):
             )
     finally:
         application.close()
+
+
+
+class StubServiceManager:
+    def __init__(self, *, operation_success=True, inspection_state="ready", healthy=True):
+        from core.environment.services import ServiceInspection, ServiceOperationResult
+
+        self.operation_success = operation_success
+        self.inspection_state = inspection_state
+        self.healthy = healthy
+        self.started = []
+        self._inspection_type = ServiceInspection
+        self._operation_type = ServiceOperationResult
+
+    def start(self, identifier):
+        self.started.append(identifier)
+        return self._operation_type(
+            identifier=identifier,
+            success=self.operation_success,
+            state=self.inspection_state,
+            diagnostic="stub startup",
+            changed=True,
+        )
+
+    def health_check(self, identifier):
+        return self._inspection_type(
+            identifier=identifier,
+            state=self.inspection_state,
+            ownership="frankenstein_managed",
+            active=self.inspection_state == "ready",
+            healthy=self.healthy,
+            diagnostic="stub health",
+        )
+
+
+class StubManagedEnvironment(StubEnvironment):
+    def __init__(self, service_manager):
+        self.services = service_manager
+
+
+def test_application_starts_only_services_required_by_configured_capabilities(tmp_path):
+    service_manager = StubServiceManager()
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(service_manager),
+        context=ContextEngine(),
+    )
+
+    try:
+        assert application.start_required_services() == ()
+        assert service_manager.started == []
+
+        # Explicit capability requirements are started and verified.
+        results = application.start_required_services(("postgresql",))
+        assert len(results) == 1
+        assert service_manager.started == ["postgresql"]
+        assert application.diagnostics[-1] == "Required service postgresql is ready."
+    finally:
+        application.close()
+
+
+def test_application_refuses_to_continue_when_required_service_is_unhealthy():
+    service_manager = StubServiceManager(
+        inspection_state="degraded",
+        healthy=False,
+    )
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(service_manager),
+        context=ContextEngine(),
+    )
+
+    try:
+        with pytest.raises(RuntimeError, match="not ready"):
+            application.start_required_services(("postgresql",))
+    finally:
+        application.close()
+
+
+def test_application_rejects_duplicate_required_service_ids():
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(StubServiceManager()),
+        context=ContextEngine(),
+    )
+
+    try:
+        with pytest.raises(ValueError, match="unique"):
+            application.start_required_services(("postgresql", "POSTGRESQL"))
+    finally:
+        application.close()
