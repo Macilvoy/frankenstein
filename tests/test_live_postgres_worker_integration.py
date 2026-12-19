@@ -1,4 +1,4 @@
-"""Opt-in live PostgreSQL tests for worker leases and recovery.
+r"""Opt-in live PostgreSQL tests for worker leases and recovery.
 
 Run against the configured local credential-backed database with:
 
@@ -288,8 +288,14 @@ def test_shutdown_blocks_dispatch_but_allows_existing_execution_reattachment(
     repository = PostgresTaskRepository(live_database)
     executions = _ExistingExecutionOnly()
 
+    # HarnessWorker's orchestration port is intentionally separate from
+    # WorkerCoordinator, which owns database leases and recovery claims.
+    orchestration = SimpleNamespace(
+        claim_next_task=lambda *args, **kwargs: None,
+        heartbeat=coordinator.heartbeat,
+    )
     worker = HarnessWorker(
-        orchestration=coordinator,
+        orchestration=orchestration,
         repository=repository,
         worker_coordinator=coordinator,
         execution_coordinator=executions,
