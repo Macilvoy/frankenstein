@@ -258,10 +258,17 @@ class HarnessExecutionCoordinator:
                     "Adapter returned no execution ID and ambiguity "
                     "could not be persisted. Do not retry this attempt."
                 ) from persist_exc
-            raise HarnessExecutionCoordinatorError(
-                "Adapter execution identity is missing or mismatched; dispatch "
-                "is ambiguous and automatic retry is blocked."
-            )
+            if identity_mismatch:
+                message = (
+                    "Adapter execution identity is mismatched; dispatch is "
+                    "ambiguous and automatic retry is blocked."
+                )
+            else:
+                message = (
+                    "Adapter returned no execution ID; dispatch is ambiguous "
+                    "and automatic retry is blocked."
+                )
+            raise HarnessExecutionCoordinatorError(message)
 
         metadata = dict(attempt.metadata or {})
         metadata["harness_execution_id"] = execution_id
