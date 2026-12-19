@@ -1180,7 +1180,7 @@ class CodexAdapter:
             ),
         })
     
-        if not output_path.is_file():
+        if manifest.get("credential_bearing") is True or not output_path.is_file():
             temporary_output = output_path.with_name(output_path.name + ".tmp")
             temporary_output.write_text(output, encoding="utf-8")
             os.replace(temporary_output, output_path)
