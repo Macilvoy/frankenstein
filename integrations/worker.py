@@ -526,56 +526,208 @@ class HarnessWorker:
             ) from exc
 
     def recover_next_execution(self) -> HarnessWorkerSession | None:
-        """Reauthorize before atomically claiming an existing execution."""
-        trusted = bool(getattr(self, "_enforce_trusted_dispatch", False)) or getattr(self, "_authorization_evaluator", None) is not None
+        """Reauthorize before claiming and reattaching to an existing execution."""
+        trusted = bool(getattr(self, "_enforce_trusted_dispatch", False)) or (
+            getattr(self, "_authorization_evaluator", None) is not None
+        )
         if trusted:
-            candidate=self._orchestration.find_recoverable_task()
+            candidate = self._orchestration.find_recoverable_task()
             if candidate is None:
                 return None
-            task_id=str(candidate.id)
-            task=self._repository.get_task(task_id)
+            task_id = str(candidate.id)
+            task = self._repository.get_task(task_id)
             if task is None or task.current_attempt_id is None:
                 return None
-            attempt_id=str(task.current_attempt_id)
-            attempts=self._repository.get_attempts(task_id)
-            attempt=next((item for item in attempts if str(item.id)==attempt_id),None)
+            attempt_id = str(task.current_attempt_id)
+            attempts = self._repository.get_attempts(task_id)
+            attempt = next((item for item in attempts if str(item.id) == attempt_id), None)
             if attempt is None:
                 return None
-            context_builder=getattr(self,"_context_builder",None)
+            context_builder = getattr(self, "_context_builder", None)
             if not callable(context_builder):
                 raise HarnessWorkerError("Trusted recovery context_builder is not configured.")
-            context_result=context_builder(task)
-            if task.request.project_id is not None and getattr(context_result,"project_id",None)!=task.request.project_id:
+            # Rebuild the same verified project context used by normal dispatch.
+            context_result = context_builder(task)
+            if task.request.project_id is not None and getattr(context_result, "project_id", None) != task.request.project_id:
                 raise HarnessWorkerError("Recovery context project identity does not match task.")
-            if task.request.checkout_id is not None and getattr(context_result,"checkout_location_id",None)!=task.request.checkout_id:
+            if task.request.checkout_id is not None and getattr(context_result, "checkout_location_id", None) != task.request.checkout_id:
                 raise HarnessWorkerError("Recovery context checkout identity does not match task.")
-            auth_context=self._build_auth_context(task,attempt,context_result)
-            decision=evaluate_authorization(getattr(self,"_authorization_evaluator",None),auth_context)
-            if decision.outcome not in (AuthorizationOutcome.SATISFIED,AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL):
+            auth_context = self._build_auth_context(task, attempt, context_result)
+            decision = evaluate_authorization(getattr(self, "_authorization_evaluator", None), auth_context)
+            if decision.outcome not in (AuthorizationOutcome.SATISFIED, AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL):
                 raise HarnessWorkerError("Recovery blocked: current authorization is not satisfied.")
-            events=self._repository.list_events(task_id)
-            valid,reason=verify_recovery_authorization(events,requirements=task.request.authorization_requirements,policy_context_fingerprint=auth_context.policy_context_fingerprint)
+            events = self._repository.list_events(task_id)
+            valid, reason = verify_recovery_authorization(
+                events,
+                requirements=task.request.authorization_requirements,
+                policy_context_fingerprint=auth_context.policy_context_fingerprint,
+            )
             if not valid:
                 raise HarnessWorkerError(f"Recovery blocked by authorization evidence: {reason}")
-            if decision.outcome==AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
-                approved,reason=verify_approval_for_dispatch(events,requirements=task.request.authorization_requirements,policy_context_fingerprint=auth_context.policy_context_fingerprint)
+            if decision.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
+                approved, reason = verify_approval_for_dispatch(
+                    events,
+                    requirements=task.request.authorization_requirements,
+                    policy_context_fingerprint=auth_context.policy_context_fingerprint,
+                )
                 if not approved:
                     raise HarnessWorkerError(f"Recovery blocked: human approval is invalid: {reason}")
-            lease=self._orchestration.claim_recoverable_task(
-                worker_id=self._worker_id,lease_seconds=self._lease_seconds,task_id=task_id,
-                expected_attempt_id=attempt_id,expected_task_version=task.version,
+            lease = self._orchestration.claim_recoverable_task(
+                worker_id=self._worker_id,
+                lease_seconds=self._lease_seconds,
+                task_id=task_id,
+                expected_attempt_id=attempt_id,
+                expected_task_version=task.version,
                 expected_requirements=task.request.authorization_requirements,
                 policy_context_fingerprint=auth_context.policy_context_fingerprint,
-                authorization_decision=decision)
+                authorization_decision=decision,
+            )
         else:
-            lease=self._orchestration.claim_recoverable_task(worker_id=self._worker_id,lease_seconds=self._lease_seconds)
+            # Explicitly retained low-level path for custom, non-runtime workers.
+            lease = self._orchestration.claim_recoverable_task(
+                worker_id=self._worker_id,
+                lease_seconds=self._lease_seconds,
+            )
         if lease is None:
             return None
-        task_id=str(lease.task_id)
-        task=None
-        attempt=None
-        attempt_id=None
+
+        task_id = str(lease.task_id)
+        task = None
+        attempt = None
+        attempt_id = None
+
         try:
+            task = self._repository.get_task(task_id)
+            if task is None:
+                raise HarnessWorkerError(
+                    "Recovered task disappeared from persistence."
+                )
+
+            current_attempt_id = getattr(
+                task, "current_attempt_id", None
+            )
+            if not current_attempt_id:
+                raise HarnessWorkerError(
+                    "Recovered task has no current attempt."
+                )
+
+            attempt_id = str(current_attempt_id)
+            attempts = self._repository.get_attempts(task_id)
+            attempt = next(
+                (
+                    item for item in attempts
+                    if str(item.id) == attempt_id
+                ),
+                None,
+            )
+            if attempt is None:
+                raise HarnessWorkerError(
+                    "Recovered execution attempt was not found."
+                )
+
+            metadata = dict(attempt.metadata or {})
+
+            terminal_statuses = {
+                "succeeded", "failed", "cancelled", "interrupted"
+            }
+
+            if attempt.status.value in terminal_statuses:
+                required_identity = (
+                    "harness_execution_id",
+                    "native_process_id",
+                    "native_manifest_path",
+                    "native_session_id",
+                )
+                identity_complete = all(
+                    isinstance(metadata.get(key), str)
+                    and bool(metadata[key].strip())
+                    for key in required_identity
+                )
+                if (
+                    attempt.harness_id != "codex"
+                    or metadata.get("dispatch_state") != "started"
+                    or not identity_complete
+                    or attempt.started_at is None
+                    or not metadata.get("last_reconciled_at")
+                    or metadata.get("last_native_status") != attempt.status.value
+                ):
+                    raise HarnessWorkerError(
+                        "Terminal recovery lacks valid reconciliation evidence."
+                    )
+
+                try:
+                    self._orchestration.finalize_execution(
+                        lease,
+                        attempt_id,
+                        actor=f"recovery:{self._worker_id}",
+                    )
+                except Exception as finalize_exc:
+                    raise HarnessWorkerError(
+                        "Terminal recovery finalization failed; reconciliation "
+                        "evidence and the recovery lease were preserved."
+                    ) from finalize_exc
+
+                return None
+
+            if (
+                attempt.status.value != "running"
+                or attempt.harness_id != "codex"
+                or metadata.get("dispatch_state") != "started"
+                or not metadata.get("harness_execution_id")
+                or not metadata.get("native_process_id")
+                or not metadata.get("native_manifest_path")
+                or not metadata.get("native_session_id")
+                or attempt.started_at is None
+            ):
+                raise HarnessWorkerError(
+                    "Persisted execution identity is incomplete or "
+                    "ineligible for automatic recovery."
+                )
+
+            # poll() may reattach only after validating the native process
+            # identity. It never starts a replacement execution.
+            result = self._executions.poll(
+                task_id,
+                attempt_id,
+                actor=f"recovery:{self._worker_id}",
+            )
+
+            execution = HarnessExecution(
+                execution_id=str(metadata["harness_execution_id"]),
+                harness_id="codex",
+                task_id=task_id,
+                attempt_id=attempt_id,
+                status=str(result.status),
+                started_at=attempt.started_at,
+                native_session_id=str(metadata["native_session_id"]),
+                metadata={
+                    "recovered": "true",
+                    "process_id": str(metadata["native_process_id"]),
+                    "manifest_path": str(metadata["native_manifest_path"]),
+                    "event_log_path": str(
+                        metadata.get("native_event_log_path", "")
+                    ),
+                },
+            )
+
+            return self._remember_session(HarnessWorkerSession(
+                lease=lease,
+                task_id=task_id,
+                attempt_id=attempt_id,
+                execution=execution,
+            ))
+
+        except Exception as exc:
+            # A failed reattachment is not proof that the native execution is
+            # permanently unrecoverable. In particular, context and backend
+            # failures are transient. Preserve execution evidence and allow a
+            # later recovery attempt; never redispatch from this path.
+            raise HarnessWorkerError(
+                "Existing Codex execution could not be safely reattached. "
+                "No redispatch was attempted. The attempt was marked "
+                "recovery-blocked if it remained running. Inspect the "
+                "recovery lease before any further action."
+            ) from exc
 
     def heartbeat(
         self,

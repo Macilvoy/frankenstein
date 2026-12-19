@@ -1448,36 +1448,37 @@ class PostgresTaskRepository:
                         "Approval policy-context fingerprint does not match current policy context."
                     )
 
-                cursor.execute(
-                    f"""
-                    SELECT payload
-                    FROM {events}
-                    WHERE task_id = %s AND event_type = %s
-                    ORDER BY sequence DESC
-                    LIMIT 1
-                    """,
-                    (str(task_id), "authorization.approval_requested"),
-                )
                 req_row = cursor.fetchone()
-                if req_row is not None and isinstance(req_row[0], Mapping):
-                    req_payload = req_row[0]
-                    req_fp = req_payload.get("policy_context_fingerprint")
-                    if (
-                        isinstance(req_fp, str)
-                        and req_fp
-                        and req_fp != evidence.policy_context_fingerprint
-                    ):
-                        raise RepositoryError(
-                            "Stale approval: policy-context fingerprint changed since approval request."
-                        )
-                    requested_reqs = req_payload.get("requirements")
-                    if (
-                        isinstance(requested_reqs, list)
-                        and set(requested_reqs) != set(task_reqs)
-                    ):
-                        raise RepositoryError(
-                            "Stale approval: task requirements changed since approval request."
-                        )
+                if req_row is None or not isinstance(req_row[0], Mapping):
+                    raise RepositoryError("Cannot approve task: approval-request evidence is missing or malformed.")
+                req_payload = req_row[0]
+                requested_reqs = req_payload.get("requirements")
+                requested_approval_reqs = req_payload.get("approval_required_requirements")
+                req_fp = req_payload.get("policy_context_fingerprint")
+                req_policy = req_payload.get("policy_reference")
+                req_version = req_payload.get("task_version")
+                if (
+                    req_payload.get("outcome") != AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL.value
+                    or not isinstance(requested_reqs, list)
+                    or len(requested_reqs) != len(task_reqs)
+                    or set(requested_reqs) != set(task_reqs)
+                    or not isinstance(requested_approval_reqs, list)
+                    or not requested_approval_reqs
+                    or any(not isinstance(item, str) or not item for item in requested_approval_reqs)
+                    or len(set(requested_approval_reqs)) != len(requested_approval_reqs)
+                    or not set(requested_approval_reqs).issubset(set(task_reqs))
+                    or not isinstance(req_fp, str) or not req_fp.strip()
+                    or not isinstance(req_policy, str) or not req_policy.strip()
+                    or not isinstance(req_version, int) or req_version != expected_version - 1
+                ):
+                    raise RepositoryError("Cannot approve task: approval-request evidence failed validation.")
+                if req_fp != evidence.policy_context_fingerprint or req_policy != evidence.policy_reference:
+                    raise RepositoryError("Stale approval: policy fingerprint or policy reference changed since request.")
+                if (
+                    expected_policy_context_fingerprint is not None
+                    and req_fp != expected_policy_context_fingerprint
+                ):
+                    raise RepositoryError("Stale approval: current policy-context fingerprint does not match request.")
 
                 cursor.execute(
                     f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
@@ -1599,6 +1600,39 @@ class PostgresTaskRepository:
                     raise RepositoryError(
                         "Rejection requirements do not match current task requirements."
                     )
+
+                cursor.execute(
+                    f"""SELECT payload FROM {events}
+                        WHERE task_id = %s AND event_type = %s
+                        ORDER BY sequence DESC LIMIT 1""",
+                    (str(task_id), "authorization.approval_requested"),
+                )
+                req_row = cursor.fetchone()
+                if req_row is None or not isinstance(req_row[0], Mapping):
+                    raise RepositoryError("Cannot reject task: approval-request evidence is missing or malformed.")
+                req_payload = req_row[0]
+                requested_reqs = req_payload.get("requirements")
+                requested_approval_reqs = req_payload.get("approval_required_requirements")
+                req_fp = req_payload.get("policy_context_fingerprint")
+                req_policy = req_payload.get("policy_reference")
+                req_version = req_payload.get("task_version")
+                if (
+                    req_payload.get("outcome") != AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL.value
+                    or not isinstance(requested_reqs, list)
+                    or len(requested_reqs) != len(task_reqs)
+                    or set(requested_reqs) != set(task_reqs)
+                    or not isinstance(requested_approval_reqs, list)
+                    or not requested_approval_reqs
+                    or any(not isinstance(item, str) or not item for item in requested_approval_reqs)
+                    or len(set(requested_approval_reqs)) != len(requested_approval_reqs)
+                    or not set(requested_approval_reqs).issubset(set(task_reqs))
+                    or not isinstance(req_fp, str) or not req_fp.strip()
+                    or not isinstance(req_policy, str) or not req_policy.strip()
+                    or not isinstance(req_version, int) or req_version != expected_version - 1
+                ):
+                    raise RepositoryError("Cannot reject task: approval-request evidence failed validation.")
+                if req_fp != evidence.policy_context_fingerprint or req_policy != evidence.policy_reference:
+                    raise RepositoryError("Rejection evidence does not match the pending approval request.")
 
                 cursor.execute(
                     f"SELECT 1 FROM {leases} WHERE task_id = %s FOR UPDATE",
