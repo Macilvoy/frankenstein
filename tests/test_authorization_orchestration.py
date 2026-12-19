@@ -760,10 +760,27 @@ def test_approval_and_rejection_lifecycle_and_no_lease_on_approval():
         req_event = [e for e in events if e.event_type == "authorization.approval_requested"][-1]
         fp = req_event.payload["policy_context_fingerprint"]
 
+        # Generic APIs must not be able to forge approval evidence or approve a task.
+        with pytest.raises(ValueError, match="reserved"):
+            repo.append_event(
+                tid,
+                event_type="authorization.approved",
+                payload={"approver_id": "forged-user"},
+                actor="forged-user",
+            )
+        with pytest.raises(InvalidTaskTransition, match="approve_task"):
+            repo.transition(
+                tid,
+                expected_version=task.version,
+                target=TaskStatus.READY,
+                reason="Attempted generic approval",
+                actor="forged-user",
+            )
+
         # An unrelated audit event must not invalidate the pending approval request.
         repo.append_event(
             tid,
-            event_type="authorization.review_note",
+            event_type="orchestration.review_note",
             payload={"note": "Additional review context recorded."},
             actor="reviewer",
         )
@@ -802,7 +819,7 @@ def test_approval_and_rejection_lifecycle_and_no_lease_on_approval():
 
         repo.append_event(
             tid2,
-            event_type="authorization.review_note",
+            event_type="orchestration.review_note",
             payload={"note": "Additional rejection review context recorded."},
             actor="reviewer",
         )
