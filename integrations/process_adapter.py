@@ -96,6 +96,9 @@ class ProcessHarnessAdapter:
             try:
                 result = subprocess.run(
                     [self.executable, "--version"],
+                    env=build_subprocess_environment(
+                        None, harness_id=self.identifier
+                    )[0],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -392,6 +395,9 @@ class ProcessHarnessAdapter:
             try:
                 subprocess.run(
                     ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    env=build_subprocess_environment(
+                        None, harness_id=self.identifier
+                    )[0],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
