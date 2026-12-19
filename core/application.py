@@ -134,6 +134,28 @@ class ApplicationRuntime:
 
         return tuple(results)
 
+    def discover_capabilities(self):
+        """Discover currently available harness/model targets on explicit request.
+
+        Model discovery is intentionally lazy: application startup does not
+        invoke external CLIs or refresh provider catalogs.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        if self.harness_registry is None:
+            raise RuntimeError("Harness registry is not configured.")
+
+        from core.orchestrator.capabilities import CapabilityCatalog
+        from integrations.model_discovery import OmpModelDiscoveryProvider
+
+        provider = OmpModelDiscoveryProvider()
+        catalog = CapabilityCatalog(
+            registry=self.harness_registry,
+            model_provider=provider,
+            compatibility_provider=provider,
+        )
+        return catalog.discover()
+
     def create_harness_worker(
         self,
         *,
