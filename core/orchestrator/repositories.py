@@ -626,9 +626,9 @@ class PostgresTaskRepository:
             r"[a-z][a-z0-9_.-]{0,95}", event_type
         ):
             raise ValueError("Invalid event type.")
-        if event_type.startswith(("authorization.", "worker.")):
+        if event_type.startswith(("authorization.", "worker.", "task_analysis.")):
             raise ValueError(
-                "Authorization and worker event types are reserved for dedicated operations."
+                "Authorization, worker, and task-analysis event types are reserved for dedicated operations."
             )
         if not isinstance(actor, str) or not actor or len(actor) > 128:
             raise ValueError("Invalid event actor.")
