@@ -288,6 +288,13 @@ class PostgresTaskRepository:
                         f"Expected version {expected_version}; "
                         f"found {current.version}."
                     )
+                if (
+                    current.status == TaskStatus.WAITING_FOR_APPROVAL
+                    and target == TaskStatus.READY
+                ):
+                    raise InvalidTaskTransition(
+                        "Human approval must be recorded through approve_task()."
+                    )
 
                 result = transition_task(
                     current.status,
@@ -611,6 +618,10 @@ class PostgresTaskRepository:
             r"[a-z][a-z0-9_.-]{0,95}", event_type
         ):
             raise ValueError("Invalid event type.")
+        if event_type.startswith(("authorization.", "worker.")):
+            raise ValueError(
+                "Authorization and worker event types are reserved for dedicated operations."
+            )
         if not isinstance(actor, str) or not actor or len(actor) > 128:
             raise ValueError("Invalid event actor.")
         if payload is None:
