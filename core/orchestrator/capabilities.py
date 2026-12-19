@@ -106,9 +106,17 @@ class CapabilityCatalog:
                     f"{adapter.identifier}: inspection identity mismatch"
                 )
                 continue
+            if inspection.descriptor.availability is not inspection.availability:
+                diagnostics.append(
+                    f"{adapter.identifier}: inconsistent inspection availability"
+                )
+                continue
 
             inspections.append(inspection)
-            if inspection.availability is not AvailabilityStatus.AVAILABLE:
+            if (
+                inspection.availability is not AvailabilityStatus.AVAILABLE
+                or inspection.descriptor.availability is not AvailabilityStatus.AVAILABLE
+            ):
                 diagnostics.append(
                     f"{adapter.identifier}: harness is not confirmed available"
                 )
