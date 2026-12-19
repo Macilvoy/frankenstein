@@ -1332,6 +1332,10 @@ class CodexAdapter:
                 record = existing
 
         self._consume(record)
+        if record.capture_failed:
+            raise HarnessExecutionError(
+                "Codex output capture failed; durable event data was discarded."
+            )
 
         if record.process.poll() is None:
             return HarnessExecutionResult(
