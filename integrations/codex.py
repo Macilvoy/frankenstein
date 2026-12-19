@@ -743,6 +743,10 @@ class CodexAdapter:
                 record.reader.join(timeout=15)
                 if record.reader.is_alive():
                     record.capture_failed = True
+                    if record.redactor is not None:
+                        record.redactor.abort()
+                    if record.prepared_credentials is not None:
+                        record.prepared_credentials.close()
                     try:
                         record.event_log_path.unlink(missing_ok=True)
                     except OSError:
