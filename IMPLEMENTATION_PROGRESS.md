@@ -2,7 +2,7 @@
 
 ## Baseline
 - **Date**: 2026-12-18
-- **Baseline test run**: `.\.venv\Scripts\python.exe -m pytest -q` -> **1083 passed, 8 skipped, 2 warnings** in 21.37s.
+- **Baseline test run**: `.\\.venv\\Scripts\\python.exe -m pytest -q` -> **1083 passed, 8 skipped, 2 warnings** in 21.37s.
 - **Working tree**: Pre-existing untracked files and backups preserved untouched. Root `utility.py` untouched.
 
 ## Implementation Plan
@@ -42,8 +42,8 @@
 
 - **Stage 4 — Comprehensive Tests & Full Verification** (Completed):
   - Created `tests/test_authorization_orchestration.py` (19 tests covering all authorization outcomes, unknown default-deny, missing/broken evaluator fail-closed, standard runtime enforcement, approval & rejection lifecycle, invalid approver identity, stale approval/policy-context/requirement changes, concurrent claim conflicts, project/checkout mismatches, context preparation failures before claiming, revocation & expired lease recovery, retry re-evaluation, duplicate dispatch prevention, event atomicity & sensitive-data rejection, and low-level custom worker compatibility).
-  - Focused test run: `.\.venv\Scripts\python.exe -m pytest -q tests/test_authorization_orchestration.py` -> **19 passed** in 0.69s.
-  - Complete test suite run: `.\.venv\Scripts\python.exe -m pytest -q` -> **1102 passed, 8 skipped, 2 warnings** in 20.96s (baseline: 1083 passed, 8 skipped).
+  - Focused test run: `.\\.venv\\Scripts\\python.exe -m pytest -q tests/test_authorization_orchestration.py` -> **19 passed** in 0.69s.
+  - Complete test suite run: `.\\.venv\\Scripts\\python.exe -m pytest -q` -> **1102 passed, 8 skipped, 2 warnings** in 20.96s (baseline: 1083 passed, 8 skipped).
 
 ## Remaining Tasks
 - None. Feature implementation and verification complete.
@@ -53,7 +53,7 @@
 - Added regression coverage for both approval and rejection after an intervening audit event.
 - Removed duplicate `peek_ready_task` and `claim_authorized_task` definitions from `core/orchestrator/workers.py`.
 - Reserved `authorization.*` and `worker.*` event namespaces from generic `append_event`, blocked generic `WAITING_FOR_APPROVAL -> READY` transitions, and required approval-event actor identity to match the recorded approver.
-- **Verification superseded:** see the 2026-12-20 full-suite verification record below.
+- **Verification superseded:** see the 2026-12-20 full-suite verification records below.
 
 ## Notes
 - **Migrations**: No schema migration was required; all authorization, approval, rejection, and revocation evidence is stored atomically in `frank_tasks` and `frank_task_events`.
@@ -65,22 +65,11 @@
 - Added a read-only retention reference inventory covering current locks and both snapshots of every validated history entry across registered checkouts.
 - Retention inventory fails closed when any registered checkout or snapshot cannot be inspected. No automatic deletion is enabled; immutable package versions remain preserved.
 
-
 ## Full-suite verification — 2026-12-20
 
-- User-reported command: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
-- Result: **1,130 passed, 18 skipped, 2 warnings** in **27.30s**.
-- This run supersedes the earlier 1,102 passed / 8 skipped result and verifies the current local checkout after the authorization final-review changes.
-- The skipped tests and warning details were not included in the run summary; their causes remain unclassified here.
-- This is automated test-suite evidence, not live PostgreSQL validation or a substitute for representative end-to-end workload evaluation.
-
-## Outstanding validation
-
-- Run persistence and concurrency tests against a live PostgreSQL instance; current repository tests use an in-memory transactional PostgreSQL double.
-- Classify the 18 skipped tests and inspect both warnings from the latest run.
-- Exercise representative end-to-end workflows across planning, authorization, dispatch, recovery, and result collection.
-- Establish measured task-quality, reliability, and efficiency baselines.
-
+- Earlier user-reported command: `.\\.venv\\Scripts\\python.exe -m pytest -q`.
+- Earlier result: **1,130 passed, 18 skipped, 2 warnings** in **27.30s**.
+- This was superseded by the final full-suite run recorded below.
 
 ## Control-interface and automatic service-startup foundation — 2026-12-20
 
@@ -91,7 +80,6 @@
 - CLI startup composes the shared application runtime. It enables automatic PostgreSQL startup only when all local orchestration database and credential configuration files are present; otherwise it opens in diagnostic/service-management mode without starting unrelated services.
 - Added focused tests for application service startup policy, readiness failure, duplicate dependency rejection, CLI command parsing, service controls, and failure exit status.
 - Updated README with current CLI commands and explicit limitations.
-- **Verification pending:** changes were committed directly to the active feature branch; no local test execution is available through the GitHub editing workflow. User should pull and run focused tests before full-suite verification.
 - **Not yet implemented:** task submission/interactive task workflows, shared Control API transport, dashboard startup integration, dashboard UI, Windows boot-time service startup, and automatic configuration/bootstrap of the orchestration database and application credential.
 
 ## M27.6 — Worker execution recovery and PostgreSQL clock consistency
@@ -103,19 +91,18 @@
 - Updated terminal-recovery query assertions to require the wall-clock function.
 - Focused worker/recovery/database validation passed locally: 107 passed.
 - Full-suite validation exposed two stale SQL-string assertions still expecting `CURRENT_TIMESTAMP`; production SQL correctly uses `clock_timestamp()`. Updated those assertions to match the new database wall-clock contract.
-- Focused and full-suite verification are recorded below; the live PostgreSQL validation is tracked separately.
-
 - User-reported focused verification after the assertion updates: `.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_m275_control_claim_boundaries.py::test_heartbeat_renews_exact_lease_and_returns_updated_timestamps tests\\test_m275_pre_dispatch_lease_expiry.py` -> **2 passed** in 0.42s.
-- User-reported complete verification: `.\\.venv\\Scripts\\python.exe -m pytest -q -ra` -> **1,140 passed, 18 skipped, 2 warnings** in 31.37s; no failures. The skips are Windows/POSIX permission and symlink capability limitations. The two warnings are expected project-registry backup recovery warnings.
-- Mocked database-boundary verification is complete.
+- Earlier user-reported complete verification: **1,140 passed, 18 skipped, 2 warnings** in 31.37s.
 - Added opt-in live PostgreSQL integration coverage in `tests/test_live_postgres_worker_integration.py` for concurrent claims, expired-lease retention and recovery handoff, and shutdown behavior that blocks new dispatch while permitting existing-execution reattachment.
 - The integration fixture uses the existing local credential-backed database runtime, creates a fresh random schema, applies migrations there, and drops only that schema during cleanup. It does not connect to or mutate the configured application schema.
 - Enable the live tests in PowerShell with `$env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"`, then run `& .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_worker_integration.py`. The tests are skipped by default.
-- **Live verification pending:** the new integration tests have not yet been run against the user's local PostgreSQL instance.
-## Live PostgreSQL verification — 2026-12-20
+- User-reported live PostgreSQL result: **3 passed** in **2.33s** against the configured local PostgreSQL service. Verified concurrent claim exclusivity, expired execution lease retention/reclamation without redispatch, and shutdown behavior that blocks new dispatch while allowing existing execution reattachment. Each test used a fresh isolated schema, cleaned up by the fixture.
 
-- User-reported command: `& .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_worker_integration.py` with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`.
-- Result: **3 passed** in **2.33s** against the configured local PostgreSQL service.
-- Verified concurrent claim exclusivity, expired execution lease retention/reclamation without redispatch, and shutdown behavior that blocks new dispatch while allowing existing Codex execution reattachment.
-- Each test ran in a fresh isolated schema; fixture cleanup drops only that generated schema.
-- This closes the outstanding live PostgreSQL validation for M27.6's worker claim/recovery/shutdown scenarios. The broader end-to-end workflow and quality/reliability baselines remain separate outstanding work.
+## Final verification — 2026-12-20
+
+- User-reported command: `& .\\.venv\\Scripts\\python.exe -m pytest -q -ra`.
+- Result: **1,143 passed, 18 skipped, 2 warnings** in **31.35s**.
+- This run was performed after the live PostgreSQL integration tests passed, with the integration opt-in environment variable still enabled; the three live PostgreSQL tests are therefore included in the passing total.
+- Skips are attributable to Windows environment limitations: POSIX permission tests and symlink creation privileges are unavailable. The two warnings are expected project-registry backup-recovery warnings (corrupt primary recovered from validated backup; missing primary recovered from validated backup).
+- This closes the M27.6 live PostgreSQL worker claim/recovery/shutdown validation and confirms the full suite passes on the user's Windows environment.
+- Broader representative end-to-end workflow evaluation and measured task-quality, reliability, and efficiency baselines remain outstanding.
