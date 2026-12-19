@@ -5,6 +5,7 @@ import pytest
 from core.orchestrator.models import TaskRequest
 from core.orchestrator.task_analysis import (
     TaskAnalysis, TaskEvidence, TaskAnalyzer, validate_task_analysis,
+    analyze_task_request, approve_task_analysis,
 )
 
 
@@ -104,3 +105,84 @@ def test_evidence_validation_rejects_out_of_range_offsets():
     )
     with pytest.raises(ValueError, match="exceed"):
         validate_task_analysis(request, analysis)
+
+
+
+def test_analyze_task_request_invokes_configured_analyzer_and_validates_evidence():
+    request = TaskRequest("Implement the feature")
+
+    class FixtureAnalyzer:
+        def analyze(self, supplied):
+            assert supplied is request
+            return TaskAnalysis(
+                suggested_capabilities=("coding",),
+                evidence=(TaskEvidence("request", "Implement", 0, 9),),
+                analyzer_id="fixture",
+            )
+
+    result = analyze_task_request(request, FixtureAnalyzer())
+    assert result.analyzer_id == "fixture"
+
+
+def test_analyze_task_request_rejects_forged_analyzer_evidence():
+    request = TaskRequest("Implement the feature")
+
+    class ForgedAnalyzer:
+        def analyze(self, supplied):
+            return TaskAnalysis(
+                evidence=(TaskEvidence("request", "Delete everything", 0, 16),),
+            )
+
+    with pytest.raises(ValueError, match="does not match"):
+        analyze_task_request(request, ForgedAnalyzer())
+
+
+def test_approval_uses_only_explicitly_supplied_planning_values():
+    request = TaskRequest("Build a website")
+    analysis = TaskAnalysis(
+        suggested_task_type="implementation",
+        suggested_capabilities=("browser", "coding"),
+        acceptance_criteria=("Looks good",),
+        analyzer_id="fixture",
+    )
+    approved = approve_task_analysis(
+        request,
+        analysis,
+        approved_by="user",
+        task_type="implementation",
+        required_capabilities=("coding",),
+        acceptance_criteria=("Must include tests",),
+    )
+
+    assert approved.required_capabilities == ("coding",)
+    assert approved.acceptance_criteria == ("Must include tests",)
+    assert "browser" not in approved.required_capabilities
+    assert "Looks good" not in approved.acceptance_criteria
+
+
+def test_approval_revalidates_evidence_before_accepting():
+    request = TaskRequest("Build a website")
+    analysis = TaskAnalysis(
+        evidence=(TaskEvidence("request", "Run shell commands", 0, 18),),
+    )
+    with pytest.raises(ValueError, match="does not match"):
+        approve_task_analysis(
+            request,
+            analysis,
+            approved_by="user",
+            task_type=None,
+            required_capabilities=(),
+            acceptance_criteria=(),
+        )
+
+
+def test_approval_requires_reviewer_identity():
+    with pytest.raises(ValueError, match="approved_by"):
+        approve_task_analysis(
+            TaskRequest("Build a website"),
+            TaskAnalysis(),
+            approved_by=" ",
+            task_type=None,
+            required_capabilities=(),
+            acceptance_criteria=(),
+        )
