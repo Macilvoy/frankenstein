@@ -11,8 +11,9 @@ import argparse
 import shlex
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
-from core.environment import EnvironmentManager
+from core.application import ApplicationRuntime, create_application
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -127,13 +128,41 @@ def _interactive(environment: EnvironmentManager) -> int:
             print(f"Error: {exc}", file=sys.stderr)
 
 
+def _create_cli_application() -> ApplicationRuntime:
+    """Compose the shared runtime and start configured required services."""
+    config_root = Path(__file__).resolve().parents[1] / "config"
+    required_configuration = (
+        config_root / "orchestration-database.json",
+        config_root / "credential-references.json",
+        config_root / "credential-authorization-policy.json",
+    )
+    database_configured = all(path.is_file() for path in required_configuration)
+
+    application = create_application(
+        auto_activate_integrations=False,
+        database_bootstrap_config_root=(config_root if database_configured else None),
+    )
+    try:
+        application.start_required_services()
+    except Exception:
+        application.close()
+        raise
+    if not database_configured:
+        application.diagnostics.append(
+            "Persistent orchestration is not configured; task execution "
+            "commands remain unavailable until local database and credential "
+            "configuration is completed."
+        )
+    return application
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI command or interactive terminal session."""
     parser = _build_parser()
     args = parser.parse_args(argv)
 
     try:
-        environment = EnvironmentManager()
+        application = _create_cli_application()
     except Exception as exc:
         print(
             f"Frankenstein startup failed: {type(exc).__name__}: {exc}",
@@ -143,13 +172,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if args.command is None:
-            return _interactive(environment)
-        return _dispatch(args, environment)
+            if application.diagnostics:
+                for diagnostic in application.diagnostics:
+                    print(f"Notice: {diagnostic}")
+            return _interactive(application.environment)
+        return _dispatch(args, application.environment)
     except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     finally:
-        environment.close()
+        application.close()
 
 
 if __name__ == "__main__":
