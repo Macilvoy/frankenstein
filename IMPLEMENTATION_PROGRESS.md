@@ -149,3 +149,17 @@
 - The 18 skips are documented Windows symlink/permission limitations; the two warnings are expected project-registry backup-recovery warnings.
 
 **Remaining integration:** supply real model catalog and compatibility providers, bind the inventory into task analysis/role selection and routing, then connect authorization and context preparation before M27.7 atomic READY preparation.
+
+
+## M27.8 — Verified capability to routing bridge
+
+**Implementation committed; local verification pending — 2026-12-20.**
+
+- Added `core/orchestrator/capability_routing.py` to bind explicit routing profiles to discovered, verified harness/model targets.
+- Discovery remains authoritative for target identity, availability, verified capabilities, and known model context capacity.
+- Routing profiles remain authoritative only for explicit routing measurements (quality, latency, cost) and fallback locality when model locality is unknown.
+- Caller-supplied capabilities cannot expand the verified capability set; unknown or undiscovered targets cannot be made routable by supplying a profile.
+- Duplicate profiles and identity mismatches are rejected. Missing profiles produce no routing candidate.
+- Added six focused tests in `tests/test_capability_routing.py`.
+- Commits: `323a5f8` (routing bridge), `372ebb7` (tests).
+- **Not yet locally verified.** User should pull and run the focused and full test commands before this slice is marked verified.
