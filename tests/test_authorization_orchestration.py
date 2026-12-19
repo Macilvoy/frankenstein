@@ -1087,7 +1087,8 @@ def test_revocation_and_expired_lease_recovery():
         )
         with pytest.raises(HarnessWorkerError, match="could not be safely reattached"):
             worker2.recover_next_execution()
-        assert db.attempts[aid]["metadata"]["recovery_blocked"] is True
+        # Durable revocation evidence blocks recovery; transient failures must not leave a sticky metadata flag.
+        assert "recovery_blocked" not in db.attempts[aid]["metadata"]
         orch.claim_recoverable_task = orig_claim_recoverable
     finally:
         app.close()
