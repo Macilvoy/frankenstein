@@ -98,13 +98,13 @@ The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, Toke
 
 Frankenstein has established foundations for project configuration and runtime, project registration and checkout locations, versioned resources, resource composition and lifecycle, and credential-management infrastructure.
 
-Phase 4 Context Engine implementation is complete. Phase 5 has a substantial operational orchestration baseline, including durable task submission and lookup, typed task analysis, explicit approval, verified target discovery, planning/routing constraints, trusted project-context checks, and atomic READY preparation. It does not yet provide a complete unattended submit-to-result workflow: READY tasks are not yet dispatched by a worker lifecycle independent of the CLI.
+Phase 4 Context Engine implementation is complete. Phase 5 has a substantial operational orchestration baseline, including durable task submission and lookup, typed task analysis, explicit approval, verified target discovery, planning/routing constraints, trusted project-context checks, atomic READY preparation, default approved-task request construction, a reusable worker service, and a foreground signal-aware worker host. The end-to-end submit-to-result workflow is not yet operational from the default CLI: its runtime does not yet compose a trusted task-authorization evaluator, so worker startup fails closed until that policy integration is provided.
 
 Phase 6 has three implemented adapters: Codex, Hermes, and Oh My Pi (OMP). Codex model/provider discovery and local context-window enrichment are implemented; live adapter validation levels and limitations are documented in the roadmap. Managed credential delivery is deliberately disabled pending a trusted, model-isolated broker.
 
-Project/resource and credential foundations are substantially implemented, but some lifecycle, retention, deployment integration, and real harness output-security verification remain open. The latest user-reported local regression run (2026-12-20) passed **1,349 tests, with 18 skipped and 2 expected project-registry recovery warnings**. This was a normal full-suite run, not evidence that every opt-in live integration was enabled.
+Project/resource and credential foundations are substantially implemented, but some lifecycle, retention, deployment integration, and real harness output-security verification remain open. The latest user-reported local regression run (2026-12-20) passed **1,357 tests, with 18 skipped and 2 expected project-registry recovery warnings**. This was a normal full-suite run, not evidence that every opt-in live integration was enabled.
 
-The next work is to complete the worker/dispatch lifecycle, finish task controls and execution-boundary validation, stabilize the shared platform interfaces, and then run measured real-world workloads in TrendScope, AxiomLab, and UEFN. Production readiness has not been established.
+The next work is to compose trusted task authorization into the default CLI runtime, integrate an installed process manager, finish task controls and execution-boundary validation, stabilize the shared platform interfaces, and then run measured real-world workloads in TrendScope, AxiomLab, and UEFN. Production readiness has not been established.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and the detailed specifications under [docs/architecture](docs/architecture).
 
@@ -139,6 +139,17 @@ frank task submit "Implement the next TrendScope milestone" --project trendscope
 frank task prepare TASK_ID --approved-by OPERATOR --task-type implementation --require-capability coding --acceptance-criteria "Tests pass"
 frank task show TASK_ID
 ```
+
+A foreground worker host is also available:
+
+```powershell
+frank worker run --worker-id frankenstein-worker-01
+```
+
+It handles Ctrl+C / SIGTERM and drains supervised executions before exiting.
+The default CLI runtime does not yet configure a trusted task-authorization
+evaluator, so this command currently refuses to dispatch until that policy
+composition is implemented; do not bypass this guard with an allow-all policy.
 
 Submission creates a durable task record. Preparation performs explicit
 analysis, approval, verified route selection, trusted project/checkout
