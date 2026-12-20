@@ -469,7 +469,7 @@ class TaskControlService:
     ) -> None:
         """Resume a cooperatively paused worker holding its original lease."""
         if self._project_authorization is not None:
-            self._authorize_task_id(task_uuid)
+            self._authorize_task_id(task_id)
         actor = self._actor(resumed_by)
         task_uuid = UUID(str(task_id))
         tasks = self._table("frank_tasks")
