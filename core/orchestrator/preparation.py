@@ -7,7 +7,7 @@ boundaries. It never starts a harness.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from core.orchestrator.capability_planning import (
     build_approved_discovered_execution_plan,
@@ -53,6 +53,7 @@ class TaskPreparationCoordinator:
         routing_profiles: Sequence[RoutingCandidate],
         roles: Sequence[RoleDefinition],
         required_context_tokens: int = 0,
+        project_context_builder: Callable[[Any], Any] | None = None,
     ) -> None:
         if orchestration is None:
             raise ValueError("orchestration is required")
@@ -85,7 +86,10 @@ class TaskPreparationCoordinator:
         self._discover_capabilities = discover
         self._profiles = tuple(routing_profiles)
         self._roles = tuple(roles)
+        if project_context_builder is not None and not callable(project_context_builder):
+            raise TypeError("project_context_builder must be callable")
         self._required_context_tokens = required_context_tokens
+        self._project_context_builder = project_context_builder
 
     def analyze(
         self,
@@ -102,6 +106,13 @@ class TaskPreparationCoordinator:
             )
         if task.status != TaskStatus.CREATED:
             raise ValueError(f"Task must be CREATED before analysis, found {task.status}")
+
+        if task.request.project_id is not None:
+            if self._project_context_builder is None:
+                raise RuntimeError(
+                    "Project-scoped preparation requires trusted project context validation."
+                )
+            self._project_context_builder(task)
 
         validating = self._orchestration.transition_task(
             task_id,
