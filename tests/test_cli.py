@@ -498,3 +498,136 @@ def test_cli_worker_rejects_invalid_policy_before_service_construction(monkeypat
         assert "identity mismatch" in str(exc)
     else:
         raise AssertionError("invalid authorization policy must block startup")
+
+
+def test_cli_parses_durable_authorization_commands():
+    approve = _build_parser().parse_args([
+        "task", "authorize", "approve", "task-123", "--approved-by", "operator",
+    ])
+    reject = _build_parser().parse_args([
+        "task", "authorize", "reject", "task-123",
+        "--rejected-by", "operator", "--reason", "Not permitted",
+    ])
+    revoke = _build_parser().parse_args([
+        "task", "authorize", "revoke", "task-123",
+        "--revoked-by", "operator", "--reason", "Scope changed",
+    ])
+    assert (approve.authorization_action, approve.task_id) == ("approve", "task-123")
+    assert (reject.authorization_action, reject.reason) == ("reject", "Not permitted")
+    assert (revoke.authorization_action, revoke.reason) == ("revoke", "Scope changed")
+
+
+def test_cli_authorization_approval_uses_pending_durable_request(capsys):
+    from core.orchestrator.models import TaskEvent
+
+    task = TaskRecord(
+        request=TaskRequest(
+            request="Publish release",
+            authorization_requirements=("project.read", "external.publish"),
+        ),
+        status=TaskStatus.WAITING_FOR_APPROVAL,
+        version=4,
+    )
+    request_event = TaskEvent(
+        task_id=task.id,
+        sequence=2,
+        event_type="authorization.approval_requested",
+        actor="worker",
+        payload={
+            "outcome": "requires_human_approval",
+            "requirements": ["project.read", "external.publish"],
+            "approval_required_requirements": ["external.publish"],
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-123",
+        },
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return task
+
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            return (request_event,)
+
+        def approve_task(self, task_id, **kwargs):
+            calls.append((task_id, kwargs))
+            return task
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "approve", task.id,
+        "--approved-by", "human-reviewer", "--reason", "Reviewed",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(
+        task.id,
+        {
+            "expected_version": 4,
+            "approver_id": "human-reviewer",
+            "requirements_covered": ("project.read", "external.publish"),
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-123",
+            "reason": "Reviewed",
+        },
+    )]
+    output = capsys.readouterr().out
+    assert "Execution authorization approved" in output
+    assert "worker revalidation" in output
+
+
+def test_cli_authorization_rejects_without_pending_request(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="No pending approval"),
+        status=TaskStatus.READY,
+    )
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            return task
+
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            return ()
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "reject", task.id,
+        "--rejected-by", "reviewer", "--reason", "Not approved",
+    ])
+    try:
+        _dispatch(args, SimpleNamespace(services=StubServices()), StubOrchestration())
+    except ValueError as exc:
+        assert "No durable execution-authorization request" in str(exc)
+    else:
+        raise AssertionError("rejection without a pending request must fail closed")
+
+
+def test_cli_authorization_revocation_records_actor_and_reason(capsys):
+    task = TaskRecord(request=TaskRequest(request="Revoke access"), version=2)
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            return task
+
+        def revoke_authorization(self, task_id, **kwargs):
+            calls.append((task_id, kwargs))
+            return task
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "revoke", task.id,
+        "--revoked-by", "security-operator", "--reason", "Policy changed",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(
+        task.id,
+        {
+            "expected_version": 2,
+            "actor": "security-operator",
+            "reason": "Policy changed",
+        },
+    )]
+    assert "authorization revoked" in capsys.readouterr().out
