@@ -366,7 +366,7 @@
 - Provider-specific claim requirements (`jti`, `auth_time`, `amr`, and `acr`) still require compatibility review before selecting a concrete IdP integration.
 
 
-## M28.9 — OIDC orchestration composition and database operation coverage (implementation pending verification)
+## M28.9 — OIDC orchestration composition and database operation coverage (verified — 2026-12-20)
 
 - Added `build_oidc_orchestration_runtime()`, a deployment-owned composition boundary that constructs the OIDC principal provider, injects that exact provider into `PostgresTaskRepository`, and enables repository-enforced authenticated approvals.
 - The composition passes the configured authentication-age limit to the repository and enables the matching `OrchestrationService` authentication gate. Optional worker/control services and the approved-analysis gate are passed through without weakening identity enforcement.
@@ -374,5 +374,15 @@
 - Kept the composition module opt-in rather than eagerly importing orchestration services from the identity package, avoiding unnecessary startup coupling.
 - Audited every database operation purpose used by task repositories, worker coordination, and task controls. Added the missing explicit allowlist entries for analysis proposal/approval, authorization decisions, atomic attempt preparation, authorized worker claims, and worker inspection/recovery. Arbitrary database operations remain denied.
 - Added composition tests and a database-operation allowlist regression test.
-- **Verification pending:** run `tests/test_oidc_orchestration.py`, `tests/test_orchestration_database_operations.py`, the related authorization/orchestration suites, and the full suite.
+- User-reported focused verification: **123 passed** across `test_oidc_identity.py`, `test_oidc_orchestration.py`, `test_orchestration_database_operations.py`, `test_authorization_orchestration.py`, and `test_m275_database_boundaries.py` (**5.35s**).
+- User-reported full-suite verification: **1,279 passed, 18 skipped, 2 warnings** in **28.80s**. The two warnings are expected project-registry backup-recovery warnings. M28.9 implementation and verification are complete.
 - **Remaining integration work:** bind authenticated principals to project-level access policy and trusted project/checkout context before treating OIDC authentication as complete application authorization. Authentication proves identity; it does not by itself grant access to every project.
+
+
+## M28.10 — Project authorization and trusted execution context (next)
+
+- Authentication proves which principal is acting; it does not grant access to every registered project. The next milestone must add a deployment-owned project authorization policy and bind every task/worker/control operation to trusted project and checkout context.
+- Resolve project identity and checkout location from the project registry. Never accept task payload fields or caller-supplied paths as authority for project selection.
+- Enforce the project boundary across task reads, analysis and approvals, execution preparation, worker claims, and task controls. Unknown or ambiguous project/checkout context and policy failures must fail closed before state mutation.
+- Add adversarial cross-project and checkout-substitution tests, then run focused and full-suite verification.
+- No concrete IdP or provider-specific project claims are selected by this milestone; project authorization remains deployment-owned.
