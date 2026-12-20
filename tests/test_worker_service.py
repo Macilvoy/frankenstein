@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from integrations.worker import HarnessWorkerError
 from integrations.worker_service import WorkerService, WorkerServiceError
 
 
@@ -178,3 +179,30 @@ def test_run_forever_stops_after_bounded_consecutive_failures():
     assert snapshot["consecutive_failures"] == 2
     assert snapshot["last_error"] == "RuntimeError"
     assert worker.shutdown_requested is True
+
+
+
+def test_task_scoped_recovery_error_is_deferred_without_stopping_dispatch():
+    class DeferredRecoveryWorker(FakeWorker):
+        def recover_next_execution(self):
+            raise HarnessWorkerError(
+                "Persisted execution requires manual reconciliation."
+            )
+
+    worker = DeferredRecoveryWorker(
+        dispatch=[Session("task-new", "attempt-new")]
+    )
+    service = WorkerService(worker, max_consecutive_failures=1)
+    service.start()
+
+    snapshot = service.run_once()
+
+    assert snapshot["state"] == "running"
+    assert snapshot["ready"] is True
+    assert snapshot["recovery_deferred"] is True
+    assert snapshot["deferred_recoveries"] == 1
+    assert snapshot["last_recovery_error"] == "HarnessWorkerError"
+    assert snapshot["consecutive_failures"] == 0
+    assert snapshot["last_error"] is None
+    assert snapshot["dispatched"] == 1
+    assert snapshot["active_execution_count"] == 1
