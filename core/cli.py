@@ -15,7 +15,7 @@ from pathlib import Path
 
 from core.application import ApplicationRuntime, create_application
 from core.environment import EnvironmentManager
-from core.orchestrator.models import TaskRequest
+from core.orchestrator.models import TaskRequest, TaskStatus
 from core.orchestrator.planning import RoutingPolicy, assign_role, select_route
 from core.orchestrator.capability_routing import build_routing_candidates
 from core.orchestrator.planning_config import load_planning_configuration
