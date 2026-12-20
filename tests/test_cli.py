@@ -675,6 +675,26 @@ def test_worker_status_is_read_without_starting_application(monkeypatch, capsys)
     assert "Health:" in output
 
 
+def test_worker_status_reports_cleanly_stopped_worker(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 0.5,
+            "heartbeat_stale": False,
+            "process_alive": False,
+            "service": {"state": "stopped"},
+            "health": None,
+        }),
+    )
+    assert main(["worker", "status", "--worker-id", "worker-a"]) == 0
+    assert "Status: stopped" in capsys.readouterr().out
+
+
 def test_worker_status_returns_failure_for_stale_record(monkeypatch, capsys):
     from integrations.worker_status import WorkerStatusStore
 
