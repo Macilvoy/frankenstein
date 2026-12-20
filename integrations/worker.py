@@ -803,14 +803,17 @@ class HarnessWorker:
         # The independent WorkerService drives this poll method directly.
         # Deliver pending cancellation before polling so cancellation does not
         # depend on a separate caller invoking checkpoint().
-        try:
-            pending_before_poll = self._orchestration.get_pending_worker_control(
-                renewed.lease
-            )
-        except Exception as exc:
-            raise HarnessWorkerError(
-                "Unable to read pending worker control before native polling."
-            ) from exc
+        control_reader = getattr(
+            self._orchestration, "get_pending_worker_control", None
+        )
+        pending_before_poll = None
+        if callable(control_reader):
+            try:
+                pending_before_poll = control_reader(renewed.lease)
+            except Exception as exc:
+                raise HarnessWorkerError(
+                    "Unable to read pending worker control before native polling."
+                ) from exc
 
         if pending_before_poll is not None:
             action = getattr(pending_before_poll, "action", None)
@@ -859,8 +862,9 @@ class HarnessWorker:
 
         if normalized in terminal:
             try:
-                pending = self._orchestration.get_pending_worker_control(
-                    renewed.lease
+                pending = (
+                    control_reader(renewed.lease)
+                    if callable(control_reader) else None
                 )
             except Exception as exc:
                 raise HarnessWorkerError(
