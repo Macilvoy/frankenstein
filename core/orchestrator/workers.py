@@ -276,7 +276,6 @@ class WorkerCoordinator:
         if self._project_authorization is not None:
             if task_id is None:
                 self._require_scoped_worker_operation("claim_authorized_task")
-            self._authorize_task_id(task_id)
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
         if not isinstance(decision, AuthorizationDecision):
@@ -573,7 +572,6 @@ class WorkerCoordinator:
         if self._project_authorization is not None:
             if task_id is None:
                 self._require_scoped_worker_operation("peek_recoverable_task")
-            self._authorize_task_id(task_id)
         tasks = self._table("frank_tasks")
         attempts = self._table("frank_execution_attempts")
         leases = self._table("frank_worker_leases")
@@ -625,7 +623,6 @@ class WorkerCoordinator:
         if self._project_authorization is not None:
             if task_id is None:
                 self._require_scoped_worker_operation("claim_recoverable_task")
-            self._authorize_task_id(task_id)
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
 
