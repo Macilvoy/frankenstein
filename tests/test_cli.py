@@ -322,6 +322,7 @@ def test_cli_task_submission_preserves_structured_user_intent():
         "--requirement", "Use PostgreSQL",
         "--criterion", "Tests pass",
         "--constraint", "Keep execution local",
+        "--authorization-requirement", "project.read",
     ])
 
     assert _dispatch(
@@ -333,6 +334,7 @@ def test_cli_task_submission_preserves_structured_user_intent():
         explicit_requirements=("Use PostgreSQL",),
         acceptance_criteria=("Tests pass",),
         user_constraints=("Keep execution local",),
+        authorization_requirements=("project.read",),
     )
 
 
@@ -342,6 +344,7 @@ def test_cli_parses_foreground_worker_options():
         "worker", "run", "--worker-id", "frank-worker-01",
         "--poll-interval", "2.5", "--max-active-executions", "3",
         "--max-recoveries-per-cycle", "4",
+        "--authorization-policy", "D:/deployment/task-policy.json",
     ])
 
     assert args.command == "worker"
@@ -350,6 +353,7 @@ def test_cli_parses_foreground_worker_options():
     assert args.poll_interval == 2.5
     assert args.max_active_executions == 3
     assert args.max_recoveries_per_cycle == 4
+    assert str(args.authorization_policy) == "D:/deployment/task-policy.json"
 
 
 def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
