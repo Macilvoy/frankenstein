@@ -558,10 +558,13 @@ class StubEnvironment:
 
 
 class FakeExecutionCoordinator:
-    recovery_capabilities = frozenset({
-        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
-        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
-    })
+    def recovery_capabilities(self, harness_id: str):
+        if harness_id != "codex":
+            return frozenset()
+        return frozenset({
+            ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+            ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+        })
 
     def __init__(self, db: InMemoryDatabase) -> None:
         self._db = db
