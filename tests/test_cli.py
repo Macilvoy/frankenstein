@@ -779,3 +779,49 @@ def test_worker_stop_refuses_stale_worker_without_control_request(monkeypatch, c
     assert main(["worker", "stop", "--worker-id", "worker-main"]) == 1
     assert requested == []
     assert "stale heartbeat" in capsys.readouterr().err
+
+
+
+def test_cli_parses_scheduled_worker_lifecycle_commands():
+    install = _build_parser().parse_args([
+        "worker", "install", "--worker-id", "worker-a",
+        "--authorization-policy", "D:/policy.json",
+    ])
+    start = _build_parser().parse_args(["worker", "start", "--worker-id", "worker-a"])
+    status = _build_parser().parse_args([
+        "worker", "scheduled-status", "--worker-id", "worker-a",
+    ])
+    uninstall = _build_parser().parse_args([
+        "worker", "uninstall", "--worker-id", "worker-a",
+    ])
+    assert install.worker_action == "install"
+    assert install.authorization_policy == Path("D:/policy.json")
+    assert start.worker_action == "start"
+    assert status.worker_action == "scheduled-status"
+    assert uninstall.worker_action == "uninstall"
+
+
+def test_worker_install_uses_scheduler_without_starting_application(monkeypatch, tmp_path, capsys):
+    policy = tmp_path / "policy.json"
+    policy.write_text("{}", encoding="utf-8")
+    calls = []
+
+    class StubScheduler:
+        def __init__(self, worker_id, **kwargs):
+            calls.append(("init", worker_id, kwargs))
+
+        def install(self):
+            calls.append(("install",))
+
+    monkeypatch.setattr("integrations.windows_task_scheduler.WindowsTaskScheduler", StubScheduler)
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
+    )
+    assert main([
+        "worker", "install", "--worker-id", "worker-a",
+        "--authorization-policy", str(policy),
+    ]) == 0
+    assert calls[0][0:2] == ("init", "worker-a")
+    assert calls[-1] == ("install",)
+    assert "no password is stored" in capsys.readouterr().out.casefold()
