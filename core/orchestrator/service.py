@@ -231,6 +231,13 @@ class OrchestrationService:
             validate_approved_task_analysis(
                 task.request, task_analysis, approved_analysis,
             )
+            if (
+                plan.approved_analysis_fingerprint != approved_analysis.analysis_fingerprint
+                or plan.approved_request_fingerprint != approved_analysis.request_fingerprint
+            ):
+                raise OrchestrationServiceError(
+                    "Execution plan was not built from this approved task analysis"
+                )
             required_analysis_fingerprint = approved_analysis.analysis_fingerprint
 
         attempt = ExecutionAttempt(
