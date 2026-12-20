@@ -140,7 +140,7 @@ def test_task_row_lock_is_held_while_project_authorization_runs(live_database):
 
         task = future.result(timeout=15)
 
-    assert task.id == task_id
+    assert task.id == str(task_id)
 
 
 def test_denied_project_authorization_leaves_task_and_events_unchanged(live_database):
