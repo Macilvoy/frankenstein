@@ -336,7 +336,7 @@
 - **Next security integration requirement:** provide and configure the production trusted-principal adapter, validating issuer, audience, signature, expiry, revocation/session state, and assurance claims before enabling authenticated approvals in production.
 
 
-## M28.7 — Authenticated authorization decisions (implementation committed; verification pending)
+## M28.7 — Authenticated authorization decisions (verified)
 
 - Extended the repository-owned principal resolver so it binds to an expected reviewer subject rather than only the task-analysis approval type.
 - When `require_authenticated_approvals=True`, `PostgresTaskRepository.approve_task()`, `reject_task()`, and `revoke_authorization()` now resolve the current principal from the configured trusted provider before opening the state-transition transaction.
@@ -345,5 +345,8 @@
 - Legacy behavior remains unchanged when repository enforcement is disabled. The service still cannot supply a principal object; identity is resolved at the repository boundary.
 - Added parameterized success and adversarial subject-mismatch tests for approval, rejection, and revocation, including assertions that mismatches leave task state/version and event history unchanged.
 - Commits: `31abc29` and `f8d355c` (repository enforcement), `36c0181`, `63a28c7`, and `5e97f7e` (tests and test-branch correction).
-- **Verification pending:** run focused authorization/task-analysis tests and then the full suite.
+- User-reported focused verification: `tests\\test_authorization_orchestration.py`, `tests\\test_task_analysis.py`, and `tests\\test_capability_planning.py` -> **75 passed** in **1.19s**.
+- User-reported full-suite verification: `& .\\.venv\\Scripts\\python.exe -m pytest -q` -> **1,259 passed, 18 skipped, 2 warnings** in **29.84s**.
+- The two warnings are the expected project-registry recovery warnings (corrupt primary recovered from validated backup; missing primary recovered from validated backup). The 18 skips are environment-dependent tests.
+- M28.7 implementation, focused tests, and full-suite verification are complete.
 - **Trust limitation unchanged:** the configured provider remains the trust anchor. This milestone does not implement OIDC/JWT signature, issuer/audience, revocation, or session verification; production composition must provide those checks before enabling authenticated approvals.
