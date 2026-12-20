@@ -111,6 +111,29 @@ an authorization decision, or an external identity attestation. A live PID
 with a stale heartbeat may indicate a blocked worker; investigate rather than
 automatically terminating it.
 
+## Cross-process graceful stop requests
+
+A same-user operator can request a graceful stop without sending an OS signal
+to the worker process:
+
+```powershell
+.\\.venv\\Scripts\\frank.exe worker stop --worker-id worker-main
+```
+
+The command verifies that the worker has a live PID and a fresh heartbeat,
+then atomically writes a one-shot control request beside the status record.
+The worker host consumes that request and calls the same graceful shutdown
+barrier used by Ctrl+C/SIGTERM. The service stops claiming new work and drains
+active executions; the control command never terminates a process or native
+harness directly. Stale requests are cleared when a worker acquires its
+identity lease before startup. The control file is separate from status
+telemetry and is scoped to the same local user profile.
+
+This control channel is an operator convenience, not an authentication
+boundary against other processes running as the same OS user. Malformed
+requests fail closed and cause the worker to begin shutdown rather than
+continue accepting work.
+
 ## Bounded graceful-shutdown reporting
 
 `frank worker run` accepts `--shutdown-timeout SECONDS` (default 60). This is an
@@ -131,7 +154,11 @@ loop and is not a hard real-time bound on signal handling or process exit.
 
 ## Scope
 
-The foreground host and `frank worker run` provide a usable process boundary for manual/service-manager supervision. They do not install a Windows service, daemon, container definition, HTTP control API, or dashboard. The CLI now loads an explicit deployment-owned task policy; missing, invalid,
+The foreground host, `frank worker run`, `frank worker status`, and
+`frank worker stop` provide a usable process boundary for manual supervision.
+The one-shot stop channel is implemented but awaits focused Windows
+verification. They do not yet install a Windows service, scheduled task,
+daemon, container definition, HTTP control API, or dashboard. The CLI now loads an explicit deployment-owned task policy; missing, invalid,
 mismatched, or unclassified policy decisions fail closed. The policy file
 identity is a local deployment binding, not external authentication.
 ## Opt-in deployment verification
