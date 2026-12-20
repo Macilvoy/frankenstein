@@ -219,7 +219,8 @@ def _dispatch(
                 return 1
             service = record["service"]
             state = service.get("state", "unknown")
-            stale = record["heartbeat_stale"] or not record["process_alive"]
+            terminal = state in {"stopped", "failed"}
+            stale = record["heartbeat_stale"] or (not record["process_alive"] and not terminal)
             print(f"Worker: {args.worker_id}")
             print(f"Status: {'stale' if stale else state}")
             print(f"PID: {record['pid']}")
