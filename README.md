@@ -135,7 +135,7 @@ human-approved task preparation:
 
 ```powershell
 frank task targets
-frank task submit "Implement the next TrendScope milestone" --project trendscope --authorization-requirement project.read
+frank task submit "Implement the next TrendScope milestone" --project trendscope --authorization-requirement project.read --authorization-requirement code.modify
 frank task prepare TASK_ID --approved-by OPERATOR --task-type implementation --require-capability coding --acceptance-criteria "Tests pass"
 frank task show TASK_ID
 frank task events TASK_ID
