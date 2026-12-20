@@ -599,3 +599,20 @@ sequence rather than treating old test counts as current.
 - Approval-required policy outcomes require separate durable `authorization.approved` evidence. The task-analysis approval workflow does not satisfy this distinct authorization requirement; operator controls for authorization approval/rejection/revocation remain future work.
 - Added policy evaluator and CLI fail-closed tests plus a non-active example policy.
 - **Verification pending:** run policy/CLI/worker authorization focused tests and the full suite.
+
+
+## M28.16 — Durable authorization operator CLI (implemented; local verification pending)
+
+- Reused the existing atomic repository/service operations for execution authorization approval, rejection, and revocation; no parallel persistence or authorization state machine was introduced.
+- Added OrchestrationService.list_task_events() as an authorized, bounded event-history boundary over the repository's append-only list_events() operation.
+- Added frank task events TASK_ID [--after-sequence N] [--limit N] for inspecting lifecycle and authorization evidence.
+- Added task-scoped commands:
+  - frank task authorize approve TASK_ID --approved-by ID [--reason TEXT]
+  - frank task authorize reject TASK_ID --rejected-by ID --reason TEXT
+  - frank task authorize revoke TASK_ID --revoked-by ID --reason TEXT
+- Approval and rejection require a durable authorization.approval_requested event. The CLI derives the exact task requirements, policy reference, and policy-context fingerprint from that event; it does not accept caller-supplied fingerprints or requirement lists.
+- The CLI rejects missing/malformed pending evidence and repeat decisions. Repository version checks, atomic transactions, authenticated-principal enforcement when configured, sensitive-data validation, and dispatch/recovery revalidation remain authoritative.
+- Revocation appends durable evidence and invalidates prior approval. It does not forcibly terminate an already-running external harness; active execution shutdown/cancellation remains a separate worker-control concern.
+- Task-plan approval (task prepare --approved-by) remains distinct from execution authorization approval (task authorize approve). Neither command dispatches a harness.
+- Added CLI parser/dispatch tests for approval evidence derivation, missing-request fail-closed behavior, rejection/revocation commands, and task authorization controls.
+- Verification pending: pull the branch, run focused CLI/authorization orchestration tests, then the full suite. No local test execution is available through the GitHub repository integration.
