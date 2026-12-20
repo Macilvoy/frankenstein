@@ -295,6 +295,7 @@ class ApplicationRuntime:
         Its host must request shutdown and allow active native executions to
         drain before closing this application runtime.
         """
+        self.start_required_services()
         worker = self.create_harness_worker(
             request_factory=request_factory,
             worker_id=worker_id,
