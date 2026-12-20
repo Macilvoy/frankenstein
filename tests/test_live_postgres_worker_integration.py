@@ -657,3 +657,125 @@ def test_live_postgres_dispatch_waits_for_durable_authorization_approval(
         assert lease[2] is True
     finally:
         application.close()
+
+
+def test_live_postgres_denied_policy_never_claims_or_dispatches(
+    live_database, tmp_path,
+):
+    task_id, _ = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=("production.deploy",),
+    )
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="live-postgres-integration-policy",
+        worker_id="live-postgres-integration-worker",
+        identity_id="integration-deployment",
+        role="integration-worker",
+        satisfied=("project.read", "code.modify"),
+        approval_required=("external.publish",),
+        denied=("production.deploy",),
+    )
+    adapter = _LiveDispatchAdapter()
+    application, service = _live_worker_runtime(
+        live_database, adapter, policy, tmp_path
+    )
+    try:
+        service.start()
+        result = service.run_once()
+
+        assert result["dispatched"] == 0
+        assert adapter.started == []
+        assert _read_lease(live_database, task_id) is None
+        assert application.task_repository.get_task(task_id).status == (
+            TaskStatus.FAILED
+        )
+        events = application.task_repository.list_events(task_id)
+        assert any(
+            event.event_type == "authorization.denied"
+            for event in events
+        ) or any(
+            event.event_type == "authorization.failed"
+            for event in events
+        )
+    finally:
+        application.close()
+
+
+@pytest.mark.parametrize("invalidation", ("revocation", "policy_change"))
+def test_live_postgres_approval_is_invalidated_before_adapter_handoff(
+    live_database, tmp_path, invalidation,
+):
+    task_id, _ = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=("external.publish",),
+    )
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="live-postgres-integration-policy",
+        worker_id="live-postgres-integration-worker",
+        identity_id="integration-deployment",
+        role="integration-worker",
+        satisfied=("project.read", "code.modify"),
+        approval_required=("external.publish",),
+        denied=("production.deploy",),
+    )
+    adapter = _LiveDispatchAdapter()
+    application, service = _live_worker_runtime(
+        live_database, adapter, policy, tmp_path
+    )
+    try:
+        service.start()
+        pending = service.run_once()
+        assert pending["dispatched"] == 0
+        assert adapter.started == []
+        task = application.task_repository.get_task(task_id)
+        assert task.status == TaskStatus.WAITING_FOR_APPROVAL
+        request_event = next(
+            event for event in application.task_repository.list_events(task_id)
+            if event.event_type == "authorization.approval_requested"
+        )
+        approved = application.orchestration.approve_task(
+            task_id,
+            expected_version=task.version,
+            approver_id="live-integration-reviewer",
+            requirements_covered=("external.publish",),
+            policy_reference=request_event.payload["policy_reference"],
+            policy_context_fingerprint=request_event.payload[
+                "policy_context_fingerprint"
+            ],
+            reason="Approve only for invalidation integration verification.",
+        )
+        assert approved.status == TaskStatus.READY
+
+        if invalidation == "revocation":
+            application.orchestration.revoke_authorization(
+                task_id,
+                expected_version=approved.version,
+                actor="live-integration-operator",
+                reason="Verify revocation blocks a previously approved dispatch.",
+                policy_reference="live-postgres-integration-policy",
+            )
+        else:
+            # Changing the deployment policy changes its fingerprint. The
+            # previous approval must not authorize dispatch under new policy.
+            policy.policy_id = "live-postgres-integration-policy-v2"
+
+        result = service.run_once()
+
+        assert result["dispatched"] == 0
+        assert adapter.started == []
+        assert _read_lease(live_database, task_id) is None
+        assert application.task_repository.get_task(task_id).status == (
+            TaskStatus.WAITING_FOR_APPROVAL
+        )
+        events = application.task_repository.list_events(task_id)
+        if invalidation == "revocation":
+            assert any(
+                event.event_type == "authorization.revoked"
+                for event in events
+            )
+        assert sum(
+            event.event_type == "authorization.approval_requested"
+            for event in events
+        ) >= 2
+    finally:
+        application.close()
