@@ -352,7 +352,7 @@
 - **Trust limitation unchanged:** the configured provider remains the trust anchor. This milestone does not implement OIDC/JWT signature, issuer/audience, revocation, or session verification; production composition must provide those checks before enabling authenticated approvals.
 
 
-## M28.8 — Production OIDC identity adapter (implementation pending verification)
+## M28.8 — Production OIDC identity adapter (verified — 2026-12-20)
 
 - Added a provider-neutral current-ID-token source contract and mandatory session-validation contract. Token acquisition and session/revocation lookup remain application/provider integrations; neither is inferred from task data.
 - Added deployment-owned OIDC trust configuration for exact HTTPS issuer and JWKS endpoints, audience, provider ID, bounded authentication age, clock skew, and JWKS timeout.
@@ -360,4 +360,19 @@
 - The adapter rejects stale authentication and missing assurance/authentication-method claims. It returns only the existing bounded `AuthenticatedPrincipal`; token material and raw provider exception messages are not exposed in the principal or adapter errors.
 - Added focused tests for valid principal mapping, issuer/audience/timestamp/subject/assurance failures, revoked sessions, missing tokens, HTTPS trust configuration, and multi-audience authorized-party mismatch.
 - Added `PyJWT[crypto]` as a runtime dependency. No identity provider, token source, JWKS endpoint, or session backend is configured by default; authenticated approvals remain disabled unless a deployment explicitly composes and enables a trusted provider.
-- **Verification pending:** install updated dependencies and run `tests/test_oidc_identity.py`, then the full suite. Review provider-specific requirements for `jti`, `auth_time`, `amr`, and `acr` before selecting a concrete IdP integration.
+- User-reported focused verification: `tests/test_oidc_identity.py` -> **15 passed** in **1.00s**.
+- User-reported full-suite verification: **1,274 passed, 18 skipped, 2 warnings** in **30.51s**.
+- Two warnings are expected project-registry recovery warnings. M28.8 implementation and verification are complete.
+- Provider-specific claim requirements (`jti`, `auth_time`, `amr`, and `acr`) still require compatibility review before selecting a concrete IdP integration.
+
+
+## M28.9 — OIDC orchestration composition and database operation coverage (implementation pending verification)
+
+- Added `build_oidc_orchestration_runtime()`, a deployment-owned composition boundary that constructs the OIDC principal provider, injects that exact provider into `PostgresTaskRepository`, and enables repository-enforced authenticated approvals.
+- The composition passes the configured authentication-age limit to the repository and enables the matching `OrchestrationService` authentication gate. Optional worker/control services and the approved-analysis gate are passed through without weakening identity enforcement.
+- The composition does not select an IdP, discover trust settings from task data, or configure a token/session backend. Deployments must still supply the trusted token source, JWKS client/transport, and session/revocation validator.
+- Kept the composition module opt-in rather than eagerly importing orchestration services from the identity package, avoiding unnecessary startup coupling.
+- Audited every database operation purpose used by task repositories, worker coordination, and task controls. Added the missing explicit allowlist entries for analysis proposal/approval, authorization decisions, atomic attempt preparation, authorized worker claims, and worker inspection/recovery. Arbitrary database operations remain denied.
+- Added composition tests and a database-operation allowlist regression test.
+- **Verification pending:** run `tests/test_oidc_orchestration.py`, `tests/test_orchestration_database_operations.py`, the related authorization/orchestration suites, and the full suite.
+- **Remaining integration work:** bind authenticated principals to project-level access policy and trusted project/checkout context before treating OIDC authentication as complete application authorization. Authentication proves identity; it does not by itself grant access to every project.
