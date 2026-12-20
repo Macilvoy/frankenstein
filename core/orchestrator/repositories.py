@@ -186,8 +186,9 @@ class PostgresTaskRepository:
         return self._require_authenticated_approvals
 
     def _resolve_approval_principal(
-        self, approval: ApprovedTaskAnalysis,
+        self, expected_subject: str,
     ) -> AuthenticatedPrincipal:
+        """Resolve and validate the trusted human identity for a decision."""
         resolver = getattr(
             self._authenticated_principal_provider, "resolve_current_principal", None
         )
@@ -211,7 +212,7 @@ class PostgresTaskRepository:
             raise RepositoryError("Authenticated principal is too old for approval")
         if expires_at <= now:
             raise RepositoryError("Authenticated principal has expired")
-        if principal.subject != approval.approved_by:
+        if principal.subject != expected_subject:
             raise RepositoryError("Authenticated principal does not match approval actor")
         return principal
 
@@ -1463,7 +1464,7 @@ class PostgresTaskRepository:
         if not isinstance(approval, ApprovedTaskAnalysis):
             raise TypeError("approval must be an ApprovedTaskAnalysis")
         authenticated_principal = (
-            self._resolve_approval_principal(approval)
+            self._resolve_approval_principal(approval.approved_by)
             if self._require_authenticated_approvals else None
         )
         tasks = self._table("frank_tasks")
@@ -1821,7 +1822,13 @@ class PostgresTaskRepository:
         """Atomically record human approval and transition WAITING_FOR_APPROVAL -> READY."""
         if not isinstance(evidence, ApprovalEvidence):
             raise TypeError("evidence must be an ApprovalEvidence.")
+        authenticated_principal = (
+            self._resolve_approval_principal(evidence.approver_id)
+            if self._require_authenticated_approvals else None
+        )
         payload = evidence.to_payload()
+        if authenticated_principal is not None:
+            payload["authenticated_principal"] = authenticated_principal.to_audit_payload()
         validate_no_sensitive_data(payload, context_label="approval evidence")
 
         tasks = self._table("frank_tasks")
@@ -1993,7 +2000,13 @@ class PostgresTaskRepository:
             raise ValueError(
                 "Rejection target_status must be CANCELLED or FAILED."
             )
+        authenticated_principal = (
+            self._resolve_approval_principal(evidence.approver_id)
+            if self._require_authenticated_approvals else None
+        )
         payload = evidence.to_payload()
+        if authenticated_principal is not None:
+            payload["authenticated_principal"] = authenticated_principal.to_audit_payload()
         validate_no_sensitive_data(payload, context_label="rejection evidence")
 
         tasks = self._table("frank_tasks")
