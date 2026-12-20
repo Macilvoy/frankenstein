@@ -113,8 +113,10 @@ def test_control_direct_task_access_rechecks_project_authorization():
 
     with pytest.raises(TaskControlError, match="Project authorization failed"):
         controls.request("task-1", "pause")
+    with pytest.raises(TaskControlError, match="Project authorization failed"):
+        controls.resume("task-1")
 
-    assert len(resolver.requests) == 1
+    assert len(resolver.requests) == 2
 
 
 def test_components_accept_only_a_project_resolver_contract():
