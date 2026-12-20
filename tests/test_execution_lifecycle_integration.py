@@ -10,12 +10,13 @@ import pytest
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskStatus
 from core.orchestrator.workers import WorkerLease
 from integrations.contracts import (
+    ExecutionRecoveryCapability,
     HarnessExecution,
     HarnessExecutionRequest,
     HarnessExecutionResult,
 )
 from integrations.execution import HarnessExecutionCoordinator
-from integrations.worker import HarnessWorker
+from integrations.worker import HarnessWorker, HarnessWorkerError
 from integrations.worker_service import WorkerService
 
 
@@ -98,8 +99,21 @@ class MemoryOrchestration:
 class MemoryAdapter:
     identifier = "codex"
     supports_managed_credentials = False
+    recovery_capabilities = frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+    })
 
-    def __init__(self, *, result_status="succeeded"):
+    def __init__(
+        self,
+        *,
+        result_status="succeeded",
+        identifier="codex",
+        recovery_capabilities=None,
+    ):
+        self.identifier = identifier
+        if recovery_capabilities is not None:
+            self.recovery_capabilities = frozenset(recovery_capabilities)
         self.started = []
         self.polled = []
         self.result_status = result_status
@@ -422,3 +436,77 @@ def test_unverified_credential_delivery_fails_closed_before_native_dispatch():
     assert repository.attempt.started_at is not None
     assert repository.task.status == TaskStatus.FAILED
     assert secret not in repr(repository.attempt.metadata)
+
+
+
+def test_recovery_capabilities_are_explicit_and_closed_by_default():
+    adapter = MemoryAdapter(
+        identifier="hermes",
+        recovery_capabilities=(),
+    )
+    task_id = str(uuid4())
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        status=AttemptStatus.RUNNING,
+        harness_id="hermes",
+        metadata={"dispatch_state": "started"},
+    )
+    repository = MemoryRepository(
+        SimpleNamespace(id=task_id, current_attempt_id=attempt.id),
+        attempt,
+    )
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository,
+        registry=MemoryRegistry(adapter),
+    )
+
+    assert coordinator.recovery_capabilities("hermes") == frozenset()
+
+
+def test_unsupported_harness_recovery_requires_reconciliation_without_redispatch():
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    started_at = datetime.now(timezone.utc) - timedelta(minutes=2)
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "hermes-existing-execution",
+        "native_process_id": "4242",
+        "native_manifest_path": "C:/integration/hermes-manifest.json",
+        "native_session_id": "hermes-session",
+    }
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.RUNNING,
+        role_id="implementation",
+        harness_id="hermes",
+        model_id="test-model",
+        started_at=started_at,
+        metadata=metadata,
+    )
+    repository = MemoryRepository(task, attempt)
+    adapter = MemoryAdapter(
+        identifier="hermes",
+        result_status="running",
+        recovery_capabilities=(),
+    )
+    orchestration = MemoryOrchestration(
+        recoverable_lease=_make_integration_lease(task_id)
+    )
+    worker_coordinator = MemoryWorkerCoordinator()
+    worker, _ = _make_worker(
+        repository, orchestration, adapter, worker_coordinator
+    )
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="does not declare live process reattachment",
+    ):
+        worker.recover_next_execution()
+
+    assert adapter.started == []
+    assert adapter.polled == []
+    assert repository.attempt.status == AttemptStatus.RUNNING
+    assert repository.attempt.metadata == metadata
+    assert worker_coordinator.released == []
