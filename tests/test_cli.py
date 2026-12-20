@@ -1,0 +1,721 @@
+from __future__ import annotations
+from pathlib import Path
+
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+from core.cli import _build_parser, _dispatch, main
+from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
+from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecutionTarget
+from core.orchestrator.service import TaskSubmission
+from integrations.worker_host import WorkerHostResult
+from integrations.contracts import (
+    AvailabilityStatus, ExecutionCompatibility, HarnessDescriptor,
+    HarnessInspection, ModelDescriptor,
+)
+
+
+class StubServices:
+    def __init__(self):
+        self.started = []
+        self.stopped = []
+
+    def list_services(self):
+        return (SimpleNamespace(identifier="postgresql"),)
+
+    def inspect(self, identifier):
+        return SimpleNamespace(
+            identifier=identifier,
+            state="stopped",
+            ownership="frankenstein_managed",
+            healthy=False,
+            diagnostic="cluster stopped",
+        )
+
+    def health_check(self, identifier):
+        return self.inspect(identifier)
+
+    def start(self, identifier):
+        self.started.append(identifier)
+        return SimpleNamespace(
+            identifier=identifier,
+            success=True,
+            state="ready",
+            diagnostic="started",
+        )
+
+    def stop(self, identifier):
+        self.stopped.append(identifier)
+        return SimpleNamespace(
+            identifier=identifier,
+            success=True,
+            state="stopped",
+            diagnostic="stopped",
+        )
+
+
+def test_cli_parses_service_start_command():
+    args = _build_parser().parse_args(["services", "start", "postgresql"])
+    assert args.command == "services"
+    assert args.service_action == "start"
+    assert args.identifier == "postgresql"
+
+
+def test_cli_service_start_uses_environment_service_manager(capsys):
+    services = StubServices()
+    environment = SimpleNamespace(services=services)
+    args = _build_parser().parse_args(["services", "start", "postgresql"])
+
+    assert _dispatch(args, environment) == 0
+    assert services.started == ["postgresql"]
+    assert "postgresql: ready" in capsys.readouterr().out
+
+
+def test_cli_status_reports_registered_service(capsys):
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args(["status"])
+
+    assert _dispatch(args, environment) == 0
+    output = capsys.readouterr().out
+    assert "postgresql: stopped" in output
+    assert "cluster stopped" in output
+
+
+def test_cli_parses_task_submission_and_optional_project_scope():
+    args = _build_parser().parse_args([
+        "task", "submit", "Implement", "feature", "--project", "trendscope",
+        "--checkout", "00000000-0000-0000-0000-000000000001",
+    ])
+    assert args.command == "task"
+    assert args.task_action == "submit"
+    assert args.request == ["Implement", "feature"]
+    assert args.project_id == "trendscope"
+    assert args.checkout_id == "00000000-0000-0000-0000-000000000001"
+
+
+def test_cli_task_submission_persists_through_orchestration_service(capsys):
+    created = []
+
+    class StubOrchestration:
+        def create_task(self, request):
+            created.append(request)
+            return TaskRecord(request=request)
+
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args([
+        "task", "submit", "Build", "the", "dashboard",
+        "--project", "trendscope",
+    ])
+
+    assert _dispatch(args, environment, StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert "Task created:" in output
+    assert "Status: created" in output
+    assert "execution has not been dispatched" in output
+    assert len(created) == 1
+    assert created[0] == TaskRequest(
+        request="Build the dashboard",
+        project_id="trendscope",
+    )
+
+
+def test_cli_task_show_reads_authoritative_task_snapshot(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Inspect current task"),
+        status=TaskStatus.READY,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return task
+
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args(["task", "show", task.id])
+
+    assert _dispatch(args, environment, StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert f"Task: {task.id}" in output
+    assert "Status: ready" in output
+    assert "Request: Inspect current task" in output
+
+
+def test_cli_task_commands_fail_closed_without_orchestration(capsys):
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args(["task", "submit", "Do", "work"])
+
+    try:
+        _dispatch(args, environment)
+    except RuntimeError as exc:
+        assert "persistent orchestration database" in str(exc)
+    else:
+        raise AssertionError("task submission must require configured orchestration")
+
+
+def test_main_returns_service_failure(monkeypatch, capsys):
+    class BrokenServices(StubServices):
+        def start(self, identifier):
+            return SimpleNamespace(
+                identifier=identifier,
+                success=False,
+                state="degraded",
+                diagnostic="startup failed",
+            )
+
+    class StubEnvironment:
+        def __init__(self):
+            self.services = BrokenServices()
+
+    application = SimpleNamespace(
+        environment=StubEnvironment(),
+        diagnostics=[],
+        close=lambda: None,
+    )
+    monkeypatch.setattr("core.cli._create_cli_application", lambda: application)
+    assert main(["services", "start", "postgresql"]) == 1
+    assert "startup failed" in capsys.readouterr().out
+
+
+def test_cli_parses_explicit_task_preparation_options():
+    args = _build_parser().parse_args([
+        "task", "prepare", "task-123", "--approved-by", "reviewer",
+        "--task-type", "implementation", "--require-capability", "coding",
+        "--acceptance-criteria", "Tests pass",
+    ])
+    assert args.task_action == "prepare"
+    assert args.task_id == "task-123"
+    assert args.approved_by == "reviewer"
+    assert args.require_capability == ["coding"]
+    assert args.acceptance_criteria == ["Tests pass"]
+
+
+def test_task_targets_are_discoverable_without_database(capsys):
+    harness = HarnessInspection(
+        descriptor=HarnessDescriptor(
+            identifier="codex", display_name="Codex",
+            availability=AvailabilityStatus.AVAILABLE,
+        ),
+        availability=AvailabilityStatus.AVAILABLE,
+    )
+    model = ModelDescriptor(
+        identifier="model-a", provider="local", context_window=8192,
+    )
+    target = DiscoveredExecutionTarget(
+        harness=harness,
+        model=model,
+        compatibility=ExecutionCompatibility(
+            harness_id="codex", model_id="model-a",
+            provider_id="local", compatible=True,
+        ),
+        verified_capabilities=frozenset({"coding"}),
+    )
+    application = SimpleNamespace(
+        discover_capabilities=lambda: CapabilityInventory(targets=(target,))
+    )
+    args = _build_parser().parse_args(["task", "targets"])
+
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), application=application) == 0
+    output = capsys.readouterr().out
+    assert "codex/model-a" in output
+    assert "coding" in output
+
+
+def test_task_prepare_uses_explicit_approval_and_only_queues(tmp_path, capsys):
+    task = TaskRecord(request=TaskRequest("Implement a feature"))
+    harness = HarnessInspection(
+        descriptor=HarnessDescriptor(
+            identifier="codex", display_name="Codex",
+            availability=AvailabilityStatus.AVAILABLE,
+        ),
+        availability=AvailabilityStatus.AVAILABLE,
+    )
+    model = ModelDescriptor(
+        identifier="model-a", provider="local", context_window=8192,
+    )
+    inventory = CapabilityInventory(targets=(DiscoveredExecutionTarget(
+        harness=harness,
+        model=model,
+        compatibility=ExecutionCompatibility(
+            harness_id="codex", model_id="model-a",
+            provider_id="local", compatible=True,
+        ),
+        verified_capabilities=frozenset({"coding"}),
+    ),))
+    config = tmp_path / "planning.json"
+    config.write_text(
+        '{"schema_version":1,"roles":[{"id":"coder","capabilities":["coding"]}],'
+        '"routing_profiles":[{"harness_id":"codex","model_id":"model-a",'
+        '"quality_score":0.8,"latency_seconds":2.0,"estimated_cost":0.0,"local":true}]}',
+        encoding="utf-8",
+    )
+
+    calls = []
+    class Coordinator:
+        def analyze(self, task_id, *, expected_version, actor):
+            calls.append(("analyze", task_id, expected_version, actor))
+            return SimpleNamespace(task=SimpleNamespace(version=3), analysis=object())
+
+        def approve(self, task_id, analysis, *, expected_version, approved_by,
+                    task_type, required_capabilities, acceptance_criteria):
+            calls.append(("approve", approved_by, task_type, required_capabilities, acceptance_criteria))
+            return SimpleNamespace(task=SimpleNamespace(version=4), approval=object())
+
+        def prepare(self, task_id, analysis, approval, *, expected_version, actor):
+            calls.append(("prepare", expected_version, actor))
+            return TaskSubmission(
+                task=SimpleNamespace(id=task_id, status=TaskStatus.READY),
+                plan=SimpleNamespace(
+                    role=SimpleNamespace(role_id="coder"),
+                    route=SimpleNamespace(selected=SimpleNamespace(
+                        harness_id="codex", model_id="model-a",
+                    )),
+                ),
+            )
+
+    class Orchestration:
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return task
+
+    class Application:
+        def discover_capabilities(self):
+            return inventory
+
+        def create_task_preparation_coordinator(self, **kwargs):
+            assert kwargs["analyzer"].__class__.__name__ == "ExplicitTaskAnalyzer"
+            assert kwargs["routing_profiles"]
+            assert kwargs["roles"]
+            return Coordinator()
+
+    args = _build_parser().parse_args([
+        "task", "prepare", task.id, "--approved-by", "reviewer",
+        "--task-type", "implementation", "--require-capability", "coding",
+        "--acceptance-criteria", "Tests pass", "--config", str(config),
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()),
+        Orchestration(), Application(),
+    ) == 0
+    output = capsys.readouterr().out
+    assert "Status: ready" in output
+    assert "codex/model-a" in output
+    assert "no harness has been dispatched" in output
+    assert calls == [
+        ("analyze", task.id, task.version, "reviewer"),
+        ("approve", "reviewer", "implementation", ("coding",), ("Tests pass",)),
+        ("prepare", 4, "reviewer"),
+    ]
+
+
+def test_cli_task_submission_preserves_structured_user_intent():
+    created = []
+
+    class StubOrchestration:
+        def create_task(self, request):
+            created.append(request)
+            return TaskRecord(request=request)
+
+    args = _build_parser().parse_args([
+        "task", "submit", "Build", "the", "service",
+        "--outcome", "A tested service",
+        "--requirement", "Use PostgreSQL",
+        "--criterion", "Tests pass",
+        "--constraint", "Keep execution local",
+        "--authorization-requirement", "project.read",
+    ])
+
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert created[0] == TaskRequest(
+        request="Build the service",
+        intended_outcome="A tested service",
+        explicit_requirements=("Use PostgreSQL",),
+        acceptance_criteria=("Tests pass",),
+        user_constraints=("Keep execution local",),
+        authorization_requirements=("project.read",),
+    )
+
+
+
+def test_cli_parses_foreground_worker_options():
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "frank-worker-01",
+        "--poll-interval", "2.5", "--max-active-executions", "3",
+        "--max-recoveries-per-cycle", "4",
+        "--authorization-policy", "D:/deployment/task-policy.json",
+    ])
+
+    assert args.command == "worker"
+    assert args.worker_action == "run"
+    assert args.worker_id == "frank-worker-01"
+    assert args.poll_interval == 2.5
+    assert args.max_active_executions == 3
+    assert args.max_recoveries_per_cycle == 4
+    assert args.authorization_policy == Path("D:/deployment/task-policy.json")
+
+
+def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
+    service = object()
+    calls = []
+
+    class StubApplication:
+        def create_worker_service(self, **kwargs):
+            calls.append(kwargs)
+            return service
+
+    class StubHostResult:
+        exit_code = 0
+        snapshot = {"state": "stopped", "can_exit": True}
+        shutdown_requested = True
+        error = None
+
+    class StubHost:
+        def __init__(self, received):
+            assert received is service
+
+        def run(self, *, on_ready):
+            on_ready({"state": "running", "ready": True})
+            return WorkerHostResult(
+                exit_code=0,
+                snapshot={"state": "stopped", "can_exit": True},
+                shutdown_requested=True,
+            )
+
+    class StubPolicy:
+        def policy_context(self, task, attempt, context_result):
+            return {"deployment_worker": {"worker_id": "worker-test"}}
+
+    monkeypatch.setattr(
+        "core.cli.JsonTaskAuthorizationPolicy.from_file",
+        lambda path, *, expected_worker_id: StubPolicy(),
+    )
+    monkeypatch.setattr("core.cli.WorkerHost", StubHost)
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-test",
+        "--poll-interval", "2",
+    ])
+
+    result = _dispatch(
+        args,
+        SimpleNamespace(services=StubServices()),
+        application=StubApplication(),
+    )
+
+    output = capsys.readouterr().out
+    assert isinstance(result, WorkerHostResult)
+    assert result.exit_code == 0
+    assert calls == [{
+        "worker_id": "worker-test",
+        "poll_interval_seconds": 2.0,
+        "max_active_executions": 1,
+        "max_recoveries_per_cycle": 2,
+        "max_consecutive_failures": 5,
+        "maximum_backoff_seconds": 30.0,
+    }]
+    assert "Worker ready:" in output
+    assert "Worker stopped:" in output
+
+
+
+def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
+    closed = []
+
+    class StubApplication:
+        environment = SimpleNamespace(services=StubServices())
+        diagnostics = []
+
+        def create_worker_service(self, **kwargs):
+            return object()
+
+        def close(self):
+            closed.append(True)
+
+    class StubHost:
+        def __init__(self, service):
+            pass
+
+        def run(self, *, on_ready):
+            return WorkerHostResult(
+                exit_code=1,
+                snapshot={
+                    "state": "failed",
+                    "active_execution_count": 1,
+                    "can_exit": False,
+                },
+                shutdown_requested=False,
+                error="RuntimeError",
+            )
+
+    class StubPolicy:
+        def policy_context(self, task, attempt, context_result):
+            return {"deployment_worker": {"worker_id": "worker-test"}}
+
+    monkeypatch.setattr("core.cli._create_cli_application", StubApplication)
+    monkeypatch.setattr(
+        "core.cli.JsonTaskAuthorizationPolicy.from_file",
+        lambda path, *, expected_worker_id: StubPolicy(),
+    )
+    monkeypatch.setattr("core.cli.WorkerHost", StubHost)
+
+    result = main(["worker", "run", "--worker-id", "worker-test"])
+
+    assert result == 1
+    assert closed == []
+
+
+
+def test_cli_worker_rejects_invalid_policy_before_service_construction(monkeypatch):
+    from core.policies.task_authorization import TaskAuthorizationPolicyError
+
+    class StubApplication:
+        authorization_evaluator = None
+        policy_context_provider = None
+
+        def create_worker_service(self, **kwargs):
+            raise AssertionError("worker service must not be constructed")
+
+    def reject_policy(path, *, expected_worker_id):
+        raise TaskAuthorizationPolicyError("policy identity mismatch")
+
+    monkeypatch.setattr(
+        "core.cli.JsonTaskAuthorizationPolicy.from_file", reject_policy
+    )
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-test",
+        "--authorization-policy", "missing-policy.json",
+    ])
+
+    try:
+        _dispatch(
+            args,
+            SimpleNamespace(services=StubServices()),
+            application=StubApplication(),
+        )
+    except TaskAuthorizationPolicyError as exc:
+        assert "identity mismatch" in str(exc)
+    else:
+        raise AssertionError("invalid authorization policy must block startup")
+
+
+def test_cli_parses_durable_authorization_commands():
+    approve = _build_parser().parse_args([
+        "task", "authorize", "approve", "task-123", "--approved-by", "operator",
+    ])
+    reject = _build_parser().parse_args([
+        "task", "authorize", "reject", "task-123",
+        "--rejected-by", "operator", "--reason", "Not permitted",
+    ])
+    revoke = _build_parser().parse_args([
+        "task", "authorize", "revoke", "task-123",
+        "--revoked-by", "operator", "--reason", "Scope changed",
+    ])
+    assert (approve.authorization_action, approve.task_id) == ("approve", "task-123")
+    assert (reject.authorization_action, reject.reason) == ("reject", "Not permitted")
+    assert (revoke.authorization_action, revoke.reason) == ("revoke", "Scope changed")
+
+
+def test_cli_authorization_approval_uses_pending_durable_request(capsys):
+    from core.orchestrator.models import TaskEvent
+
+    task = TaskRecord(
+        request=TaskRequest(
+            request="Publish release",
+            authorization_requirements=("project.read", "external.publish"),
+        ),
+        status=TaskStatus.WAITING_FOR_APPROVAL,
+        version=4,
+    )
+    request_event = TaskEvent(
+        task_id=task.id,
+        sequence=2,
+        event_type="authorization.approval_requested",
+        actor="worker",
+        payload={
+            "outcome": "requires_human_approval",
+            "requirements": ["project.read", "external.publish"],
+            "approval_required_requirements": ["external.publish"],
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-123",
+        },
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return task
+
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            return (request_event,)
+
+        def approve_task(self, task_id, **kwargs):
+            calls.append((task_id, kwargs))
+            return task
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "approve", task.id,
+        "--approved-by", "human-reviewer", "--reason", "Reviewed",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(
+        task.id,
+        {
+            "expected_version": 4,
+            "approver_id": "human-reviewer",
+            "requirements_covered": ("project.read", "external.publish"),
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-123",
+            "reason": "Reviewed",
+        },
+    )]
+    output = capsys.readouterr().out
+    assert "Execution authorization approved" in output
+    assert "worker revalidation" in output
+
+
+def test_cli_authorization_rejects_without_pending_request(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="No pending approval"),
+        status=TaskStatus.READY,
+    )
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            return task
+
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            return ()
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "reject", task.id,
+        "--rejected-by", "reviewer", "--reason", "Not approved",
+    ])
+    try:
+        _dispatch(args, SimpleNamespace(services=StubServices()), StubOrchestration())
+    except ValueError as exc:
+        assert "No durable execution-authorization request" in str(exc)
+    else:
+        raise AssertionError("rejection without a pending request must fail closed")
+
+
+def test_cli_authorization_revocation_records_actor_and_reason(capsys):
+    task = TaskRecord(request=TaskRequest(request="Revoke access"), version=2)
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            return task
+
+        def revoke_authorization(self, task_id, **kwargs):
+            calls.append((task_id, kwargs))
+            return task
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "revoke", task.id,
+        "--revoked-by", "security-operator", "--reason", "Policy changed",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(
+        task.id,
+        {
+            "expected_version": 2,
+            "actor": "security-operator",
+            "reason": "Policy changed",
+        },
+    )]
+    assert "authorization revoked" in capsys.readouterr().out
+
+
+def test_cli_authorization_rejection_uses_pending_request(capsys):
+    from core.orchestrator.models import TaskEvent
+
+    task = TaskRecord(
+        request=TaskRequest(
+            request="Publish release",
+            authorization_requirements=("external.publish",),
+        ),
+        status=TaskStatus.WAITING_FOR_APPROVAL,
+        version=3,
+    )
+    request_event = TaskEvent(
+        task_id=task.id,
+        sequence=1,
+        event_type="authorization.approval_requested",
+        actor="worker",
+        payload={
+            "outcome": "requires_human_approval",
+            "requirements": ["external.publish"],
+            "approval_required_requirements": ["external.publish"],
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-456",
+        },
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            return task
+
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            return (request_event,)
+
+        def reject_task(self, task_id, **kwargs):
+            calls.append((task_id, kwargs))
+            return task
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "reject", task.id,
+        "--rejected-by", "human-reviewer", "--reason", "External publish is not approved",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(
+        task.id,
+        {
+            "expected_version": 3,
+            "approver_id": "human-reviewer",
+            "requirements_rejected": ("external.publish",),
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-456",
+            "reason": "External publish is not approved",
+        },
+    )]
+    assert "Execution authorization rejected" in capsys.readouterr().out
+
+
+def test_cli_task_events_uses_authorized_service_history(capsys):
+    from core.orchestrator.models import TaskEvent
+
+    task = TaskRecord(request=TaskRequest(request="Inspect events"))
+    event = TaskEvent(
+        task_id=task.id,
+        sequence=1,
+        event_type="authorization.approval_requested",
+        actor="worker",
+        payload={"requirements": ["external.publish"]},
+    )
+    calls = []
+
+    class StubOrchestration:
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            calls.append((task_id, after_sequence, limit))
+            return (event,)
+
+    args = _build_parser().parse_args([
+        "task", "events", task.id, "--after-sequence", "0", "--limit", "25",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(task.id, 0, 25)]
+    output = capsys.readouterr().out
+    assert "authorization.approval_requested" in output
+    assert "external.publish" in output
