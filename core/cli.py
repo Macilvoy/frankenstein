@@ -57,6 +57,10 @@ def _build_parser() -> argparse.ArgumentParser:
     worker_run.add_argument("--max-consecutive-failures", type=int, default=5)
     worker_run.add_argument("--maximum-backoff", type=float, default=30.0)
     worker_run.add_argument(
+        "--shutdown-timeout", type=float, default=60.0,
+        help="Seconds before reporting overdue graceful shutdown; does not kill active executions.",
+    )
+    worker_run.add_argument(
         "--authorization-policy",
         type=Path,
         default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
@@ -226,7 +230,19 @@ def _dispatch(
             print("Worker ready: " + json.dumps(snapshot, sort_keys=True), flush=True)
             print("Press Ctrl+C to request graceful shutdown.", flush=True)
 
-        result = WorkerHost(service).run(on_ready=_ready)
+        def _shutdown_overdue(snapshot):
+            print(
+                "Worker shutdown overdue; continuing to drain active executions: "
+                + json.dumps(snapshot, sort_keys=True),
+                file=sys.stderr,
+                flush=True,
+            )
+
+        result = WorkerHost(service).run(
+            on_ready=_ready,
+            on_shutdown_overdue=_shutdown_overdue,
+            shutdown_timeout_seconds=args.shutdown_timeout,
+        )
         print(
             "Worker stopped: " + json.dumps(result.snapshot, sort_keys=True),
             flush=True,
@@ -483,7 +499,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             return 0
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
-            print("          worker run --worker-id ID")
+            print("          worker run --worker-id ID [--shutdown-timeout SECONDS]")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task events TASK_ID | task targets")
             print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
