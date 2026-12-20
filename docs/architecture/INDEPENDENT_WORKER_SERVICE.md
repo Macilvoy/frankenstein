@@ -84,7 +84,7 @@ protections are independently verified.
 The worker publishes an atomic JSON status record under the per-user state
 directory:
 
-- Windows: `%LOCALAPPDATA%\\Frankenstein\\workers`
+- Windows: `%LOCALAPPDATA%\Frankenstein\workers`
 - macOS: `~/Library/Application Support/Frankenstein/workers`
 - Linux: `$XDG_STATE_HOME/frankenstein/workers` (default
   `~/.local/state/frankenstein/workers`)
@@ -101,7 +101,7 @@ second. Query it from another terminal without starting the application
 runtime or connecting to PostgreSQL:
 
 ```powershell
-.\\.venv\\Scripts\\frank.exe worker status --worker-id <worker-id>
+.\\.venv\Scripts\frank.exe worker status --worker-id worker-main
 ```
 
 A heartbeat older than ten seconds or a PID that no longer exists is reported
