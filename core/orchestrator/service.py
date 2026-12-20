@@ -77,6 +77,7 @@ class OrchestrationService:
         escalation_policy: EscalationPolicy | None = None,
         require_approved_task_analysis: bool = False,
         require_authenticated_approvals: bool = False,
+        project_authorization_resolver: Any | None = None,
     ) -> None:
         if task_repository is None:
             raise ValueError("task_repository is required")
@@ -99,15 +100,45 @@ class OrchestrationService:
                 "Task repository must independently enforce authenticated approvals"
             )
         self._require_authenticated_approvals = require_authenticated_approvals
+        if project_authorization_resolver is not None and not callable(
+            getattr(project_authorization_resolver, "authorize_request", None)
+        ):
+            raise TypeError("project_authorization_resolver must authorize TaskRequest values")
+        self._project_authorization = project_authorization_resolver
 
     @property
     def task_repository(self) -> Any:
         return self._tasks
 
+    def _authorize_task(self, task: Any) -> Any:
+        """Enforce trusted project/checkout authorization for a persisted task."""
+        if self._project_authorization is not None:
+            try:
+                self._project_authorization.authorize_request(task.request)
+            except Exception as exc:
+                raise OrchestrationServiceError(
+                    f"Project authorization failed: {type(exc).__name__}"
+                ) from exc
+        return task
+
+    def _require_project_scope(self, operation: str) -> None:
+        if self._project_authorization is None:
+            return
+        raise OrchestrationServiceError(
+            f"{operation} requires an explicit project-scoped task; broad worker operations are disabled"
+        )
+
     def create_task(self, request: TaskRequest) -> Any:
-        """Persist a new task and its initial repository-managed event."""
+        """Persist a new task only after trusted project context authorization."""
         if not isinstance(request, TaskRequest):
             raise TypeError("request must be a TaskRequest")
+        if self._project_authorization is not None:
+            try:
+                self._project_authorization.authorize_request(request)
+            except Exception as exc:
+                raise OrchestrationServiceError(
+                    f"Project authorization failed: {type(exc).__name__}"
+                ) from exc
         try:
             return self._tasks.create_task(
                 TaskRecord(request=request)
@@ -126,7 +157,7 @@ class OrchestrationService:
             ) from exc
         if task is None:
             raise OrchestrationServiceError("Task was not found")
-        return task
+        return self._authorize_task(task)
 
     def plan_task(
         self,
@@ -301,6 +332,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self._require_project_scope("Unscoped worker claim")
         try:
             return self._workers.claim_ready_task(
                 worker_id, lease_seconds=lease_seconds
@@ -314,6 +347,10 @@ class OrchestrationService:
         """Read a recoverable native execution candidate without claiming it."""
         if self._workers is None:
             raise OrchestrationServiceError("Worker coordination is not configured")
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_project_scope("Unscoped recovery lookup")
+            self.get_task(task_id)
         try:
             return self._workers.peek_recoverable_task(task_id=task_id)
         except Exception as exc:
@@ -336,6 +373,10 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_project_scope("Unscoped recovery claim")
+            self.get_task(task_id)
         try:
             return self._workers.claim_recoverable_task(
                 worker_id,
@@ -357,6 +398,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(str(lease.task_id))
         try:
             return self._workers.heartbeat(
                 lease, lease_seconds=lease_seconds
@@ -383,6 +426,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Task control service is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         try:
             return self._controls.request(
                 task_id, action, requested_by=requested_by
@@ -424,6 +469,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Task control service is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         try:
             return self._controls.resume(task_id, resumed_by=resumed_by)
         except Exception as exc:
@@ -693,6 +740,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self._require_project_scope("Unscoped ready-task lookup")
         try:
             return self._workers.peek_ready_task()
         except Exception as exc:
@@ -717,6 +766,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         try:
             return self._workers.claim_authorized_task(
                 worker_id,
@@ -800,6 +851,8 @@ class OrchestrationService:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically move a READY task to WAITING_FOR_APPROVAL."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "record_approval_required", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -826,6 +879,8 @@ class OrchestrationService:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically fail a READY task on denied or unknown authorization."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "record_authorization_failure", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -857,6 +912,8 @@ class OrchestrationService:
         decided_at: datetime | None = None,
     ) -> TaskRecord:
         """Atomically approve a WAITING_FOR_APPROVAL task -> READY."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "approve_task", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -896,6 +953,8 @@ class OrchestrationService:
         decided_at: datetime | None = None,
     ) -> TaskRecord:
         """Atomically reject a WAITING_FOR_APPROVAL task."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "reject_task", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -931,6 +990,8 @@ class OrchestrationService:
         policy_reference: str = "manual-revocation",
     ) -> TaskRecord:
         """Atomically revoke authorization for a task."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "revoke_authorization", None)
         if not callable(method):
             raise OrchestrationServiceError(
