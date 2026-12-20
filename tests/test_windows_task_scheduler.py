@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -107,7 +106,7 @@ def test_install_refuses_to_overwrite_unowned_task(tmp_path, monkeypatch):
             )
         raise AssertionError("must not overwrite an unowned task")
 
-    monkeypatch.setattr(scheduler.os, "name", "nt")
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
     manager = _manager(tmp_path, runner)
     with pytest.raises(TaskSchedulerError, match="not owned by Frankenstein"):
         manager.install()
@@ -122,7 +121,7 @@ def test_uninstall_refuses_while_worker_process_is_alive(tmp_path, monkeypatch):
             return CompletedProcess(command, 0, _owned_xml("worker-test"), "")
         raise AssertionError("must not delete a running worker task")
 
-    monkeypatch.setattr(scheduler.os, "name", "nt")
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
     monkeypatch.setattr(
         WorkerStatusStore, "read",
         classmethod(lambda cls, worker_id, directory=None: {"process_alive": True}),
@@ -145,7 +144,7 @@ def test_uninstall_deletes_owned_task_after_worker_exit(tmp_path, monkeypatch):
             return CompletedProcess(command, 0, "SUCCESS", "")
         raise AssertionError(command)
 
-    monkeypatch.setattr(scheduler.os, "name", "nt")
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
     monkeypatch.setattr(
         WorkerStatusStore, "read",
         classmethod(lambda cls, worker_id, directory=None: {"process_alive": False}),
