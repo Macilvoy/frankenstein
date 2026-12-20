@@ -1,6 +1,6 @@
 # Orchestration Engine
 
-- **Status:** Implemented operational baseline; validation ongoing
+- **Status:** Substantial operational baseline implemented; explicit CLI preparation available; independent dispatch-to-result workflow and broader validation remain incomplete
 - **Phase:** 5 — Orchestration Engine
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `MODEL_AND_HARNESS_ROUTING.md`, `PROJECT_AND_RESOURCE_SYSTEM.md`, `PROJECT_REGISTRY_AND_LOCATIONS.md`, `SECRET_AND_CREDENTIAL_MANAGEMENT.md`
 
@@ -734,6 +734,30 @@ Verify that parallelization, additional agents, and validation steps provide suf
 Implementation should begin with the simplest useful execution path and expand only when additional coordination provides measurable value.
 
 ## 21. Acceptance criteria
+
+### Current implementation status
+
+The repository implements durable task lifecycle and PostgreSQL persistence,
+typed task analysis, explicit approval/revocation, evidence-backed target
+discovery, role/routing configuration, planning bridges, project-context
+validation, atomic READY preparation, worker claims/leases/checkpoints,
+authorization rechecks, execution coordination, and recovery boundaries.
+The CLI exposes target discovery, structured submission, task inspection,
+and explicit preparation.
+
+The preparation command does not dispatch work. The reusable
+`WorkerService` process boundary exists and is independent of the CLI, but
+host installation/supervision, operator-facing worker controls, and complete
+adapter-independent recovery are not finished. Codex supports documented
+reconciliation/Windows reattachment paths; Hermes/OMP process handles are
+memory-local and are not automatically redispatched after restart. Managed
+credential delivery remains disabled pending a trusted isolated broker and
+real output-sink verification.
+
+The latest user-reported local regression suite passes 1,349 tests with
+18 skipped and 2 expected registry-recovery warnings. Live PostgreSQL
+integration evidence is recorded separately in `ROADMAP.md`. Neither result
+alone establishes complete real-world task lifecycle validation.
 
 The Orchestration Engine is ready when:
 
