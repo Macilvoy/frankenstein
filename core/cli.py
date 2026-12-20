@@ -279,7 +279,10 @@ def _dispatch(
         finally:
             final_snapshot = result.snapshot if "result" in locals() else None
             health_method = getattr(service, "health_snapshot", None)
-            final_health = health_method() if callable(health_method) else None
+            try:
+                final_health = health_method() if callable(health_method) else None
+            except Exception:
+                final_health = None
             status_store.close(final_snapshot, health=final_health)
         print(
             "Worker stopped: " + json.dumps(result.snapshot, sort_keys=True),
