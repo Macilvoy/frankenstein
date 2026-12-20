@@ -802,7 +802,8 @@ and native execution state safely after an unexpected worker-process exit.
   session identity.
 - [ ] Verify PostgreSQL lease expiry/reclaim and concurrent recovery claims
   preserve exactly one worker owner and never turn an expired lease into
-  evidence that the native process has exited.
+  evidence that the native process has exited; confirm the live suite's
+  assertions cover these invariants before marking this item complete.
 - [ ] Verify terminal-state reconciliation and finalization are idempotent;
   missing, malformed, contradictory, or unavailable evidence remains
   deferred/blocked without releasing ownership or fabricating completion.
@@ -810,8 +811,12 @@ and native execution state safely after an unexpected worker-process exit.
   remain fail-closed and are not redispatched after restart.
 - [ ] Verify abnormal shutdown, recovery failure, and retry exhaustion remain
   observable in worker health and durable task/attempt state.
-- [ ] Run focused recovery tests, the opt-in live PostgreSQL worker suite, and
-  a controlled target-Windows restart/recovery exercise; record exact results.
+- [x] Run focused worker, Codex, execution-reconciliation, terminal-claim,
+  service, and host recovery regression suites: **94 passed**.
+- [x] Run the opt-in live PostgreSQL worker integration suite:
+  **10 passed** (2026-12-21).
+- [ ] Run a controlled target-Windows abnormal-exit/restart exercise and
+  verify startup recovery ordering and worker health; record exact results.
 - **Boundary:** M28.23 verified scheduler installation/start/healthy idle
   operation/graceful stop/uninstall. It did not verify automatic restart
   after abnormal exit or recovery of an active native execution. M28.24 must
