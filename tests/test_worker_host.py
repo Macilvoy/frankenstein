@@ -238,3 +238,41 @@ def test_status_callback_failure_requests_shutdown_and_reports_failure():
     assert result.exit_code == 1
     assert result.error == "OSError"
     assert result.snapshot["status_callback_error"] == "OSError"
+
+
+
+def test_host_requests_graceful_shutdown_from_control_callback():
+    service = FakeService()
+    calls = []
+
+    def should_stop():
+        calls.append(True)
+        return True
+
+    result = WorkerHost(service).run(
+        should_stop=should_stop,
+        install_signal_handlers=False,
+    )
+
+    assert calls
+    assert service.shutdown_calls == 1
+    assert result.exit_code == 0
+    assert result.shutdown_requested is True
+    assert result.snapshot["state"] == "stopped"
+
+
+def test_control_callback_failure_requests_shutdown_and_reports_failure():
+    service = FakeService()
+
+    def broken_control():
+        raise OSError("control channel unavailable")
+
+    result = WorkerHost(service).run(
+        should_stop=broken_control,
+        install_signal_handlers=False,
+    )
+
+    assert service.shutdown_calls == 1
+    assert result.exit_code == 1
+    assert result.error == "OSError"
+    assert result.snapshot["control_callback_error"] == "OSError"
