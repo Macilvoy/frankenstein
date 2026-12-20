@@ -596,7 +596,7 @@ sequence rather than treating old test counts as current.
 - Task submission now accepts repeatable `--authorization-requirement` identifiers, so policy decisions are not limited to empty requirement sets.
 - The policy context binds evaluation fingerprints to the deployment worker identity and policy ID. Existing dispatch-time re-evaluation, durable approval verification, and recovery authorization checks remain authoritative.
 - **Trust limitation:** configured identity is a local deployment binding, not cryptographic OS/user authentication. Protect policy files and parent directories with restrictive filesystem ACLs; external identity attestation remains outstanding.
-- Approval-required policy outcomes require separate durable `authorization.approved` evidence. The task-analysis approval workflow does not satisfy this distinct authorization requirement; operator controls for authorization approval/rejection/revocation remain future work.
+- Approval-required policy outcomes require separate durable `authorization.approved` evidence. The task-analysis approval workflow does not satisfy this distinct authorization requirement. Task-scoped operator controls are implemented in M28.16.
 - Added policy evaluator and CLI fail-closed tests plus a non-active example policy.
 - **Verification pending:** run policy/CLI/worker authorization focused tests and the full suite.
 
@@ -616,3 +616,12 @@ sequence rather than treating old test counts as current.
 - Task-plan approval (task prepare --approved-by) remains distinct from execution authorization approval (task authorize approve). Neither command dispatches a harness.
 - Added CLI parser/dispatch tests for approval evidence derivation, missing-request fail-closed behavior, rejection/revocation commands, and task authorization controls.
 - Verification pending: pull the branch, run focused CLI/authorization orchestration tests, then the full suite. No local test execution is available through the GitHub repository integration.
+
+## M28.17 — Worker dispatch authorization integration (implemented; local verification pending)
+
+- Added deterministic integration coverage that composes the real ApplicationRuntime worker, WorkerService supervision cycle, trusted HarnessWorker dispatch path, PostgresTaskRepository/WorkerCoordinator transaction boundaries, and HarnessExecutionCoordinator with a deterministic in-process adapter.
+- The satisfied-policy test verifies deployment worker identity and policy reference, atomic task claim/lease, durable worker.task_claimed evidence, persisted dispatch intent, adapter handoff, native execution identity persistence, and RUNNING attempt state.
+- The approval-required test verifies that the first worker cycle records a durable approval request but creates no lease and performs no adapter handoff; an explicit durable authorization approval still creates no lease/dispatch by itself; only the next worker cycle re-evaluates policy, validates the approval evidence, claims the task, and hands it to the adapter.
+- These are deterministic execution-boundary integration tests, not claims of live Codex/Hermes/OMP dispatch. Real installed-harness validation and live PostgreSQL race/lease verification remain deployment validation steps; managed credential delivery remains disabled.
+- Existing tests continue to cover denial/unknown outcomes, stale or revoked approvals, policy-context changes, retries, duplicate-dispatch prevention, recovery reauthorization, and concurrent claim conflicts.
+- Verification pending: pull the branch and run tests/test_authorization_orchestration.py, related worker/recovery suites, and the full suite. No local tests were run through the GitHub repository integration.
