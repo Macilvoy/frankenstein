@@ -7,6 +7,7 @@ components. It does not execute harnesses.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, Sequence
 
 from .models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskRequest, TaskStatus
