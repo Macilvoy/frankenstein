@@ -315,14 +315,17 @@ class CodexModelDiscoveryProvider:
             ))
             receive(0)
             send({"method": "initialized", "params": {}})
-            send(self._rpc_request("modelProvider/list", 1, {}))
+            # Fetch the model catalogue first. On some Codex builds, issuing
+            # modelProvider/list first can prevent the subsequent model/list
+            # request from being serviced on the same stdio connection.
             send(self._rpc_request(
                 "model/list",
                 2,
                 {"limit": self.page_limit, "includeHidden": False},
             ))
-            responses[1] = receive(1)
             responses[2] = receive(2)
+            send(self._rpc_request("modelProvider/list", 1, {}))
+            responses[1] = receive(1)
             if process.poll() is not None and process.returncode != 0:
                 raise RuntimeError("Codex app-server model discovery failed")
         except (BrokenPipeError, OSError):
