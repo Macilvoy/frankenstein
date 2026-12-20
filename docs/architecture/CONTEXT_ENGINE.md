@@ -771,7 +771,7 @@ Context Engine contract through application/task-preparation boundaries.
 The remaining work is full dispatch-time integration and end-to-end
 validation; the Context Engine does not own task scheduling or execution.
 
-## Current implementation status and integration contract
+## Protocol and payload contract
 
 The public integration boundary is `ContextEngineProtocol`, versioned by
 `CONTEXT_CONTRACT_VERSION`. Orchestration owns task state, scheduling,
