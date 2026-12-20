@@ -223,7 +223,7 @@ def test_terminal_recovery_rejects_missing_reconciliation_evidence():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="could not be safely reattached",
+        match="Terminal recovery lacks valid reconciliation evidence",
     ):
         worker.recover_next_execution()
 
@@ -248,7 +248,7 @@ def test_terminal_recovery_finalization_failure_preserves_evidence_and_lease():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="could not be safely reattached",
+        match="Terminal recovery finalization failed",
     ):
         worker.recover_next_execution()
 
@@ -366,7 +366,7 @@ def test_ineligible_attempt_preserves_evidence_without_poll_or_dispatch():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="could not be safely reattached",
+        match="Persisted execution identity is incomplete",
     ):
         worker.recover_next_execution()
 
