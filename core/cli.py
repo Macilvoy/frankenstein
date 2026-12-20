@@ -266,14 +266,21 @@ def _dispatch(
                 health = snapshot.pop("health", None)
                 status_store.publish(snapshot, health=health)
 
+            def _on_ready(snapshot):
+                _ready(snapshot)
+                _publish_status(snapshot)
+
             result = WorkerHost(service).run(
-                on_ready=lambda snapshot: (_ready(snapshot), _publish_status(snapshot)),
+                on_ready=_on_ready,
                 on_status=_publish_status,
                 on_shutdown_overdue=_shutdown_overdue,
                 shutdown_timeout_seconds=args.shutdown_timeout,
             )
         finally:
-            status_store.close(result.snapshot if "result" in locals() else None)
+            final_snapshot = result.snapshot if "result" in locals() else None
+            health_method = getattr(service, "health_snapshot", None)
+            final_health = health_method() if callable(health_method) else None
+            status_store.close(final_snapshot, health=final_health)
         print(
             "Worker stopped: " + json.dumps(result.snapshot, sort_keys=True),
             flush=True,
