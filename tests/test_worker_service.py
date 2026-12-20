@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+
+from integrations.worker_service import WorkerService, WorkerServiceError
+
+
+@dataclass
+class Session:
+    task_id: str
+    attempt_id: str
+
+
+@dataclass
+class Result:
+    status: str
+
+
+class FakeWorker:
+    def __init__(self, *, recover=(), dispatch=(), poll_status="running"):
+        self.recoveries = list(recover)
+        self.dispatches = list(dispatch)
+        self.poll_status = poll_status
+        self.polled = []
+        self.shutdown_requested = False
+        self.accepting_work = True
+
+    def recover_next_execution(self):
+        return self.recoveries.pop(0) if self.recoveries else None
+
+    def claim_and_dispatch(self):
+        if not self.accepting_work or not self.dispatches:
+            return None
+        return self.dispatches.pop(0)
+
+    def poll(self, session):
+        self.polled.append(session)
+        return session, Result(self.poll_status)
+
+    def request_shutdown(self):
+        self.shutdown_requested = True
+        self.accepting_work = False
+        return self.shutdown_snapshot()
+
+    def shutdown_snapshot(self):
+        return {
+            "worker_id": "worker-test",
+            "accepting_work": self.accepting_work,
+            "active_session_count": 0,
+            "can_exit": True,
+        }
+
+    def health_snapshot(self):
+        return {"healthy": True}
+
+
+def test_startup_is_ready_without_claiming_work():
+    worker = FakeWorker(dispatch=[Session("task-1", "attempt-1")])
+    service = WorkerService(worker)
+
+    snapshot = service.start()
+
+    assert snapshot["state"] == "running"
+    assert snapshot["ready"] is True
+    assert snapshot["dispatched"] == 0
+    assert service.run_once()["dispatched"] == 1
+
+
+def test_recovery_is_bounded_and_precedes_new_dispatch():
+    recovered = [
+        Session("task-r1", "attempt-r1"),
+        Session("task-r2", "attempt-r2"),
+        Session("task-r3", "attempt-r3"),
+    ]
+    worker = FakeWorker(
+        recover=recovered,
+        dispatch=[Session("task-new", "attempt-new")],
+    )
+    service = WorkerService(
+        worker,
+        max_active_executions=4,
+        max_recoveries_per_cycle=2,
+    )
+    service.start()
+
+    snapshot = service.run_once()
+
+    assert snapshot["recovered"] == 2
+    assert snapshot["dispatched"] == 1
+    assert snapshot["active_execution_count"] == 3
+    assert [item.task_id for item in worker.polled] == [
+        "task-r1", "task-r2", "task-new"
+    ]
+
+
+def test_terminal_poll_completes_session_and_shutdown_drains():
+    worker = FakeWorker(dispatch=[Session("task-1", "attempt-1")])
+    service = WorkerService(worker)
+    service.start()
+    service.run_once()
+
+    service.request_shutdown()
+    snapshot = service.run_once()
+
+    assert worker.shutdown_requested is True
+    assert snapshot["state"] == "stopped"
+    assert snapshot["ready"] is False
+    assert snapshot["active_execution_count"] == 0
+    assert snapshot["can_exit"] is True
+    assert snapshot["completed"] == 1
+
+
+def test_shutdown_does_not_claim_new_work():
+    worker = FakeWorker(dispatch=[Session("task-1", "attempt-1")])
+    service = WorkerService(worker)
+    service.start()
+    service.request_shutdown()
+
+    snapshot = service.run_once()
+
+    assert snapshot["state"] == "stopped"
+    assert snapshot["dispatched"] == 0
+
+
+def test_run_once_requires_started_service():
+    service = WorkerService(FakeWorker())
+
+    with pytest.raises(WorkerServiceError):
+        service.run_once()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"poll_interval_seconds": 0},
+        {"max_active_executions": 0},
+        {"max_recoveries_per_cycle": 0},
+        {"max_consecutive_failures": 0},
+        {"maximum_backoff_seconds": 0.1},
+    ],
+)
+def test_configuration_is_validated(kwargs):
+    with pytest.raises(ValueError):
+        WorkerService(FakeWorker(), **kwargs)
