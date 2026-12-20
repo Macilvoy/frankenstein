@@ -277,9 +277,15 @@ class ApplicationRuntime:
             *,
             events=(),
         ) -> ContextResult:
-            _, approved_capabilities, approved_criteria = (
-                TaskExecutionRequestFactory.approved_inputs(task, events)
-            )
+            approved_capabilities = ()
+            approved_criteria = ()
+            if any(
+                getattr(event, "event_type", None) == "task_analysis.approved"
+                for event in events
+            ):
+                _, approved_capabilities, approved_criteria = (
+                    TaskExecutionRequestFactory.approved_inputs(task, events)
+                )
             location_id = (
                 UUID(task.request.checkout_id)
                 if task.request.checkout_id is not None
