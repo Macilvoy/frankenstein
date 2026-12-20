@@ -754,9 +754,10 @@ class HarnessWorker:
             # permanently unrecoverable. Preserve evidence and never redispatch.
             raise HarnessWorkerError(
                 f"Existing {attempt.harness_id if attempt else 'harness'} "
-                "execution could not be safely recovered. No redispatch was "
-                "attempted. Execution evidence and the recovery lease were "
-                "preserved so a later recovery attempt can retry."
+                "execution could not be safely reattached or reconciled. "
+                "No redispatch was attempted. The execution evidence was "
+                "preserved so a later recovery attempt can retry. The "
+                "recovery lease remains retained."
             ) from exc
 
     def heartbeat(
