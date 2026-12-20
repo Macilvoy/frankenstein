@@ -40,6 +40,7 @@ from core.orchestrator.state_machine import (
 from core.policies.authorization import (
     ApprovalEvidence,
     AuthenticatedPrincipal,
+    AuthenticatedPrincipalProvider,
     AuthorizationDecision,
     AuthorizationOutcome,
     RejectionEvidence,
@@ -146,14 +147,73 @@ def _event_from_row(row: tuple[Any, ...]) -> TaskEvent:
 class PostgresTaskRepository:
     """Persistent task, attempt and event storage."""
 
-    def __init__(self, database: DatabaseRuntime) -> None:
+    def __init__(
+        self,
+        database: DatabaseRuntime,
+        *,
+        authenticated_principal_provider: AuthenticatedPrincipalProvider | None = None,
+        require_authenticated_approvals: bool = False,
+        maximum_approval_authentication_age_seconds: int = 300,
+    ) -> None:
+        if not isinstance(require_authenticated_approvals, bool):
+            raise TypeError("require_authenticated_approvals must be a boolean")
+        if (
+            isinstance(maximum_approval_authentication_age_seconds, bool)
+            or not isinstance(maximum_approval_authentication_age_seconds, int)
+            or not 1 <= maximum_approval_authentication_age_seconds <= 3600
+        ):
+            raise ValueError("maximum approval authentication age must be 1..3600 seconds")
+        if require_authenticated_approvals and not callable(
+            getattr(authenticated_principal_provider, "resolve_current_principal", None)
+        ):
+            raise ValueError(
+                "A trusted authenticated-principal provider is required when authenticated approvals are enforced"
+            )
         self.database = database
+        self._authenticated_principal_provider = authenticated_principal_provider
+        self._require_authenticated_approvals = require_authenticated_approvals
+        self._maximum_approval_authentication_age_seconds = maximum_approval_authentication_age_seconds
         schema = database.settings.schema
         if not isinstance(schema, str) or not re.fullmatch(
             r"[a-z_][a-z0-9_]{0,62}", schema
         ):
             raise ValueError("Invalid PostgreSQL schema identifier.")
         self._schema = '"' + schema.replace('"', '""') + '"'
+
+    @property
+    def requires_authenticated_approvals(self) -> bool:
+        """Whether this repository independently enforces authenticated approval."""
+        return self._require_authenticated_approvals
+
+    def _resolve_approval_principal(
+        self, approval: ApprovedTaskAnalysis,
+    ) -> AuthenticatedPrincipal:
+        resolver = getattr(
+            self._authenticated_principal_provider, "resolve_current_principal", None
+        )
+        if not callable(resolver):
+            raise RepositoryError("Trusted authenticated-principal provider is unavailable")
+        try:
+            principal = resolver()
+        except Exception as exc:
+            raise RepositoryError(
+                f"Authenticated-principal resolution failed: {type(exc).__name__}"
+            ) from exc
+        if not isinstance(principal, AuthenticatedPrincipal):
+            raise RepositoryError("Authentication provider returned an invalid principal")
+        now = datetime.now(timezone.utc)
+        authenticated_at = principal.authenticated_at.astimezone(timezone.utc)
+        expires_at = principal.expires_at.astimezone(timezone.utc)
+        age = (now - authenticated_at).total_seconds()
+        if age < -30:
+            raise RepositoryError("Authenticated principal timestamp is in the future")
+        if age > self._maximum_approval_authentication_age_seconds:
+            raise RepositoryError("Authenticated principal is too old for approval")
+        if expires_at <= now:
+            raise RepositoryError("Authenticated principal has expired")
+        if principal.subject != approval.approved_by:
+            raise RepositoryError("Authenticated principal does not match approval actor")
+        return principal
 
     def _table(self, name: str) -> str:
         allowed = {
@@ -1396,13 +1456,16 @@ class PostgresTaskRepository:
         approval: ApprovedTaskAnalysis,
         *,
         expected_version: int,
-        authenticated_principal: AuthenticatedPrincipal | None = None,
     ) -> TaskEvent:
         """Atomically approve the latest persisted analysis without authorizing execution."""
         if not isinstance(analysis, TaskAnalysis):
             raise TypeError("analysis must be a TaskAnalysis")
         if not isinstance(approval, ApprovedTaskAnalysis):
             raise TypeError("approval must be an ApprovedTaskAnalysis")
+        authenticated_principal = (
+            self._resolve_approval_principal(approval)
+            if self._require_authenticated_approvals else None
+        )
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
         now = datetime.now(timezone.utc)
@@ -1441,10 +1504,6 @@ class PostgresTaskRepository:
                     raise RepositoryError("Task-analysis proposal is stale or does not match approval")
                 payload = approval.to_event_payload()
                 if authenticated_principal is not None:
-                    if not isinstance(authenticated_principal, AuthenticatedPrincipal):
-                        raise TypeError("authenticated_principal must be an AuthenticatedPrincipal")
-                    if authenticated_principal.subject != approval.approved_by:
-                        raise RepositoryError("Authenticated principal does not match approval actor")
                     payload["authenticated_principal"] = authenticated_principal.to_audit_payload()
                 validate_no_sensitive_data(payload, context_label="approved task analysis")
                 cursor.execute(
