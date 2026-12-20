@@ -30,7 +30,7 @@ class TaskExecutionRequestFactory:
         self._locations = location_registry
 
     @staticmethod
-    def _approved_inputs(
+    def approved_inputs(
         task: TaskRecord,
         events: tuple[Any, ...] | list[Any],
     ) -> tuple[str | None, tuple[str, ...], tuple[str, ...]]:
@@ -138,7 +138,7 @@ class TaskExecutionRequestFactory:
                 "A required context provider is unavailable; execution is blocked."
             )
 
-        task_type, capabilities, approved_criteria = self._approved_inputs(
+        task_type, capabilities, approved_criteria = self.approved_inputs(
             task, events
         )
         criteria = tuple(dict.fromkeys(
