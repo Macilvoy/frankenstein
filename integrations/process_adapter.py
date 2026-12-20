@@ -58,6 +58,7 @@ class ProcessHarnessAdapter:
     identifier = ""
     display_name = ""
     supports_managed_credentials = False
+    recovery_capabilities = frozenset()
     config_directory = ""
 
     def __init__(
