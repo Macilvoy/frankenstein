@@ -36,6 +36,67 @@ The roadmap prioritizes reducing total task cost and effort, not merely reducing
 
 Statuses describe the current known project state. They do not imply that every acceptance criterion has passed.
 
+## Next Implementation Steps — authoritative execution order
+
+This is the current working sequence. Later milestone evidence and this
+ordered list take precedence over older historical unchecked items
+elsewhere in the roadmap. Do not repeat completed work merely because an
+older milestone note has not been retroactively rewritten.
+
+1. **Close out M28.10 project authorization.**
+   - Add the remaining concurrent cross-project authorization tests,
+     including end-to-end rejected-operation non-mutation coverage.
+   - Define the consistency/freshness contract for the external
+     project-location registry, checkout filesystem/manifest, authenticated
+     principal provider, and deployment access policy.
+   - Keep authorization opt-in and deployment-configured; database-boundary
+     tests alone do not make an installation production-ready.
+
+2. **Complete the orchestration preparation path.**
+   - Connect submitted-task validation and trusted project context to task
+     analysis, verified capability inventory, role selection, planning,
+     routing, and atomic execution preparation.
+   - Preserve the existing durable submission boundary: task submission
+     persists work but does not yet automatically plan or execute it.
+   - Reuse the existing Context Engine, capability inventory, planning,
+     routing, and authorization foundations rather than rebuilding them.
+
+3. **Make execution independent of the CLI process.**
+   - Introduce an explicitly managed worker lifecycle with startup,
+     readiness, shutdown, bounded recovery, and restart behavior.
+   - Complete essential task inspection and controls: status, approvals,
+     cancellation, execution progress, results, and artifacts.
+   - Keep task and execution ownership in shared application services,
+     not in a terminal or dashboard session.
+
+4. **Validate complete execution and secure harness boundaries.**
+   - Exercise representative end-to-end flows from submission through
+     preparation, authorization, dispatch, recovery, and result collection.
+   - Complete adapter failure, cancellation, recovery, and compatibility
+     checks.
+   - Implement and verify trusted, model-isolated brokered credential
+     delivery before enabling managed credentials for harness execution.
+   - Establish quality, reliability, and efficiency baselines.
+
+5. **Complete shared platform and interface foundations.**
+   - Implement Environment/Runtime Manager lifecycle capabilities.
+   - Stabilize the shared Control API and make the CLI use the shared
+     application boundary for essential operations.
+   - Build the optional dashboard against that same API only after service
+     and execution lifecycles are interface-independent.
+
+6. **Run real-world validation and release hardening.**
+   - Validate representative TrendScope, AxiomLab, and UEFN workflows.
+   - Measure quality, task success, latency, tokens, compute, cost, retries,
+     recovery, and user effort against explicit baselines.
+   - Resolve security, reliability, compatibility, documentation, and
+     operational gaps before making production-readiness claims.
+
+**Immediate next work:** M28.10 closeout, followed by orchestration
+preparation integration. Worker lifecycle and shared interfaces depend on
+stable execution/application boundaries; dashboard work is deliberately
+later. Phase 7 validation does not replace these integration steps.
+
 ---
 
 ## Phase 1 — Product Definition and Architecture
@@ -578,6 +639,14 @@ The system must maximize useful work per unit of resource while preserving quali
 
 
 
+### Historical milestone notes
+
+The M27.8 entries below are retained as implementation history. Their
+unchecked items describe the state at that point and are superseded by the
+later M28.10 and Phase 5 status above. Use the authoritative ordered
+sequence near the top of this roadmap rather than treating old checkboxes
+as current work.
+
 ### Latest verified orchestration progress — 2026-12-20
 
 M27.7 atomic execution preparation and M27.8 evidence-backed capability inventory are locally verified. The focused M27.8 tests pass (8/8); the full suite passes (1,161 passed, 18 skipped, 2 expected registry-recovery warnings). The inventory remains a discovery boundary only: real model catalogs, verified harness/model compatibility providers, planning/routing integration, pre-READY authorization/context preparation, and an independent worker lifecycle remain open.
@@ -618,7 +687,7 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Focused verification: **123 passed** across OIDC identity/composition, database-operation allowlist, authorization orchestration, and database-boundary tests.
 - [x] Full-suite verification: **1,279 passed, 18 skipped, 2 warnings** in **28.80s** (user-reported, 2026-12-20). The two warnings are expected project-registry backup-recovery warnings.
 
-## M28.10 — Project authorization and trusted execution context (in progress)
+## M28.10 — Project authorization and trusted execution context (closeout remaining)
 
 - [x] Define a deployment-owned project access policy/resolver for authenticated principals; authentication alone does not imply project access.
 - [x] Resolve project and checkout selectors through the trusted project-location registry; selectors are not trusted paths or authority.
@@ -630,11 +699,12 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Bind persisted-task authorization to each repository, worker, and control operation transaction: lock the task row with `SELECT ... FOR UPDATE`, authorize its persisted project/checkout selectors through the deployment resolver, then perform the operation using the same cursor/connection.
 - [x] Add and execute opt-in live PostgreSQL integration tests proving the task row remains locked while project authorization runs and denied task transitions leave task state/events unchanged.
 - [x] Add and execute live PostgreSQL recovery tests proving concurrent recovery claims grant exactly one owner and expiry-scan races preserve the lease; recovery follows task -> attempt -> lease lock ordering.
-- [ ] Add concurrent cross-project authorization tests and define the consistency contract for external registry, checkout-manifest, principal-provider, and policy state.
+- [ ] Add concurrent cross-project authorization tests, including end-to-end rejected-operation non-mutation coverage.
+- [ ] Define the consistency/freshness contract for external registry, checkout-manifest, principal-provider, and policy state; these sources cannot be atomically committed with PostgreSQL.
 - [x] Fail closed in the resolver on unknown projects, unregistered checkouts, invalid/unavailable checkout state, stale/expired principals, and policy failures.
 - [x] Add focused resolver tests for forged checkout IDs, cross-project location substitution, manifest tampering, policy denial/exception, and authentication freshness.
 - [ ] Add end-to-end cross-project tests proving rejected task operations do not mutate state.
 - [x] Add service-boundary tests proving denied task creation/read and broad worker claims fail before downstream mutation.
-- [ ] Add deterministic persistence-boundary denial tests and run focused/full suites.
+- [x] Add deterministic persistence-boundary denial tests and run focused/full suites; live PostgreSQL and full-suite verification are recorded below.
 
-**Security boundary:** service, repository, worker, and control enforcement are opt-in and require the same deployment-owned resolver. For persisted tasks, repository/worker/control operations now lock the task row and authorize its stored project/checkout selectors inside the same PostgreSQL transaction before continuing on that cursor. This closes the database task-row TOCTOU window for cooperating operations. The trusted registry, checkout filesystem/manifest, authenticated-principal provider, and access policy are external to PostgreSQL and are not atomically committed with it; task creation also authorizes its not-yet-persisted request before insertion. The task/attempt/lease recovery lock-order and concurrent-claim tests have been executed successfully. Cross-project authorization concurrency and an explicit external-state consistency contract remain outstanding; project authorization is opt-in and must not be described as production-ready until deployment supplies and validates its trusted registry, identity, and access-policy integrations.
+**Security boundary:** service, repository, worker, and control enforcement are opt-in and require the same deployment-owned resolver. For persisted tasks, repository/worker/control operations now lock the task row and authorize its stored project/checkout selectors inside the same PostgreSQL transaction before continuing on that cursor. This closes the database task-row TOCTOU window for cooperating operations. The trusted registry, checkout filesystem/manifest, authenticated-principal provider, and access policy are external to PostgreSQL and are not atomically committed with it; task creation also authorizes its not-yet-persisted request before insertion. The task/attempt/lease recovery lock-order and concurrent-claim tests have been executed successfully. The remaining closeout is limited to concurrent cross-project authorization (including end-to-end denial/non-mutation) and an explicit external-state consistency/freshness contract. All other M28.10 implementation, persistence-boundary denial tests, live PostgreSQL checks, and the recorded full-suite run are complete. Project authorization remains opt-in and must not be described as production-ready until deployment supplies and validates its trusted registry, identity, and access-policy integrations.
