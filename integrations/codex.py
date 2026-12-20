@@ -298,10 +298,17 @@ class CodexAdapter:
 
     identifier = "codex"
     supports_managed_credentials = False
-    recovery_capabilities: frozenset[ExecutionRecoveryCapability] = frozenset({
-        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
-        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
-    })
+    @property
+    def recovery_capabilities(self) -> frozenset[ExecutionRecoveryCapability]:
+        capabilities = {
+            ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+        }
+        # Native process identity verification currently uses Windows APIs.
+        if os.name == "nt":
+            capabilities.add(
+                ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT
+            )
+        return frozenset(capabilities)
 
     def __init__(
         self,
