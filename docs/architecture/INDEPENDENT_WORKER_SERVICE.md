@@ -79,6 +79,39 @@ protections are independently verified.
 - Transient supervision failures use bounded exponential backoff. After `max_consecutive_failures`, the service enters `failed`, stops accepting work and exits its loop. It does not release active leases or terminate native processes; those remain subject to durable lease expiry and the existing recovery/reconciliation rules.
 - A failed service is not a successful graceful drain. Inspect its health snapshot and persisted task/attempt state before treating the deployment as healthy.
 
+## Cross-process worker health and status
+
+The worker publishes an atomic JSON status record under the per-user state
+directory:
+
+- Windows: `%LOCALAPPDATA%\\Frankenstein\\workers`
+- macOS: `~/Library/Application Support/Frankenstein/workers`
+- Linux: `$XDG_STATE_HOME/frankenstein/workers` (default
+  `~/.local/state/frankenstein/workers`)
+
+The filename is a SHA-256 digest of the worker ID. A process holds an
+exclusive OS lock for that identity for its lifetime, preventing two
+instances from publishing under the same worker ID. Updates use a temporary
+file and atomic replacement. On POSIX, the directory and status record use
+restrictive permissions.
+
+The record includes the worker ID, PID, process start time, last update time,
+service snapshot, and worker health snapshot. The host refreshes it once per
+second. Query it from another terminal without starting the application
+runtime or connecting to PostgreSQL:
+
+```powershell
+.\\.venv\\Scripts\\frank.exe worker status --worker-id <worker-id>
+```
+
+A heartbeat older than ten seconds or a PID that no longer exists is reported
+as stale and returns a nonzero exit code. A failed worker also returns a
+nonzero exit code. A stopped worker remains visible as a terminal record.
+Status is operational telemetry only: it is not authoritative task state,
+an authorization decision, or an external identity attestation. A live PID
+with a stale heartbeat may indicate a blocked worker; investigate rather than
+automatically terminating it.
+
 ## Bounded graceful-shutdown reporting
 
 `frank worker run` accepts `--shutdown-timeout SECONDS` (default 60). This is an
