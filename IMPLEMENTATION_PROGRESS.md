@@ -570,18 +570,32 @@ sequence rather than treating old test counts as current.
 - Updated worker context/request factory invocation to pass the same persisted event set. Context preparation now receives approved criteria/capabilities, and recovery rebuilds context using that evidence.
 - `ApplicationRuntime.create_harness_worker()` and `create_worker_service()` now default to this factory when no custom request factory is supplied. Custom factories remain compatible.
 - Added focused tests for approved prompt construction, context inclusion, checkout pinning, stale/missing approval rejection, event handoff, and legacy two-argument custom factories.
-- **Verification pending:** run `tests/test_task_execution_request.py`, `tests/test_execution_lifecycle_integration.py`, `tests/test_execution_dispatch_boundaries.py`, `tests/test_worker_service.py`, then the full suite. No tests have been run for this change yet.
-- **Remaining host gap:** no CLI worker-run command or installed process supervisor has been added. A trusted authorization evaluator and deployment-owned identity/policy configuration are still required to create a standard runtime worker. Managed credential delivery remains disabled.
+- **Verification:** user-reported focused suite passed (45 tests) and full suite passed (1,357 passed, 18 skipped, 2 expected registry-recovery warnings; 2026-12-20).
+- **Remaining host gap:** installed process-manager integration and configured real-harness execution validation. Managed credential delivery remains disabled.
 
 
-## M28.14 — Foreground worker host and CLI lifecycle (implemented; verification pending)
+## M28.14 — Foreground worker host and CLI lifecycle (implemented; user-verified)
 
 - Added `WorkerHost`, which owns signal integration and runs `WorkerService.run_forever()` on a dedicated supervisor thread while the application runtime remains alive.
 - SIGINT/SIGTERM handlers only set a stop event; the main thread performs the worker shutdown barrier, avoiding lock acquisition in signal-handler context. Previous signal handlers are restored on exit.
 - The host reports readiness and terminal snapshots, waits for the supervisor thread to exit, and returns a non-zero result for failed or non-drained worker states.
 - Added `frank worker run --worker-id <stable-id>` with configurable polling, concurrency, recovery batch, failure budget, and backoff settings.
 - Worker service construction now validates the authorization/execution composition before starting its required services.
-- The CLI has no built-in trusted task-authorization evaluator configuration yet. Since `create_application()` does not invent one, the CLI worker command correctly fails closed until a trusted evaluator is composed. Do not add an allow-all fallback.
+- At M28.14, the CLI intentionally failed closed because no trusted task evaluator was composed. M28.15 below supplies explicit deployment policy composition; no allow-all fallback was introduced.
 - Added host lifecycle/signal/readiness failure tests and CLI parsing/dispatch tests.
-- **Verification pending:** `tests/test_worker_host.py`, `tests/test_cli.py`, `tests/test_worker_service.py`, application runtime tests, then full suite.
+- **Verification:** user-reported focused suite passed (50 tests) and full suite passed (1,364 passed, 18 skipped, 2 expected registry-recovery warnings; 2026-12-20).
 - **Remaining host work:** installed Windows service/process-manager integration, operational bounded-drain policy, externally observable worker health/status, and configured end-to-end execution validation.
+
+
+## M28.15 — Deployment-owned task authorization policy (implemented; verification pending)
+
+- Added `JsonTaskAuthorizationPolicy`, a strict local JSON evaluator implementing the existing `AuthorizationPolicyEvaluator` contract.
+- Policy schema requires a policy ID, exact worker identity binding (`worker_id`, deployment identity label, role), and explicit arrays for satisfied, approval-required, and denied opaque requirement identifiers.
+- Unclassified requirements produce UNKNOWN; missing, malformed, duplicate-key, oversized, symlinked, worker-ID-mismatched, or conflicting policy configuration blocks worker startup.
+- The worker CLI accepts `--authorization-policy PATH`, defaults to `config/task-authorization-policy.json`, and requires the file's worker ID to match `--worker-id`. The active deployment policy is gitignored; a non-active example is provided.
+- Task submission now accepts repeatable `--authorization-requirement` identifiers, so policy decisions are not limited to empty requirement sets.
+- The policy context binds evaluation fingerprints to the deployment worker identity and policy ID. Existing dispatch-time re-evaluation, durable approval verification, and recovery authorization checks remain authoritative.
+- **Trust limitation:** configured identity is a local deployment binding, not cryptographic OS/user authentication. Protect policy files and parent directories with restrictive filesystem ACLs; external identity attestation remains outstanding.
+- Approval-required policy outcomes require separate durable `authorization.approved` evidence. The task-analysis approval workflow does not satisfy this distinct authorization requirement; operator controls for authorization approval/rejection/revocation remain future work.
+- Added policy evaluator and CLI fail-closed tests plus a non-active example policy.
+- **Verification pending:** run policy/CLI/worker authorization focused tests and the full suite.
