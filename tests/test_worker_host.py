@@ -100,3 +100,24 @@ def test_signal_handlers_must_be_installed_from_main_thread():
     assert errors == [
         "OS signal handlers can only be installed from the main thread."
     ]
+
+
+
+def test_readiness_callback_failure_closes_claim_gate():
+    service = FakeService()
+
+    def broken_readiness(_snapshot):
+        raise RuntimeError("readiness output failed")
+
+    try:
+        WorkerHost(service).run(
+            on_ready=broken_readiness,
+            install_signal_handlers=False,
+        )
+    except RuntimeError as exc:
+        assert str(exc) == "readiness output failed"
+    else:
+        raise AssertionError("readiness callback failure must propagate")
+
+    assert service.started is True
+    assert service.shutdown_calls == 1
