@@ -46,6 +46,7 @@ def test_hermes_and_omp_do_not_claim_restart_recovery(tmp_path):
     assert (
         ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT
         not in omp.recovery_capabilities
+    )
 
 
 def test_hermes_command_uses_safe_one_shot_without_approval_bypass(tmp_path):
