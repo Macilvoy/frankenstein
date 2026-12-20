@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -35,8 +36,9 @@ class MemoryRepository:
 
 
 class MemoryOrchestration:
-    def __init__(self, lease=None, *, recoverable_lease=None, pending_control=None):
+    def __init__(self, lease=None, *, recoverable_lease=None, pending_control=None, repository=None):
         self.lease = lease
+        self.repository = repository
         self.recoverable_lease = recoverable_lease
         self.pending_control = pending_control
         self.finalized = []
@@ -68,6 +70,19 @@ class MemoryOrchestration:
 
     def fail_pre_dispatch_execution(self, lease, attempt_id, *, failure_type, actor):
         self.pre_dispatch_failures.append((lease, attempt_id, failure_type, actor))
+        if self.repository is not None:
+            attempt = self.repository.attempt
+            assert str(attempt.id) == str(attempt_id)
+            self.repository.attempt = replace(
+                attempt,
+                status=AttemptStatus.FAILED,
+                failure_category="pre_dispatch_failure",
+                finished_at=datetime.now(timezone.utc),
+                metadata={
+                    **dict(attempt.metadata or {}),
+                    "pre_dispatch_failure_type": failure_type,
+                },
+            )
         return "failed"
 
     def finalize_execution(self, lease, attempt_id, *, actor):
@@ -365,7 +380,9 @@ def test_unverified_credential_delivery_fails_closed_before_native_dispatch():
         model_id="test-model",
     )
     repository = MemoryRepository(task, attempt)
-    orchestration = MemoryOrchestration(_make_integration_lease(task_id))
+    orchestration = MemoryOrchestration(
+        _make_integration_lease(task_id), repository=repository
+    )
     adapter = MemoryAdapter()
     executions = HarnessExecutionCoordinator(
         repository=repository,
@@ -395,5 +412,6 @@ def test_unverified_credential_delivery_fails_closed_before_native_dispatch():
     assert credential_lease.closed
     assert adapter.started == []
     assert orchestration.pre_dispatch_failures
-    assert repository.attempt.status == AttemptStatus.QUEUED
+    assert repository.attempt.status == AttemptStatus.FAILED
+    assert repository.attempt.failure_category == "pre_dispatch_failure"
     assert secret not in repr(repository.attempt.metadata)
