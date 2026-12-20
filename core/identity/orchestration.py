@@ -36,6 +36,7 @@ def build_oidc_orchestration_runtime(
     worker_coordinator: Any | None = None,
     control_service: Any | None = None,
     require_approved_task_analysis: bool = False,
+    project_authorization_resolver: Any | None = None,
 ) -> OidcOrchestrationRuntime:
     """Compose an OIDC-backed service with repository-enforced human identity.
 
@@ -74,6 +75,7 @@ def build_oidc_orchestration_runtime(
         control_service=control_service,
         require_approved_task_analysis=require_approved_task_analysis,
         require_authenticated_approvals=True,
+        project_authorization_resolver=project_authorization_resolver,
     )
     return OidcOrchestrationRuntime(
         identity_provider=identity_provider,
