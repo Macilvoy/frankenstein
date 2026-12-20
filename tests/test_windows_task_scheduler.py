@@ -43,6 +43,9 @@ def test_task_xml_uses_current_interactive_user_and_safe_restart_policy(tmp_path
 
     manager = _manager(tmp_path, runner)
     root = ET.fromstring(manager._task_xml())
+    assert [element.tag.rsplit("}", 1)[-1] for element in root] == [
+        "RegistrationInfo", "Triggers", "Principals", "Settings", "Actions",
+    ]
     principal = root.find("t:Principals/t:Principal", NS)
     assert principal.findtext("t:UserId", namespaces=NS) == SID
     assert principal.findtext("t:LogonType", namespaces=NS) == "InteractiveToken"
@@ -160,3 +163,28 @@ def test_scheduler_operations_are_windows_only(tmp_path):
     manager = _manager(tmp_path, lambda *args, **kwargs: None)
     with pytest.raises(TaskSchedulerError, match="only on Windows"):
         manager.start()
+
+
+
+def test_start_and_status_refuse_unowned_scheduled_task(tmp_path, monkeypatch):
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if "/Query" in command:
+            return CompletedProcess(
+                command, 0,
+                '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'
+                '<RegistrationInfo><Description>foreign task</Description>'
+                '</RegistrationInfo></Task>',
+                "",
+            )
+        raise AssertionError("must not operate on a foreign task")
+
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
+    manager = _manager(tmp_path, runner)
+    with pytest.raises(TaskSchedulerError, match="not owned by Frankenstein"):
+        manager.start()
+    with pytest.raises(TaskSchedulerError, match="not owned by Frankenstein"):
+        manager.status()
+    assert len(calls) == 2
