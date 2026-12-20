@@ -567,8 +567,9 @@ class HarnessWorker:
             if not callable(context_builder):
                 raise HarnessWorkerError("Trusted recovery context_builder is not configured.")
             # Rebuild the same verified project context used by normal dispatch.
+            events = self._repository.list_events(task_id)
             try:
-                context_result = context_builder(task)
+                context_result = self._invoke_context_builder(task, events)
             except Exception as exc:
                 raise HarnessWorkerError(
                     "Recovery context preparation failed; the existing execution "
@@ -582,7 +583,6 @@ class HarnessWorker:
             decision = evaluate_authorization(getattr(self, "_authorization_evaluator", None), auth_context)
             if decision.outcome not in (AuthorizationOutcome.SATISFIED, AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL):
                 raise HarnessWorkerError("Recovery blocked: current authorization is not satisfied.")
-            events = self._repository.list_events(task_id)
             valid, reason = verify_recovery_authorization(
                 events,
                 requirements=task.request.authorization_requirements,
