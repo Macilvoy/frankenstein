@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from core.orchestrator.models import AttemptStatus, ExecutionAttempt
+from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskStatus
 from core.orchestrator.workers import WorkerLease
 from integrations.contracts import (
     HarnessExecution,
@@ -75,17 +75,20 @@ class MemoryOrchestration:
         if self.repository is not None:
             attempt = self.repository.attempt
             assert str(attempt.id) == str(attempt_id)
+            now = datetime.now(timezone.utc)
             self.repository.attempt = replace(
                 attempt,
                 status=AttemptStatus.FAILED,
                 failure_category="pre_dispatch_failure",
-                finished_at=datetime.now(timezone.utc),
+                started_at=attempt.started_at or now,
+                finished_at=now,
                 metadata={
                     **dict(attempt.metadata or {}),
                     "pre_dispatch_failure_type": failure_type,
                 },
             )
-        return "failed"
+            self.repository.task.status = TaskStatus.FAILED
+        return TaskStatus.FAILED
 
     def finalize_execution(self, lease, attempt_id, *, actor):
         self.finalized.append((str(lease.task_id), attempt_id, actor))
@@ -416,4 +419,6 @@ def test_unverified_credential_delivery_fails_closed_before_native_dispatch():
     assert orchestration.pre_dispatch_failures
     assert repository.attempt.status == AttemptStatus.FAILED
     assert repository.attempt.failure_category == "pre_dispatch_failure"
+    assert repository.attempt.started_at is not None
+    assert repository.task.status == TaskStatus.FAILED
     assert secret not in repr(repository.attempt.metadata)
