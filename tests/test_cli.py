@@ -378,8 +378,9 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
         def __init__(self, received):
             assert received is service
 
-        def run(self, *, on_ready, on_status, on_shutdown_overdue, shutdown_timeout_seconds):
+        def run(self, *, on_ready, on_status, should_stop, on_shutdown_overdue, shutdown_timeout_seconds):
             assert callable(on_status)
+            assert callable(should_stop)
             assert callable(on_shutdown_overdue)
             assert shutdown_timeout_seconds == 60.0
             on_ready({"state": "running", "ready": True})
@@ -442,8 +443,9 @@ def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
         def __init__(self, service):
             pass
 
-        def run(self, *, on_ready, on_status, on_shutdown_overdue, shutdown_timeout_seconds):
+        def run(self, *, on_ready, on_status, should_stop, on_shutdown_overdue, shutdown_timeout_seconds):
             assert callable(on_status)
+            assert callable(should_stop)
             return WorkerHostResult(
                 exit_code=1,
                 snapshot={
