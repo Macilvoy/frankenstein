@@ -138,6 +138,10 @@ frank task targets
 frank task submit "Implement the next TrendScope milestone" --project trendscope --authorization-requirement project.read
 frank task prepare TASK_ID --approved-by OPERATOR --task-type implementation --require-capability coding --acceptance-criteria "Tests pass"
 frank task show TASK_ID
+frank task events TASK_ID
+frank task authorize approve TASK_ID --approved-by OPERATOR --reason "Reviewed policy request"
+frank task authorize reject TASK_ID --rejected-by OPERATOR --reason "Not authorized"
+frank task authorize revoke TASK_ID --revoked-by OPERATOR --reason "Authorization withdrawn"
 ```
 
 A foreground worker host is also available:
