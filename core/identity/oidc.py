@@ -164,7 +164,10 @@ class OidcAuthenticatedPrincipalProvider(AuthenticatedPrincipalProvider):
                 raise OidcAuthenticationError("Identity authentication time is in the future.")
             if (now - auth_time).total_seconds() > self.config.maximum_authentication_age_seconds:
                 raise OidcAuthenticationError("Identity authentication is stale.")
-            if expires_at <= now - allowed_future:
+            # Expiry is a hard authorization boundary: clock skew may tolerate
+            # slightly future-issued/not-before claims, but never extends a
+            # token's lifetime beyond its signed exp timestamp.
+            if expires_at <= now:
                 raise OidcAuthenticationError("Identity token has expired.")
 
             issuer = claims["iss"]
@@ -172,15 +175,6 @@ class OidcAuthenticatedPrincipalProvider(AuthenticatedPrincipalProvider):
             token_id = claims["jti"]
             if not all(isinstance(v, str) and v.strip() for v in (issuer, subject, token_id)):
                 raise OidcAuthenticationError("Identity token subject or token identifier is invalid.")
-            if not self._session_validator.validate_session(
-                issuer=issuer,
-                subject=subject,
-                token_id=token_id,
-                issued_at=issued_at,
-                expires_at=expires_at,
-            ):
-                raise OidcAuthenticationError("Identity session is inactive or revoked.")
-
             methods = claims.get("amr", [])
             if not isinstance(methods, list) or not methods or any(
                 not isinstance(item, str) or not item or len(item) > 64 for item in methods
@@ -189,6 +183,18 @@ class OidcAuthenticatedPrincipalProvider(AuthenticatedPrincipalProvider):
             assurance = claims.get("acr")
             if not isinstance(assurance, str) or not assurance.strip() or len(assurance) > 256:
                 raise OidcAuthenticationError("Identity assurance claim is missing or invalid.")
+
+            # Do not query revocation/session state until every local claim
+            # invariant has passed. Invalid tokens must have no session-side
+            # effects and must not disclose whether a session exists.
+            if not self._session_validator.validate_session(
+                issuer=issuer,
+                subject=subject,
+                token_id=token_id,
+                issued_at=issued_at,
+                expires_at=expires_at,
+            ):
+                raise OidcAuthenticationError("Identity session is inactive or revoked.")
 
             return AuthenticatedPrincipal(
                 issuer=issuer,
