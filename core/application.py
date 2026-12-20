@@ -44,6 +44,7 @@ from integrations.registry import (
 from integrations.execution import HarnessExecutionCoordinator
 from integrations.worker import HarnessWorker
 from integrations.worker_service import WorkerService
+from integrations.task_request import TaskExecutionRequestFactory
 
 
 @dataclass(frozen=True)
@@ -218,7 +219,7 @@ class ApplicationRuntime:
     def create_harness_worker(
         self,
         *,
-        request_factory,
+        request_factory=None,
         worker_id: str,
         lease_seconds: int = 60,
         authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
@@ -231,6 +232,16 @@ class ApplicationRuntime:
         """
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
+
+        if request_factory is None:
+            if self.location_registry is None:
+                raise RuntimeError(
+                    "Default harness request construction requires the trusted "
+                    "project-location registry."
+                )
+            request_factory = TaskExecutionRequestFactory(
+                location_registry=self.location_registry
+            )
 
         evaluator = (
             authorization_evaluator
@@ -295,7 +306,7 @@ class ApplicationRuntime:
     def create_worker_service(
         self,
         *,
-        request_factory,
+        request_factory=None,
         worker_id: str,
         lease_seconds: int = 60,
         poll_interval_seconds: float = 1.0,
