@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import sys
 from collections.abc import Sequence
@@ -286,6 +287,14 @@ def _dispatch(
                     file=sys.stderr,
                 )
                 return 1
+            if os.name == "nt":
+                from integrations.windows_task_scheduler import WindowsTaskScheduler
+                scheduler = WindowsTaskScheduler(
+                    args.worker_id,
+                    policy_path=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+                    working_directory=Path.cwd(),
+                )
+                scheduler.disable()
             WorkerControlStore(args.worker_id).request_stop()
             print(f"Worker {args.worker_id}: graceful shutdown requested.")
             return 0
