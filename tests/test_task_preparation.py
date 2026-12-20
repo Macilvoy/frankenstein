@@ -8,7 +8,11 @@ from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecut
 from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
 from core.orchestrator.planning import RoleDefinition, RoutingCandidate
 from core.orchestrator.preparation import TaskPreparationCoordinator
-from core.orchestrator.service import OrchestrationService, TaskSubmission
+from core.orchestrator.service import (
+    OrchestrationService,
+    OrchestrationServiceError,
+    TaskSubmission,
+)
 from core.orchestrator.task_analysis import TaskAnalysis, TaskEvidence
 from integrations.contracts import (
     AvailabilityStatus,
@@ -211,7 +215,7 @@ def test_service_transition_task_uses_repository_state_machine_and_version():
     assert updated.status == TaskStatus.VALIDATING
     assert updated.version == 1
 
-    with pytest.raises(Exception, match="version changed"):
+    with pytest.raises(OrchestrationServiceError, match="version changed"):
         service.transition_task(
             repository.task.id,
             TaskStatus.PLANNING,
