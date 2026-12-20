@@ -549,7 +549,13 @@ class HarnessWorker:
             if not callable(context_builder):
                 raise HarnessWorkerError("Trusted recovery context_builder is not configured.")
             # Rebuild the same verified project context used by normal dispatch.
-            context_result = context_builder(task)
+            try:
+                context_result = context_builder(task)
+            except Exception as exc:
+                raise HarnessWorkerError(
+                    "Recovery context preparation failed; the existing execution "
+                    "was not reattached or redispatched."
+                ) from exc
             if task.request.project_id is not None and getattr(context_result, "project_id", None) != task.request.project_id:
                 raise HarnessWorkerError("Recovery context project identity does not match task.")
             if task.request.checkout_id is not None and getattr(context_result, "checkout_location_id", None) != task.request.checkout_id:
