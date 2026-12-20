@@ -12,7 +12,7 @@
 ## Host lifecycle
 
 1. Start required environment services and construct `ApplicationRuntime`.
-2. Create a worker service with a stable worker ID and a request factory.
+2. Create a worker service with a stable worker ID and a request factory. The runtime factory starts and verifies configured required services (including PostgreSQL when orchestration is enabled) before returning the service.
 3. Run `WorkerService.run_forever()` in a dedicated process.
 4. On process-manager shutdown, call `request_shutdown()` from the host's signal/control path. The service stops accepting new work and continues polling its active sessions until they are terminal.
 5. Close `ApplicationRuntime` only after the service reports `state="stopped"` and `can_exit=true`.
