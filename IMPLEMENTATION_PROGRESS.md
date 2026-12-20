@@ -344,6 +344,6 @@
 - A provider failure, invalid principal, stale/expired assertion, future authentication timestamp, or subject mismatch fails closed before task status/version/event mutation.
 - Legacy behavior remains unchanged when repository enforcement is disabled. The service still cannot supply a principal object; identity is resolved at the repository boundary.
 - Added parameterized success and adversarial subject-mismatch tests for approval, rejection, and revocation, including assertions that mismatches leave task state/version and event history unchanged.
-- Commits: `31abc29` and `f8d355c` (repository enforcement), `36c0181` and `63a28c7` (tests).
+- Commits: `31abc29` and `f8d355c` (repository enforcement), `36c0181`, `63a28c7`, and `5e97f7e` (tests and test-branch correction).
 - **Verification pending:** run focused authorization/task-analysis tests and then the full suite.
 - **Trust limitation unchanged:** the configured provider remains the trust anchor. This milestone does not implement OIDC/JWT signature, issuer/audience, revocation, or session verification; production composition must provide those checks before enabling authenticated approvals.
