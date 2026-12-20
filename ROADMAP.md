@@ -43,16 +43,16 @@ ordered list take precedence over older historical unchecked items
 elsewhere in the roadmap. Do not repeat completed work merely because an
 older milestone note has not been retroactively rewritten.
 
-1. **Close out M28.10 project authorization.**
-   - Add the remaining concurrent cross-project authorization tests,
-     including end-to-end rejected-operation non-mutation coverage.
-   - Define the consistency/freshness contract for the external
-     project-location registry, checkout filesystem/manifest, authenticated
-     principal provider, and deployment access policy.
-   - Keep authorization opt-in and deployment-configured; database-boundary
-     tests alone do not make an installation production-ready.
+1. **Complete the orchestration preparation path.**
+   - Connect submitted-task validation and trusted project context to task
+     analysis, verified capability inventory, role selection, planning,
+     routing, and atomic execution preparation.
+   - Preserve the existing durable submission boundary: task submission
+     persists work but does not yet automatically plan or execute it.
+   - Reuse the existing Context Engine, capability inventory, planning,
+     routing, and authorization foundations rather than rebuilding them.
 
-2. **Complete the orchestration preparation path.**
+2. **Make execution independent of the CLI process.**
    - Connect submitted-task validation and trusted project context to task
      analysis, verified capability inventory, role selection, planning,
      routing, and atomic execution preparation.
@@ -92,8 +92,9 @@ older milestone note has not been retroactively rewritten.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** M28.10 closeout, followed by orchestration
-preparation integration. Worker lifecycle and shared interfaces depend on
+**Immediate next work:** orchestration preparation integration. M28.10
+project authorization is implemented and verified; deployment-specific
+identity, registry, and policy configuration remain operational prerequisites. Worker lifecycle and shared interfaces depend on
 stable execution/application boundaries; dashboard work is deliberately
 later. Phase 7 validation does not replace these integration steps.
 
@@ -369,10 +370,15 @@ Live PostgreSQL worker, project-authorization, and recovery integration
 tests have passed. Latest user-reported verification (2026-12-20), with
 `FRANKENSTEIN_POSTGRES_INTEGRATION=1`:
 
-- Focused live PostgreSQL integration: **7 passed**.
-- Full test suite: **1,303 passed, 18 skipped, 2 warnings in 32.48s**.
+- Focused live PostgreSQL project-authorization and worker integration:
+  **8 passed in 3.77s**.
+- Full test suite: **1,305 passed, 18 skipped, 2 expected registry-recovery
+  warnings in 35.30s**.
 - Both commands returned exit code 0.
-- The tracked working tree was clean and synchronized with the remote branch.
+- A Windows cross-process project-registry lock-flush race was exposed by
+  the full suite, fixed in `core/projects/location_storage.py`, and its
+  concurrency regression test passed **10 consecutive runs** before the
+  full suite passed.
 
 The skipped tests are environment-dependent; warnings are expected
 project-registry backup-recovery scenarios.
@@ -687,7 +693,7 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Focused verification: **123 passed** across OIDC identity/composition, database-operation allowlist, authorization orchestration, and database-boundary tests.
 - [x] Full-suite verification: **1,279 passed, 18 skipped, 2 warnings** in **28.80s** (user-reported, 2026-12-20). The two warnings are expected project-registry backup-recovery warnings.
 
-## M28.10 — Project authorization and trusted execution context (closeout remaining)
+## M28.10 — Project authorization and trusted execution context (verified — 2026-12-20)
 
 - [x] Define a deployment-owned project access policy/resolver for authenticated principals; authentication alone does not imply project access.
 - [x] Resolve project and checkout selectors through the trusted project-location registry; selectors are not trusted paths or authority.
@@ -699,12 +705,33 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Bind persisted-task authorization to each repository, worker, and control operation transaction: lock the task row with `SELECT ... FOR UPDATE`, authorize its persisted project/checkout selectors through the deployment resolver, then perform the operation using the same cursor/connection.
 - [x] Add and execute opt-in live PostgreSQL integration tests proving the task row remains locked while project authorization runs and denied task transitions leave task state/events unchanged.
 - [x] Add and execute live PostgreSQL recovery tests proving concurrent recovery claims grant exactly one owner and expiry-scan races preserve the lease; recovery follows task -> attempt -> lease lock ordering.
-- [x] Add concurrent cross-project authorization coverage at the resolver and live PostgreSQL persistence boundaries, including rejected-operation non-mutation under concurrent authorized work (implementation added; execution evidence pending).
-- [x] Define the consistency/freshness contract for external registry, checkout-manifest, principal-provider, and policy state in `docs/architecture/PROJECT_REGISTRY_AND_LOCATIONS.md` (implementation added; review/verification pending).
+- [x] Add and execute concurrent cross-project authorization coverage at the resolver and live PostgreSQL persistence boundaries, including rejected-operation non-mutation under concurrent authorized work.
+- [x] Define and review the consistency/freshness contract for external registry, checkout-manifest, principal-provider, and policy state in `docs/architecture/PROJECT_REGISTRY_AND_LOCATIONS.md`.
 - [x] Fail closed in the resolver on unknown projects, unregistered checkouts, invalid/unavailable checkout state, stale/expired principals, and policy failures.
 - [x] Add focused resolver tests for forged checkout IDs, cross-project location substitution, manifest tampering, policy denial/exception, and authentication freshness.
-- [ ] Add end-to-end cross-project tests proving rejected task operations do not mutate state.
 - [x] Add service-boundary tests proving denied task creation/read and broad worker claims fail before downstream mutation.
 - [x] Add deterministic persistence-boundary denial tests and run focused/full suites; live PostgreSQL and full-suite verification are recorded below.
 
-**Security boundary:** service, repository, worker, and control enforcement are opt-in and require the same deployment-owned resolver. For persisted tasks, repository/worker/control operations now lock the task row and authorize its stored project/checkout selectors inside the same PostgreSQL transaction before continuing on that cursor. This closes the database task-row TOCTOU window for cooperating operations. The trusted registry, checkout filesystem/manifest, authenticated-principal provider, and access policy are external to PostgreSQL and are not atomically committed with it; task creation also authorizes its not-yet-persisted request before insertion. The task/attempt/lease recovery lock-order and concurrent-claim tests have been executed successfully. The remaining closeout implementation has been added: concurrent cross-project resolver coverage, a live PostgreSQL authorized/denied concurrent-operation test with non-mutation assertions, and the external-state consistency/freshness contract. The new tests still require execution in the configured local environment before M28.10 can be marked verified. All prior M28.10 implementation and live PostgreSQL checks remain complete. Project authorization remains opt-in and must not be described as production-ready until deployment supplies and validates its trusted registry, identity, and access-policy integrations.
+**Security boundary:** service, repository, worker, and control enforcement are opt-in and require the same deployment-owned resolver. For persisted tasks, repository/worker/control operations now lock the task row and authorize its stored project/checkout selectors inside the same PostgreSQL transaction before continuing on that cursor. This closes the database task-row TOCTOU window for cooperating operations. The trusted registry, checkout filesystem/manifest, authenticated-principal provider, and access policy are external to PostgreSQL and are not atomically committed with it; task creation also authorizes its not-yet-persisted request before insertion. The task/attempt/lease recovery lock-order and concurrent-claim tests have been executed successfully. The closeout additions are implemented and locally verified. The concurrent resolver test passes, and the live PostgreSQL project-authorization/worker integration suite passes with 8 tests, including simultaneous authorized and denied cross-project transitions with non-mutation assertions. The external-state consistency/freshness contract is documented and reviewed. The complete suite passes with live PostgreSQL integration enabled: 1,305 passed, 18 skipped, and 2 expected registry-recovery warnings. M28.10 is verified. Project authorization remains opt-in and must not be described as production-ready until deployment supplies and validates its trusted registry, identity, and access-policy integrations. Project authorization remains opt-in and must not be described as production-ready until deployment supplies and validates its trusted registry, identity, and access-policy integrations.
+
+
+## M28.10 verification closeout — 2026-12-20
+
+- Focused resolver verification: `tests/test_project_authorization.py` —
+  **12 passed**.
+- Focused live PostgreSQL project-authorization and worker integration:
+  **8 passed in 3.77s** with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`.
+- Added and verified concurrent cross-project resolver decisions and a live
+  PostgreSQL race in which an authorized task transition succeeds while a
+  denied project's task remains READY/version 0 with no event rows.
+- Added and reviewed the external-state consistency/freshness contract for
+  registry, checkout filesystem/manifest, authenticated principal provider,
+  and deployment policy.
+- The first full-suite run exposed a Windows cross-process lock-file flush
+  race in project-location storage. The lock implementation was corrected;
+  the dedicated concurrency regression passed **10 consecutive runs**.
+- Final user-reported full suite with live PostgreSQL enabled:
+  **1,305 passed, 18 skipped, 2 expected warnings in 35.30s**.
+- M28.10 implementation and verification are complete. Deployment-specific
+  trust configuration remains required; this is not a claim of universal
+  production readiness.
