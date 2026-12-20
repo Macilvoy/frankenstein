@@ -44,6 +44,10 @@ def _build_parser() -> argparse.ArgumentParser:
     submit.add_argument("request", nargs="+", help="Task instruction.")
     submit.add_argument("--project", dest="project_id", help="Registered project identifier.")
     submit.add_argument("--checkout", dest="checkout_id", help="Registered checkout location UUID.")
+    submit.add_argument("--outcome", default="", help="Intended outcome.")
+    submit.add_argument("--requirement", action="append", default=[], help="Explicit requirement (repeatable).")
+    submit.add_argument("--criterion", action="append", default=[], help="Acceptance criterion (repeatable).")
+    submit.add_argument("--constraint", action="append", default=[], help="User constraint (repeatable).")
     show = task_actions.add_parser("show", help="Show a persisted task.")
     show.add_argument("task_id", help="Task identifier.")
     task_actions.add_parser("targets", help="Discover verified harness/model targets.")
@@ -165,6 +169,10 @@ def _dispatch(
         if args.task_action == "submit":
             request = TaskRequest(
                 request=" ".join(args.request),
+                intended_outcome=args.outcome,
+                explicit_requirements=tuple(args.requirement),
+                acceptance_criteria=tuple(args.criterion),
+                user_constraints=tuple(args.constraint),
                 project_id=args.project_id,
                 checkout_id=args.checkout_id,
             )
