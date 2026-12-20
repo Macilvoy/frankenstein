@@ -50,8 +50,12 @@ elsewhere in the roadmap.
      task state and verified Context Engine output into a harness request.
    - A signal-aware foreground `WorkerHost` and `frank worker run`
      command now start and supervise the worker in a dedicated process.
-   - Compose a trusted task-authorization evaluator and policy context for
-     the CLI runtime; worker dispatch remains fail-closed without it.
+   - The CLI now loads a strict deployment-owned JSON task policy and binds
+     it to the configured worker ID. Explicit satisfied, approval-required,
+     and denied requirement classifications are supported; unclassified
+     requirements remain UNKNOWN and fail closed.
+   - External identity attestation and the separate human authorization
+     approval workflow remain outstanding.
    - Add installed process-manager integration, bounded operational
      shutdown policy, health/status controls, and deployment recovery
      validation.
@@ -84,18 +88,18 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** compose a trusted task-authorization evaluator for
-the CLI runtime and validate the foreground worker host against a configured
-database and real harness. M28.12 preparation creates a READY attempt; it
-does not dispatch or authorize execution. M28.13 request construction and
-M28.14 foreground host/CLI wiring are implemented; their focused tests are
-pending user execution. The worker CLI currently fails closed because the
-default CLI runtime does not compose a task-authorization evaluator.
-M28.10 project authorization is implemented and verified; deployment-specific
-trusted identity, registry, and policy configuration remain operational
-prerequisites. Dashboard work is deliberately later. Phase 7 validation does
-not replace these integration steps.
----
+**Immediate next work:** validate the configured policy against real
+worker dispatch and a real harness, then implement durable human
+authorization approval/rejection/revocation controls and installed
+process-manager integration. M28.12 preparation creates a READY attempt;
+it does not dispatch or authorize execution. M28.13 request construction,
+M28.14 foreground host/CLI wiring, and M28.15 deployment-owned policy
+composition are implemented; focused tests and the full suite are pending
+user execution. The JSON worker identity is a local deployment binding,
+not external identity attestation. M28.10 project authorization is
+implemented and verified; deployment-specific trusted identity, registry,
+and policy configuration remain operational prerequisites. Dashboard work
+is deliberately later. Phase 7 validation does not replace these steps.
 
 ## Phase 1 — Product Definition and Architecture
 
