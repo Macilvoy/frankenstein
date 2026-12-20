@@ -7,6 +7,7 @@ not implement task lifecycle, planning, or execution independently.
 from __future__ import annotations
 
 import argparse
+import json
 import shlex
 import sys
 from collections.abc import Sequence
@@ -20,6 +21,7 @@ from core.orchestrator.capability_routing import build_routing_candidates
 from core.orchestrator.planning_config import load_planning_configuration
 from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
 from core.policies.authorization import validate_approver_identity
+from integrations.worker_host import WorkerHost
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -38,6 +40,21 @@ def _build_parser() -> argparse.ArgumentParser:
     for action in ("start", "stop"):
         action_parser = service_actions.add_parser(action, help=f"{action.title()} a managed service.")
         action_parser.add_argument("identifier", help="Registered service identifier.")
+
+    workers = commands.add_parser("worker", help="Run an independent task worker.")
+    worker_actions = workers.add_subparsers(dest="worker_action", required=True)
+    worker_run = worker_actions.add_parser(
+        "run", help="Run a foreground worker until it is stopped."
+    )
+    worker_run.add_argument(
+        "--worker-id", required=True,
+        help="Stable worker identity used for leases and recovery.",
+    )
+    worker_run.add_argument("--poll-interval", type=float, default=1.0)
+    worker_run.add_argument("--max-active-executions", type=int, default=1)
+    worker_run.add_argument("--max-recoveries-per-cycle", type=int, default=2)
+    worker_run.add_argument("--max-consecutive-failures", type=int, default=5)
+    worker_run.add_argument("--maximum-backoff", type=float, default=30.0)
 
     tasks = commands.add_parser("task", help="Create or inspect orchestration tasks.")
     task_actions = tasks.add_subparsers(dest="task_action", required=True)
@@ -144,6 +161,33 @@ def _dispatch(
             if result.diagnostic:
                 print(result.diagnostic)
             return 0 if result.success else 1
+
+    if args.command == "worker":
+        if args.worker_action != "run":
+            return 2
+        if application is None:
+            raise RuntimeError("Worker hosting requires the application runtime.")
+        service = application.create_worker_service(
+            worker_id=args.worker_id,
+            poll_interval_seconds=args.poll_interval,
+            max_active_executions=args.max_active_executions,
+            max_recoveries_per_cycle=args.max_recoveries_per_cycle,
+            max_consecutive_failures=args.max_consecutive_failures,
+            maximum_backoff_seconds=args.maximum_backoff,
+        )
+
+        def _ready(snapshot):
+            print("Worker ready: " + json.dumps(snapshot, sort_keys=True), flush=True)
+            print("Press Ctrl+C to request graceful shutdown.", flush=True)
+
+        result = WorkerHost(service).run(on_ready=_ready)
+        print(
+            "Worker stopped: " + json.dumps(result.snapshot, sort_keys=True),
+            flush=True,
+        )
+        if result.error:
+            print(f"Worker host error: {result.error}", file=sys.stderr)
+        return result.exit_code
 
     if args.command == "task":
         if args.task_action == "targets":
@@ -293,6 +337,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             return 0
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
+            print("          worker run --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task targets | task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
             continue
