@@ -307,11 +307,17 @@ class ProcessHarnessAdapter:
             except OSError:
                 pass
             if record.process.poll() is None:
-                record.capture_failed = True
+                # EOF means every writer has closed stdout, but the process can
+                # still be completing shutdown. Do not mistake that short window
+                # for a capture failure or kill a process that exited cleanly.
                 try:
-                    self._terminate(record.process)
-                except Exception:
-                    pass
+                    record.process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    record.capture_failed = True
+                    try:
+                        self._terminate(record.process)
+                    except Exception:
+                        pass
             if record.prepared_credentials is not None:
                 record.prepared_credentials.close()
 
