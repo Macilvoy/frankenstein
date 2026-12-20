@@ -98,6 +98,35 @@ def _build_parser() -> argparse.ArgumentParser:
         "--config", dest="planning_config",
         help="Planning configuration JSON (defaults to config/orchestration-planning.json).",
     )
+    events = task_actions.add_parser("events", help="Show append-only task event history.")
+    events.add_argument("task_id", help="Task identifier.")
+    events.add_argument("--after-sequence", type=int, default=0)
+    events.add_argument("--limit", type=int, default=100)
+
+    authorization = task_actions.add_parser(
+        "authorize", help="Approve, reject, or revoke execution authorization."
+    )
+    authorization_actions = authorization.add_subparsers(
+        dest="authorization_action", required=True
+    )
+    approve = authorization_actions.add_parser(
+        "approve", help="Approve a pending execution-authorization request."
+    )
+    approve.add_argument("task_id")
+    approve.add_argument("--approved-by", required=True, help="Human approver identity.")
+    approve.add_argument("--reason", default="")
+    reject = authorization_actions.add_parser(
+        "reject", help="Reject a pending execution-authorization request."
+    )
+    reject.add_argument("task_id")
+    reject.add_argument("--rejected-by", required=True, help="Human reviewer identity.")
+    reject.add_argument("--reason", required=True)
+    revoke = authorization_actions.add_parser(
+        "revoke", help="Revoke existing execution authorization."
+    )
+    revoke.add_argument("task_id")
+    revoke.add_argument("--revoked-by", required=True, help="Human operator identity.")
+    revoke.add_argument("--reason", required=True)
 
     return parser
 
@@ -247,6 +276,96 @@ def _dispatch(
         if args.task_action == "show":
             _print_task(orchestration.get_task(args.task_id))
             return 0
+        if args.task_action == "events":
+            for event in orchestration.list_task_events(
+                args.task_id,
+                after_sequence=args.after_sequence,
+                limit=args.limit,
+            ):
+                print(
+                    f"{event.sequence}: {event.event_type} "
+                    f"[{event.occurred_at.isoformat()}] actor={event.actor} "
+                    f"{event.from_status.value if event.from_status else '-'}"
+                    f"->{event.to_status.value if event.to_status else '-'}"
+                )
+                if event.payload:
+                    print("  " + json.dumps(event.payload, sort_keys=True, default=str))
+            return 0
+        if args.task_action == "authorize":
+            task = orchestration.get_task(args.task_id)
+            if args.authorization_action == "revoke":
+                actor = validate_approver_identity(args.revoked_by)
+                updated = orchestration.revoke_authorization(
+                    task.id,
+                    expected_version=task.version,
+                    actor=actor,
+                    reason=args.reason,
+                )
+                _print_task(updated)
+                print("Execution authorization revoked; any prior approval is invalidated.")
+                return 0
+
+            history = orchestration.list_task_events(task.id, limit=1000)
+            requests = [
+                event for event in history
+                if event.event_type == "authorization.approval_requested"
+            ]
+            if not requests:
+                raise ValueError(
+                    "No durable execution-authorization request exists for this task."
+                )
+            request_event = requests[-1]
+            payload = request_event.payload
+            if (
+                not isinstance(payload, dict)
+                or payload.get("outcome") != "requires_human_approval"
+                or not isinstance(payload.get("requirements"), list)
+                or not isinstance(payload.get("approval_required_requirements"), list)
+                or not isinstance(payload.get("policy_context_fingerprint"), str)
+                or not isinstance(payload.get("policy_reference"), str)
+            ):
+                raise ValueError("Latest authorization request evidence is malformed.")
+            if any(
+                event.sequence > request_event.sequence
+                and event.event_type in (
+                    "authorization.approved",
+                    "authorization.rejected",
+                    "authorization.revoked",
+                )
+                for event in history
+            ):
+                raise ValueError(
+                    "The latest authorization request already has a decision or revocation."
+                )
+            requirements = tuple(payload["requirements"])
+            if args.authorization_action == "approve":
+                actor = validate_approver_identity(args.approved_by)
+                updated = orchestration.approve_task(
+                    task.id,
+                    expected_version=task.version,
+                    approver_id=actor,
+                    requirements_covered=requirements,
+                    policy_reference=payload["policy_reference"],
+                    policy_context_fingerprint=payload["policy_context_fingerprint"],
+                    reason=args.reason,
+                )
+                _print_task(updated)
+                print("Execution authorization approved. Dispatch still requires worker revalidation.")
+                return 0
+            if args.authorization_action == "reject":
+                actor = validate_approver_identity(args.rejected_by)
+                updated = orchestration.reject_task(
+                    task.id,
+                    expected_version=task.version,
+                    approver_id=actor,
+                    requirements_rejected=requirements,
+                    policy_reference=payload["policy_reference"],
+                    policy_context_fingerprint=payload["policy_context_fingerprint"],
+                    reason=args.reason,
+                )
+                _print_task(updated)
+                print("Execution authorization rejected.")
+                return 0
         if args.task_action == "prepare":
             if application is None:
                 raise RuntimeError("Task preparation requires the application runtime.")
@@ -357,7 +476,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             print("Commands: status, services [list|start ID|stop ID], doctor")
             print("          worker run --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
-            print("          task show TASK_ID | task targets | task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
+            print("          task show TASK_ID | task events TASK_ID | task targets | task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]\n            print("          task authorize approve|reject|revoke TASK_ID [identity/reason options]")")
             continue
 
         try:
