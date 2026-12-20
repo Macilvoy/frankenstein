@@ -216,3 +216,22 @@ def test_worker_preserves_legacy_two_argument_request_factory():
 
     assert result == "request"
     assert calls == [(task, attempt)]
+
+
+
+def test_worker_passes_approved_events_to_context_builder():
+    task = _task()
+    events = _events(task)
+    calls = []
+
+    def context_builder(current_task, *, events):
+        calls.append((current_task, events))
+        return _context(current_task)
+
+    worker = HarnessWorker.__new__(HarnessWorker)
+    worker._context_builder = context_builder
+
+    result = worker._invoke_context_builder(task, events)
+
+    assert result.task_id == task.id
+    assert calls == [(task, events)]
