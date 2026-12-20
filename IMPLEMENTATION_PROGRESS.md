@@ -572,3 +572,16 @@ sequence rather than treating old test counts as current.
 - Added focused tests for approved prompt construction, context inclusion, checkout pinning, stale/missing approval rejection, event handoff, and legacy two-argument custom factories.
 - **Verification pending:** run `tests/test_task_execution_request.py`, `tests/test_execution_lifecycle_integration.py`, `tests/test_execution_dispatch_boundaries.py`, `tests/test_worker_service.py`, then the full suite. No tests have been run for this change yet.
 - **Remaining host gap:** no CLI worker-run command or installed process supervisor has been added. A trusted authorization evaluator and deployment-owned identity/policy configuration are still required to create a standard runtime worker. Managed credential delivery remains disabled.
+
+
+## M28.14 — Foreground worker host and CLI lifecycle (implemented; verification pending)
+
+- Added `WorkerHost`, which owns signal integration and runs `WorkerService.run_forever()` on a dedicated supervisor thread while the application runtime remains alive.
+- SIGINT/SIGTERM handlers only set a stop event; the main thread performs the worker shutdown barrier, avoiding lock acquisition in signal-handler context. Previous signal handlers are restored on exit.
+- The host reports readiness and terminal snapshots, waits for the supervisor thread to exit, and returns a non-zero result for failed or non-drained worker states.
+- Added `frank worker run --worker-id <stable-id>` with configurable polling, concurrency, recovery batch, failure budget, and backoff settings.
+- Worker service construction now validates the authorization/execution composition before starting its required services.
+- The CLI has no built-in trusted task-authorization evaluator configuration yet. Since `create_application()` does not invent one, the CLI worker command correctly fails closed until a trusted evaluator is composed. Do not add an allow-all fallback.
+- Added host lifecycle/signal/readiness failure tests and CLI parsing/dispatch tests.
+- **Verification pending:** `tests/test_worker_host.py`, `tests/test_cli.py`, `tests/test_worker_service.py`, application runtime tests, then full suite.
+- **Remaining host work:** installed Windows service/process-manager integration, operational bounded-drain policy, externally observable worker health/status, and configured end-to-end execution validation.
