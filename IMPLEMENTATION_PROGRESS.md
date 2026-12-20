@@ -301,6 +301,17 @@
 - User-reported focused verification: **66 passed** in **1.08s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
 - Full-suite verification after M28.4 remains pending.
 
+## M28.6 — Trusted principal contract and approval provenance (implementation committed; verification pending)
+
+- Added immutable `AuthenticatedPrincipal` and the `AuthenticatedPrincipalProvider` protocol. The provider resolves the current principal and is explicitly the authentication trust anchor; the orchestration service does not accept a caller-supplied identity string as proof of authentication.
+- Added an opt-in `require_authenticated_approvals` mode to `OrchestrationService`. When enabled, approval fails closed unless a provider returns a valid principal whose subject matches the proposed reviewer.
+- Enforces a bounded authentication freshness window (default 300 seconds, configurable from 1 to 3,600 seconds), a non-expired assertion, and a small future-clock tolerance.
+- Persists non-secret principal provenance in the append-only `task_analysis.approved` event: issuer, subject, provider identifier, authentication timestamp, expiry, authentication method, and assurance level. The event actor remains bound to the principal subject.
+- Added adversarial tests for reviewer spoofing, stale authentication, expired assertions, provider exceptions, missing provider configuration, and successful provenance persistence.
+- Legacy behavior remains backward-compatible when the opt-in setting is disabled. Deployments must enable it and inject a trusted provider to enforce this boundary.
+- **Important trust limitation:** the repository now defines and consumes the provider contract but does not itself implement OIDC/JWT signature verification, session validation, revocation checks, or a concrete identity-provider adapter. Those responsibilities belong to the trusted provider implementation. A caller-controlled implementation is not a trust anchor; production integration must verify issuer, audience, signature, expiry, revocation/session state, and assurance claims before returning a principal.
+- Focused and full-suite verification are pending. Do not treat the contract or test fixture as proof that a production identity provider is configured.
+
 ## M28.5 — Adversarial execution-boundary verification (verified)
 
 - Extended generic-event forgery coverage to both `task_analysis.proposed` and `task_analysis.approved`; the repository reserves the entire `task_analysis.*` namespace for dedicated operations.
