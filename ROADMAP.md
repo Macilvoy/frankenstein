@@ -42,20 +42,19 @@ This is the current working sequence. Later milestone evidence and this
 ordered list take precedence over older historical unchecked items
 elsewhere in the roadmap.
 
-1. **Close the task-preparation/dispatch seam.**
-   - The explicit CLI path now performs structured submission, verified
-     target discovery, trusted project/checkout validation, typed analysis,
+1. **Complete worker host and runtime integration.**
+   - The explicit CLI path performs structured submission, verified target
+     discovery, trusted project/checkout validation, typed analysis,
      human approval, and atomic READY preparation.
-   - Decide which stages remain explicitly user-approved and which may be
-     automated under configured policy. Do not silently infer task
-     requirements or grant approval.
-   - Preserve the existing Context Engine, verified capability inventory,
-     planning, routing, and authorization contracts.
-
-2. **Complete independent execution lifecycle and dispatch.**
-   - Dispatch READY tasks through the reusable worker service.
-   - Integrate the worker with a real host/process manager, readiness,
-     bounded shutdown, restart recovery, and operator controls.
+   - The default `TaskExecutionRequestFactory` now bridges persisted
+     approved task state and verified Context Engine output into a
+     `HarnessExecutionRequest`; focused verification is pending.
+   - Compose the trusted authorization evaluator and policy context for the
+     worker runtime without inventing identity or policy configuration.
+   - Run the reusable `WorkerService` under a real host/process manager with
+     readiness, bounded shutdown, restart recovery, and operator controls.
+   - Add explicit worker health/status and lifecycle commands only after
+     the host contract is stable.
    - Complete task inspection, approvals/rejection/revocation, cancellation,
      progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
@@ -85,15 +84,15 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** complete independent READY-task dispatch and
-worker-host integration, then exercise submission-to-result flows. M28.12
-task preparation is implemented and covered by the latest user-reported
-full-suite run, but it only creates a READY attempt; it does not dispatch
-or authorize execution. M28.10 project authorization is implemented and
-verified; deployment-specific trusted identity, registry, and policy
-configuration remain operational prerequisites. Dashboard work is
-deliberately later. Phase 7 validation does not replace these integration
-steps.
+**Immediate next work:** verify the new default approved-task request
+factory, then compose a trusted authorization runtime and a supervised
+worker host. M28.12 preparation creates a READY attempt; it does not
+dispatch or authorize execution. The new request factory bridges that
+persisted plan into a harness request, but its focused tests have not yet
+been run. M28.10 project authorization is implemented and verified;
+deployment-specific trusted identity, registry, and policy configuration
+remain operational prerequisites. Dashboard work is deliberately later.
+Phase 7 validation does not replace these integration steps.
 ---
 
 ## Phase 1 — Product Definition and Architecture
