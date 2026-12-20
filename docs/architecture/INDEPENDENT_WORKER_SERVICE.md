@@ -13,6 +13,30 @@ incomplete. See `ROADMAP.md` for current verification and next steps.
 - `WorkerService` owns the process supervision loop, readiness state, bounded recovery batches, concurrency limit, backoff and graceful drain.
 - Harness adapters retain their native execution loops. The service never launches a replacement execution when persisted dispatch state is ambiguous.
 
+## Default execution request construction
+
+`ApplicationRuntime.create_harness_worker()` and
+`create_worker_service()` can now use the built-in
+`TaskExecutionRequestFactory` when no custom factory is supplied. The
+factory converts the persisted task request, assigned attempt, verified
+Context Engine result, and durable `task_analysis.proposed` /
+`task_analysis.approved` events into a `HarnessExecutionRequest`.
+
+The factory verifies that the approval belongs to the current task request,
+requires a complete persisted role/model/harness assignment, carries the
+approved task type, required capabilities and acceptance criteria into the
+execution prompt, and includes prepared context. For project tasks it pins
+the request to the verified checkout returned by the Context Engine and
+resolves the working directory through the trusted project-location registry.
+The worker passes the same durable events into context preparation so
+approved criteria and capabilities can guide retrieval. Recovery rebuilds
+context from the same approval evidence.
+
+A custom request factory remains supported for deployments that need
+specialized prompt construction. Managed credential delivery is not part of
+this default factory and remains disabled until its broker and output
+protections are independently verified.
+
 ## Host lifecycle
 
 1. Start required environment services and construct `ApplicationRuntime`.
