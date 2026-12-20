@@ -6,7 +6,18 @@ import pytest
 
 import integrations.codex as codex_module
 from integrations.codex import CodexAdapter
-from integrations.contracts import HarnessExecutionError
+from integrations.contracts import (
+    ExecutionRecoveryCapability,
+    HarnessExecutionError,
+)
+
+
+
+def test_codex_declares_verified_execution_recovery_capabilities():
+    assert CodexAdapter.recovery_capabilities == frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+    })
 
 
 def _make_execution(tmp_path, monkeypatch, events, *, warning=False, partial=False):
