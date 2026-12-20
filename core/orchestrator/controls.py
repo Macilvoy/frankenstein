@@ -142,7 +142,7 @@ class TaskControlService:
     ) -> PendingTaskControl:
         """Request pause or cancellation; cancellation cannot be downgraded."""
         if self._project_authorization is not None:
-            self._authorize_task_id(task_uuid)
+            self._authorize_task_id(task_id)
         if action not in ("pause", "cancel"):
             raise ValueError("Control action must be pause or cancel.")
         actor = self._actor(requested_by)
