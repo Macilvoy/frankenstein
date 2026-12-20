@@ -278,6 +278,14 @@ def _dispatch(
                 on_shutdown_overdue=_shutdown_overdue,
                 shutdown_timeout_seconds=args.shutdown_timeout,
             )
+        except Exception as exc:
+            status_store.close({
+                "state": "failed",
+                "ready": False,
+                "can_exit": True,
+                "startup_error": type(exc).__name__,
+            })
+            raise
         finally:
             final_snapshot = result.snapshot if "result" in locals() else None
             health_method = getattr(service, "health_snapshot", None)
