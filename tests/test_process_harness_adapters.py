@@ -8,7 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from integrations.contracts import HarnessExecutionError, HarnessExecutionRequest
+from integrations.contracts import (
+    ExecutionRecoveryCapability,
+    HarnessExecutionError,
+    HarnessExecutionRequest,
+)
 from integrations.hermes import HermesAdapter
 from integrations.omp import OmpAdapter
 from core.credentials.delivery import HarnessCredentialCapabilities
@@ -26,6 +30,22 @@ def request(tmp_path: Path, **metadata: str) -> HarnessExecutionRequest:
         model_id="test-model",
         metadata={"cwd": str(tmp_path), **metadata},
     )
+
+
+
+def test_hermes_and_omp_do_not_claim_restart_recovery(tmp_path):
+    hermes = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "hermes")
+    omp = OmpAdapter(executable="omp-test", data_dir=tmp_path / "omp")
+
+    assert hermes.recovery_capabilities == frozenset()
+    assert omp.recovery_capabilities == frozenset()
+    assert (
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT
+        not in hermes.recovery_capabilities
+    )
+    assert (
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT
+        not in omp.recovery_capabilities
 
 
 def test_hermes_command_uses_safe_one_shot_without_approval_bypass(tmp_path):
