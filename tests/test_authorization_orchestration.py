@@ -338,6 +338,17 @@ class InMemoryCursor:
             return
 
         if norm.startswith("UPDATE") and "frank_tasks" in norm:
+            if "SET status = %s, attempt_count = %s" in norm:
+                new_status, attempt_count, attempt_id, now, new_ver, tid, exp_ver = params
+                t = self._db.tasks.get(str(tid))
+                if t and t["version"] == exp_ver:
+                    t["status"] = new_status
+                    t["attempt_count"] = attempt_count
+                    t["current_attempt_id"] = str(attempt_id)
+                    t["updated_at"] = now
+                    t["version"] = new_ver
+                    self.rowcount = 1
+                return
             if "SET version = version + 1, updated_at = %s WHERE id = %s AND version = %s" in norm:
                 now, tid, exp_ver = params
                 t = self._db.tasks.get(str(tid))
