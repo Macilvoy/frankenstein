@@ -298,7 +298,7 @@ class CodexAdapter:
 
     identifier = "codex"
     supports_managed_credentials = False
-    recovery_capabilities = frozenset({
+    recovery_capabilities: frozenset[ExecutionRecoveryCapability] = frozenset({
         ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
         ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
     })
