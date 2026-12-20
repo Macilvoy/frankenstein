@@ -485,7 +485,9 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             print("Commands: status, services [list|start ID|stop ID], doctor")
             print("          worker run --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
-            print("          task show TASK_ID | task events TASK_ID | task targets | task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]\n            print("          task authorize approve|reject|revoke TASK_ID [identity/reason options]")")
+            print("          task show TASK_ID | task events TASK_ID | task targets")
+            print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
+            print("          task authorize approve|reject|revoke TASK_ID [identity/reason options]")
             continue
 
         try:
