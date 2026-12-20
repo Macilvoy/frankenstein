@@ -93,9 +93,9 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** implement installed process-manager integration and
-deployment recovery validation. M28.22 cross-process graceful-stop is now
-verified on Windows: the focused worker/CLI suite passed 45 tests with two
+**Immediate next work:** verify M28.23 on Windows, then implement deployment
+recovery validation. M28.22 cross-process graceful-stop is now verified on
+Windows: the focused worker/CLI suite passed 45 tests with two
 environment-dependent skips, and a separate CLI process accepted a graceful
 stop request while the foreground worker shut down cleanly. A follow-up
 status-reporting correction ensures old heartbeat timestamps on terminal
