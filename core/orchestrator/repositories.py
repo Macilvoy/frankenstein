@@ -147,6 +147,8 @@ def _event_from_row(row: tuple[Any, ...]) -> TaskEvent:
 class PostgresTaskRepository:
     """Persistent task, attempt and event storage."""
 
+    _project_authorization: Any | None = None
+
     def __init__(
         self,
         database: DatabaseRuntime,
