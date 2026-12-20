@@ -1,0 +1,575 @@
+"""Frankenstein command-line interface.
+
+The CLI is a thin control surface over shared application services. It does
+not implement task lifecycle, planning, or execution independently.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shlex
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from core.application import ApplicationRuntime, create_application
+from core.environment import EnvironmentManager
+from core.orchestrator.models import TaskRequest
+from core.orchestrator.planning import RoutingPolicy, assign_role, select_route
+from core.orchestrator.capability_routing import build_routing_candidates
+from core.orchestrator.planning_config import load_planning_configuration
+from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
+from core.policies.authorization import validate_approver_identity
+from integrations.worker_host import WorkerHost, WorkerHostResult
+from core.policies.task_authorization import JsonTaskAuthorizationPolicy
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="frank",
+        description="Frankenstein local-first AI orchestration platform.",
+    )
+    commands = parser.add_subparsers(dest="command")
+
+    commands.add_parser("status", help="Show managed service status.")
+    commands.add_parser("doctor", help="Inspect managed services and runtime health.")
+
+    services = commands.add_parser("services", help="Inspect or operate managed services.")
+    service_actions = services.add_subparsers(dest="service_action")
+    service_actions.add_parser("list", help="List registered managed services.")
+    for action in ("start", "stop"):
+        action_parser = service_actions.add_parser(action, help=f"{action.title()} a managed service.")
+        action_parser.add_argument("identifier", help="Registered service identifier.")
+
+    workers = commands.add_parser("worker", help="Run an independent task worker.")
+    worker_actions = workers.add_subparsers(dest="worker_action", required=True)
+    worker_run = worker_actions.add_parser(
+        "run", help="Run a foreground worker until it is stopped."
+    )
+    worker_run.add_argument(
+        "--worker-id", required=True,
+        help="Stable worker identity used for leases and recovery.",
+    )
+    worker_run.add_argument("--poll-interval", type=float, default=1.0)
+    worker_run.add_argument("--max-active-executions", type=int, default=1)
+    worker_run.add_argument("--max-recoveries-per-cycle", type=int, default=2)
+    worker_run.add_argument("--max-consecutive-failures", type=int, default=5)
+    worker_run.add_argument("--maximum-backoff", type=float, default=30.0)
+    worker_run.add_argument(
+        "--authorization-policy",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+        help="Deployment-owned task authorization policy JSON file.",
+    )
+
+    tasks = commands.add_parser("task", help="Create or inspect orchestration tasks.")
+    task_actions = tasks.add_subparsers(dest="task_action", required=True)
+    submit = task_actions.add_parser("submit", help="Persist a new task request.")
+    submit.add_argument("request", nargs="+", help="Task instruction.")
+    submit.add_argument("--project", dest="project_id", help="Registered project identifier.")
+    submit.add_argument("--checkout", dest="checkout_id", help="Registered checkout location UUID.")
+    submit.add_argument("--outcome", default="", help="Intended outcome.")
+    submit.add_argument("--requirement", action="append", default=[], help="Explicit requirement (repeatable).")
+    submit.add_argument("--criterion", action="append", default=[], help="Acceptance criterion (repeatable).")
+    submit.add_argument("--constraint", action="append", default=[], help="User constraint (repeatable).")
+    submit.add_argument(
+        "--authorization-requirement", action="append", default=[],
+        help="Opaque policy requirement identifier (repeatable).",
+    )
+    show = task_actions.add_parser("show", help="Show a persisted task.")
+    show.add_argument("task_id", help="Task identifier.")
+    task_actions.add_parser("targets", help="Discover verified harness/model targets.")
+    prepare = task_actions.add_parser(
+        "prepare", help="Analyze, explicitly approve, plan and queue a task (never dispatch)."
+    )
+    prepare.add_argument("task_id", help="Created task identifier.")
+    prepare.add_argument("--approved-by", required=True, help="Human reviewer identity.")
+    prepare.add_argument("--task-type", help="Reviewer-approved task type.")
+    prepare.add_argument(
+        "--require-capability", action="append", default=[],
+        help="Reviewer-approved capability requirement (repeatable).",
+    )
+    prepare.add_argument(
+        "--acceptance-criteria", action="append", default=[],
+        help="Reviewer-approved acceptance criterion (repeatable).",
+    )
+    prepare.add_argument(
+        "--config", dest="planning_config",
+        help="Planning configuration JSON (defaults to config/orchestration-planning.json).",
+    )
+    events = task_actions.add_parser("events", help="Show append-only task event history.")
+    events.add_argument("task_id", help="Task identifier.")
+    events.add_argument("--after-sequence", type=int, default=0)
+    events.add_argument("--limit", type=int, default=100)
+
+    authorization = task_actions.add_parser(
+        "authorize", help="Approve, reject, or revoke execution authorization."
+    )
+    authorization_actions = authorization.add_subparsers(
+        dest="authorization_action", required=True
+    )
+    approve = authorization_actions.add_parser(
+        "approve", help="Approve a pending execution-authorization request."
+    )
+    approve.add_argument("task_id")
+    approve.add_argument("--approved-by", required=True, help="Human approver identity.")
+    approve.add_argument("--reason", default="")
+    reject = authorization_actions.add_parser(
+        "reject", help="Reject a pending execution-authorization request."
+    )
+    reject.add_argument("task_id")
+    reject.add_argument("--rejected-by", required=True, help="Human reviewer identity.")
+    reject.add_argument("--reason", required=True)
+    revoke = authorization_actions.add_parser(
+        "revoke", help="Revoke existing execution authorization."
+    )
+    revoke.add_argument("task_id")
+    revoke.add_argument("--revoked-by", required=True, help="Human operator identity.")
+    revoke.add_argument("--reason", required=True)
+
+    return parser
+
+
+def _print_services(environment: EnvironmentManager) -> int:
+    services = environment.services.list_services()
+    if not services:
+        print("No managed services are registered.")
+        return 0
+
+    for spec in services:
+        inspection = environment.services.inspect(spec.identifier)
+        health = (
+            "healthy" if inspection.healthy is True
+            else "unhealthy" if inspection.healthy is False
+            else "not checked"
+        )
+        print(
+            f"{spec.identifier}: {inspection.state} "
+            f"[{inspection.ownership}; {health}]"
+        )
+        if inspection.diagnostic:
+            print(f"  {inspection.diagnostic}")
+    return 0
+
+
+def _print_task(task) -> None:
+    status = getattr(task.status, "value", task.status)
+    print(f"Task: {task.id}")
+    print(f"Status: {status}")
+    print(f"Version: {task.version}")
+    print(f"Created: {task.created_at.isoformat()}")
+    print(f"Request: {task.request.request}")
+
+
+def _dispatch(
+    args: argparse.Namespace,
+    environment: EnvironmentManager,
+    orchestration=None,
+    application: ApplicationRuntime | None = None,
+) -> int:
+    if args.command in (None, "status"):
+        return _print_services(environment)
+
+    if args.command == "doctor":
+        failures = []
+        for spec in environment.services.list_services():
+            inspection = environment.services.health_check(spec.identifier)
+            print(f"{spec.identifier}: {inspection.state}")
+            if inspection.diagnostic:
+                print(f"  {inspection.diagnostic}")
+            if inspection.state in {"degraded", "unhealthy", "failed"}:
+                failures.append(spec.identifier)
+        if failures:
+            print("Health problems: " + ", ".join(failures), file=sys.stderr)
+            return 1
+        return 0
+
+    if args.command == "services":
+        action = args.service_action or "list"
+        if action == "list":
+            return _print_services(environment)
+        if action == "start":
+            result = environment.services.start(args.identifier)
+            print(f"{result.identifier}: {result.state}")
+            if result.diagnostic:
+                print(result.diagnostic)
+            return 0 if result.success else 1
+        if action == "stop":
+            result = environment.services.stop(args.identifier)
+            print(f"{result.identifier}: {result.state}")
+            if result.diagnostic:
+                print(result.diagnostic)
+            return 0 if result.success else 1
+
+    if args.command == "worker":
+        if args.worker_action != "run":
+            return 2
+        if application is None:
+            raise RuntimeError("Worker hosting requires the application runtime.")
+        policy = JsonTaskAuthorizationPolicy.from_file(
+            args.authorization_policy,
+            expected_worker_id=args.worker_id,
+        )
+        application.authorization_evaluator = policy
+        application.policy_context_provider = policy.policy_context
+        service = application.create_worker_service(
+            worker_id=args.worker_id,
+            poll_interval_seconds=args.poll_interval,
+            max_active_executions=args.max_active_executions,
+            max_recoveries_per_cycle=args.max_recoveries_per_cycle,
+            max_consecutive_failures=args.max_consecutive_failures,
+            maximum_backoff_seconds=args.maximum_backoff,
+        )
+
+        def _ready(snapshot):
+            print("Worker ready: " + json.dumps(snapshot, sort_keys=True), flush=True)
+            print("Press Ctrl+C to request graceful shutdown.", flush=True)
+
+        result = WorkerHost(service).run(on_ready=_ready)
+        print(
+            "Worker stopped: " + json.dumps(result.snapshot, sort_keys=True),
+            flush=True,
+        )
+        if result.error:
+            print(f"Worker host error: {result.error}", file=sys.stderr)
+        return result
+
+    if args.command == "task":
+        if args.task_action == "targets":
+            if application is None:
+                raise RuntimeError("Capability discovery requires the application runtime.")
+            inventory = application.discover_capabilities()
+            if not inventory.targets:
+                print("No verified harness/model targets are currently available.")
+            for target in inventory.targets:
+                capabilities = ", ".join(sorted(target.verified_capabilities)) or "(none verified)"
+                print(
+                    f"{target.harness.descriptor.identifier}/{target.model.identifier} "
+                    f"[{target.model.provider}; context={target.model.context_window or 'unknown'}]"
+                )
+                print(f"  verified capabilities: {capabilities}")
+            for diagnostic in inventory.diagnostics:
+                print(f"  diagnostic: {diagnostic}")
+            return 0
+        if orchestration is None:
+            raise RuntimeError(
+                "Task operations are unavailable: persistent orchestration "
+                "database configuration is not loaded."
+            )
+        if args.task_action == "submit":
+            request = TaskRequest(
+                request=" ".join(args.request),
+                intended_outcome=args.outcome,
+                explicit_requirements=tuple(args.requirement),
+                acceptance_criteria=tuple(args.criterion),
+                user_constraints=tuple(args.constraint),
+                authorization_requirements=tuple(args.authorization_requirement),
+                project_id=args.project_id,
+                checkout_id=args.checkout_id,
+            )
+            task = orchestration.create_task(request)
+            print(f"Task created: {task.id}")
+            print(f"Status: {getattr(task.status, 'value', task.status)}")
+            print("The request is persisted; execution has not been dispatched.")
+            return 0
+        if args.task_action == "show":
+            _print_task(orchestration.get_task(args.task_id))
+            return 0
+        if args.task_action == "events":
+            for event in orchestration.list_task_events(
+                args.task_id,
+                after_sequence=args.after_sequence,
+                limit=args.limit,
+            ):
+                print(
+                    f"{event.sequence}: {event.event_type} "
+                    f"[{event.occurred_at.isoformat()}] actor={event.actor} "
+                    f"{event.from_status.value if event.from_status else '-'}"
+                    f"->{event.to_status.value if event.to_status else '-'}"
+                )
+                if event.payload:
+                    print("  " + json.dumps(event.payload, sort_keys=True, default=str))
+            return 0
+        if args.task_action == "authorize":
+            task = orchestration.get_task(args.task_id)
+            if args.authorization_action == "revoke":
+                actor = validate_approver_identity(args.revoked_by)
+                updated = orchestration.revoke_authorization(
+                    task.id,
+                    expected_version=task.version,
+                    actor=actor,
+                    reason=args.reason,
+                )
+                _print_task(updated)
+                print("Execution authorization revoked; any prior approval is invalidated.")
+                return 0
+
+            history = []
+            after_sequence = 0
+            while True:
+                page = orchestration.list_task_events(
+                    task.id, after_sequence=after_sequence, limit=1000,
+                )
+                history.extend(page)
+                if len(page) < 1000:
+                    break
+                after_sequence = page[-1].sequence
+            requests = [
+                event for event in history
+                if event.event_type == "authorization.approval_requested"
+            ]
+            if not requests:
+                raise ValueError(
+                    "No durable execution-authorization request exists for this task."
+                )
+            request_event = requests[-1]
+            payload = request_event.payload
+            if (
+                not isinstance(payload, dict)
+                or payload.get("outcome") != "requires_human_approval"
+                or not isinstance(payload.get("requirements"), list)
+                or not isinstance(payload.get("approval_required_requirements"), list)
+                or not isinstance(payload.get("policy_context_fingerprint"), str)
+                or not isinstance(payload.get("policy_reference"), str)
+            ):
+                raise ValueError("Latest authorization request evidence is malformed.")
+            if any(
+                event.sequence > request_event.sequence
+                and event.event_type in (
+                    "authorization.approved",
+                    "authorization.rejected",
+                    "authorization.revoked",
+                )
+                for event in history
+            ):
+                raise ValueError(
+                    "The latest authorization request already has a decision or revocation."
+                )
+            requirements = tuple(payload["requirements"])
+            if args.authorization_action == "approve":
+                actor = validate_approver_identity(args.approved_by)
+                updated = orchestration.approve_task(
+                    task.id,
+                    expected_version=task.version,
+                    approver_id=actor,
+                    requirements_covered=requirements,
+                    policy_reference=payload["policy_reference"],
+                    policy_context_fingerprint=payload["policy_context_fingerprint"],
+                    reason=args.reason,
+                )
+                _print_task(updated)
+                print("Execution authorization approved. Dispatch still requires worker revalidation.")
+                return 0
+            if args.authorization_action == "reject":
+                actor = validate_approver_identity(args.rejected_by)
+                updated = orchestration.reject_task(
+                    task.id,
+                    expected_version=task.version,
+                    approver_id=actor,
+                    requirements_rejected=requirements,
+                    policy_reference=payload["policy_reference"],
+                    policy_context_fingerprint=payload["policy_context_fingerprint"],
+                    reason=args.reason,
+                )
+                _print_task(updated)
+                print("Execution authorization rejected.")
+                return 0
+        if args.task_action == "prepare":
+            if application is None:
+                raise RuntimeError("Task preparation requires the application runtime.")
+            config_path = (
+                Path(args.planning_config)
+                if args.planning_config
+                else Path(__file__).resolve().parents[1] / "config" / "orchestration-planning.json"
+            )
+            roles, profiles, context_tokens = load_planning_configuration(config_path)
+            task = orchestration.get_task(args.task_id)
+            if task.status.value != "created":
+                raise ValueError(
+                    f"Task must be CREATED before this one-shot preparation command; found {task.status.value}."
+                )
+            inventory = application.discover_capabilities()
+            candidates = build_routing_candidates(inventory, profiles)
+            if not candidates:
+                raise ValueError(
+                    "No configured routing profile matches a currently verified target. "
+                    "Run 'frank task targets' and update the planning configuration."
+                )
+            approved_by = validate_approver_identity(args.approved_by)
+            if args.task_type is not None and not args.task_type.strip():
+                raise ValueError("--task-type must be non-empty when supplied.")
+            approved_capabilities = tuple(args.require_capability)
+            if any(not value.strip() for value in approved_capabilities):
+                raise ValueError("--require-capability values must be non-empty.")
+            if len({value.casefold() for value in approved_capabilities}) != len(approved_capabilities):
+                raise ValueError("--require-capability values must be unique.")
+            acceptance_criteria = tuple(args.acceptance_criteria)
+            if any(not value.strip() for value in acceptance_criteria):
+                raise ValueError("--acceptance-criteria values must be non-empty.")
+            role = assign_role(
+                roles,
+                required_capabilities=approved_capabilities,
+                task_type=args.task_type,
+            )
+            if role is None:
+                raise ValueError(
+                    "No configured role satisfies the explicitly approved task type/capabilities."
+                )
+            route = select_route(
+                candidates,
+                RoutingPolicy(
+                    required_capabilities=frozenset(approved_capabilities),
+                    required_context_tokens=context_tokens,
+                ),
+            )
+            if route.selected is None:
+                raise ValueError(
+                    "No verified target satisfies the approved capabilities and context requirement."
+                )
+
+            coordinator = application.create_task_preparation_coordinator(
+                analyzer=ExplicitTaskAnalyzer(),
+                routing_profiles=profiles,
+                roles=roles,
+                required_context_tokens=context_tokens,
+            )
+            analyzed = coordinator.analyze(
+                task.id, expected_version=task.version, actor=approved_by,
+            )
+            approved = coordinator.approve(
+                task.id,
+                analyzed.analysis,
+                expected_version=analyzed.task.version,
+                approved_by=approved_by,
+                task_type=args.task_type,
+                required_capabilities=approved_capabilities,
+                acceptance_criteria=acceptance_criteria,
+            )
+            submission = coordinator.prepare(
+                task.id,
+                analyzed.analysis,
+                approved.approval,
+                expected_version=approved.task.version,
+                actor=approved_by,
+            )
+            print(f"Task prepared: {submission.task.id}")
+            print(f"Status: {submission.task.status.value}")
+            print(f"Role: {submission.plan.role.role_id if submission.plan.role else 'none'}")
+            print(
+                f"Route: {submission.plan.route.selected.harness_id}/"
+                f"{submission.plan.route.selected.model_id}"
+            )
+            print("Execution is queued; no harness has been dispatched.")
+            return 0
+
+    return 2
+
+
+def _interactive(environment: EnvironmentManager, orchestration=None, application=None) -> int:
+    print("Frankenstein")
+    print("Local-first AI orchestration")
+    print("Type 'help' for commands; 'exit' to quit.")
+    while True:
+        try:
+            line = input("frank> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+
+        if not line:
+            continue
+        if line.casefold() in {"exit", "quit"}:
+            return 0
+        if line.casefold() in {"help", "?"}:
+            print("Commands: status, services [list|start ID|stop ID], doctor")
+            print("          worker run --worker-id ID")
+            print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
+            print("          task show TASK_ID | task events TASK_ID | task targets")
+            print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
+            print("          task authorize approve|reject|revoke TASK_ID [identity/reason options]")
+            continue
+
+        try:
+            args = _build_parser().parse_args(shlex.split(line))
+            code = _dispatch(args, environment, orchestration, application)
+            if isinstance(code, WorkerHostResult):
+                if code.snapshot.get("can_exit") is not True:
+                    setattr(application, "_preserve_runtime_on_exit", True)
+                code = code.exit_code
+            if code:
+                print(f"Command failed (exit code {code}).", file=sys.stderr)
+        except SystemExit as exc:
+            if exc.code not in (0, None):
+                print(f"Invalid command (exit code {exc.code}).", file=sys.stderr)
+        except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+
+
+def _create_cli_application() -> ApplicationRuntime:
+    """Compose the shared runtime and start configured required services."""
+    config_root = Path(__file__).resolve().parents[1] / "config"
+    required_configuration = (
+        config_root / "orchestration-database.json",
+        config_root / "credential-references.json",
+        config_root / "credential-authorization-policy.json",
+    )
+    database_configured = all(path.is_file() for path in required_configuration)
+
+    application = create_application(
+        auto_activate_integrations=False,
+        database_bootstrap_config_root=(config_root if database_configured else None),
+    )
+    try:
+        application.start_required_services()
+    except Exception:
+        application.close()
+        raise
+    if not database_configured:
+        application.diagnostics.append(
+            "Persistent orchestration is not configured; task operations "
+            "remain unavailable until local database and credential "
+            "configuration is completed."
+        )
+    return application
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI command or interactive terminal session."""
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        application = _create_cli_application()
+    except Exception as exc:
+        print(
+            f"Frankenstein startup failed: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        if args.command is None:
+            if application.diagnostics:
+                for diagnostic in application.diagnostics:
+                    print(f"Notice: {diagnostic}")
+            return _interactive(application.environment, getattr(application, "orchestration", None), application)
+        result = _dispatch(
+            args, application.environment,
+            getattr(application, "orchestration", None), application,
+        )
+        if isinstance(result, WorkerHostResult):
+            if result.snapshot.get("can_exit") is not True:
+                setattr(application, "_preserve_runtime_on_exit", True)
+            return result.exit_code
+        return result
+    except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        if not getattr(application, "_preserve_runtime_on_exit", False):
+            application.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
