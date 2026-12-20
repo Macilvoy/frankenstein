@@ -71,7 +71,7 @@ def replace_database_schema(settings, schema):
     return replace(settings, schema=schema)
 
 
-def insert_task(database):
+def insert_task(database, *, project_id="integration-project"):
     task_id = uuid4()
     now = datetime.now(timezone.utc)
     request = {
@@ -79,7 +79,7 @@ def insert_task(database):
         "intended_outcome": "",
         "explicit_requirements": [],
         "acceptance_criteria": [],
-        "project_id": "integration-project",
+        "project_id": project_id,
         "checkout_id": str(uuid4()),
         "user_constraints": [],
         "authorization_requirements": [],
@@ -190,3 +190,86 @@ def test_denied_project_authorization_leaves_task_and_events_unchanged(live_data
 
     assert task_row == ("ready", 0)
     assert event_count == 0
+
+class ProjectScopedResolver:
+    """Deterministic project policy used to exercise concurrent DB operations."""
+
+    def __init__(self, *, denied_projects=()):
+        self.denied_projects = frozenset(denied_projects)
+        self.authorized_projects = []
+
+    def authorize_request(self, request):
+        project_id = request.project_id
+        self.authorized_projects.append(project_id)
+        if project_id in self.denied_projects:
+            raise PermissionError("project denied")
+        return object()
+
+
+def test_concurrent_cross_project_operations_isolate_denial_and_state(live_database):
+    """A denied project operation must not affect a concurrent authorized task."""
+    allowed_task_id = insert_task(
+        live_database, project_id="integration-project"
+    )
+    denied_task_id = insert_task(
+        live_database, project_id="restricted-project"
+    )
+    resolver = ProjectScopedResolver(denied_projects={"restricted-project"})
+    repository = PostgresTaskRepository(
+        live_database,
+        project_authorization_resolver=resolver,
+    )
+
+    def transition(task_id):
+        return repository.transition(
+            task_id,
+            expected_version=0,
+            target=TaskStatus.FAILED,
+            reason="cross-project authorization integration",
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        allowed_future = pool.submit(transition, allowed_task_id)
+        denied_future = pool.submit(transition, denied_task_id)
+        allowed_task = allowed_future.result(timeout=15)
+        with pytest.raises(RepositoryError, match="Project authorization failed"):
+            denied_future.result(timeout=15)
+
+    assert set(resolver.authorized_projects) == {
+        "integration-project",
+        "restricted-project",
+    }
+
+    with live_database.connect(purpose="task.read") as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT id, status, version
+                FROM "{live_database.settings.schema}".frank_tasks
+                WHERE id IN (%s, %s)
+                ORDER BY id
+                """,
+                (str(allowed_task_id), str(denied_task_id)),
+            )
+            task_rows = {
+                row[0]: (row[1], row[2]) for row in cursor.fetchall()
+            }
+            cursor.execute(
+                f"""
+                SELECT task_id, COUNT(*)
+                FROM "{live_database.settings.schema}".frank_task_events
+                WHERE task_id IN (%s, %s)
+                GROUP BY task_id
+                """,
+                (str(allowed_task_id), str(denied_task_id)),
+            )
+            event_counts = {
+                row[0]: row[1] for row in cursor.fetchall()
+            }
+
+    assert allowed_task.id == str(allowed_task_id)
+    assert task_rows[str(allowed_task_id)] == ("failed", 1)
+    assert task_rows[str(denied_task_id)] == ("ready", 0)
+    assert event_counts.get(str(allowed_task_id), 0) == 1
+    assert event_counts.get(str(denied_task_id), 0) == 0
+
