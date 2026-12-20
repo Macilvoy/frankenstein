@@ -31,6 +31,13 @@ class AvailabilityStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class ExecutionRecoveryCapability(StrEnum):
+    """Explicitly verified recovery operations an adapter can perform."""
+
+    LIVE_PROCESS_REATTACHMENT = "live_process_reattachment"
+    TERMINAL_STATE_RECONCILIATION = "terminal_state_reconciliation"
+
+
 @dataclass(frozen=True, slots=True)
 class CapabilityEvidence:
     capability: str
@@ -196,6 +203,10 @@ class HarnessAdapter(Protocol):
 
     @property
     def identifier(self) -> str:
+        ...
+
+    @property
+    def recovery_capabilities(self) -> frozenset[ExecutionRecoveryCapability]:
         ...
 
     def inspect(self) -> HarnessInspection:
