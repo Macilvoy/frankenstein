@@ -121,7 +121,7 @@ class WindowsTaskScheduler:
                 element.text = value
             return element
 
-        root = ET.Element(f"{{{ns}}}Task", {"version": "1.4"})
+        root = ET.Element(f"{{{ns}}}Task", {"version": "1.3"})
         registration = tag(root, "RegistrationInfo")
         tag(registration, "Description", self.ownership_description)
         sid = self._current_user_sid()
