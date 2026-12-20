@@ -187,11 +187,13 @@ class WorkerService:
                         self._max_backoff,
                     )
                 self._stop_event.wait(delay)
+                self._stop_event.clear()
                 continue
 
             if self._state == "stopped":
                 break
             self._stop_event.wait(self._poll_interval)
+            self._stop_event.clear()
 
         return self.snapshot()
 
