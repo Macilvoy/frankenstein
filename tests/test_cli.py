@@ -333,3 +333,67 @@ def test_cli_task_submission_preserves_structured_user_intent():
         acceptance_criteria=("Tests pass",),
         user_constraints=("Keep execution local",),
     )
+
+
+
+def test_cli_parses_foreground_worker_options():
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "frank-worker-01",
+        "--poll-interval", "2.5", "--max-active-executions", "3",
+        "--max-recoveries-per-cycle", "4",
+    ])
+
+    assert args.command == "worker"
+    assert args.worker_action == "run"
+    assert args.worker_id == "frank-worker-01"
+    assert args.poll_interval == 2.5
+    assert args.max_active_executions == 3
+    assert args.max_recoveries_per_cycle == 4
+
+
+def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
+    service = object()
+    calls = []
+
+    class StubApplication:
+        def create_worker_service(self, **kwargs):
+            calls.append(kwargs)
+            return service
+
+    class StubHostResult:
+        exit_code = 0
+        snapshot = {"state": "stopped", "can_exit": True}
+        error = None
+
+    class StubHost:
+        def __init__(self, received):
+            assert received is service
+
+        def run(self, *, on_ready):
+            on_ready({"state": "running", "ready": True})
+            return StubHostResult()
+
+    monkeypatch.setattr("core.cli.WorkerHost", StubHost)
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-test",
+        "--poll-interval", "2",
+    ])
+
+    result = _dispatch(
+        args,
+        SimpleNamespace(services=StubServices()),
+        application=StubApplication(),
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert calls == [{
+        "worker_id": "worker-test",
+        "poll_interval_seconds": 2.0,
+        "max_active_executions": 1,
+        "max_recoveries_per_cycle": 2,
+        "max_consecutive_failures": 5,
+        "maximum_backoff_seconds": 30.0,
+    }]
+    assert "Worker ready:" in output
+    assert "Worker stopped:" in output
