@@ -800,10 +800,11 @@ and native execution state safely after an unexpected worker-process exit.
 - [ ] Verify a recovered execution is never restarted through a new adapter
   `start` call; preserve its task, attempt, native process, manifest, and
   session identity.
-- [ ] Verify PostgreSQL lease expiry/reclaim and concurrent recovery claims
-  preserve exactly one worker owner and never turn an expired lease into
-  evidence that the native process has exited; confirm the live suite's
-  assertions cover these invariants before marking this item complete.
+- [x] Verify PostgreSQL lease expiry/reclaim and concurrent recovery claims:
+  the live suite confirms expired execution leases are retained (not treated
+  as native-process exit), existing Codex work is reclaimed without new
+  dispatch, concurrent claims grant one owner, and expiry-scan/reclaim races
+  preserve a single live lease.
 - [ ] Verify terminal-state reconciliation and finalization are idempotent;
   missing, malformed, contradictory, or unavailable evidence remains
   deferred/blocked without releasing ownership or fabricating completion.
