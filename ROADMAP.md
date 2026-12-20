@@ -787,6 +787,37 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 
 **Next:** M28.24 — deployment recovery validation, covering restart/recovery behavior and failure-safe reconciliation across the installed worker lifecycle.
 
+## M28.24 — Deployment recovery validation (planned)
+
+**Objective:** prove that a worker deployment recovers durable orchestration
+and native execution state safely after an unexpected worker-process exit.
+
+- [ ] Verify the Task Scheduler's bounded restart behavior after an abnormal
+  worker exit, using the same configured worker identity and deployment
+  policy.
+- [ ] Verify startup recovery runs before new task dispatch and reattaches
+  only to an existing execution whose persisted adapter identity is valid.
+- [ ] Verify a recovered execution is never restarted through a new adapter
+  `start` call; preserve its task, attempt, native process, manifest, and
+  session identity.
+- [ ] Verify PostgreSQL lease expiry/reclaim and concurrent recovery claims
+  preserve exactly one worker owner and never turn an expired lease into
+  evidence that the native process has exited.
+- [ ] Verify terminal-state reconciliation and finalization are idempotent;
+  missing, malformed, contradictory, or unavailable evidence remains
+  deferred/blocked without releasing ownership or fabricating completion.
+- [ ] Verify unsupported adapters (currently Hermes/OMP process adapters)
+  remain fail-closed and are not redispatched after restart.
+- [ ] Verify abnormal shutdown, recovery failure, and retry exhaustion remain
+  observable in worker health and durable task/attempt state.
+- [ ] Run focused recovery tests, the opt-in live PostgreSQL worker suite, and
+  a controlled target-Windows restart/recovery exercise; record exact results.
+- **Boundary:** M28.23 verified scheduler installation/start/healthy idle
+  operation/graceful stop/uninstall. It did not verify automatic restart
+  after abnormal exit or recovery of an active native execution. M28.24 must
+  validate those separately and must not expand adapter recovery capabilities
+  without adapter-specific evidence.
+
 ## M28.12 — End-to-end task preparation CLI (implemented; full-suite covered 2026-12-20)
 
 - [x] Add strict, versioned JSON configuration for role definitions and per-target routing profiles; reject duplicate keys/roles/targets, unknown fields, incomplete measurements, and non-finite metrics.
