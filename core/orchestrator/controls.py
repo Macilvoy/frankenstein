@@ -52,17 +52,16 @@ class TaskControlService:
             raise ValueError("Invalid PostgreSQL schema identifier.")
         self._schema = '"' + schema + '"'
 
-    def _authorize_task_id(self, task_id: UUID | str) -> None:
+    def _authorize_task_id(self, cursor, task_id: UUID | str) -> None:
+        """Lock and authorize the persisted task within the caller's transaction."""
         if self._project_authorization is None:
             return
         tasks = self._table("frank_tasks")
-        with self.database.connect(purpose="control.project.authorize") as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"SELECT request FROM {tasks} WHERE id = %s",
-                    (str(task_id),),
-                )
-                row = cursor.fetchone()
+        cursor.execute(
+            f"SELECT request FROM {tasks} WHERE id = %s FOR UPDATE",
+            (str(task_id),),
+        )
+        row = cursor.fetchone()
         if row is None:
             raise TaskControlError("Task does not exist")
         value = row[0]
@@ -143,8 +142,6 @@ class TaskControlService:
         requested_by: str = "user",
     ) -> PendingTaskControl:
         """Request pause or cancellation; cancellation cannot be downgraded."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if action not in ("pause", "cancel"):
             raise ValueError("Control action must be pause or cancel.")
         actor = self._actor(requested_by)
@@ -155,6 +152,7 @@ class TaskControlService:
 
         with self.database.connect(purpose="task.control.request") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT status FROM {tasks}
@@ -262,13 +260,12 @@ class TaskControlService:
         self, lease: WorkerLease
     ) -> PendingTaskControl | None:
         """Read a control request only for the current lease owner."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(lease.task_id)
         controls = self._table("frank_task_controls")
         leases = self._table("frank_worker_leases")
 
         with self.database.connect(purpose="task.control.poll") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     SELECT c.action, c.requested_by, c.requested_at
@@ -296,8 +293,6 @@ class TaskControlService:
         self, lease: WorkerLease
     ) -> TaskStatus | None:
         """Apply a pending control only after the current attempt is terminal."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(lease.task_id)
         tasks = self._table("frank_tasks")
         attempts = self._table("frank_execution_attempts")
         leases = self._table("frank_worker_leases")
@@ -312,6 +307,7 @@ class TaskControlService:
 
         with self.database.connect(purpose="task.control.acknowledge") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 # Lock order: task -> attempt -> lease -> control.
                 cursor.execute(
                     f"""
@@ -470,8 +466,6 @@ class TaskControlService:
         resumed_by: str = "user",
     ) -> None:
         """Resume a cooperatively paused worker holding its original lease."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         actor = self._actor(resumed_by)
         task_uuid = UUID(str(task_id))
         tasks = self._table("frank_tasks")
@@ -480,6 +474,7 @@ class TaskControlService:
 
         with self.database.connect(purpose="task.resume") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT status, version
