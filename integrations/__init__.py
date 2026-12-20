@@ -66,3 +66,5 @@ from .worker import (
 
 from .hermes import HermesAdapter
 from .omp import OmpAdapter
+
+from .worker_service import WorkerService, WorkerServiceError
