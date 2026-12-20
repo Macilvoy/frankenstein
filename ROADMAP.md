@@ -93,14 +93,17 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** verify the M28.22 cross-process graceful-stop
-channel on Windows, then implement installed process-manager integration and
-deployment recovery validation. Cross-process worker status publication and
-reading are verified on Windows: the focused worker/CLI suite passed 48 tests
+**Immediate next work:** implement installed process-manager integration and
+deployment recovery validation. M28.22 cross-process graceful-stop is now
+verified on Windows: the focused worker/CLI suite passed 45 tests with two
+environment-dependent skips, and a separate CLI process accepted a graceful
+stop request while the foreground worker shut down cleanly. A follow-up
+status-reporting correction ensures old heartbeat timestamps on terminal
+records do not mislabel a cleanly stopped worker as stale. Cross-process
+worker status publication and reading are verified on Windows: the focused worker/CLI suite passed 48 tests
 with one environment-dependent skip, and a live foreground run confirmed
 ready/running snapshots, PID and heartbeat visibility, graceful shutdown, and
-a persistent stopped record. The M28.22 stop-request implementation is
-committed but has not yet been tested locally. The opt-in live PostgreSQL
+a persistent stopped record. The M28.22 stop-request implementation is committed and locally verified. The opt-in live PostgreSQL
 authorization dispatch suite and installed Hermes/OMP process-adapter smoke
 test documented in docs/architecture/INDEPENDENT_WORKER_SERVICE.md remain
 separate execution-boundary checks. M28.18 adds real PostgreSQL
