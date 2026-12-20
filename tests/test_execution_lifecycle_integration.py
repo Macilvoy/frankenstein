@@ -35,12 +35,18 @@ class MemoryRepository:
 
 
 class MemoryOrchestration:
-    def __init__(self, lease):
+    def __init__(self, lease=None, *, recoverable_lease=None, pending_control=None):
         self.lease = lease
+        self.recoverable_lease = recoverable_lease
+        self.pending_control = pending_control
         self.finalized = []
+        self.controls_applied = []
+        self.pre_dispatch_failures = []
 
     def claim_recoverable_task(self, *, worker_id, lease_seconds):
-        return None
+        lease = self.recoverable_lease
+        self.recoverable_lease = None
+        return lease
 
     def claim_next_task(self, *, worker_id, lease_seconds):
         if self.lease is None:
@@ -53,7 +59,16 @@ class MemoryOrchestration:
         return lease
 
     def get_pending_worker_control(self, lease):
-        return None
+        return self.pending_control
+
+    def apply_worker_control(self, lease):
+        self.controls_applied.append(lease)
+        self.pending_control = None
+        return "cancelled"
+
+    def fail_pre_dispatch_execution(self, lease, attempt_id, *, failure_type, actor):
+        self.pre_dispatch_failures.append((lease, attempt_id, failure_type, actor))
+        return "failed"
 
     def finalize_execution(self, lease, attempt_id, *, actor):
         self.finalized.append((str(lease.task_id), attempt_id, actor))
@@ -64,9 +79,10 @@ class MemoryAdapter:
     identifier = "codex"
     supports_managed_credentials = False
 
-    def __init__(self):
+    def __init__(self, *, result_status="succeeded"):
         self.started = []
         self.polled = []
+        self.result_status = result_status
 
     def start(self, request):
         self.started.append(request)
@@ -76,13 +92,19 @@ class MemoryAdapter:
             task_id=request.task_id,
             attempt_id=request.attempt_id,
             status="running",
+            native_session_id="integration-session",
+            metadata={
+                "process_id": "4242",
+                "manifest_path": "C:/integration/manifest.json",
+                "event_log_path": "C:/integration/events.jsonl",
+            },
         )
 
     def get_result(self, execution_id):
         self.polled.append(execution_id)
         return HarnessExecutionResult(
             execution_id=execution_id,
-            status="succeeded",
+            status=self.result_status,
             output="successful result; output is not attempt metadata",
         )
 
@@ -99,7 +121,11 @@ class MemoryRegistry:
 
 
 class MemoryWorkerCoordinator:
+    def __init__(self):
+        self.released = []
+
     def release(self, lease):
+        self.released.append(lease)
         return True
 
 
@@ -176,3 +202,198 @@ def test_worker_service_executes_prepared_attempt_through_terminal_persistence()
     stopped = service.run_once()
     assert stopped["state"] == "stopped"
     assert stopped["can_exit"] is True
+
+
+
+def _make_integration_lease(task_id, worker_id="integration-worker"):
+    now = datetime.now(timezone.utc)
+    return WorkerLease(
+        task_id=__import__("uuid").UUID(task_id),
+        worker_id=worker_id,
+        token=uuid4(),
+        leased_at=now,
+        heartbeat_at=now,
+        expires_at=now + timedelta(seconds=60),
+    )
+
+
+def _make_worker(repository, orchestration, adapter, worker_coordinator=None):
+    executions = HarnessExecutionCoordinator(
+        repository=repository,
+        registry=MemoryRegistry(adapter),
+    )
+    worker = HarnessWorker(
+        orchestration=orchestration,
+        repository=repository,
+        worker_coordinator=worker_coordinator or MemoryWorkerCoordinator(),
+        execution_coordinator=executions,
+        request_factory=lambda current_task, current_attempt: HarnessExecutionRequest(
+            task_id=str(current_task.id),
+            attempt_id=str(current_attempt.id),
+            role_id=current_attempt.role_id,
+            prompt="Run the prepared integration task.",
+            metadata={"harness_id": current_attempt.harness_id},
+        ),
+        worker_id="integration-worker",
+        lease_seconds=60,
+    )
+    return worker, executions
+
+
+def test_restarted_worker_reattaches_to_persisted_execution_without_redispatch():
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.QUEUED,
+        role_id="implementation",
+        harness_id="codex",
+        model_id="test-model",
+        metadata={"plan_version": 1},
+    )
+    repository = MemoryRepository(task, attempt)
+    adapter = MemoryAdapter(result_status="running")
+    first_orchestration = MemoryOrchestration(_make_integration_lease(task_id))
+    first_worker, _ = _make_worker(repository, first_orchestration, adapter)
+
+    dispatched = first_worker.claim_and_dispatch()
+    assert dispatched is not None
+    assert repository.attempt.status == AttemptStatus.RUNNING
+    assert repository.attempt.metadata["native_process_id"] == "4242"
+    assert repository.attempt.metadata["native_manifest_path"] == (
+        "C:/integration/manifest.json"
+    )
+
+    recovery_orchestration = MemoryOrchestration(
+        recoverable_lease=_make_integration_lease(task_id)
+    )
+    restarted_worker, _ = _make_worker(
+        repository, recovery_orchestration, adapter
+    )
+
+    recovered = restarted_worker.recover_next_execution()
+
+    assert recovered is not None
+    assert recovered.execution_id == "integration-execution"
+    assert recovered.execution.native_session_id == "integration-session"
+    assert recovered.execution.metadata["recovered"] == "true"
+    assert len(adapter.started) == 1
+    assert adapter.polled == ["integration-execution"]
+    assert repository.attempt.status == AttemptStatus.RUNNING
+
+
+def test_cancel_control_waits_for_native_terminal_state_before_acknowledgement():
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.QUEUED,
+        role_id="implementation",
+        harness_id="codex",
+        model_id="test-model",
+    )
+    repository = MemoryRepository(task, attempt)
+    lease = _make_integration_lease(task_id)
+    orchestration = MemoryOrchestration(
+        lease,
+        pending_control=SimpleNamespace(action="cancel"),
+    )
+    adapter = MemoryAdapter(result_status="cancelled")
+    worker_coordinator = MemoryWorkerCoordinator()
+    worker, _ = _make_worker(
+        repository, orchestration, adapter, worker_coordinator
+    )
+
+    session = worker.claim_and_dispatch()
+    assert session is not None
+
+    latest, outcome = worker.checkpoint(session)
+
+    assert outcome["action"] == "cancel"
+    assert outcome["acknowledged"] is True
+    assert outcome["execution_status"] == "cancelled"
+    assert repository.attempt.status == AttemptStatus.CANCELLED
+    assert adapter.polled == ["integration-execution"]
+    assert orchestration.controls_applied == [latest.lease]
+    assert worker_coordinator.released == []
+    assert worker.shutdown_snapshot()["active_session_count"] == 0
+
+
+def test_unverified_credential_delivery_fails_closed_before_native_dispatch():
+    from core.credentials.delivery import HarnessCredentialCapabilities
+    from core.credentials.leases import CredentialLease
+    from core.credentials.preparation import prepare_credential_delivery
+    from core.credentials.providers import CredentialValue
+    from integrations.worker import HarnessWorkerError
+
+    secret = "integration-secret-must-not-reach-harness"
+    credential_lease = CredentialLease(
+        execution_id="integration-credential-execution",
+        harness_id="codex",
+        credentials={"token": CredentialValue(secret)},
+        allowed_credential_ids=frozenset({"token"}),
+    )
+    capabilities = HarnessCredentialCapabilities(
+        harness_id="codex",
+        supported_methods=frozenset({"environment"}),
+        environment_allowlist=frozenset({"INTEGRATION_TOKEN"}),
+        subprocess_environment_control=True,
+        prevents_model_context_exposure=True,
+        execution_isolation=True,
+    )
+    delivery = prepare_credential_delivery(
+        lease=credential_lease,
+        capabilities=capabilities,
+        method="environment",
+        credential_ids=("token",),
+        environment_bindings={"token": "INTEGRATION_TOKEN"},
+    )
+
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.QUEUED,
+        role_id="implementation",
+        harness_id="codex",
+        model_id="test-model",
+    )
+    repository = MemoryRepository(task, attempt)
+    orchestration = MemoryOrchestration(_make_integration_lease(task_id))
+    adapter = MemoryAdapter()
+    executions = HarnessExecutionCoordinator(
+        repository=repository,
+        registry=MemoryRegistry(adapter),
+    )
+    worker = HarnessWorker(
+        orchestration=orchestration,
+        repository=repository,
+        worker_coordinator=MemoryWorkerCoordinator(),
+        execution_coordinator=executions,
+        request_factory=lambda current_task, current_attempt: HarnessExecutionRequest(
+            task_id=str(current_task.id),
+            attempt_id=str(current_attempt.id),
+            role_id=current_attempt.role_id,
+            prompt="Run without exposing credentials.",
+            metadata={"harness_id": current_attempt.harness_id},
+            execution_id="integration-credential-execution",
+            prepared_credentials=delivery,
+        ),
+        worker_id="integration-worker",
+        lease_seconds=60,
+    )
+
+    with pytest.raises(HarnessWorkerError, match="failed before native dispatch"):
+        worker.claim_and_dispatch()
+
+    assert credential_lease.closed
+    assert adapter.started == []
+    assert orchestration.pre_dispatch_failures
+    assert repository.attempt.status == AttemptStatus.QUEUED
+    assert secret not in repr(repository.attempt.metadata)
