@@ -420,12 +420,14 @@ notes are not necessarily current blockers.
 
 - Active integration branch: `feat/credential-execution-boundary`.
 - Latest user-reported full suite with live PostgreSQL enabled:
-  **1,303 passed, 18 skipped, 2 warnings** in **32.48s**, exit code 0.
+  **1,305 passed, 18 skipped, 2 expected warnings** in **35.30s**, exit code 0.
 - Focused live PostgreSQL project-authorization and worker integration:
-  **7 passed**, exit code 0.
+  **8 passed in 3.77s**, exit code 0.
+- The concurrent project-location registry lock regression passed **10
+  consecutive runs** after the Windows lock-flush fix.
 - M28.10 task-row transaction binding, denied-transition non-mutation,
-  recovery-claim exclusivity, and expiry-scan race coverage are implemented
-  and live-verified.
+  concurrent cross-project isolation, recovery-claim exclusivity, and
+  expiry-scan race coverage are implemented and locally verified.
 - Phase 4 Context Engine implementation is complete.
 - Phase 5 has durable task submission/lookup, planning and routing
   foundations, worker coordination, recovery, authorization, and execution
@@ -437,11 +439,7 @@ notes are not necessarily current blockers.
 
 ### Remaining work, in dependency order
 
-1. **M28.10 closeout:** concurrent cross-project authorization tests and
-   the consistency/freshness contract for external registry, checkout
-   manifest/filesystem, principal-provider, and policy state. Do not redo
-   already-verified transaction binding or recovery work.
-2. **End-to-end task preparation:** connect task validation and trusted
+1. **End-to-end task preparation:** connect task validation and trusted
    context to task analysis, verified capability discovery, role selection,
    planning/routing, and atomic READY preparation.
 3. **Independent execution lifecycle:** workers must continue independently
@@ -464,21 +462,29 @@ Historical sections above record implementation at earlier points. Their
 old test counts and unchecked items are not current status when superseded
 by later dated verification entries or the ordered sequence above.
 
-### M28.10 closeout additions — implementation awaiting local execution
+### M28.10 closeout — verified 2026-12-20
 
-- Added a concurrent resolver test using two registered projects and a
-  barrier-controlled deployment policy. It verifies that concurrent
-  authorization decisions remain scoped to their respective project IDs.
-- Added an opt-in live PostgreSQL integration test that concurrently
-  transitions an authorized task and attempts a denied transition for a
-  different project. It asserts the authorized task commits while the
-  denied task remains READY at version zero with no event rows.
-- Added the external-state consistency/freshness contract to
+- Added and locally verified a concurrent resolver test using two
+  registered projects and a barrier-controlled deployment policy.
+- Added and locally verified an opt-in live PostgreSQL integration test
+  that concurrently transitions an authorized task and attempts a denied
+  transition for another project. The authorized task commits; the denied
+  task remains READY at version zero with no event rows.
+- Added and reviewed the external-state consistency/freshness contract in
   `docs/architecture/PROJECT_REGISTRY_AND_LOCATIONS.md`, covering
   point-in-time guarantees, per-operation principal/registry/policy
   resolution, fail-closed behavior, execution-boundary revalidation, and
   deployment obligations.
-- These changes are committed to the active feature branch. They have not
-  been executed in the user's local environment; run the focused tests and
-  live PostgreSQL suite before marking M28.10 verified.
+- Focused resolver suite: **12 passed**.
+- Focused live PostgreSQL project-authorization and worker integration:
+  **8 passed in 3.77s**.
+- The first full-suite run exposed a Windows cross-process project-registry
+  lock-file flush race. After correcting the lock implementation, its
+  dedicated regression test passed **10 consecutive runs**.
+- Final full suite with live PostgreSQL enabled: **1,305 passed, 18
+  skipped, 2 expected registry-recovery warnings in 35.30s**.
+- M28.10 implementation and verification are complete. Project
+  authorization remains opt-in and depends on deployment-owned trusted
+  identity, registry, and access-policy integrations; this is not a
+  blanket production-readiness claim.
 
