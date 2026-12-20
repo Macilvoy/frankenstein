@@ -75,7 +75,7 @@ def test_repository_direct_task_access_rechecks_project_authorization():
     )
 
     with pytest.raises(RepositoryError, match="Project authorization failed"):
-        repository._authorize_task_id("task-1")
+        repository.get_task("task-1")
 
     assert len(resolver.requests) == 1
     assert resolver.requests[0].project_id == "project-a"
@@ -90,7 +90,7 @@ def test_worker_direct_task_access_rechecks_project_authorization():
     )
 
     with pytest.raises(WorkerCoordinationError, match="Project authorization failed"):
-        workers._authorize_task_id("task-1")
+        workers.heartbeat(SimpleNamespace(task_id="task-1", worker_id="worker", token="token"))
 
     assert len(resolver.requests) == 1
 
@@ -101,7 +101,7 @@ def test_worker_broad_operations_fail_closed_with_project_authorization():
     )
 
     with pytest.raises(WorkerCoordinationError, match="broad worker operations are disabled"):
-        workers._require_scoped_worker_operation("claim_ready_task")
+        workers.claim_ready_task("worker-1")
 
 
 def test_control_direct_task_access_rechecks_project_authorization():
@@ -112,7 +112,7 @@ def test_control_direct_task_access_rechecks_project_authorization():
     )
 
     with pytest.raises(TaskControlError, match="Project authorization failed"):
-        controls._authorize_task_id("task-1")
+        controls.request("task-1", "pause")
 
     assert len(resolver.requests) == 1
 
