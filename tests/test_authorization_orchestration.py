@@ -1953,7 +1953,7 @@ def _authorization_decision_fixture(*, principal):
     return db, repository, task_id, task, fingerprint
 
 
-@pytest.mark.parametrize("decision_kind", ("approve", "reject"))
+@pytest.mark.parametrize("decision_kind", ("approve", "reject", "revoke"))
 def test_authenticated_authorization_decisions_persist_trusted_identity_provenance(
     decision_kind,
 ):
@@ -1988,6 +1988,14 @@ def test_authenticated_authorization_decisions_persist_trusted_identity_provenan
         )
         expected_event = "authorization.rejected"
         expected_status = TaskStatus.CANCELLED
+    else:
+        result = repository.revoke_authorization(
+            task_id, expected_version=task.version,
+            actor="reviewer", reason="Security review",
+            policy_reference="ticket-revoke",
+        )
+        expected_event = "authorization.revoked"
+        expected_status = task.status
 
     event = next(item for item in reversed(db.events) if item["event_type"] == expected_event)
     provenance = event["payload"]["authenticated_principal"]
@@ -2000,7 +2008,7 @@ def test_authenticated_authorization_decisions_persist_trusted_identity_provenan
     assert provenance["assurance_level"] == principal.assurance_level
 
 
-@pytest.mark.parametrize("decision_kind", ("approve", "reject"))
+@pytest.mark.parametrize("decision_kind", ("approve", "reject", "revoke"))
 def test_authenticated_authorization_decisions_reject_spoofed_subject_without_mutation(
     decision_kind,
 ):
@@ -2032,6 +2040,12 @@ def test_authenticated_authorization_decisions_reject_spoofed_subject_without_mu
         operation = lambda: repository.reject_task(
             task_id, expected_version=task.version, evidence=evidence,
         )
+    else:
+        operation = lambda: repository.revoke_authorization(
+            task_id, expected_version=task.version,
+            actor="reviewer", reason="Security review",
+            policy_reference="ticket-revoke",
+        )
 
     with pytest.raises(RepositoryError, match="does not match"):
         operation()
@@ -2041,6 +2055,6 @@ def test_authenticated_authorization_decisions_reject_spoofed_subject_without_mu
     assert unchanged.version == task.version
     assert len(db.events) == event_count
     assert not any(
-        item["event_type"] in {"authorization.approved", "authorization.rejected"}
+        item["event_type"] in {"authorization.approved", "authorization.rejected", "authorization.revoked"}
         for item in db.events
     )
