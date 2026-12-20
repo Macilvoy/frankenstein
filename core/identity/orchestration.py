@@ -68,6 +68,7 @@ def build_oidc_orchestration_runtime(
         maximum_approval_authentication_age_seconds=(
             config.maximum_authentication_age_seconds
         ),
+        project_authorization_resolver=project_authorization_resolver,
     )
     orchestration_service = OrchestrationService(
         task_repository=task_repository,
