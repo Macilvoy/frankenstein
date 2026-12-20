@@ -106,7 +106,7 @@ class _Orchestration:
         return TaskSubmission(task=self.task, plan=plan)
 
 
-def _coordinator(orchestration):
+def _coordinator(orchestration, project_context_builder=None):
     return TaskPreparationCoordinator(
         orchestration=orchestration,
         analyzer=_Analyzer(),
@@ -120,6 +120,7 @@ def _coordinator(orchestration):
             capabilities=frozenset({"coding"}),
             task_types=frozenset({"implementation"}),
         ),),
+        project_context_builder=project_context_builder,
     )
 
 
@@ -223,3 +224,37 @@ def test_service_transition_task_uses_repository_state_machine_and_version():
             reason="Stale transition",
             actor="operator",
         )
+
+
+def test_project_scoped_analysis_validates_context_before_state_transition():
+    orchestration = _Orchestration()
+    orchestration.task = replace(
+        orchestration.task,
+        request=TaskRequest("Build app", project_id="trendscope"),
+    )
+    calls = []
+    coordinator = _coordinator(
+        orchestration,
+        project_context_builder=lambda task: calls.append(task.request.project_id),
+    )
+
+    analyzed = coordinator.analyze(
+        orchestration.task.id, expected_version=0, actor="operator",
+    )
+
+    assert calls == ["trendscope"]
+    assert analyzed.task.status == TaskStatus.PLANNING
+
+
+def test_project_scoped_analysis_fails_closed_without_context_validator():
+    orchestration = _Orchestration()
+    orchestration.task = replace(
+        orchestration.task,
+        request=TaskRequest("Build app", project_id="trendscope"),
+    )
+    coordinator = _coordinator(orchestration)
+
+    with pytest.raises(RuntimeError, match="trusted project context"):
+        coordinator.analyze(orchestration.task.id, expected_version=0)
+
+    assert orchestration.task.status == TaskStatus.CREATED
