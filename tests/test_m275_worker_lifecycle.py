@@ -383,6 +383,31 @@ def test_terminal_poll_finalization_failure_does_not_release_lease():
     assert workers.release_calls == []
 
 
+def test_poll_sends_pending_cancel_to_native_harness():
+    worker, _, orchestration, _, executions, lease = make_worker(
+        result=SimpleNamespace(status="running")
+    )
+    orchestration.pending = SimpleNamespace(action="cancel")
+
+    renewed, result = worker.poll(make_session(lease))
+
+    assert result.status == "running"
+    assert renewed.lease is orchestration.lease
+    assert executions.cancel_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert orchestration.finalize_calls == []
+
+
+def test_poll_does_not_cancel_for_pending_pause():
+    worker, _, orchestration, _, executions, lease = make_worker(
+        result=SimpleNamespace(status="running")
+    )
+    orchestration.pending = SimpleNamespace(action="pause")
+
+    worker.poll(make_session(lease))
+
+    assert executions.cancel_calls == []
+
+
 def test_pause_checkpoint_waits_for_running_execution():
     worker, _, orchestration, workers, executions, lease = make_worker()
     orchestration.pending = SimpleNamespace(action="pause")
