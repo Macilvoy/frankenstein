@@ -12,6 +12,7 @@ from integrations.task_request import (
     TaskExecutionRequestFactory,
     TaskExecutionRequestFactoryError,
 )
+from integrations.worker import HarnessWorker
 
 
 class LocationRegistry:
@@ -176,3 +177,42 @@ def test_factory_rejects_project_context_that_does_not_match_task():
             _context(task, str(uuid4())),
             events=_events(task),
         )
+
+
+
+def test_worker_passes_context_and_persisted_events_to_aware_request_factory():
+    task = _task()
+    attempt = _attempt(task)
+    context = _context(task)
+    events = _events(task)
+    calls = []
+
+    def request_factory(current_task, current_attempt, *, context_result, events):
+        calls.append((current_task, current_attempt, context_result, events))
+        return "request"
+
+    worker = HarnessWorker.__new__(HarnessWorker)
+    worker._request_factory = request_factory
+
+    result = worker._invoke_request_factory(task, attempt, context, events)
+
+    assert result == "request"
+    assert calls == [(task, attempt, context, events)]
+
+
+def test_worker_preserves_legacy_two_argument_request_factory():
+    task = _task()
+    attempt = _attempt(task)
+    calls = []
+
+    def request_factory(current_task, current_attempt):
+        calls.append((current_task, current_attempt))
+        return "request"
+
+    worker = HarnessWorker.__new__(HarnessWorker)
+    worker._request_factory = request_factory
+
+    result = worker._invoke_request_factory(task, attempt, _context(task), ())
+
+    assert result == "request"
+    assert calls == [(task, attempt)]
