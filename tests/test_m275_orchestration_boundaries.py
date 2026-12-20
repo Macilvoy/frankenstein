@@ -39,6 +39,7 @@ class FakeCursor:
     ):
         self.task_status = task_status
         self.expired_rows = list(expired_rows)
+        self.active_row = None
         self.attempt_row = attempt_row
         self.event_exists = event_exists
         self.delete_count = delete_count
@@ -58,7 +59,13 @@ class FakeCursor:
         self.calls.append((self.last_sql, params))
         self.rowcount = -1
 
-        if "INSERT INTO" in self.last_sql:
+        if "SELECT status, version, current_attempt_id" in self.last_sql:
+            task_id = str(params[0]) if params else None
+            self.active_row = next(
+                (row for row in self.expired_rows if str(row[0]) == task_id),
+                None,
+            )
+        elif "INSERT INTO" in self.last_sql:
             self.insert_params.append(params)
             self.rowcount = 1
         elif "DELETE FROM" in self.last_sql:
@@ -69,11 +76,22 @@ class FakeCursor:
     def fetchone(self):
         sql = self.last_sql
 
+        if "SELECT status, version, current_attempt_id" in sql:
+            row = self.active_row
+            return (row[1], row[2], row[4]) if row is not None else None
+
         if "SELECT status FROM" in sql and "FOR UPDATE" in sql:
             return (self.task_status,)
 
         if "SELECT id, status, harness_id, metadata" in sql:
             return self.attempt_row
+
+        if (
+            "SELECT worker_id, expires_at," in sql
+            and "expires_at <= clock_timestamp()" in sql
+        ):
+            row = self.active_row
+            return (row[3], row[5], True) if row is not None else None
 
         if "SELECT 1 FROM" in sql and "payload->>" in sql:
             return (1,) if self.event_exists else None
@@ -84,11 +102,9 @@ class FakeCursor:
         return None
 
     def fetchall(self):
-        if "SELECT l.task_id, t.status" in self.last_sql:
-            return self.expired_rows
+        if "SELECT task_id" in self.last_sql and "FROM" in self.last_sql:
+            return [(row[0],) for row in self.expired_rows]
         return []
-
-
 class FakeConnection:
     def __init__(self, cursor):
         self._cursor = cursor

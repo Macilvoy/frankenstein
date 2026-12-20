@@ -15,9 +15,12 @@ class FakeCursor:
         self.calls = []
         self.results = []
         self.rowcount = 0
+
     def execute(self, query, params=None):
         self.calls.append((query, params))
         normalized = " ".join(query.split())
+        self.rowcount = 0
+
         if "JOIN" in normalized and "frank_execution_attempts" in normalized:
             candidate = self.candidate
             if candidate is not None and len(params or ()) >= 2:
@@ -30,30 +33,63 @@ class FakeCursor:
                         or str(candidate[0]) != str(target_b)
                     ):
                         candidate = None
-            self.results.append(candidate)
-        elif "SELECT worker_id, expires_at" in normalized:
+
+            if candidate is not None:
+                status = str(candidate[3])
+                metadata = candidate[4]
+                terminal_statuses = {"succeeded", "failed", "cancelled", "interrupted"}
+                if status in terminal_statuses and (
+                    not metadata.get("last_reconciled_at")
+                    or metadata.get("last_native_status") != status
+                ):
+                    candidate = None
+
+            self.results.append((candidate[0],) if candidate is not None else None)
+
+        elif "SELECT status, current_attempt_id, version" in normalized and "FOR UPDATE" in normalized:
+            candidate = self.candidate
+            self.results.append(
+                (candidate[2], candidate[1], candidate[5])
+                if candidate is not None else None
+            )
+
+        elif "SELECT id, status, metadata, harness_id" in normalized:
+            candidate = self.candidate
+            self.results.append(
+                (candidate[1], candidate[3], candidate[4], "codex")
+                if candidate is not None else None
+            )
+
+        elif "SELECT worker_id, expires_at > clock_timestamp()" in normalized:
             self.results.append(("previous-worker", False))
+
         elif (
             normalized.startswith("INSERT INTO")
             and "RETURNING leased_at, heartbeat_at, expires_at" in normalized
         ):
             now = datetime.now(timezone.utc)
             self.results.append((now, now, now + timedelta(seconds=60)))
+
         elif "RETURNING version" in normalized:
             self.results.append((11,))
+
         elif "MAX(sequence)" in normalized:
             self.results.append((5,))
+
         elif normalized.startswith("DELETE FROM"):
             self.rowcount = 1
+
         else:
             self.rowcount = 1
+
     def fetchone(self):
-        return self.results.pop(0)
+        return self.results.pop(0) if self.results else None
+
     def __enter__(self):
         return self
+
     def __exit__(self, *args):
         return False
-
 class FakeConnection:
     def __init__(self, cursor):
         self._cursor = cursor

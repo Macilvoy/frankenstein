@@ -320,3 +320,90 @@ def test_shutdown_blocks_dispatch_but_allows_existing_execution_reattachment(
     assert executions.poll_calls == [
         (str(task_id), str(attempt_id), "recovery:shutdown-recovery-worker")
     ]
+
+def test_m2810_concurrent_recovery_claims_grant_exactly_one_owner(
+    live_database,
+):
+    task_id, _, _ = _insert_recoverable_execution(live_database)
+    coordinator = WorkerCoordinator(live_database)
+
+    def claim(worker_id):
+        return coordinator.claim_recoverable_task(
+            worker_id,
+            lease_seconds=30,
+            task_id=task_id,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(claim, "recovery-racer-a"),
+            pool.submit(claim, "recovery-racer-b"),
+        ]
+        results = [future.result(timeout=20) for future in futures]
+
+    winners = [result for result in results if result is not None]
+    assert len(winners) == 1
+    assert winners[0].task_id == task_id
+
+    current_lease = _read_lease(live_database, task_id)
+    assert current_lease is not None
+    assert current_lease[0] == winners[0].worker_id
+    assert current_lease[2] is True
+
+
+def test_m2810_expiry_scan_racing_recovery_claim_preserves_lease(
+    live_database,
+):
+    task_id, _, _ = _insert_recoverable_execution(live_database)
+    coordinator = WorkerCoordinator(live_database)
+
+    def scan():
+        return coordinator.recover_expired_leases(limit=10)
+
+    def claim():
+        return coordinator.claim_recoverable_task(
+            "expiry-race-recovery-worker",
+            lease_seconds=30,
+            task_id=task_id,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        scan_future = pool.submit(scan)
+        claim_future = pool.submit(claim)
+
+        # Both operations must finish without deadlock. The scanner may
+        # either observe the expired lease first or find it already renewed.
+        cleaned = scan_future.result(timeout=20)
+        recovered = claim_future.result(timeout=20)
+
+    # SKIP LOCKED may make the first claim return None while the
+    # expiry scanner owns the task row. Retry after its transaction commits.
+    if recovered is None:
+        recovered = claim()
+
+    assert task_id not in cleaned
+    assert recovered is not None
+    assert recovered.task_id == task_id
+    assert recovered.worker_id == "expiry-race-recovery-worker"
+
+    current_lease = _read_lease(live_database, task_id)
+    assert current_lease is not None
+    assert current_lease[0] == "expiry-race-recovery-worker"
+    assert current_lease[2] is True
+
+    with live_database.connect(purpose="worker.recovery") as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT COUNT(*)
+                FROM "{live_database.settings.schema}".frank_task_events
+                WHERE task_id = %s
+                  AND event_type = 'worker.lease_expiry_recovery_deferred'
+                """,
+                (str(task_id),),
+            )
+            deferred_count = cursor.fetchone()[0]
+
+    # Depending on which transaction acquired the task lock first,
+    # expiry detection may or may not have recorded its deferred event.
+    assert deferred_count in (0, 1)

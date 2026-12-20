@@ -960,52 +960,84 @@ class WorkerCoordinator:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT l.task_id, t.status, t.version, l.worker_id,
-                           t.current_attempt_id, l.expires_at
-                    FROM {leases} AS l
-                    JOIN {tasks} AS t ON t.id = l.task_id
-                    WHERE l.expires_at <= clock_timestamp()
-                    ORDER BY l.expires_at ASC
+                    SELECT task_id
+                    FROM {leases}
+                    WHERE expires_at <= clock_timestamp()
+                    ORDER BY expires_at ASC, task_id ASC
                     LIMIT %s
-                    FOR UPDATE OF l, t SKIP LOCKED
                     """,
                     (limit,),
                 )
                 rows = cursor.fetchall()
 
-                for (
-                    task_id_raw,
-                    status,
-                    version,
-                    worker_id,
-                    attempt_id_raw,
-                    lease_expires_at,
-                ) in rows:
+                for (task_id_raw,) in rows:
                     task_id = UUID(str(task_id_raw))
 
-                    if status == TaskStatus.EXECUTING.value:
-                        attempt_id = None
-                        attempt_status = None
-                        harness_id = None
-                        metadata = {}
+                    # Global lock order: task -> attempt -> lease.
+                    cursor.execute(
+                        f"""
+                        SELECT status, version, current_attempt_id
+                        FROM {tasks}
+                        WHERE id = %s
+                        FOR UPDATE SKIP LOCKED
+                        """,
+                        (str(task_id),),
+                    )
+                    task_row = cursor.fetchone()
+                    if task_row is None:
+                        continue
 
-                        if attempt_id_raw is not None:
-                            cursor.execute(
-                                f"""
-                                SELECT id, status, harness_id, metadata
-                                FROM {attempts}
-                                WHERE id = %s AND task_id = %s
-                                FOR UPDATE
-                                """,
-                                (str(attempt_id_raw), str(task_id)),
+                    status = str(task_row[0])
+                    version = int(task_row[1])
+                    attempt_id_raw = task_row[2]
+
+                    attempt_id = None
+                    attempt_status = None
+                    harness_id = None
+                    metadata = {}
+
+                    if (
+                        status == TaskStatus.EXECUTING.value
+                        and attempt_id_raw is not None
+                    ):
+                        cursor.execute(
+                            f"""
+                            SELECT id, status, harness_id, metadata
+                            FROM {attempts}
+                            WHERE id = %s AND task_id = %s
+                            FOR UPDATE
+                            """,
+                            (str(attempt_id_raw), str(task_id)),
+                        )
+                        attempt = cursor.fetchone()
+                        if attempt is not None:
+                            attempt_id = str(attempt[0])
+                            attempt_status = str(attempt[1])
+                            harness_id = str(attempt[2])
+                            metadata = (
+                                attempt[3]
+                                if isinstance(attempt[3], dict)
+                                else {}
                             )
-                            attempt = cursor.fetchone()
-                            if attempt is not None:
-                                attempt_id = str(attempt[0])
-                                attempt_status = str(attempt[1])
-                                harness_id = str(attempt[2])
-                                metadata = attempt[3] if isinstance(attempt[3], dict) else {}
 
+                    cursor.execute(
+                        f"""
+                        SELECT worker_id, expires_at,
+                               expires_at <= clock_timestamp()
+                        FROM {leases}
+                        WHERE task_id = %s
+                        FOR UPDATE
+                        """,
+                        (str(task_id),),
+                    )
+                    lease = cursor.fetchone()
+                    if lease is None or not lease[2]:
+                        continue
+
+                    worker_id = str(lease[0])
+                    lease_expires_at = lease[1]
+
+                    if status == TaskStatus.EXECUTING.value:
                         dispatch_state = metadata.get("dispatch_state")
                         required_codex_fields = (
                             "harness_execution_id",
