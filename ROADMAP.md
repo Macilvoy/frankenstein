@@ -28,7 +28,7 @@ The roadmap prioritizes reducing total task cost and effort, not merely reducing
 |---|---|---|
 | 1 | Product definition and architecture | Largely complete |
 | 2 | Repository and core infrastructure | Foundation established |
-| 3 | Project and resource system | Near completion |
+| 3 | Project and resource system | Core registry/resource and credential foundations substantially implemented; lifecycle and execution-boundary verification still open |
 | 4 | Context Engine | Implementation complete; real-world validation outstanding |
 | 5 | Orchestration Engine | Operational baseline implemented; validation ongoing |
 | 6 | Harness integrations | Three adapters implemented and live-validated; remaining compatibility targets deferred |
@@ -52,16 +52,7 @@ older milestone note has not been retroactively rewritten.
    - Reuse the existing Context Engine, capability inventory, planning,
      routing, and authorization foundations rather than rebuilding them.
 
-2. **Make execution independent of the CLI process.**
-   - Connect submitted-task validation and trusted project context to task
-     analysis, verified capability inventory, role selection, planning,
-     routing, and atomic execution preparation.
-   - Preserve the existing durable submission boundary: task submission
-     persists work but does not yet automatically plan or execute it.
-   - Reuse the existing Context Engine, capability inventory, planning,
-     routing, and authorization foundations rather than rebuilding them.
-
-3. **Make execution independent of the CLI process.**
+2. **Implement an independent execution lifecycle.**
    - Introduce an explicitly managed worker lifecycle with startup,
      readiness, shutdown, bounded recovery, and restart behavior.
    - Complete essential task inspection and controls: status, approvals,
@@ -92,11 +83,16 @@ older milestone note has not been retroactively rewritten.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** orchestration preparation integration. M28.10
-project authorization is implemented and verified; deployment-specific
-identity, registry, and policy configuration remain operational prerequisites. Worker lifecycle and shared interfaces depend on
-stable execution/application boundaries; dashboard work is deliberately
-later. Phase 7 validation does not replace these integration steps.
+**Immediate next work:** finish the task-preparation/dispatch seam and
+independent worker lifecycle. The M28.12 CLI preparation workflow is now
+implemented and included in the latest user-reported passing full suite.
+It performs durable analysis, approval, and atomic queue preparation, but
+does not dispatch or authorize execution. M28.10 project authorization is
+implemented and verified; deployment-specific trusted identity, registry,
+and policy configuration remain operational prerequisites. Worker lifecycle
+and shared interfaces depend on stable execution/application boundaries;
+dashboard work is deliberately later. Phase 7 validation does not replace
+these integration steps.
 
 ---
 
@@ -357,14 +353,17 @@ responsible for real-world validation.
 
 ## Phase 5 — Orchestration Engine
 
-**Status: operational baseline implemented; end-to-end user workflow integration ongoing.**
+**Status: substantial operational baseline implemented; end-to-end submit-to-result workflow and independent worker lifecycle remain incomplete.**
 
-The repository contains task lifecycle and persistence, planning foundations,
-worker coordination, dispatch and recovery, context preparation integration,
-model/harness execution coordination, authorization and human-approval
-orchestration, and execution-boundary enforcement. The CLI now supports
-durable task submission and lookup through the existing `OrchestrationService`;
-submission is intentionally distinct from planning and execution.
+The repository contains task lifecycle and persistence, typed task analysis,
+explicit human approval, evidence-backed model/harness discovery, routing
+profiles, planning bridges, trusted project-context checks, atomic queue
+preparation, worker coordination, recovery, authorization, and execution
+boundary enforcement. The CLI supports `frank task targets`, structured
+durable submission, task lookup, and `frank task prepare`. Preparation uses
+the explicit analysis -> approval -> queue-preparation workflow. Submission
+does not automatically plan or execute, and preparation does not dispatch
+or authorize execution.
 
 Live PostgreSQL worker, project-authorization, and recovery integration
 tests have passed. Latest user-reported verification (2026-12-20), with
@@ -384,17 +383,19 @@ The skipped tests are environment-dependent; warnings are expected
 project-registry backup-recovery scenarios.
 
 **Remaining validation and completion work:**
-- Connect task validation and trusted context preparation to real
-  capability discovery, planning/routing, and the atomic execution-preparation
-  boundary. The repository/service now persist a queued attempt and transition
-  PLANNING -> READY in one transaction; automatic task preparation is not yet
-  wired into submission.
-- Provide an explicit worker lifecycle that remains independent of CLI
-  terminal lifetime and supports recovery after restart.
-- Complete task inspection, approval/rejection, cancellation, result and
-  artifact retrieval through the CLI/shared control boundary.
+- Decide and implement the supported automation boundary from submission
+  through analysis, approval, and READY preparation. The explicit CLI path
+  now exists; it is intentionally user-approved and not automatic. Its
+  multi-step durable workflow has no automatic resume after interruption
+  between analysis, approval, and queue preparation.
+- Provide an explicit worker lifecycle independent of CLI terminal lifetime,
+  with dispatch of READY work, restart recovery, bounded shutdown, and
+  observable readiness.
+- Complete task inspection, approval/rejection/revocation, cancellation,
+  result and artifact retrieval through the CLI/shared control boundary.
 - Exercise representative end-to-end task workflows across planning,
-  authorization, dispatch, recovery, and result collection.
+  authorization, dispatch, recovery, result collection, and artifact
+  retrieval; complete task controls and interruption/resume behavior.
 - Establish measured task-quality, reliability, and efficiency baselines.
 
 
@@ -452,12 +453,20 @@ project-registry backup-recovery scenarios.
 
 ## Phase 6 — Harness Integrations
 
-**Status: partially implemented and live-validated.**
+**Status: three adapters implemented; live validation is adapter-specific and broader lifecycle/security validation remains outstanding.**
 
 Active adapters:
-- Codex — implemented and live end-to-end validated.
-- Hermes — implemented and live coordinator validated.
-- Oh My Pi (OMP) — implemented and live coordinator validated.
+- Codex — implemented; live end-to-end execution validated. Codex App
+  Server model/provider discovery, out-of-order RPC handling, cached
+  response-envelope handling, and local context metadata enrichment are
+  implemented. The current reported model context window is 272,000 tokens;
+  maximum context window is 872,000 tokens. Do not confuse these values.
+- Hermes — implemented; standalone and coordinator execution validated.
+  Active-model discovery reflects the latest successful configuration, not
+  a complete provider catalog or proof of every capability.
+- Oh My Pi (OMP) — implemented; standalone and coordinator execution
+  validated. Live model discovery has reported the configured Qwen4 target
+  and a 69,000-token catalog context window.
 
 Claude Code, Pi, Antigravity, ChatGPT, and Mistral Vibe remain compatibility
 targets rather than implemented adapters. OpenCode is excluded.
