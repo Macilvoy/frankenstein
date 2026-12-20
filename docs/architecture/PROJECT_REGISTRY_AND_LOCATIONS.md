@@ -294,7 +294,15 @@ The following contract defines the guarantees and limitations.
 
 The repository contains foundational implementations for project registration, project discovery, stable project identity, and checkout-location handling.
 
-The implementation is established as a foundation, but the complete lifecycle contract in this specification must still be verified.
+The implementation now includes stable project identity, registry and
+checkout-location services, validated registered-checkout resolution,
+atomic persistence/recovery protections, and task-row transaction binding
+for project authorization on persisted-task operations. M28.10's live
+PostgreSQL authorization/worker integration and concurrency checks have
+passed as recorded in `ROADMAP.md`. The latest user-reported full suite
+passes 1,349 tests (18 skipped, 2 expected registry-recovery warnings).
+This does not make deployment-owned identity, registry, or access-policy
+providers production-ready; those remain explicit operational prerequisites.
 
 ### Established foundations
 
