@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "policy_id": "local-worker-policy-v1",
+  "worker_identity": {
+    "worker_id": "frankenstein-worker-01",
+    "identity_id": "local-deployment",
+    "role": "implementation-worker"
+  },
+  "requirements": {
+    "satisfied": [
+      "project.read",
+      "code.modify"
+    ],
+    "approval_required": [
+      "external.publish"
+    ],
+    "denied": [
+      "production.deploy"
+    ]
+  }
+}
