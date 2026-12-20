@@ -305,3 +305,31 @@ def test_task_prepare_uses_explicit_approval_and_only_queues(tmp_path, capsys):
         ("approve", "reviewer", "implementation", ("coding",), ("Tests pass",)),
         ("prepare", 4, "reviewer"),
     ]
+
+
+def test_cli_task_submission_preserves_structured_user_intent():
+    created = []
+
+    class StubOrchestration:
+        def create_task(self, request):
+            created.append(request)
+            return TaskRecord(request=request)
+
+    args = _build_parser().parse_args([
+        "task", "submit", "Build", "the", "service",
+        "--outcome", "A tested service",
+        "--requirement", "Use PostgreSQL",
+        "--criterion", "Tests pass",
+        "--constraint", "Keep execution local",
+    ])
+
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert created[0] == TaskRequest(
+        request="Build the service",
+        intended_outcome="A tested service",
+        explicit_requirements=("Use PostgreSQL",),
+        acceptance_criteria=("Tests pass",),
+        user_constraints=("Keep execution local",),
+    )
