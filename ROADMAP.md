@@ -91,12 +91,16 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** validate the cross-process worker status publisher
-and reader on Windows, then implement installed process-manager integration
-and deployment recovery validation. The opt-in live PostgreSQL authorization
-dispatch suite and installed Hermes/OMP process-adapter smoke test documented
-in docs/architecture/INDEPENDENT_WORKER_SERVICE.md remain separate execution
-boundary checks. M28.18 adds real PostgreSQL
+**Immediate next work:** implement installed process-manager integration
+for the independent worker, then validate deployment startup, graceful stop,
+crash detection, and restart recovery. Cross-process worker status publication
+and reading are now verified on Windows: the focused worker/CLI suite passed
+48 tests with one environment-dependent skip, and a live foreground run
+confirmed ready/running snapshots, PID and heartbeat visibility, graceful
+shutdown, and a persistent stopped record. The opt-in live PostgreSQL
+authorization dispatch suite and installed Hermes/OMP process-adapter smoke
+test documented in docs/architecture/INDEPENDENT_WORKER_SERVICE.md remain
+separate execution-boundary checks. M28.18 adds real PostgreSQL
 worker/authorization integration coverage with a deterministic adapter;
 installed-harness smoke remains a separate adapter-level diagnostic and does
 not yet prove the complete WorkerService-to-native-harness path. Installed
