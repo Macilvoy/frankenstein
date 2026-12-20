@@ -440,10 +440,7 @@ def test_unverified_credential_delivery_fails_closed_before_native_dispatch():
 
 
 def test_recovery_capabilities_are_explicit_and_closed_by_default():
-    adapter = MemoryAdapter(
-        identifier="hermes",
-        recovery_capabilities=(),
-    )
+    adapter = SimpleNamespace(identifier="hermes")
     task_id = str(uuid4())
     attempt = ExecutionAttempt(
         task_id=task_id,
