@@ -111,6 +111,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     show = task_actions.add_parser("show", help="Show a persisted task.")
     show.add_argument("task_id", help="Task identifier.")
+    task_actions.add_parser("ready", help="Inspect the next task eligible for worker dispatch.")
     task_actions.add_parser("targets", help="Discover verified harness/model targets.")
     prepare = task_actions.add_parser(
         "prepare", help="Analyze, explicitly approve, plan and queue a task (never dispatch)."
@@ -419,6 +420,13 @@ def _dispatch(
             return 0
         if args.task_action == "show":
             _print_task(orchestration.get_task(args.task_id))
+            return 0
+        if args.task_action == "ready":
+            task = orchestration.find_ready_task()
+            if task is None:
+                print("No task is currently eligible for worker dispatch.")
+                return 0
+            _print_task(task)
             return 0
         if args.task_action == "events":
             for event in orchestration.list_task_events(
