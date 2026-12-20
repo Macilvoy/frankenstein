@@ -301,7 +301,7 @@
 - User-reported focused verification: **66 passed** in **1.08s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
 - Full-suite verification after M28.4 remains pending.
 
-## M28.6 — Trusted principal contract and repository-enforced approval provenance (implementation committed; verification pending)
+## M28.6 — Trusted principal contract and repository-enforced approval provenance (verified)
 
 - Added immutable `AuthenticatedPrincipal` and the `AuthenticatedPrincipalProvider` protocol. The provider is configured on `PostgresTaskRepository`, the persistence boundary that writes approval events; ordinary approval callers cannot supply a principal object.
 - Added opt-in `require_authenticated_approvals` enforcement to `PostgresTaskRepository`. The repository resolves the current principal itself and validates its type, reviewer subject, authentication freshness (default 300 seconds; configurable from 1 to 3,600 seconds), expiry, and a 30-second future-clock tolerance before opening the approval transaction.
@@ -311,7 +311,10 @@
 - Added adversarial coverage for direct repository invocation, rejected caller-supplied principal injection, reviewer mismatch, stale/expired assertions, provider exceptions, missing trust-anchor configuration, and successful provenance persistence.
 - Legacy behavior remains backward-compatible when repository enforcement is disabled. Deployments must configure the provider and enable enforcement on the repository, then enable the matching service gate.
 - **Important trust limitation:** this is a repository-owned configuration boundary, not cryptographic identity verification. The protocol and immutable value object cannot prove that a provider is trustworthy. Production composition must supply a trusted adapter that verifies issuer, audience, signature, expiry, revocation/session state, and assurance claims; untrusted task/request data must never control provider configuration.
-- Focused and full-suite verification are pending. Do not treat the test provider as a production identity provider.
+- User-reported focused verification after the repository-boundary refactor and import correction: `tests/test_authorization_orchestration.py`, `tests/test_task_analysis.py`, and `tests/test_capability_planning.py` -> **69 passed** in **1.49s**.
+- User-reported full-suite verification: `.\\.venv\\Scripts\\python.exe -m pytest -q` -> **1,253 passed, 18 skipped, 2 warnings** in **30.22s**.
+- The two warnings are the expected project-registry recovery warnings (corrupt primary recovered from validated backup; missing primary recovered from validated backup). The 18 skips are environment-dependent tests.
+- M28.6 implementation, focused tests, and full-suite verification are complete. The trust limitation above remains: production use still requires a trusted provider adapter that performs cryptographic and session/revocation validation; the test provider is not a production identity provider.
 
 ## M28.5 — Adversarial execution-boundary verification (verified)
 
@@ -324,3 +327,10 @@
 - User-reported complete-suite verification: `.\\.venv\\Scripts\\python.exe -m pytest -q` -> **1,245 passed, 18 skipped, 2 warnings** in **32.26s**.
 - The two warnings are the expected project-registry recovery warnings: corrupt primary restored from a validated backup, and missing primary restored from a validated backup. The 18 skips remain environment-dependent tests.
 - M28.5 focused and complete-suite verification are complete. Planning approval remains distinct from execution authorization; trusted authenticated-principal integration is still required before treating reviewer identity as authenticated in production.
+
+
+## M28.6 — Verification closeout — 2026-12-20
+
+- The repository now owns authenticated-principal resolution at the approval persistence boundary; the orchestration service cannot inject or substitute the principal.
+- This closes the earlier M28.5 identity limitation about caller-supplied reviewer strings at the repository boundary when authenticated approvals are enabled. It does not itself implement an identity provider or cryptographic verification.
+- **Next security integration requirement:** provide and configure the production trusted-principal adapter, validating issuer, audience, signature, expiry, revocation/session state, and assurance claims before enabling authenticated approvals in production.
