@@ -47,6 +47,7 @@ def test_task_xml_uses_current_interactive_user_and_safe_restart_policy(tmp_path
     assert "encoding=" in task_xml.decode("utf-16").split("?>", 1)[0]
     assert "utf-16" in task_xml.decode("utf-16").split("?>", 1)[0]
     root = ET.fromstring(task_xml)
+    assert root.attrib["version"] == "1.3"
     assert [element.tag.rsplit("}", 1)[-1] for element in root] == [
         "RegistrationInfo", "Triggers", "Principals", "Settings", "Actions",
     ]
