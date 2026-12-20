@@ -301,16 +301,17 @@
 - User-reported focused verification: **66 passed** in **1.08s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
 - Full-suite verification after M28.4 remains pending.
 
-## M28.6 — Trusted principal contract and approval provenance (implementation committed; verification pending)
+## M28.6 — Trusted principal contract and repository-enforced approval provenance (implementation committed; verification pending)
 
-- Added immutable `AuthenticatedPrincipal` and the `AuthenticatedPrincipalProvider` protocol. The provider resolves the current principal and is explicitly the authentication trust anchor; the orchestration service does not accept a caller-supplied identity string as proof of authentication.
-- Added an opt-in `require_authenticated_approvals` mode to `OrchestrationService`. When enabled, approval fails closed unless a provider returns a valid principal whose subject matches the proposed reviewer.
-- Enforces a bounded authentication freshness window (default 300 seconds, configurable from 1 to 3,600 seconds), a non-expired assertion, and a small future-clock tolerance.
+- Added immutable `AuthenticatedPrincipal` and the `AuthenticatedPrincipalProvider` protocol. The provider is configured on `PostgresTaskRepository`, the persistence boundary that writes approval events; ordinary approval callers cannot supply a principal object.
+- Added opt-in `require_authenticated_approvals` enforcement to `PostgresTaskRepository`. The repository resolves the current principal itself and validates its type, reviewer subject, authentication freshness (default 300 seconds; configurable from 1 to 3,600 seconds), expiry, and a 30-second future-clock tolerance before opening the approval transaction.
+- Removed the public `authenticated_principal` argument from repository approval. Direct repository calls in authenticated mode therefore use the repository-owned provider or fail closed; a fabricated principal passed as an extra argument is rejected.
+- `OrchestrationService(require_authenticated_approvals=True)` now refuses to initialize unless its repository independently advertises authenticated-approval enforcement. It no longer resolves or forwards identity assertions.
 - Persists non-secret principal provenance in the append-only `task_analysis.approved` event: issuer, subject, provider identifier, authentication timestamp, expiry, authentication method, and assurance level. The event actor remains bound to the principal subject.
-- Added adversarial tests for reviewer spoofing, stale authentication, expired assertions, provider exceptions, missing provider configuration, and successful provenance persistence.
-- Legacy behavior remains backward-compatible when the opt-in setting is disabled. Deployments must enable it and inject a trusted provider to enforce this boundary.
-- **Important trust limitation:** the repository now defines and consumes the provider contract but does not itself implement OIDC/JWT signature verification, session validation, revocation checks, or a concrete identity-provider adapter. Those responsibilities belong to the trusted provider implementation. A caller-controlled implementation is not a trust anchor; production integration must verify issuer, audience, signature, expiry, revocation/session state, and assurance claims before returning a principal.
-- Focused and full-suite verification are pending. Do not treat the contract or test fixture as proof that a production identity provider is configured.
+- Added adversarial coverage for direct repository invocation, rejected caller-supplied principal injection, reviewer mismatch, stale/expired assertions, provider exceptions, missing trust-anchor configuration, and successful provenance persistence.
+- Legacy behavior remains backward-compatible when repository enforcement is disabled. Deployments must configure the provider and enable enforcement on the repository, then enable the matching service gate.
+- **Important trust limitation:** this is a repository-owned configuration boundary, not cryptographic identity verification. The protocol and immutable value object cannot prove that a provider is trustworthy. Production composition must supply a trusted adapter that verifies issuer, audience, signature, expiry, revocation/session state, and assurance claims; untrusted task/request data must never control provider configuration.
+- Focused and full-suite verification are pending. Do not treat the test provider as a production identity provider.
 
 ## M28.5 — Adversarial execution-boundary verification (verified)
 
