@@ -1,5 +1,7 @@
 """Policy contracts and authorization primitives."""
 
+from .task_authorization import JsonTaskAuthorizationPolicy, TaskAuthorizationPolicyError
+
 from .authorization import (
     ApprovalEvidence,
     AuthenticatedPrincipal,
@@ -33,8 +35,10 @@ __all__ = [
     "AuthorizationPolicyEvaluator",
     "FORBIDDEN_SENSITIVE_KEYS",
     "InvalidApproverError",
+    "JsonTaskAuthorizationPolicy",
     "RejectionEvidence",
     "SensitiveDataError",
+    "TaskAuthorizationPolicyError",
     "compute_policy_context_fingerprint",
     "evaluate_authorization",
     "validate_approver_identity",
