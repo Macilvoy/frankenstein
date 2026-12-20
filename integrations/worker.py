@@ -182,15 +182,21 @@ class HarnessWorker:
         task: Any,
         attempt: Any,
         context_result: Any,
+        events: Any,
     ) -> HarnessExecutionRequest:
         sig = inspect.signature(self._request_factory)
         params = sig.parameters
-        if "context_result" in params or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-        ):
-            return self._request_factory(
-                task, attempt, context_result=context_result
-            )
+        accepts_kwargs = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in params.values()
+        )
+        kwargs = {}
+        if "context_result" in params or accepts_kwargs:
+            kwargs["context_result"] = context_result
+        if "events" in params or accepts_kwargs:
+            kwargs["events"] = events
+        if kwargs:
+            return self._request_factory(task, attempt, **kwargs)
         positional = [
             p for p in params.values()
             if p.kind in (
@@ -269,7 +275,7 @@ class HarnessWorker:
                 )
 
         prepared_request = self._invoke_request_factory(
-            task, attempt, context_result
+            task, attempt, context_result, events
         )
         if not isinstance(prepared_request, HarnessExecutionRequest):
             raise TypeError(
