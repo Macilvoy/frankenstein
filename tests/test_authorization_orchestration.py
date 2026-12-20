@@ -1530,3 +1530,37 @@ def test_service_prepares_execution_with_matching_durable_analysis_approval():
 
     assert result.task.status == TaskStatus.READY
     assert db.events[-1]["event_type"] == "execution.prepared"
+
+
+def test_service_rejects_unbound_plan_even_when_approval_is_supplied():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    service = OrchestrationService(
+        task_repository=repo, require_approved_task_analysis=True,
+    )
+    task = repo.get_task(tid)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    service.record_task_analysis(
+        tid, analysis, expected_version=task.version, actor="fixture",
+    )
+    current = repo.get_task(tid)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    service.approve_task_analysis(
+        tid, analysis, approval, expected_version=current.version,
+    )
+    current = repo.get_task(tid)
+    unbound_plan = build_execution_plan(
+        roles=(RoleDefinition("coder"),),
+        candidates=(RoutingCandidate("codex", "gpt-5"),),
+    )
+
+    with pytest.raises(OrchestrationServiceError, match="not built"):
+        service.prepare_execution(
+            tid, unbound_plan, expected_version=current.version,
+            approved_analysis=approval, task_analysis=analysis,
+        )
+    assert repo.get_task(tid).status == TaskStatus.PLANNING
