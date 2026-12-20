@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from pathlib import Path
@@ -34,6 +35,13 @@ def norm(value):
 
 def run_adapter(registry, harness_id):
     adapter = registry.get_adapter(harness_id)
+    timeout_seconds = int(
+        os.environ.get("FRANKENSTEIN_ADAPTER_TIMEOUT_SECONDS", "180")
+    )
+    if not 30 <= timeout_seconds <= 900:
+        raise ValueError(
+            "FRANKENSTEIN_ADAPTER_TIMEOUT_SECONDS must be between 30 and 900"
+        )
 
     task_id = f"diag-{uuid.uuid4().hex[:10]}"
     attempt_id = f"attempt-{uuid.uuid4().hex[:10]}"
@@ -74,7 +82,9 @@ def run_adapter(registry, harness_id):
     print(f"Log: {record.output_path}", flush=True)
 
     result = None
-    for second in range(1, 31):
+    timed_out = False
+    started_monotonic = time.monotonic()
+    for second in range(1, timeout_seconds + 1):
         time.sleep(1)
 
         result = coordinator.poll(
@@ -85,8 +95,9 @@ def run_adapter(registry, harness_id):
         result_status = norm(result.status)
         attempt_status = norm(repository.attempt.status)
 
+        elapsed = int(time.monotonic() - started_monotonic)
         print(
-            f"{second:02}s | "
+            f"{elapsed:03}s | "
             f"process_exit={exit_code} | "
             f"result={result_status} | "
             f"attempt={attempt_status} | "
@@ -102,7 +113,11 @@ def run_adapter(registry, harness_id):
             break
 
     else:
-        print("TIMEOUT: cancelling execution.", flush=True)
+        timed_out = True
+        print(
+            f"TIMEOUT after {timeout_seconds}s: cancelling execution.",
+            flush=True,
+        )
         coordinator.cancel(task_id, attempt_id)
         # Cancellation is adapter-side; poll once more so the coordinator
         # persists the native terminal state in the diagnostic repository.
@@ -119,6 +134,8 @@ def run_adapter(registry, harness_id):
         "output": str(result.output or "") if result else "",
         "log_path": str(record.output_path),
         "marker_found": bool(result and marker in (result.output or "")),
+        "timed_out": timed_out,
+        "timeout_seconds": timeout_seconds,
     }
 
 
