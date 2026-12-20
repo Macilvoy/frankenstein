@@ -53,13 +53,13 @@ class WorkerStatusStore:
         if self._lock_file is not None:
             raise WorkerStatusError("Worker status lock is already held.")
         self.directory.mkdir(parents=True, exist_ok=True)
-        if self.directory.is_symlink() or self.lock_path.is_symlink():
+        if self.directory.is_symlink() or self.lock_path.is_symlink() or self.path.is_symlink():
             raise WorkerStatusError("Worker status paths must not be symlinks.")
         handle = self.lock_path.open("a+b")
         try:
             if os.name == "nt":
                 import msvcrt
-                handle.seek(0)
+                handle.seek(0, os.SEEK_END)
                 if handle.tell() == 0:
                     handle.write(b"\\0")
                     handle.flush()
@@ -93,6 +93,10 @@ class WorkerStatusStore:
             "health": health,
         }
         self.directory.mkdir(parents=True, exist_ok=True)
+        if self.directory.is_symlink() or self.path.is_symlink():
+            raise WorkerStatusError("Worker status paths must not be symlinks.")
+        if os.name != "nt":
+            self.directory.chmod(0o700)
         temp_path = None
         try:
             with tempfile.NamedTemporaryFile(
