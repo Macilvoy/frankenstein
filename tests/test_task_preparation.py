@@ -134,7 +134,7 @@ def test_preparation_workflow_requires_explicit_approval_and_only_queues():
     assert analyzed.task.version == 3
     assert analyzed.analysis.suggested_capabilities == ("coding",)
 
-    approval = coordinator.approve(
+    approved = coordinator.approve(
         orchestration.task.id,
         analyzed.analysis,
         expected_version=3,
@@ -143,19 +143,19 @@ def test_preparation_workflow_requires_explicit_approval_and_only_queues():
         required_capabilities=("coding",),
         acceptance_criteria=("Tests pass",),
     )
-    assert orchestration.task.status == TaskStatus.PLANNING
-    assert orchestration.task.version == 4
+    assert approved.task.status == TaskStatus.PLANNING
+    assert approved.task.version == 4
 
     submission = coordinator.prepare(
         orchestration.task.id,
         analyzed.analysis,
-        approval,
-        expected_version=4,
+        approved.approval,
+        expected_version=approved.task.version,
         actor="operator",
     )
     assert submission.task.status == TaskStatus.READY
     assert submission.task.attempt_count == 1
-    assert submission.plan.approved_analysis_fingerprint == approval.analysis_fingerprint
+    assert submission.plan.approved_analysis_fingerprint == approved.approval.analysis_fingerprint
 
 
 def test_analysis_rejects_stale_task_version_before_running_analyzer():
