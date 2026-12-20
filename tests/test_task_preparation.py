@@ -241,9 +241,26 @@ def test_project_scoped_analysis_validates_context_before_state_transition():
     analyzed = coordinator.analyze(
         orchestration.task.id, expected_version=0, actor="operator",
     )
+    approved = coordinator.approve(
+        orchestration.task.id,
+        analyzed.analysis,
+        expected_version=analyzed.task.version,
+        approved_by="operator",
+        task_type="implementation",
+        required_capabilities=("coding",),
+        acceptance_criteria=("Tests pass",),
+    )
+    prepared = coordinator.prepare(
+        orchestration.task.id,
+        analyzed.analysis,
+        approved.approval,
+        expected_version=approved.task.version,
+        actor="operator",
+    )
 
-    assert calls == ["trendscope"]
+    assert calls == ["trendscope", "trendscope"]
     assert analyzed.task.status == TaskStatus.PLANNING
+    assert prepared.task.status == TaskStatus.READY
 
 
 def test_project_scoped_analysis_fails_closed_without_context_validator():
