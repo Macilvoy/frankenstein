@@ -45,6 +45,8 @@ class WorkerLease:
 class WorkerCoordinator:
     """Coordinates exclusive task ownership using PostgreSQL row locks."""
 
+    _project_authorization: Any | None = None
+
     def __init__(self, database: DatabaseRuntime, *, project_authorization_resolver: Any | None = None) -> None:
         self.database = database
         if project_authorization_resolver is not None and not callable(
