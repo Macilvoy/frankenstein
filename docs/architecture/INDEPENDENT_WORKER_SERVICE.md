@@ -1,9 +1,9 @@
 # Independent Worker Service
 
 **Status:** Worker process service, application-runtime factory, foreground
-signal-aware host, and CLI run command implemented. Trusted CLI authorization
-policy composition and installed process-manager integration remain
-incomplete. Adapter-specific recovery coverage remains limited. See `ROADMAP.md` for current verification and next steps.
+signal-aware host, CLI run command, and strict JSON task-policy evaluator
+implemented. Installed process-manager integration and external identity
+attestation remain incomplete. Adapter-specific recovery coverage remains limited. See `ROADMAP.md` for current verification and next steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
@@ -45,7 +45,22 @@ protections are independently verified.
 3. Run `frank worker run --worker-id <stable-id>` in a dedicated foreground process, or embed `WorkerHost` around the service. The host starts the service, reports readiness, and runs the supervisor loop on a dedicated thread.
 4. Ctrl+C / SIGTERM only sets a host stop event; the main thread then calls `request_shutdown()`. The service stops accepting new work and continues polling active sessions until they are terminal.
 5. The host restores prior signal handlers and returns only after the supervisor thread exits. Close `ApplicationRuntime` only after the service reports `state="stopped"` and `can_exit=true`.
-6. The CLI currently has no built-in task authorization policy configuration. Its application runtime therefore has no evaluator by default, and `worker run` fails closed until a trusted evaluator is explicitly composed. Do not work around this by adding an allow-all evaluator.
+6. `frank worker run` loads a deployment-owned policy from
+   `config/task-authorization-policy.json` by default; use
+   `--authorization-policy PATH` to select another file. The configured
+   worker ID must exactly match `--worker-id`. The policy explicitly
+   classifies opaque requirement IDs as satisfied, approval-required, or
+   denied. Unclassified requirements are UNKNOWN and block dispatch.
+7. The JSON policy identity is a deployment configuration binding, not
+   cryptographic OS/user authentication. Protect the policy file and its
+   parent directories with restrictive filesystem ACLs. External identity
+   attestation and managed policy distribution remain future work.
+8. Tasks may declare requirements using repeatable
+   `frank task submit ... --authorization-requirement REQUIREMENT`.
+   Requirements classified as approval-required need separate durable
+   `authorization.approved` evidence; task-analysis approval alone is not
+   a substitute. The CLI approval workflow for this separate authorization
+   evidence remains to be implemented.
 
 `run_once()` is available for embedding in an external scheduler or deterministic tests. Do not call it concurrently to create additional worker capacity; configure `max_active_executions` instead.
 
@@ -64,4 +79,6 @@ protections are independently verified.
 
 ## Scope
 
-The foreground host and `frank worker run` provide a usable process boundary for manual/service-manager supervision. They do not install a Windows service, daemon, container definition, HTTP control API, or dashboard. The CLI's missing trusted task-policy composition is a deliberate fail-closed blocker, not an implicit permissive default.
+The foreground host and `frank worker run` provide a usable process boundary for manual/service-manager supervision. They do not install a Windows service, daemon, container definition, HTTP control API, or dashboard. The CLI now loads an explicit deployment-owned task policy; missing, invalid,
+mismatched, or unclassified policy decisions fail closed. The policy file
+identity is a local deployment binding, not external authentication.
