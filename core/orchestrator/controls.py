@@ -36,14 +36,43 @@ class TaskControlService:
     them at a safe checkpoint using apply_worker_control().
     """
 
-    def __init__(self, database: DatabaseRuntime) -> None:
+    def __init__(self, database: DatabaseRuntime, *, project_authorization_resolver: Any | None = None) -> None:
         self.database = database
+        if project_authorization_resolver is not None and not callable(
+            getattr(project_authorization_resolver, "authorize_request", None)
+        ):
+            raise TypeError("project_authorization_resolver must authorize TaskRequest values")
+        self._project_authorization = project_authorization_resolver
         schema = database.settings.schema
         if not isinstance(schema, str) or not re.fullmatch(
             r"[a-z_][a-z0-9_]{0,62}", schema
         ):
             raise ValueError("Invalid PostgreSQL schema identifier.")
         self._schema = '"' + schema + '"'
+
+    def _authorize_task_id(self, task_id: UUID | str) -> None:
+        if self._project_authorization is None:
+            return
+        tasks = self._table("frank_tasks")
+        with self.database.connect(purpose="control.project.authorize") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT request FROM {tasks} WHERE id = %s",
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            raise TaskControlError("Task does not exist")
+        value = row[0]
+        if isinstance(value, str):
+            value = json.loads(value)
+        from core.orchestrator.repositories import _request_from_json
+        try:
+            self._project_authorization.authorize_request(_request_from_json(value))
+        except Exception as exc:
+            raise TaskControlError(
+                f"Project authorization failed: {type(exc).__name__}"
+            ) from exc
 
     def _table(self, name: str) -> str:
         allowed = {
@@ -112,6 +141,8 @@ class TaskControlService:
         requested_by: str = "user",
     ) -> PendingTaskControl:
         """Request pause or cancellation; cancellation cannot be downgraded."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_uuid)
         if action not in ("pause", "cancel"):
             raise ValueError("Control action must be pause or cancel.")
         actor = self._actor(requested_by)
@@ -229,6 +260,8 @@ class TaskControlService:
         self, lease: WorkerLease
     ) -> PendingTaskControl | None:
         """Read a control request only for the current lease owner."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(lease.task_id)
         controls = self._table("frank_task_controls")
         leases = self._table("frank_worker_leases")
 
@@ -261,6 +294,8 @@ class TaskControlService:
         self, lease: WorkerLease
     ) -> TaskStatus | None:
         """Apply a pending control only after the current attempt is terminal."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(lease.task_id)
         tasks = self._table("frank_tasks")
         attempts = self._table("frank_execution_attempts")
         leases = self._table("frank_worker_leases")
@@ -433,6 +468,8 @@ class TaskControlService:
         resumed_by: str = "user",
     ) -> None:
         """Resume a cooperatively paused worker holding its original lease."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_uuid)
         actor = self._actor(resumed_by)
         task_uuid = UUID(str(task_id))
         tasks = self._table("frank_tasks")
