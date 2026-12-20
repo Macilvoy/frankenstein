@@ -307,6 +307,6 @@
 - Added repository-level rejection coverage for a mismatched request fingerprint and malformed SHA-256 fingerprints. Both tests assert that task status/version, attempt records, and event history remain unchanged.
 - Added service-level coverage proving an in-memory approval object cannot substitute for a durable approval event, even when the service's opt-in gate is disabled but an approval is explicitly supplied.
 - Existing tests also cover changed-analysis fingerprints, newer-proposal invalidation, missing approvals, unbound plans, reserved/non-human reviewer labels, and the separation of planning approval from worker authorization.
-- User verification of this new adversarial batch is pending.
+- User verification of the expanded focused suite: **70 passed** in **1.07s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
 - **Identity limitation identified during review:** `approved_by` is currently a caller-supplied identity string checked against malformed/reserved actor values. There is no authenticated-principal provider or cryptographic binding in this approval path yet. Do not interpret the stored reviewer string alone as proof of a real authenticated human; trusted identity integration remains a security prerequisite before production use.
 - Remaining verification: run the focused orchestration/task-analysis/planning tests, then the complete suite. Do not treat planning approval as execution authorization.
