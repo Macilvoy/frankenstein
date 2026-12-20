@@ -70,6 +70,7 @@ class WorkerService:
         self._max_backoff = float(maximum_backoff_seconds)
         self._stop_event = threading.Event()
         self._lock = threading.RLock()
+        self._cycle_lock = threading.Lock()
         self._sessions: dict[tuple[str, str], Any] = {}
         self._state = "created"
         self._ready = False
@@ -109,7 +110,12 @@ class WorkerService:
             return self.snapshot()
 
     def run_once(self) -> dict[str, object]:
-        """Perform one bounded supervision cycle."""
+        """Perform one bounded supervision cycle, serializing concurrent callers."""
+        with self._cycle_lock:
+            return self._run_once()
+
+    def _run_once(self) -> dict[str, object]:
+        """Perform the supervision cycle while holding the cycle lock."""
         with self._lock:
             if self._state not in {"running", "stopping"}:
                 raise WorkerServiceError(
