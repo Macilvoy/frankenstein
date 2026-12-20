@@ -640,9 +640,12 @@ class WorkerCoordinator:
             with connection.cursor() as cursor:
                 if self._project_authorization is not None:
                     self._authorize_task_id(cursor, task_id)
+
+                # Candidate discovery is deliberately non-locking. Ownership is
+                # acquired below in the global task -> attempt -> lease order.
                 cursor.execute(
                     f"""
-                    SELECT t.id, a.id, t.status, a.status, a.metadata, t.version
+                    SELECT t.id
                     FROM {tasks} AS t
                     JOIN {attempts} AS a
                       ON a.id = t.current_attempt_id
@@ -679,7 +682,6 @@ class WorkerCoordinator:
                       )
                     ORDER BY t.updated_at ASC, t.id ASC
                     LIMIT 1
-                    FOR UPDATE OF t, a SKIP LOCKED
                     """,
                     (
                         "running",
@@ -694,16 +696,110 @@ class WorkerCoordinator:
                         str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
-                row = cursor.fetchone()
-                if row is None:
+                candidate = cursor.fetchone()
+                if candidate is None:
                     return None
 
-                task_id = UUID(str(row[0]))
-                attempt_id = UUID(str(row[1]))
-                previous_status = str(row[2])
-                attempt_status = str(row[3])
-                metadata = row[4] or {}
-                current_task_version = int(row[5])
+                task_id = UUID(str(candidate[0]))
+                cursor.execute(
+                    f"""
+                    SELECT status, current_attempt_id, version
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    (str(task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    return None
+                previous_status = str(task_row[0])
+                current_attempt_id = task_row[1]
+                current_task_version = int(task_row[2])
+                if current_attempt_id is None:
+                    return None
+
+                attempt_id = UUID(str(current_attempt_id))
+                cursor.execute(
+                    f"""
+                    SELECT id, status, metadata, harness_id
+                    FROM {attempts}
+                    WHERE id = %s AND task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(attempt_id), str(task_id)),
+                )
+                attempt_row = cursor.fetchone()
+                if attempt_row is None:
+                    return None
+                if str(attempt_row[0]) != str(current_attempt_id):
+                    return None
+                attempt_status = str(attempt_row[1])
+                metadata = attempt_row[2] or {}
+                harness_id = str(attempt_row[3])
+
+                if isinstance(metadata, str):
+                    try:
+                        metadata = json.loads(metadata)
+                    except (TypeError, ValueError):
+                        return None
+                if not isinstance(metadata, dict):
+                    return None
+
+                terminal_statuses = {"succeeded", "failed", "cancelled", "interrupted"}
+                is_terminal = attempt_status in terminal_statuses
+                required_native_fields = (
+                    "harness_execution_id",
+                    "native_process_id",
+                    "native_manifest_path",
+                    "native_session_id",
+                )
+                if (
+                    harness_id != "codex"
+                    or metadata.get("dispatch_state") != "started"
+                    or not all(
+                        isinstance(metadata.get(key), str) and metadata[key].strip()
+                        for key in required_native_fields
+                    )
+                ):
+                    return None
+                if is_terminal:
+                    if (
+                        previous_status != TaskStatus.EXECUTING.value
+                        or not metadata.get("last_reconciled_at")
+                        or metadata.get("last_native_status") != attempt_status
+                    ):
+                        return None
+                elif (
+                    attempt_status != "running"
+                    or previous_status not in (
+                        TaskStatus.WAITING.value,
+                        TaskStatus.EXECUTING.value,
+                    )
+                    or str(metadata.get("recovery_blocked", "false")).lower() == "true"
+                ):
+                    return None
+
+                cursor.execute(
+                    f"SELECT 1 FROM {controls} WHERE task_id = %s",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    return None
+
+                cursor.execute(
+                    f"""
+                    SELECT worker_id, expires_at > clock_timestamp()
+                    FROM {leases}
+                    WHERE task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                old_lease = cursor.fetchone()
+                if old_lease is not None and old_lease[1]:
+                    return None
+
                 supplied_auth = any(value is not None for value in (
                     expected_attempt_id, expected_task_version, expected_requirements,
                     policy_context_fingerprint, authorization_decision,
@@ -748,42 +844,6 @@ class WorkerCoordinator:
                             policy_context_fingerprint=policy_context_fingerprint)
                         if not approved:
                             return None
-
-                if isinstance(metadata, str):
-                    try:
-                        metadata = json.loads(metadata)
-                    except (TypeError, ValueError):
-                        return None
-                if not isinstance(metadata, dict):
-                    return None
-
-                terminal_statuses = {
-                    "succeeded", "failed", "cancelled", "interrupted"
-                }
-                is_terminal = attempt_status in terminal_statuses
-
-                if is_terminal:
-                    if previous_status != TaskStatus.EXECUTING.value:
-                        return None
-                    if not metadata.get("last_reconciled_at"):
-                        return None
-                    if metadata.get("last_native_status") != attempt_status:
-                        return None
-                elif attempt_status != "running":
-                    return None
-
-                cursor.execute(
-                    f"""
-                    SELECT worker_id, expires_at > clock_timestamp()
-                    FROM {leases}
-                    WHERE task_id = %s
-                    FOR UPDATE
-                    """,
-                    (str(task_id),),
-                )
-                old_lease = cursor.fetchone()
-                if old_lease is not None and old_lease[1]:
-                    return None
 
                 previous_worker = str(old_lease[0]) if old_lease else None
 
