@@ -132,7 +132,7 @@ def test_task_row_lock_is_held_while_project_authorization_runs(live_database):
         future = pool.submit(repository.get_task, task_id)
         try:
             assert entered.wait(timeout=10), "Authorization resolver was not called."
-            with live_database.connect(purpose="test.concurrent_lock_probe") as connection:
+            with live_database.connect(purpose="task.read") as connection:
                 with connection.cursor() as cursor:
                     with pytest.raises(psycopg.errors.LockNotAvailable):
                         cursor.execute(
@@ -167,7 +167,7 @@ def test_denied_project_authorization_leaves_task_and_events_unchanged(live_data
             reason="integration authorization denial",
         )
 
-    with live_database.connect(purpose="test.authorization_state_check") as connection:
+    with live_database.connect(purpose="task.read") as connection:
         with connection.cursor() as cursor:
             cursor.execute(
                 f"""
