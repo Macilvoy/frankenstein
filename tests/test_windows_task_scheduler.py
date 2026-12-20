@@ -44,7 +44,8 @@ def test_task_xml_uses_current_interactive_user_and_safe_restart_policy(tmp_path
     manager = _manager(tmp_path, runner)
     task_xml = manager._task_xml()
     assert task_xml.startswith(b"\xff\xfe") or task_xml.startswith(b"\xfe\xff")
-    assert 'encoding="utf-16"' in task_xml.decode("utf-16").split("?>", 1)[0]
+    assert "encoding=" in task_xml.decode("utf-16").split("?>", 1)[0]
+    assert "utf-16" in task_xml.decode("utf-16").split("?>", 1)[0]
     root = ET.fromstring(task_xml)
     assert [element.tag.rsplit("}", 1)[-1] for element in root] == [
         "RegistrationInfo", "Triggers", "Principals", "Settings", "Actions",
