@@ -1734,11 +1734,14 @@ def _authenticated_principal(
 def _task_analysis_approval_fixture(*, principal, require_authenticated=True):
     db = InMemoryDatabase()
     task_id, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
-    repository = PostgresTaskRepository(db)
     provider = SimpleNamespace(resolve_current_principal=lambda: principal)
+    repository = PostgresTaskRepository(
+        db,
+        authenticated_principal_provider=provider,
+        require_authenticated_approvals=require_authenticated,
+    )
     service = OrchestrationService(
         task_repository=repository,
-        authenticated_principal_provider=provider,
         require_authenticated_approvals=require_authenticated,
     )
     task = repository.get_task(task_id)
@@ -1837,13 +1840,16 @@ def test_authenticated_task_analysis_approval_rejects_stale_or_expired_principal
 def test_authenticated_task_analysis_approval_fails_closed_when_provider_errors():
     db = InMemoryDatabase()
     task_id, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
-    repository = PostgresTaskRepository(db)
     provider = SimpleNamespace(
         resolve_current_principal=lambda: (_ for _ in ()).throw(RuntimeError("private detail")),
     )
+    repository = PostgresTaskRepository(
+        db,
+        authenticated_principal_provider=provider,
+        require_authenticated_approvals=True,
+    )
     service = OrchestrationService(
         task_repository=repository,
-        authenticated_principal_provider=provider,
         require_authenticated_approvals=True,
     )
     task = repository.get_task(task_id)
@@ -1867,9 +1873,44 @@ def test_authenticated_task_analysis_approval_fails_closed_when_provider_errors(
     assert len(db.events) == event_count
 
 
-def test_authenticated_approval_mode_requires_a_principal_provider():
-    with pytest.raises(ValueError, match="provider is required"):
+def test_authenticated_approval_mode_requires_a_repository_trust_anchor():
+    db = InMemoryDatabase()
+    with pytest.raises(ValueError, match="trusted authenticated-principal provider"):
+        PostgresTaskRepository(db, require_authenticated_approvals=True)
+
+    with pytest.raises(ValueError, match="repository must independently enforce"):
         OrchestrationService(
-            task_repository=object(),
+            task_repository=PostgresTaskRepository(db),
             require_authenticated_approvals=True,
         )
+
+
+def test_repository_authenticated_approval_cannot_accept_caller_supplied_principal():
+    principal = _authenticated_principal()
+    db, repository, service, task_id, analysis, approval = _task_analysis_approval_fixture(
+        principal=principal,
+    )
+    current = repository.get_task(task_id)
+    with pytest.raises(TypeError):
+        repository.approve_task_analysis(
+            task_id, analysis, approval,
+            expected_version=current.version,
+            authenticated_principal=_authenticated_principal(subject="attacker"),
+        )
+    assert repository.get_task(task_id).version == current.version
+    assert not any(event["event_type"] == "task_analysis.approved" for event in db.events)
+
+
+def test_repository_authenticated_approval_rejects_forged_subject_without_mutation():
+    principal = _authenticated_principal(subject="attacker")
+    db, repository, service, task_id, analysis, approval = _task_analysis_approval_fixture(
+        principal=principal,
+    )
+    current = repository.get_task(task_id)
+    event_count = len(db.events)
+    with pytest.raises(RepositoryError, match="does not match"):
+        repository.approve_task_analysis(
+            task_id, analysis, approval, expected_version=current.version,
+        )
+    assert repository.get_task(task_id).version == current.version
+    assert len(db.events) == event_count
