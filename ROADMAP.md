@@ -612,11 +612,14 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Focused verification: **123 passed** across OIDC identity/composition, database-operation allowlist, authorization orchestration, and database-boundary tests.
 - [x] Full-suite verification: **1,279 passed, 18 skipped, 2 warnings** in **28.80s** (user-reported, 2026-12-20). The two warnings are expected project-registry backup-recovery warnings.
 
-## M28.10 — Project authorization and trusted execution context (next)
+## M28.10 — Project authorization and trusted execution context (in progress)
 
-- [ ] Define a deployment-owned project access policy/resolver for authenticated principals; authentication alone must not imply project access.
-- [ ] Resolve project identity and checkout location from the trusted project registry, not task payloads or caller-supplied path/ID fields.
+- [x] Define a deployment-owned project access policy/resolver for authenticated principals; authentication alone does not imply project access.
+- [x] Resolve project and checkout selectors through the trusted project-location registry; selectors are not trusted paths or authority.
 - [ ] Bind task reads, planning/approval, execution preparation, worker claims, and control operations to the authorized project context.
-- [ ] Fail closed on unknown projects, unregistered checkouts, ambiguous locations, and principal-policy failures.
-- [ ] Add adversarial cross-project and checkout-substitution tests, including proof that rejected requests do not mutate task state.
+- [x] Fail closed in the resolver on unknown projects, unregistered checkouts, invalid/unavailable checkout state, stale/expired principals, and policy failures.
+- [x] Add focused resolver tests for forged checkout IDs, cross-project location substitution, manifest tampering, policy denial/exception, and authentication freshness.
+- [ ] Add end-to-end cross-project tests proving rejected task operations do not mutate state.
 - [ ] Verify focused and complete test suites.
+
+**Security boundary:** the resolver is a verified foundation, not yet an enforcement layer on `OrchestrationService`, `PostgresTaskRepository`, worker claims, or task controls. Do not enable project-scoped OIDC orchestration until those operations are wired through this resolver (or an equivalent repository-enforced boundary).
