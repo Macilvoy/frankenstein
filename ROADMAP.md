@@ -602,12 +602,21 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Verify complete suite: 1,274 passed, 18 skipped, 2 expected project-registry recovery warnings.
 - [ ] Review provider-specific claim compatibility before selecting a concrete identity provider.
 
-### M28.9 — OIDC orchestration composition
+### M28.9 — OIDC orchestration composition (verified — 2026-12-20)
 
 - [x] Compose the OIDC principal provider with repository-enforced authenticated approvals and the matching orchestration-service gate.
 - [x] Keep identity trust inputs deployment-owned; do not infer issuer, audience, JWKS, token source, or session validation from task/project data.
 - [x] Align repository authentication freshness with the configured OIDC maximum authentication age.
 - [x] Complete the explicit database operation allowlist for task analysis, approval/rejection/revocation, execution preparation, worker claim, inspection, and recovery.
 - [x] Add composition and operation-allowlist regression tests.
+- [x] Focused verification: **123 passed** across OIDC identity/composition, database-operation allowlist, authorization orchestration, and database-boundary tests.
+- [x] Full-suite verification: **1,279 passed, 18 skipped, 2 warnings** in **28.80s** (user-reported, 2026-12-20). The two warnings are expected project-registry backup-recovery warnings.
+
+## M28.10 — Project authorization and trusted execution context (next)
+
+- [ ] Define a deployment-owned project access policy/resolver for authenticated principals; authentication alone must not imply project access.
+- [ ] Resolve project identity and checkout location from the trusted project registry, not task payloads or caller-supplied path/ID fields.
+- [ ] Bind task reads, planning/approval, execution preparation, worker claims, and control operations to the authorized project context.
+- [ ] Fail closed on unknown projects, unregistered checkouts, ambiguous locations, and principal-policy failures.
+- [ ] Add adversarial cross-project and checkout-substitution tests, including proof that rejected requests do not mutate task state.
 - [ ] Verify focused and complete test suites.
-- [ ] Add project-level authorization and trusted project/checkout context binding. An authenticated identity is not automatically authorized for every project.
