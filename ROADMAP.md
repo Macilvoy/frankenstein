@@ -89,17 +89,16 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** locally verify M28.17's deterministic
-worker-dispatch integration tests, then validate the configured policy
-against an installed real harness and live PostgreSQL worker coordination.
-Installed process-manager integration and external identity attestation
-remain outstanding. M28.12 preparation creates a READY attempt; it does not
+**Immediate next work:** validate the configured policy against an
+installed real harness and live PostgreSQL worker coordination. Installed
+process-manager integration and external identity attestation remain
+outstanding. M28.12 preparation creates a READY attempt; it does not
 dispatch or authorize execution. M28.13 request construction, M28.14
 foreground host/CLI wiring, M28.15 deployment-owned policy composition,
 M28.16 authorization operator controls, and M28.17 deterministic
 WorkerService-to-HarnessExecutionCoordinator integration coverage are
-implemented. The JSON worker identity is a local deployment binding, not
-external identity attestation. M28.10 project authorization is
+implemented and locally verified (1,382 passed, 19 skipped). The JSON worker
+identity is a local deployment binding, not external identity attestation. M28.10 project authorization is
 implemented and verified; deployment-specific trusted identity, registry,
 and policy configuration remain operational prerequisites. Dashboard work
 is deliberately later. Phase 7 validation does not replace these steps.
