@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt
+from integrations.contracts import ExecutionRecoveryCapability
 from integrations.worker import HarnessWorker, HarnessWorkerError
 
 
@@ -90,12 +91,21 @@ class FakeWorkerCoordinator:
 
 
 class FakeExecutionCoordinator:
+    recovery_capabilities_set = frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+    })
+
     def __init__(self, result=None, error=None):
         self.result = result or SimpleNamespace(status="running")
         self.error = error
         self.poll_calls = []
         self.start_calls = []
         self.cancel_calls = []
+
+    def recovery_capabilities(self, harness_id):
+        assert harness_id == "codex"
+        return self.recovery_capabilities_set
 
     def start(self, *args, **kwargs):
         self.start_calls.append((args, kwargs))
