@@ -463,3 +463,22 @@ notes are not necessarily current blockers.
 Historical sections above record implementation at earlier points. Their
 old test counts and unchecked items are not current status when superseded
 by later dated verification entries or the ordered sequence above.
+
+### M28.10 closeout additions — implementation awaiting local execution
+
+- Added a concurrent resolver test using two registered projects and a
+  barrier-controlled deployment policy. It verifies that concurrent
+  authorization decisions remain scoped to their respective project IDs.
+- Added an opt-in live PostgreSQL integration test that concurrently
+  transitions an authorized task and attempts a denied transition for a
+  different project. It asserts the authorized task commits while the
+  denied task remains READY at version zero with no event rows.
+- Added the external-state consistency/freshness contract to
+  `docs/architecture/PROJECT_REGISTRY_AND_LOCATIONS.md`, covering
+  point-in-time guarantees, per-operation principal/registry/policy
+  resolution, fail-closed behavior, execution-boundary revalidation, and
+  deployment obligations.
+- These changes are committed to the active feature branch. They have not
+  been executed in the user's local environment; run the focused tests and
+  live PostgreSQL suite before marking M28.10 verified.
+
