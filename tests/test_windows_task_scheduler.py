@@ -7,7 +7,6 @@ from subprocess import CompletedProcess
 
 import pytest
 
-from integrations import windows_task_scheduler as scheduler
 from integrations.windows_task_scheduler import TaskSchedulerError, WindowsTaskScheduler
 
 
@@ -85,7 +84,7 @@ def test_install_registers_xml_for_owned_task_and_uses_no_password(tmp_path, mon
             return CompletedProcess(command, 0, "SUCCESS", "")
         raise AssertionError(command)
 
-    monkeypatch.setattr(scheduler.os, "name", "nt")
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
     manager = _manager(tmp_path, runner)
     manager.install()
     assert any("/Create" in call for call in calls)
