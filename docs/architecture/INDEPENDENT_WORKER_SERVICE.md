@@ -101,7 +101,7 @@ second. Query it from another terminal without starting the application
 runtime or connecting to PostgreSQL:
 
 ```powershell
-.\\.venv\Scripts\frank.exe worker status --worker-id worker-main
+.\.venv\Scripts\frank.exe worker status --worker-id worker-main
 ```
 
 A heartbeat older than ten seconds or a PID that no longer exists is reported
