@@ -204,18 +204,16 @@ class PostgresTaskRepository:
                 f"Project authorization failed: {type(exc).__name__}"
             ) from exc
 
-    def _authorize_task_id(self, task_id: UUID | str) -> None:
-        """Resolve a persisted task selector before any repository operation."""
+    def _authorize_task_id(self, cursor, task_id: UUID | str) -> None:
+        """Lock and authorize the persisted task within the caller's transaction."""
         if self._project_authorization is None:
             return
         tasks = self._table("frank_tasks")
-        with self.database.connect(purpose="task.project.authorize") as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"SELECT request FROM {tasks} WHERE id = %s",
-                    (str(task_id),),
-                )
-                row = cursor.fetchone()
+        cursor.execute(
+            f"SELECT request FROM {tasks} WHERE id = %s FOR UPDATE",
+            (str(task_id),),
+        )
+        row = cursor.fetchone()
         if row is None:
             raise TaskNotFoundError(str(task_id))
         value = row[0]
@@ -339,11 +337,10 @@ class PostgresTaskRepository:
             raise
 
     def get_task(self, task_id: UUID | str) -> TaskRecord:
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         tasks = self._table("frank_tasks")
         with self.database.connect(purpose="task.read") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, request, status, created_at, updated_at,
@@ -370,8 +367,6 @@ class PostgresTaskRepository:
         explicit_retry: bool = False,
     ) -> TaskRecord:
         """Change task state and append its event atomically."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not reason or not isinstance(reason, str):
             raise ValueError("A transition reason is required.")
         tasks = self._table("frank_tasks")
@@ -380,6 +375,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.transition") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, request, status, created_at, updated_at,
@@ -492,8 +488,6 @@ class PostgresTaskRepository:
         payload: Mapping[str, Any] | None = None,
     ) -> TaskRecord:
         """Atomically schedule a retry after verifying persisted execution state."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(available_at, datetime):
             raise TypeError("available_at must be a datetime")
         if available_at.tzinfo is None or available_at.utcoffset() is None:
@@ -537,6 +531,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.retry.schedule") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 # Lock order: task -> attempt -> lease -> control.
                 cursor.execute(
                     f"""
@@ -729,8 +724,6 @@ class PostgresTaskRepository:
         The task row is locked while allocating the sequence number.
         Event insertion and task version update share one transaction.
         """
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(event_type, str) or not re.fullmatch(
             r"[a-z][a-z0-9_.-]{0,95}", event_type
         ):
@@ -776,6 +769,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.event.append") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT status, version
@@ -851,13 +845,12 @@ class PostgresTaskRepository:
         after_sequence: int = 0,
         limit: int = 100,
     ) -> tuple[TaskEvent, ...]:
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if after_sequence < 0 or not 1 <= limit <= 1000:
             raise ValueError("Invalid event pagination.")
         events = self._table("frank_task_events")
         with self.database.connect(purpose="task.events") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, task_id, sequence, event_type, actor,
@@ -887,8 +880,6 @@ class PostgresTaskRepository:
         Planning and attempt creation must be committed together so a crash
         cannot leave a PLANNING task with an orphaned or undispatchable attempt.
         """
-        if self._project_authorization is not None:
-            self._authorize_task_id(attempt.task_id)
         if not isinstance(attempt, ExecutionAttempt):
             raise TypeError("attempt must be an ExecutionAttempt")
         if attempt.status != AttemptStatus.QUEUED:
@@ -907,6 +898,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="attempt.prepare") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, attempt.task_id)
                 cursor.execute(
                     f"""
                     SELECT status, version
@@ -1066,8 +1058,6 @@ class PostgresTaskRepository:
 
     def create_attempt(self, attempt: ExecutionAttempt) -> ExecutionAttempt:
         """Persist an attempt and its task event atomically."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(attempt.task_id)
         attempts = self._table("frank_execution_attempts")
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -1076,6 +1066,7 @@ class PostgresTaskRepository:
         try:
             with self.database.connect(purpose="attempt.create") as connection:
                 with connection.cursor() as cursor:
+                    self._authorize_task_id(cursor, attempt.task_id)
                     cursor.execute(
                         f"""
                         SELECT status, version
@@ -1200,8 +1191,6 @@ class PostgresTaskRepository:
         actor: str = "system",
     ) -> ExecutionAttempt:
         """Update an attempt and append its event atomically."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(attempt.task_id)
         if not isinstance(attempt, ExecutionAttempt):
             raise TypeError("attempt must be an ExecutionAttempt")
         if not isinstance(actor, str) or not actor or len(actor) > 128:
@@ -1274,6 +1263,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="attempt.update") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, attempt.task_id)
                 # Lock task first, matching the repository's task-first
                 # transaction ordering.
                 cursor.execute(
@@ -1410,11 +1400,10 @@ class PostgresTaskRepository:
     def get_attempts(
         self, task_id: UUID | str
     ) -> tuple[ExecutionAttempt, ...]:
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         attempts = self._table("frank_execution_attempts")
         with self.database.connect(purpose="attempt.list") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, task_id, status, role_id, harness_id,
@@ -1438,8 +1427,6 @@ class PostgresTaskRepository:
         actor: str,
     ) -> TaskEvent:
         """Persist an advisory proposal without changing task lifecycle or authorization."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(analysis, TaskAnalysis):
             raise TypeError("analysis must be a TaskAnalysis")
         if not isinstance(actor, str) or not actor.strip() or len(actor) > 128:
@@ -1451,6 +1438,7 @@ class PostgresTaskRepository:
         now = datetime.now(timezone.utc)
         with self.database.connect(purpose="task.analysis.propose") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""SELECT id, request, status, created_at, updated_at,
                                version, parent_task_id, attempt_count,
@@ -1518,8 +1506,6 @@ class PostgresTaskRepository:
         expected_version: int,
     ) -> TaskEvent:
         """Atomically approve the latest persisted analysis without authorizing execution."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(analysis, TaskAnalysis):
             raise TypeError("analysis must be a TaskAnalysis")
         if not isinstance(approval, ApprovedTaskAnalysis):
@@ -1533,6 +1519,7 @@ class PostgresTaskRepository:
         now = datetime.now(timezone.utc)
         with self.database.connect(purpose="task.analysis.approve") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""SELECT id, request, status, created_at, updated_at,
                                version, parent_task_id, attempt_count,
@@ -1646,8 +1633,6 @@ class PostgresTaskRepository:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically move a READY task to WAITING_FOR_APPROVAL and record evidence."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(decision, AuthorizationDecision):
             raise TypeError("decision must be an AuthorizationDecision.")
         if decision.outcome != AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
@@ -1661,6 +1646,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.approval.request") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, request, status, created_at, updated_at,
@@ -1762,8 +1748,6 @@ class PostgresTaskRepository:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically fail a READY task when authorization is denied or unknown."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(decision, AuthorizationDecision):
             raise TypeError("decision must be an AuthorizationDecision.")
         if decision.outcome not in (
@@ -1785,6 +1769,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.authorization.fail") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, request, status, created_at, updated_at,
@@ -1885,8 +1870,6 @@ class PostgresTaskRepository:
         expected_policy_context_fingerprint: str | None = None,
     ) -> TaskRecord:
         """Atomically record human approval and transition WAITING_FOR_APPROVAL -> READY."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(evidence, ApprovalEvidence):
             raise TypeError("evidence must be an ApprovalEvidence.")
         authenticated_principal = (
@@ -1905,6 +1888,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.approve") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, request, status, created_at, updated_at,
@@ -2061,8 +2045,6 @@ class PostgresTaskRepository:
         target_status: TaskStatus = TaskStatus.CANCELLED,
     ) -> TaskRecord:
         """Atomically record human rejection and transition WAITING_FOR_APPROVAL -> CANCELLED/FAILED."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(evidence, RejectionEvidence):
             raise TypeError("evidence must be a RejectionEvidence.")
         if target_status not in (TaskStatus.CANCELLED, TaskStatus.FAILED):
@@ -2085,6 +2067,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.reject") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, request, status, created_at, updated_at,
@@ -2228,8 +2211,6 @@ class PostgresTaskRepository:
         policy_reference: str = "manual-revocation",
     ) -> TaskRecord:
         """Atomically record authorization revocation and increment task version."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         trimmed_actor = validate_approver_identity(actor)
         authenticated_principal = (
             self._resolve_approval_principal(trimmed_actor)
@@ -2245,6 +2226,7 @@ class PostgresTaskRepository:
 
         with self.database.connect(purpose="task.authorization.revoke") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT id, request, status, created_at, updated_at,
