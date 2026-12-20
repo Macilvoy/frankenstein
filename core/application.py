@@ -43,6 +43,7 @@ from integrations.registry import (
 )
 from integrations.execution import HarnessExecutionCoordinator
 from integrations.worker import HarnessWorker
+from integrations.worker_service import WorkerService
 
 
 @dataclass(frozen=True)
@@ -272,6 +273,42 @@ class ApplicationRuntime:
             context_builder=_prepare_context,
             policy_context_provider=resolved_provider,
             enforce_trusted_dispatch=True,
+        )
+
+    def create_worker_service(
+        self,
+        *,
+        request_factory,
+        worker_id: str,
+        lease_seconds: int = 60,
+        poll_interval_seconds: float = 1.0,
+        max_active_executions: int = 1,
+        max_recoveries_per_cycle: int = 2,
+        max_consecutive_failures: int = 5,
+        maximum_backoff_seconds: float = 30.0,
+        authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
+        policy_context_provider: Any = None,
+    ) -> WorkerService:
+        """Create an independently hosted worker process service.
+
+        The returned service owns the supervision loop, not ApplicationRuntime.
+        Its host must request shutdown and allow active native executions to
+        drain before closing this application runtime.
+        """
+        worker = self.create_harness_worker(
+            request_factory=request_factory,
+            worker_id=worker_id,
+            lease_seconds=lease_seconds,
+            authorization_evaluator=authorization_evaluator,
+            policy_context_provider=policy_context_provider,
+        )
+        return WorkerService(
+            worker,
+            poll_interval_seconds=poll_interval_seconds,
+            max_active_executions=max_active_executions,
+            max_recoveries_per_cycle=max_recoveries_per_cycle,
+            max_consecutive_failures=max_consecutive_failures,
+            maximum_backoff_seconds=maximum_backoff_seconds,
         )
 
     def close(self) -> None:
