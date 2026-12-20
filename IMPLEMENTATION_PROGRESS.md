@@ -598,7 +598,7 @@ sequence rather than treating old test counts as current.
 - **Trust limitation:** configured identity is a local deployment binding, not cryptographic OS/user authentication. Protect policy files and parent directories with restrictive filesystem ACLs; external identity attestation remains outstanding.
 - Approval-required policy outcomes require separate durable `authorization.approved` evidence. The task-analysis approval workflow does not satisfy this distinct authorization requirement. Task-scoped operator controls are implemented in M28.16.
 - Added policy evaluator and CLI fail-closed tests plus a non-active example policy.
-- **Verification pending:** run policy/CLI/worker authorization focused tests and the full suite.
+- **Verification:** user-reported focused policy/CLI/worker authorization suite passed (58 passed, 1 skipped); full suite passed (1,376 passed, 19 skipped, 2 expected registry-recovery warnings; 2026-12-20).
 
 
 ## M28.16 — Durable authorization operator CLI (implemented; local verification pending)
