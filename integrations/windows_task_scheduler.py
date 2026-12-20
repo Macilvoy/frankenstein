@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+from datetime import datetime, timezone
 import os
 import subprocess
 import sys
@@ -130,6 +131,16 @@ class WindowsTaskScheduler:
         tag(logon, "Enabled", "true")
         tag(logon, "UserId", sid)
 
+        # Task Scheduler's RestartOnFailure only retries failures to meet
+        # start conditions or launch an action; it does not supervise an
+        # action that starts and later crashes. A repeating time trigger is
+        # the watchdog: IgnoreNew prevents overlap while the worker is alive.
+        watchdog = tag(triggers, "TimeTrigger")
+        tag(watchdog, "StartBoundary", datetime.now(timezone.utc).replace(microsecond=0).isoformat())
+        tag(watchdog, "Enabled", "true")
+        repetition = tag(watchdog, "Repetition")
+        tag(repetition, "Interval", "PT1M")
+
         principals = tag(root, "Principals")
         principal = tag(principals, "Principal")
         principal.set("id", "Author")
@@ -147,9 +158,6 @@ class WindowsTaskScheduler:
         tag(settings, "Enabled", "true")
         tag(settings, "Hidden", "false")
         tag(settings, "ExecutionTimeLimit", "PT0S")
-        restart = tag(settings, "RestartOnFailure")
-        tag(restart, "Interval", "PT1M")
-        tag(restart, "Count", "3")
         actions = tag(root, "Actions")
         actions.set("Context", "Author")
         action = tag(actions, "Exec")
@@ -202,9 +210,23 @@ class WindowsTaskScheduler:
             if temporary_path is not None:
                 temporary_path.unlink(missing_ok=True)
 
-    def start(self) -> None:
-        """Start the registered task now; the logon trigger remains enabled."""
+    def enable(self) -> bool:
+        """Enable watchdog/logon triggers; return False if not installed."""
         if self._owned_definition() is None:
+            return False
+        self._run(["/Change", "/TN", self.task_name, "/ENABLE"])
+        return True
+
+    def disable(self) -> bool:
+        """Disable future triggers without terminating a running worker."""
+        if self._owned_definition() is None:
+            return False
+        self._run(["/Change", "/TN", self.task_name, "/DISABLE"])
+        return True
+
+    def start(self) -> None:
+        """Enable the installed watchdog and request an immediate launch."""
+        if not self.enable():
             raise TaskSchedulerError("Worker scheduled task is not installed.")
         self._run(["/Run", "/TN", self.task_name])
 
