@@ -301,9 +301,12 @@
 - User-reported focused verification: **66 passed** in **1.08s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
 - Full-suite verification after M28.4 remains pending.
 
-## M28.5 — Adversarial execution-boundary verification (next)
+## M28.5 — Adversarial execution-boundary verification (in progress)
 
-- Extend tests around request/analysis fingerprint mismatch, stale proposal/approval ordering, malformed or non-human reviewer identity, forged generic events, approval-versus-execution-authorization separation, and plan/approval binding.
-- Assert rejected preparation leaves task status/version and execution-attempt records unchanged, including concurrent version conflicts.
-- Review legacy behavior with the opt-in gate disabled and ensure it cannot silently bypass an enabled gate.
-- Run focused tests, then the full suite. Do not treat planning approval as execution authorization.
+- Extended generic-event forgery coverage to both `task_analysis.proposed` and `task_analysis.approved`; the repository reserves the entire `task_analysis.*` namespace for dedicated operations.
+- Added repository-level rejection coverage for a mismatched request fingerprint and malformed SHA-256 fingerprints. Both tests assert that task status/version, attempt records, and event history remain unchanged.
+- Added service-level coverage proving an in-memory approval object cannot substitute for a durable approval event, even when the service's opt-in gate is disabled but an approval is explicitly supplied.
+- Existing tests also cover changed-analysis fingerprints, newer-proposal invalidation, missing approvals, unbound plans, reserved/non-human reviewer labels, and the separation of planning approval from worker authorization.
+- User verification of this new adversarial batch is pending.
+- **Identity limitation identified during review:** `approved_by` is currently a caller-supplied identity string checked against malformed/reserved actor values. There is no authenticated-principal provider or cryptographic binding in this approval path yet. Do not interpret the stored reviewer string alone as proof of a real authenticated human; trusted identity integration remains a security prerequisite before production use.
+- Remaining verification: run the focused orchestration/task-analysis/planning tests, then the complete suite. Do not treat planning approval as execution authorization.
