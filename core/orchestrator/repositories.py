@@ -2160,6 +2160,10 @@ class PostgresTaskRepository:
     ) -> TaskRecord:
         """Atomically record authorization revocation and increment task version."""
         trimmed_actor = validate_approver_identity(actor)
+        authenticated_principal = (
+            self._resolve_approval_principal(trimmed_actor)
+            if self._require_authenticated_approvals else None
+        )
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("A non-empty revocation reason is required.")
         if not isinstance(policy_reference, str) or not policy_reference.strip():
@@ -2219,6 +2223,10 @@ class PostgresTaskRepository:
                         "policy_reference": policy_reference.strip(),
                         "requirements": list(current.request.authorization_requirements),
                         "task_version": current.version,
+                        **(
+                            {"authenticated_principal": authenticated_principal.to_audit_payload()}
+                            if authenticated_principal is not None else {}
+                        ),
                     },
                     occurred_at=now,
                 )
