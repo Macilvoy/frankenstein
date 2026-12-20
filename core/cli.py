@@ -262,6 +262,8 @@ def _dispatch(
         status_store = WorkerStatusStore(args.worker_id)
         status_store.acquire()
         try:
+            status_store.publish({"state": "starting", "ready": False})
+
             def _publish_status(snapshot):
                 health = snapshot.pop("health", None)
                 status_store.publish(snapshot, health=health)
