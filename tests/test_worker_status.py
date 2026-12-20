@@ -68,7 +68,7 @@ def test_status_store_rejects_corrupt_record(tmp_path):
 
 def test_status_store_rejects_symlink_record(tmp_path):
     store = WorkerStatusStore("worker-a", tmp_path)
-    store.directory.mkdir()
+    store.directory.mkdir(exist_ok=True)
     target = tmp_path / "target.json"
     target.write_text("{}", encoding="utf-8")
     try:
