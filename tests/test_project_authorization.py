@@ -209,3 +209,14 @@ def test_missing_or_invalid_project_selector_fails_closed(setup):
 
     with pytest.raises(ProjectContextUnavailableError):
         resolver.resolve("  ")
+
+
+def test_registered_checkout_from_another_project_is_rejected(setup, tmp_path):
+    registry, _, _, _, policy, resolver, _ = setup
+    other_checkout = make_project(tmp_path / "other", "other-project")
+    other_location = registry.register(other_checkout)
+
+    with pytest.raises(ProjectContextUnavailableError):
+        resolver.resolve("test-project", other_location.location_id)
+
+    assert policy.calls == []
