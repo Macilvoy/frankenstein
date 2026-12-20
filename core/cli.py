@@ -73,6 +73,10 @@ def _build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--requirement", action="append", default=[], help="Explicit requirement (repeatable).")
     submit.add_argument("--criterion", action="append", default=[], help="Acceptance criterion (repeatable).")
     submit.add_argument("--constraint", action="append", default=[], help="User constraint (repeatable).")
+    submit.add_argument(
+        "--authorization-requirement", action="append", default=[],
+        help="Opaque policy requirement identifier (repeatable).",
+    )
     show = task_actions.add_parser("show", help="Show a persisted task.")
     show.add_argument("task_id", help="Task identifier.")
     task_actions.add_parser("targets", help="Discover verified harness/model targets.")
@@ -231,6 +235,7 @@ def _dispatch(
                 explicit_requirements=tuple(args.requirement),
                 acceptance_criteria=tuple(args.criterion),
                 user_constraints=tuple(args.constraint),
+                authorization_requirements=tuple(args.authorization_requirement),
                 project_id=args.project_id,
                 checkout_id=args.checkout_id,
             )
