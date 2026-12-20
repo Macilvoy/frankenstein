@@ -342,7 +342,8 @@ class ApplicationRuntime:
         Its host must request shutdown and allow active native executions to
         drain before closing this application runtime.
         """
-        self.start_required_services()
+        # Validate the trusted authorization and execution composition before
+        # starting external services or opening their process lifecycles.
         worker = self.create_harness_worker(
             request_factory=request_factory,
             worker_id=worker_id,
@@ -350,6 +351,7 @@ class ApplicationRuntime:
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
         )
+        self.start_required_services()
         return WorkerService(
             worker,
             poll_interval_seconds=poll_interval_seconds,
