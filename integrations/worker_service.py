@@ -8,6 +8,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from .worker import HarnessWorkerError
+
 
 class WorkerServiceError(RuntimeError):
     """Worker service lifecycle or supervision failure."""
@@ -75,6 +77,9 @@ class WorkerService:
         self._state = "created"
         self._ready = False
         self._last_error: str | None = None
+        self._deferred_recoveries = 0
+        self._last_recovery_error: str | None = None
+        self._recovery_deferred_this_cycle = False
         self._consecutive_failures = 0
         self._cycles = 0
         self._recovered = 0
@@ -129,6 +134,7 @@ class WorkerService:
             stopping = self._state == "stopping"
 
         recovered = dispatched = completed = 0
+        recovery_deferred = False
 
         # Reattach only to persisted executions. The worker enforces current
         # authorization and adapter-specific identity checks before reattach.
@@ -138,7 +144,19 @@ class WorkerService:
                     at_capacity = len(self._sessions) >= self._max_active
                 if at_capacity:
                     break
-                session = self._worker.recover_next_execution()
+                try:
+                    session = self._worker.recover_next_execution()
+                except HarnessWorkerError as exc:
+                    # A single persisted execution may require manual
+                    # reconciliation or fail its current authorization check.
+                    # Preserve the worker's lease/evidence and keep unrelated
+                    # polling and dispatch moving; infrastructure failures
+                    # still escape and consume the service failure budget.
+                    recovery_deferred = True
+                    with self._lock:
+                        self._deferred_recoveries += 1
+                        self._last_recovery_error = type(exc).__name__
+                    break
                 if session is None:
                     break
                 with self._lock:
@@ -187,6 +205,7 @@ class WorkerService:
             self._completed += completed
             self._consecutive_failures = 0
             self._last_error = None
+            self._recovery_deferred_this_cycle = recovery_deferred
             if self._state == "stopping" and not self._sessions:
                 self._state = "stopped"
             return self.snapshot()
@@ -236,6 +255,9 @@ class WorkerService:
                 "recovered": self._recovered,
                 "dispatched": self._dispatched,
                 "completed": self._completed,
+                "deferred_recoveries": self._deferred_recoveries,
+                "recovery_deferred": self._recovery_deferred_this_cycle,
+                "last_recovery_error": self._last_recovery_error,
                 "consecutive_failures": self._consecutive_failures,
                 "last_error": self._last_error,
                 "can_exit": self._state in {"stopped", "failed"}
