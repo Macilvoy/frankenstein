@@ -18,7 +18,8 @@ class FakeService:
         return {"state": "running", "ready": True}
 
     def run_forever(self):
-        self._shutdown.wait(2)
+        if self._terminal_state != "failed":
+            self._shutdown.wait(2)
         state = self._terminal_state
         return {
             "state": state,
@@ -29,6 +30,9 @@ class FakeService:
     def request_shutdown(self):
         self.shutdown_calls += 1
         self._shutdown.set()
+        return self.snapshot()
+
+    def run_once(self):
         return self.snapshot()
 
     def snapshot(self):
