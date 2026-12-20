@@ -41,7 +41,7 @@ class WindowsTaskScheduler:
         self.working_directory = Path(working_directory or Path.cwd()).resolve()
         self._runner = runner or subprocess.run
         digest = hashlib.sha256(worker_id.encode("utf-8")).hexdigest()[:24]
-        self.task_name = f"{self.TASK_FOLDER}\\worker-{digest}"
+        self.task_name = f"\\Frankenstein-Worker-{digest}"
         if executable is None:
             invoked = Path(sys.argv[0])
             if invoked.stem.casefold() == "frank":
