@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import os
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
+
+from integrations import windows_task_scheduler as scheduler
+from integrations.windows_task_scheduler import TaskSchedulerError, WindowsTaskScheduler
+
+
+NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+SID = "S-1-5-21-111111111-222222222-333333333-1001"
+
+
+def _owned_xml(worker_id: str) -> str:
+    return (
+        '<?xml version="1.0"?>'
+        '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'
+        '<RegistrationInfo><Description>'
+        + WindowsTaskScheduler.DESCRIPTION_PREFIX + worker_id
+        + '</Description></RegistrationInfo></Task>'
+    )
+
+
+def _manager(tmp_path: Path, runner, worker_id="worker-test"):
+    policy = tmp_path / "task-policy.json"
+    policy.write_text("{}", encoding="utf-8")
+    return WindowsTaskScheduler(
+        worker_id,
+        policy_path=policy,
+        executable=tmp_path / "frank.exe",
+        working_directory=tmp_path,
+        runner=runner,
+    )
+
+
+def test_task_xml_uses_current_interactive_user_and_safe_restart_policy(tmp_path):
+    def runner(command, **kwargs):
+        assert command[0] == "whoami.exe"
+        return CompletedProcess(command, 0, f'"USER","{SID}"\n', "")
+
+    manager = _manager(tmp_path, runner)
+    root = ET.fromstring(manager._task_xml())
+    principal = root.find("t:Principals/t:Principal", NS)
+    assert principal.findtext("t:UserId", namespaces=NS) == SID
+    assert principal.findtext("t:LogonType", namespaces=NS) == "InteractiveToken"
+    assert principal.findtext("t:RunLevel", namespaces=NS) == "LeastPrivilege"
+    assert root.find("t:Triggers/t:LogonTrigger", NS) is not None
+    settings = root.find("t:Settings", NS)
+    assert settings.findtext("t:MultipleInstancesPolicy", namespaces=NS) == "IgnoreNew"
+    assert settings.findtext("t:AllowHardTerminate", namespaces=NS) == "false"
+    assert settings.findtext("t:ExecutionTimeLimit", namespaces=NS) == "PT0S"
+    assert settings.findtext(
+        "t:RestartOnFailure/t:Count", namespaces=NS,
+    ) == "3"
+    assert settings.findtext(
+        "t:RestartOnFailure/t:Interval", namespaces=NS,
+    ) == "PT1M"
+    action = root.find("t:Actions/t:Exec", NS)
+    assert action.findtext("t:Command", namespaces=NS) == str(manager.executable)
+    arguments = action.findtext("t:Arguments", namespaces=NS)
+    assert "--worker-id worker-test" in arguments
+    assert "--authorization-policy" in arguments
+    assert "password" not in ET.tostring(root, encoding="unicode").casefold()
+
+
+def test_install_registers_xml_for_owned_task_and_uses_no_password(tmp_path, monkeypatch):
+    calls = []
+    sid_calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if command[0] == "whoami.exe":
+            sid_calls.append(True)
+            return CompletedProcess(command, 0, f'"USER","{SID}"\n', "")
+        if "/Query" in command:
+            return CompletedProcess(command, 1, "", "not found")
+        if "/Create" in command:
+            xml_path = Path(command[command.index("/XML") + 1])
+            xml = ET.parse(xml_path).getroot()
+            assert xml.findtext("t:Principals/t:Principal/t:LogonType", namespaces=NS) == "InteractiveToken"
+            return CompletedProcess(command, 0, "SUCCESS", "")
+        raise AssertionError(command)
+
+    monkeypatch.setattr(scheduler.os, "name", "nt")
+    manager = _manager(tmp_path, runner)
+    manager.install()
+    assert any("/Create" in call for call in calls)
+    assert len(sid_calls) == 2
+    assert all("password" not in " ".join(call).casefold() for call in calls)
+
+
+def test_install_refuses_to_overwrite_unowned_task(tmp_path, monkeypatch):
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if "/Query" in command:
+            return CompletedProcess(
+                command, 0,
+                '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'
+                '<RegistrationInfo><Description>Owned by another app</Description>'
+                '</RegistrationInfo></Task>',
+                "",
+            )
+        raise AssertionError("must not overwrite an unowned task")
+
+    monkeypatch.setattr(scheduler.os, "name", "nt")
+    manager = _manager(tmp_path, runner)
+    with pytest.raises(TaskSchedulerError, match="not owned by Frankenstein"):
+        manager.install()
+    assert not any("/Create" in call for call in calls)
+
+
+def test_uninstall_refuses_while_worker_process_is_alive(tmp_path, monkeypatch):
+    from integrations.worker_status import WorkerStatusStore
+
+    def runner(command, **kwargs):
+        if "/Query" in command:
+            return CompletedProcess(command, 0, _owned_xml("worker-test"), "")
+        raise AssertionError("must not delete a running worker task")
+
+    monkeypatch.setattr(scheduler.os, "name", "nt")
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {"process_alive": True}),
+    )
+    manager = _manager(tmp_path, runner)
+    with pytest.raises(TaskSchedulerError, match="still running"):
+        manager.uninstall()
+
+
+def test_uninstall_deletes_owned_task_after_worker_exit(tmp_path, monkeypatch):
+    from integrations.worker_status import WorkerStatusStore
+
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if "/Query" in command:
+            return CompletedProcess(command, 0, _owned_xml("worker-test"), "")
+        if "/Delete" in command:
+            return CompletedProcess(command, 0, "SUCCESS", "")
+        raise AssertionError(command)
+
+    monkeypatch.setattr(scheduler.os, "name", "nt")
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {"process_alive": False}),
+    )
+    manager = _manager(tmp_path, runner)
+    manager.uninstall()
+    assert any("/Delete" in call for call in calls)
+
+
+def test_scheduler_operations_are_windows_only(tmp_path):
+    manager = _manager(tmp_path, lambda *args, **kwargs: None)
+    with pytest.raises(TaskSchedulerError, match="only on Windows"):
+        manager.start()
