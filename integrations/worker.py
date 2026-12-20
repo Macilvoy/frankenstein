@@ -6,8 +6,6 @@ The execution coordinator owns persisted attempt tracking.
 """
 from __future__ import annotations
 from datetime import datetime, timezone
-from integrations.contracts import HarnessExecution
-
 import inspect
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
@@ -23,7 +21,11 @@ from core.policies.authorization import (
     verify_approval_for_dispatch,
     verify_recovery_authorization,
 )
-from .contracts import ExecutionRecoveryCapability, HarnessExecutionRequest
+from .contracts import (
+    ExecutionRecoveryCapability,
+    HarnessExecution,
+    HarnessExecutionRequest,
+)
 
 
 class HarnessWorkerError(RuntimeError):
