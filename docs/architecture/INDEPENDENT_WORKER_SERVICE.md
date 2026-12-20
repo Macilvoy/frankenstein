@@ -79,6 +79,24 @@ protections are independently verified.
 - Transient supervision failures use bounded exponential backoff. After `max_consecutive_failures`, the service enters `failed`, stops accepting work and exits its loop. It does not release active leases or terminate native processes; those remain subject to durable lease expiry and the existing recovery/reconciliation rules.
 - A failed service is not a successful graceful drain. Inspect its health snapshot and persisted task/attempt state before treating the deployment as healthy.
 
+## Bounded graceful-shutdown reporting
+
+`frank worker run` accepts `--shutdown-timeout SECONDS` (default 60). This is an
+operational grace-period threshold, not a process-kill deadline. Once a stop
+signal has initiated the worker shutdown barrier, the host measures elapsed
+drain time. If the threshold is crossed, it emits a shutdown-overdue diagnostic
+and continues supervising the worker until active executions are terminal and
+the service exits. `WorkerHostResult.shutdown_overdue` and
+`shutdown_elapsed_seconds` expose the outcome to embedded callers.
+
+The host deliberately does not terminate its supervisor thread or native
+harness processes at the threshold. Doing so could abandon live executions,
+invalidate runtime ownership, or leave detached native processes without
+reliable recovery (notably for Hermes and OMP). Operators should treat an
+overdue message as an alert requiring investigation; it does not imply that
+the worker is safe to kill. The threshold is evaluated by the host's polling
+loop and is not a hard real-time bound on signal handling or process exit.
+
 ## Scope
 
 The foreground host and `frank worker run` provide a usable process boundary for manual/service-manager supervision. They do not install a Windows service, daemon, container definition, HTTP control API, or dashboard. The CLI now loads an explicit deployment-owned task policy; missing, invalid,
