@@ -337,6 +337,8 @@ class PostgresTaskRepository:
             raise
 
     def get_task(self, task_id: UUID | str) -> TaskRecord:
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         tasks = self._table("frank_tasks")
         with self.database.connect(purpose="task.read") as connection:
             with connection.cursor() as cursor:
@@ -366,8 +368,6 @@ class PostgresTaskRepository:
         explicit_retry: bool = False,
     ) -> TaskRecord:
         """Change task state and append its event atomically."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if self._project_authorization is not None:
             self._authorize_task_id(task_id)
         if not reason or not isinstance(reason, str):
@@ -849,6 +849,8 @@ class PostgresTaskRepository:
         after_sequence: int = 0,
         limit: int = 100,
     ) -> tuple[TaskEvent, ...]:
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if after_sequence < 0 or not 1 <= limit <= 1000:
             raise ValueError("Invalid event pagination.")
         events = self._table("frank_task_events")
@@ -885,8 +887,6 @@ class PostgresTaskRepository:
         """
         if self._project_authorization is not None:
             self._authorize_task_id(attempt.task_id)
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if not isinstance(attempt, ExecutionAttempt):
             raise TypeError("attempt must be an ExecutionAttempt")
         if attempt.status != AttemptStatus.QUEUED:
@@ -1408,6 +1408,8 @@ class PostgresTaskRepository:
     def get_attempts(
         self, task_id: UUID | str
     ) -> tuple[ExecutionAttempt, ...]:
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         attempts = self._table("frank_execution_attempts")
         with self.database.connect(purpose="attempt.list") as connection:
             with connection.cursor() as cursor:
@@ -1434,8 +1436,6 @@ class PostgresTaskRepository:
         actor: str,
     ) -> TaskEvent:
         """Persist an advisory proposal without changing task lifecycle or authorization."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(task_id)
         if self._project_authorization is not None:
             self._authorize_task_id(task_id)
         if not isinstance(analysis, TaskAnalysis):
