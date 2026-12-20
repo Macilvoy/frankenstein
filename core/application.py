@@ -189,6 +189,22 @@ class ApplicationRuntime:
 
         from core.orchestrator.preparation import TaskPreparationCoordinator
 
+        def _validate_project_context(task: TaskRecord) -> ContextResult:
+            location_id = (
+                UUID(task.request.checkout_id)
+                if task.request.checkout_id is not None
+                else None
+            )
+            return self._build_context_result(
+                ContextRequest(
+                    task_id=str(task.id),
+                    task_description=task.request.request,
+                    project_id=task.request.project_id,
+                    checkout_location_id=task.request.checkout_id,
+                ),
+                location_id=location_id,
+            )
+
         return TaskPreparationCoordinator(
             orchestration=self.orchestration,
             analyzer=analyzer,
@@ -196,6 +212,7 @@ class ApplicationRuntime:
             routing_profiles=routing_profiles,
             roles=roles,
             required_context_tokens=required_context_tokens,
+            project_context_builder=_validate_project_context,
         )
 
     def create_harness_worker(
