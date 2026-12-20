@@ -252,6 +252,12 @@ def test_codex_catalog_snapshot_invalidates_removed_models(monkeypatch):
         lambda delivery, *, harness_id: ({"PATH": "safe"}, None),
     )
     monkeypatch.setattr("integrations.model_discovery.subprocess.Popen", popen)
+    monkeypatch.setattr(
+        "integrations.model_discovery.subprocess.run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, '{"models":[]}', ""
+        ),
+    )
     provider = CodexModelDiscoveryProvider(executable="codex-test")
     model, = provider.list_models("codex")
     assert provider.resolve(_inspection(), model).compatible is True
