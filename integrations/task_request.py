@@ -114,10 +114,13 @@ class TaskExecutionRequestFactory:
             raise TaskExecutionRequestFactoryError(
                 "Execution attempt belongs to a different task."
             )
-        if not attempt.role_id or not attempt.harness_id or not attempt.model_id:
-            raise TaskExecutionRequestFactoryError(
-                "Persisted execution attempt has no complete role/model/harness assignment."
-            )
+        for name in ("role_id", "harness_id", "model_id"):
+            value = getattr(attempt, name, None)
+            if not isinstance(value, str) or not value.strip():
+                raise TaskExecutionRequestFactoryError(
+                    "Persisted execution attempt has no complete "
+                    "role/model/harness assignment."
+                )
         if getattr(context_result, "task_id", None) != task.id:
             raise TaskExecutionRequestFactoryError(
                 "Prepared context belongs to a different task."
@@ -218,6 +221,10 @@ class TaskExecutionRequestFactory:
             if snapshot.location_id != UUID(checkout_id):
                 raise TaskExecutionRequestFactoryError(
                     "Resolved checkout identity changed before execution request creation."
+                )
+            if not isinstance(snapshot.canonical_path, str) or not snapshot.canonical_path.strip():
+                raise TaskExecutionRequestFactoryError(
+                    "Verified checkout has no usable working directory."
                 )
             metadata["cwd"] = snapshot.canonical_path
 
