@@ -34,6 +34,7 @@ from core.orchestrator.task_analysis import (
 )
 from core.orchestrator.state_machine import InvalidTaskTransition, transition_task
 from core.orchestrator.planning import RoleDefinition, RoutingCandidate, build_execution_plan
+from core.orchestrator.capability_planning import build_approved_execution_plan
 from core.orchestrator.workers import WorkerCoordinator
 from core.policies.authorization import (
     ApprovalEvidence,
@@ -1516,9 +1517,10 @@ def test_service_prepares_execution_with_matching_durable_analysis_approval():
         tid, analysis, approval, expected_version=current.version,
     )
     current = repo.get_task(tid)
-    plan = build_execution_plan(
+    plan = build_approved_execution_plan(
         roles=(RoleDefinition("coder"),),
         candidates=(RoutingCandidate("codex", "gpt-5"),),
+        approval=approval,
     )
 
     result = service.prepare_execution(
