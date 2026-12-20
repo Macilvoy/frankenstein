@@ -201,3 +201,12 @@ def test_policy_decisions_pass_through_shared_fail_closed_validator(tmp_path):
     assert allowed.outcome == AuthorizationOutcome.SATISFIED
     assert unknown.outcome == AuthorizationOutcome.UNKNOWN
     assert approval.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL
+
+
+
+def test_policy_blocks_tasks_without_explicit_authorization_requirements(tmp_path):
+    policy = _load(tmp_path)
+
+    decision = evaluate_authorization(policy, _context(policy, []))
+
+    assert decision.outcome == AuthorizationOutcome.UNKNOWN
