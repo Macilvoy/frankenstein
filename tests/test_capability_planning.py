@@ -159,6 +159,8 @@ def test_approved_analysis_is_the_only_source_of_task_routing_constraints():
     assert plan.role.role_id == "coder"
     assert plan.route.selected is not None
     assert plan.route.selected.capabilities == frozenset({"coding", "tool-use"})
+    assert plan.approved_analysis_fingerprint == approval.analysis_fingerprint
+    assert plan.approved_request_fingerprint == approval.request_fingerprint
 
 
 def test_approved_analysis_rejects_unverified_capability_requirements():
