@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from core.orchestrator.database import DatabaseRuntime
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskStatus
-from core.orchestrator.repositories import _attempt_from_row, _event_from_row, _task_from_row
+from core.orchestrator.repositories import _attempt_from_row, _event_from_row, _request_from_json, _task_from_row
 from core.policies.authorization import (
     AuthorizationContext,
     AuthorizationDecision,
