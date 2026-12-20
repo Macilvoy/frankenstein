@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
 import subprocess
 import sys
@@ -136,7 +136,7 @@ class WindowsTaskScheduler:
         # action that starts and later crashes. A repeating time trigger is
         # the watchdog: IgnoreNew prevents overlap while the worker is alive.
         watchdog = tag(triggers, "TimeTrigger")
-        tag(watchdog, "StartBoundary", datetime.now(timezone.utc).replace(microsecond=0).isoformat())
+        tag(watchdog, "StartBoundary", (datetime.now(timezone.utc) + timedelta(minutes=1)).replace(microsecond=0).isoformat())
         tag(watchdog, "Enabled", "true")
         repetition = tag(watchdog, "Repetition")
         tag(repetition, "Interval", "PT1M")
