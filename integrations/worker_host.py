@@ -47,7 +47,7 @@ class WorkerHost:
         on_stopped: Callable[[WorkerHostResult], None] | None = None,
         on_shutdown_overdue: Callable[[dict[str, object]], None] | None = None,
         on_status: Callable[[dict[str, object]], None] | None = None,
-        status_interval_seconds: float = 1.0,
+        status_interval_seconds: float = 5.0,
         shutdown_timeout_seconds: float = 60.0,
         install_signal_handlers: bool = True,
     ) -> WorkerHostResult:
