@@ -219,3 +219,22 @@ def test_host_publishes_periodic_status_snapshots():
     assert result.exit_code == 0
     assert published
     assert published[0]["state"] == "running"
+
+
+
+def test_status_callback_failure_requests_shutdown_and_reports_failure():
+    service = FakeService()
+
+    def broken_status(_snapshot):
+        raise OSError("status storage unavailable")
+
+    result = WorkerHost(service).run(
+        on_status=broken_status,
+        install_signal_handlers=False,
+        status_interval_seconds=0.01,
+    )
+
+    assert service.shutdown_calls == 1
+    assert result.exit_code == 1
+    assert result.error == "OSError"
+    assert result.snapshot["status_callback_error"] == "OSError"
