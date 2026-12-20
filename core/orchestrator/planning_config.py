@@ -68,10 +68,18 @@ def load_planning_configuration(path: str | Path):
         {"required_context_tokens"},
         "planning configuration",
     )
-    if isinstance(data["schema_version"], bool) or not isinstance(data["schema_version"], int) or data["schema_version"] != 1:
+    if (
+        isinstance(data["schema_version"], bool)
+        or not isinstance(data["schema_version"], int)
+        or data["schema_version"] != 1
+    ):
         raise PlanningConfigurationError("Unsupported planning configuration schema_version.")
     context_tokens = data.get("required_context_tokens", 0)
-    if isinstance(context_tokens, bool) or not isinstance(context_tokens, int) or context_tokens < 0:
+    if (
+        isinstance(context_tokens, bool)
+        or not isinstance(context_tokens, int)
+        or context_tokens < 0
+    ):
         raise PlanningConfigurationError("required_context_tokens must be a non-negative integer.")
 
     raw_roles = data["roles"]
@@ -86,14 +94,16 @@ def load_planning_configuration(path: str | Path):
         if not isinstance(item, dict):
             raise PlanningConfigurationError(f"{label} must be an object.")
         _require_keys(item, {"id", "capabilities"}, {"task_types", "priority", "description"}, label)
-        if not isinstance(item["id"], str):
-            raise PlanningConfigurationError(f"{label}.id must be a string.")
+        if not isinstance(item["id"], str) or not item["id"].strip():
+            raise PlanningConfigurationError(f"{label}.id must be a non-empty string.")
         for field in ("capabilities", "task_types"):
             if field in item and (
                 not isinstance(item[field], list)
                 or any(not isinstance(value, str) or not value.strip() for value in item[field])
             ):
                 raise PlanningConfigurationError(f"{label}.{field} must be an array of non-empty strings.")
+            if field in item and len({value.casefold() for value in item[field]}) != len(item[field]):
+                raise PlanningConfigurationError(f"{label}.{field} values must be unique.")
         priority = item.get("priority", 0)
         if isinstance(priority, bool) or not isinstance(priority, int):
             raise PlanningConfigurationError(f"{label}.priority must be an integer.")
