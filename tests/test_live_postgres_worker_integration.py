@@ -24,10 +24,21 @@ import pytest
 from core.orchestrator.bootstrap import create_local_database_runtime
 from core.orchestrator.database import DatabaseRuntime
 from core.orchestrator.migrations import apply_migrations
+from core.application import create_application
+from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskStatus
 from core.orchestrator.repositories import PostgresTaskRepository
 from core.orchestrator.workers import WorkerCoordinator
-from integrations.contracts import ExecutionRecoveryCapability
+from core.policies.task_authorization import JsonTaskAuthorizationPolicy
+from integrations.contracts import (
+    ExecutionRecoveryCapability,
+    HarnessExecution,
+    HarnessExecutionRequest,
+    HarnessExecutionResult,
+)
+from integrations.execution import HarnessExecutionCoordinator
+from integrations.registry import HarnessRegistry, HarnessSpec
 from integrations.worker import HarnessWorker
+from integrations.worker_service import WorkerService
 
 
 pytestmark = pytest.mark.skipif(
@@ -415,3 +426,234 @@ def test_m2810_expiry_scan_racing_recovery_claim_preserves_lease(
     # Depending on which transaction acquired the task lock first,
     # expiry detection may or may not have recorded its deferred event.
     assert deferred_count in (0, 1)
+
+
+def _insert_ready_task_with_attempt(
+    database: DatabaseRuntime,
+    *,
+    authorization_requirements: tuple[str, ...],
+    harness_id: str = "codex",
+):
+    task_id = uuid4()
+    attempt_id = uuid4()
+    now = datetime.now(timezone.utc)
+    request = {
+        "request": "live PostgreSQL authorized worker dispatch integration test",
+        "intended_outcome": "verify durable authorization before adapter handoff",
+        "explicit_requirements": [],
+        "acceptance_criteria": [],
+        "project_id": None,
+        "checkout_id": None,
+        "user_constraints": [],
+        "authorization_requirements": list(authorization_requirements),
+    }
+    with database.connect(purpose="task.create") as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                INSERT INTO "{database.settings.schema}".frank_tasks (
+                    id, status, request, state, version, attempt_count,
+                    current_attempt_id, created_at, updated_at
+                ) VALUES (%s, 'ready', %s::jsonb, '{{}}'::jsonb, 0, 1, %s, %s, %s)
+                """,
+                (str(task_id), json.dumps(request), str(attempt_id), now, now),
+            )
+            cursor.execute(
+                f"""
+                INSERT INTO "{database.settings.schema}".frank_execution_attempts (
+                    id, task_id, attempt_number, status, role_id, harness_id,
+                    model_id, metadata, created_at
+                ) VALUES (%s, %s, 1, 'queued', 'integration', %s,
+                          'integration-model', '{{}}'::jsonb, %s)
+                """,
+                (str(attempt_id), str(task_id), harness_id, now),
+            )
+    return str(task_id), str(attempt_id)
+
+
+class _LiveDispatchAdapter:
+    identifier = "codex"
+
+    def __init__(self):
+        self.started = []
+
+    def inspect(self):
+        raise AssertionError("Live dispatch test does not perform discovery.")
+
+    def start(self, request):
+        execution_id = f"live-pg-{uuid4()}"
+        self.started.append(request)
+        return HarnessExecution(
+            execution_id=execution_id,
+            harness_id=self.identifier,
+            task_id=request.task_id,
+            attempt_id=request.attempt_id,
+            status="running",
+        )
+
+    def get_result(self, execution_id):
+        return HarnessExecutionResult(
+            execution_id=execution_id,
+            status="running",
+            output="",
+        )
+
+    def cancel(self, execution_id):
+        return None
+
+
+def _live_worker_runtime(database, adapter, policy, tmp_path):
+    application = create_application(
+        database_runtime=database,
+        auto_activate_integrations=False,
+        authorization_evaluator=policy,
+        policy_context_provider=policy.policy_context,
+    )
+    registry = HarnessRegistry(
+        specs=(HarnessSpec("codex", "Codex"),),
+        adapters=(adapter,),
+    )
+    application.harness_execution_coordinator = HarnessExecutionCoordinator(
+        repository=application.task_repository,
+        registry=registry,
+    )
+
+    def request_factory(task, attempt, context_result, events=()):
+        return HarnessExecutionRequest(
+            task_id=str(task.id),
+            attempt_id=str(attempt.id),
+            role_id=attempt.role_id or "integration",
+            prompt="Perform only the deterministic live PostgreSQL integration action.",
+            model_id=attempt.model_id,
+            metadata={
+                "harness_id": "codex",
+                "cwd": str(tmp_path),
+            },
+        )
+
+    worker = application.create_harness_worker(
+        request_factory=request_factory,
+        worker_id="live-postgres-integration-worker",
+        lease_seconds=30,
+    )
+    return application, WorkerService(worker, max_active_executions=1)
+
+
+def test_worker_service_dispatches_authorized_attempt_through_live_postgres(
+    live_database, tmp_path,
+):
+    task_id, attempt_id = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=("project.read", "code.modify"),
+    )
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="live-postgres-integration-policy",
+        worker_id="live-postgres-integration-worker",
+        identity_id="integration-deployment",
+        role="integration-worker",
+        satisfied=("project.read", "code.modify"),
+        approval_required=("external.publish",),
+        denied=("production.deploy",),
+    )
+    adapter = _LiveDispatchAdapter()
+    application, service = _live_worker_runtime(
+        live_database, adapter, policy, tmp_path
+    )
+    try:
+        assert service.start()["ready"] is True
+        result = service.run_once()
+
+        assert result["dispatched"] == 1
+        assert result["active_execution_count"] == 1
+        assert len(adapter.started) == 1
+        assert adapter.started[0].task_id == task_id
+        assert adapter.started[0].attempt_id == attempt_id
+
+        repository = application.task_repository
+        task = repository.get_task(task_id)
+        assert task.status == TaskStatus.EXECUTING
+        attempt = next(
+            item for item in repository.get_attempts(task_id)
+            if str(item.id) == attempt_id
+        )
+        assert attempt.status == AttemptStatus.RUNNING
+        assert attempt.metadata["dispatch_state"] == "started"
+        assert attempt.metadata["harness_execution_id"].startswith("live-pg-")
+
+        lease = _read_lease(live_database, task_id)
+        assert lease is not None
+        assert lease[0] == "live-postgres-integration-worker"
+        assert lease[2] is True
+
+        events = repository.list_events(task_id)
+        claim = next(
+            event for event in events
+            if event.event_type == "worker.task_claimed"
+        )
+        assert claim.payload["authorization_outcome"] == "satisfied"
+        assert claim.payload["policy_reference"] == (
+            "live-postgres-integration-policy"
+        )
+    finally:
+        application.close()
+
+
+def test_live_postgres_dispatch_waits_for_durable_authorization_approval(
+    live_database, tmp_path,
+):
+    task_id, _ = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=("external.publish",),
+    )
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="live-postgres-integration-policy",
+        worker_id="live-postgres-integration-worker",
+        identity_id="integration-deployment",
+        role="integration-worker",
+        satisfied=("project.read", "code.modify"),
+        approval_required=("external.publish",),
+        denied=("production.deploy",),
+    )
+    adapter = _LiveDispatchAdapter()
+    application, service = _live_worker_runtime(
+        live_database, adapter, policy, tmp_path
+    )
+    try:
+        service.start()
+        pending = service.run_once()
+        assert pending["dispatched"] == 0
+        assert adapter.started == []
+        assert _read_lease(live_database, task_id) is None
+
+        repository = application.task_repository
+        task = repository.get_task(task_id)
+        assert task.status == TaskStatus.WAITING_FOR_APPROVAL
+        request_event = next(
+            event for event in repository.list_events(task_id)
+            if event.event_type == "authorization.approval_requested"
+        )
+        approved = application.orchestration.approve_task(
+            task_id,
+            expected_version=task.version,
+            approver_id="live-integration-reviewer",
+            requirements_covered=("external.publish",),
+            policy_reference=request_event.payload["policy_reference"],
+            policy_context_fingerprint=request_event.payload[
+                "policy_context_fingerprint"
+            ],
+            reason="Approved for live PostgreSQL integration verification.",
+        )
+        assert approved.status == TaskStatus.READY
+        assert adapter.started == []
+        assert _read_lease(live_database, task_id) is None
+
+        dispatched = service.run_once()
+        assert dispatched["dispatched"] == 1
+        assert len(adapter.started) == 1
+        assert repository.get_task(task_id).status == TaskStatus.EXECUTING
+        lease = _read_lease(live_database, task_id)
+        assert lease is not None
+        assert lease[0] == "live-postgres-integration-worker"
+        assert lease[2] is True
+    finally:
+        application.close()
