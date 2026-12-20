@@ -64,8 +64,8 @@ elsewhere in the roadmap.
      same-user graceful-stop control channel and `frank worker stop`; focused
      tests and Windows cross-process shutdown are verified. M28.23 adds a
      same-user Windows Task Scheduler adapter with logon startup and bounded
-     restart-on-failure registration; local tests and target-machine
-     verification are pending.
+     restart-on-failure registration; focused tests and target-machine
+     install/start/health/stop/uninstall verification are complete.
    - Complete task inspection, approvals/rejection/revocation, cancellation,
      progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
@@ -95,8 +95,7 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** verify M28.23 on Windows, then implement deployment
-recovery validation. M28.22 cross-process graceful-stop is now verified on
+**Immediate next work:** implement deployment recovery validation (M28.24). M28.22 cross-process graceful-stop is now verified on
 Windows: the focused worker/CLI suite passed 45 tests with two
 environment-dependent skips, and a separate CLI process accepted a graceful
 stop request while the foreground worker shut down cleanly. A follow-up
@@ -773,6 +772,20 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
   trust configuration remains required; this is not a claim of universal
   production readiness.
 
+
+## M28.23 — Windows Task Scheduler worker integration (verified — 2026-12-21)
+
+- [x] Register a same-user, current-user-logon scheduled task with an interactive token and no stored password.
+- [x] Configure bounded restart-on-failure behavior.
+- [x] Verify scheduled installation and start on the target Windows machine.
+- [x] Verify sustained worker operation: status reported RUNNING, a live PID, fresh heartbeat, ready/accepting-work health, four initial cycles, and no service errors.
+- [x] Verify graceful shutdown through `frank worker stop`: the worker reached STOPPED, reported `can_exit: true`, had no active executions, and exposed shutdown-requested health.
+- [x] Verify scheduled-task uninstall.
+- Focused automated verification: **54 passed, 2 skipped** across scheduler, worker control/host/status, and CLI tests; subsequent CLI verification: **31 passed**.
+- Target-machine verification was user-reported on Windows (2026-12-21). The worker completed **46 cycles** before the graceful stop; all reported error counters were zero.
+- M28.23 is complete. The adapter provides same-user Windows Task Scheduler lifecycle integration; this does not establish deployment recovery correctness or external identity attestation.
+
+**Next:** M28.24 — deployment recovery validation, covering restart/recovery behavior and failure-safe reconciliation across the installed worker lifecycle.
 
 ## M28.12 — End-to-end task preparation CLI (implemented; full-suite covered 2026-12-20)
 
