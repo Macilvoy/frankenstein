@@ -124,8 +124,8 @@ class OidcAuthenticatedPrincipalProvider(AuthenticatedPrincipalProvider):
                     "require": ["exp", "iat", "iss", "sub", "aud", "jti", "auth_time"],
                     "verify_signature": True,
                     "verify_exp": True,
-                    "verify_iat": True,
-                    "verify_nbf": True,
+                    "verify_iat": False,
+                    "verify_nbf": False,
                     "verify_iss": True,
                     "verify_aud": True,
                 },
@@ -150,11 +150,21 @@ class OidcAuthenticatedPrincipalProvider(AuthenticatedPrincipalProvider):
             auth_time = _claim_datetime(claims["auth_time"])
             issued_at = _claim_datetime(claims["iat"])
             expires_at = _claim_datetime(claims["exp"])
-            if auth_time > now + _seconds(self.config.clock_skew_seconds):
+            not_before = (
+                _claim_datetime(claims["nbf"])
+                if "nbf" in claims
+                else None
+            )
+            allowed_future = _seconds(self.config.clock_skew_seconds)
+            if issued_at > now + allowed_future:
+                raise OidcAuthenticationError("Identity token issued-at time is in the future.")
+            if not_before is not None and not_before > now + allowed_future:
+                raise OidcAuthenticationError("Identity token is not yet valid.")
+            if auth_time > now + allowed_future:
                 raise OidcAuthenticationError("Identity authentication time is in the future.")
             if (now - auth_time).total_seconds() > self.config.maximum_authentication_age_seconds:
                 raise OidcAuthenticationError("Identity authentication is stale.")
-            if expires_at <= now:
+            if expires_at <= now - allowed_future:
                 raise OidcAuthenticationError("Identity token has expired.")
 
             issuer = claims["iss"]
