@@ -7,6 +7,7 @@ from core.cli import _build_parser, _dispatch, main
 from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
 from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecutionTarget
 from core.orchestrator.service import TaskSubmission
+from integrations.worker_host import WorkerHostResult
 from integrations.contracts import (
     AvailabilityStatus, ExecutionCompatibility, HarnessDescriptor,
     HarnessInspection, ModelDescriptor,
@@ -363,6 +364,7 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
     class StubHostResult:
         exit_code = 0
         snapshot = {"state": "stopped", "can_exit": True}
+        shutdown_requested = True
         error = None
 
     class StubHost:
@@ -371,7 +373,11 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
 
         def run(self, *, on_ready):
             on_ready({"state": "running", "ready": True})
-            return StubHostResult()
+            return WorkerHostResult(
+                exit_code=0,
+                snapshot={"state": "stopped", "can_exit": True},
+                shutdown_requested=True,
+            )
 
     monkeypatch.setattr("core.cli.WorkerHost", StubHost)
     args = _build_parser().parse_args([
@@ -386,7 +392,8 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
     )
 
     output = capsys.readouterr().out
-    assert result == 0
+    assert isinstance(result, WorkerHostResult)
+    assert result.exit_code == 0
     assert calls == [{
         "worker_id": "worker-test",
         "poll_interval_seconds": 2.0,
@@ -397,3 +404,42 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
     }]
     assert "Worker ready:" in output
     assert "Worker stopped:" in output
+
+
+
+def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
+    closed = []
+
+    class StubApplication:
+        environment = SimpleNamespace(services=StubServices())
+        diagnostics = []
+
+        def create_worker_service(self, **kwargs):
+            return object()
+
+        def close(self):
+            closed.append(True)
+
+    class StubHost:
+        def __init__(self, service):
+            pass
+
+        def run(self, *, on_ready):
+            return WorkerHostResult(
+                exit_code=1,
+                snapshot={
+                    "state": "failed",
+                    "active_execution_count": 1,
+                    "can_exit": False,
+                },
+                shutdown_requested=False,
+                error="RuntimeError",
+            )
+
+    monkeypatch.setattr("core.cli._create_cli_application", StubApplication)
+    monkeypatch.setattr("core.cli.WorkerHost", StubHost)
+
+    result = main(["worker", "run", "--worker-id", "worker-test"])
+
+    assert result == 1
+    assert closed == []
