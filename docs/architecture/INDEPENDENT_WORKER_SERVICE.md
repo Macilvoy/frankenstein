@@ -1,8 +1,8 @@
 # Independent Worker Service
 
 **Status:** Worker process service, application-runtime factory, foreground
-signal-aware host, CLI run command, and strict JSON task-policy evaluator
-implemented. Installed process-manager integration and external identity
+signal-aware host, CLI run command, strict JSON task-policy evaluator, and
+separate durable execution-authorization operator controls implemented. Installed process-manager integration and external identity
 attestation remain incomplete. Adapter-specific recovery coverage remains limited. See `ROADMAP.md` for current verification and next steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
@@ -59,8 +59,10 @@ protections are independently verified.
    `frank task submit ... --authorization-requirement REQUIREMENT`.
    Requirements classified as approval-required need separate durable
    `authorization.approved` evidence; task-analysis approval alone is not
-   a substitute. The CLI approval workflow for this separate authorization
-   evidence remains to be implemented.
+   a substitute. Use `frank task authorize approve|reject|revoke` to manage
+   this separate execution-authorization evidence. The CLI derives the
+   requirement set and policy-context fingerprint from the pending durable
+   approval request rather than accepting caller-supplied fingerprints.
 
 `run_once()` is available for embedding in an external scheduler or deterministic tests. Do not call it concurrently to create additional worker capacity; configure `max_active_executions` instead.
 
