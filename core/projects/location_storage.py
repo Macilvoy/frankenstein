@@ -103,16 +103,16 @@ class ProjectLocationStorage:
             if os.name == "nt":
                 import msvcrt
 
-                # Ensure byte zero exists without reading a potentially
-                # locked file. Concurrent initialization is harmless.
-                lock_file.seek(0, os.SEEK_END)
-                if lock_file.tell() == 0:
-                    lock_file.write(b"\0")
-                    lock_file.flush()
-
+                # Lock byte zero before initializing it. Initializing the
+                # byte before locking races when multiple processes create
+                # the registry lock file at the same time.
                 lock_file.seek(0)
                 msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
                 try:
+                    lock_file.seek(0, os.SEEK_END)
+                    if lock_file.tell() == 0:
+                        lock_file.write(b"\0")
+                        lock_file.flush()
                     yield
                 finally:
                     lock_file.seek(0)
