@@ -40,60 +40,60 @@ Statuses describe the current known project state. They do not imply that every 
 
 This is the current working sequence. Later milestone evidence and this
 ordered list take precedence over older historical unchecked items
-elsewhere in the roadmap. Do not repeat completed work merely because an
-older milestone note has not been retroactively rewritten.
+elsewhere in the roadmap.
 
-1. **Complete the orchestration preparation path.**
-   - Connect submitted-task validation and trusted project context to task
-     analysis, verified capability inventory, role selection, planning,
-     routing, and atomic execution preparation.
-   - Preserve the existing durable submission boundary: task submission
-     persists work but does not yet automatically plan or execute it.
-   - Reuse the existing Context Engine, capability inventory, planning,
-     routing, and authorization foundations rather than rebuilding them.
+1. **Close the task-preparation/dispatch seam.**
+   - The explicit CLI path now performs structured submission, verified
+     target discovery, trusted project/checkout validation, typed analysis,
+     human approval, and atomic READY preparation.
+   - Decide which stages remain explicitly user-approved and which may be
+     automated under configured policy. Do not silently infer task
+     requirements or grant approval.
+   - Preserve the existing Context Engine, verified capability inventory,
+     planning, routing, and authorization contracts.
 
-2. **Implement an independent execution lifecycle.**
-   - Introduce an explicitly managed worker lifecycle with startup,
-     readiness, shutdown, bounded recovery, and restart behavior.
-   - Complete essential task inspection and controls: status, approvals,
-     cancellation, execution progress, results, and artifacts.
+2. **Complete independent execution lifecycle and dispatch.**
+   - Dispatch READY tasks through the reusable worker service.
+   - Integrate the worker with a real host/process manager, readiness,
+     bounded shutdown, restart recovery, and operator controls.
+   - Complete task inspection, approvals/rejection/revocation, cancellation,
+     progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
-     not in a terminal or dashboard session.
+     independent of CLI/dashboard lifetime.
 
-4. **Validate complete execution and secure harness boundaries.**
+3. **Validate complete execution and secure harness boundaries.**
    - Exercise representative end-to-end flows from submission through
      preparation, authorization, dispatch, recovery, and result collection.
    - Complete adapter failure, cancellation, recovery, and compatibility
-     checks.
+     checks. Recovery support must remain adapter-specific and fail closed.
    - Implement and verify trusted, model-isolated brokered credential
-     delivery before enabling managed credentials for harness execution.
+     delivery and real output-sink redaction before enabling managed
+     credentials for harness execution.
    - Establish quality, reliability, and efficiency baselines.
 
-5. **Complete shared platform and interface foundations.**
+4. **Complete shared platform and interface foundations.**
    - Implement Environment/Runtime Manager lifecycle capabilities.
-   - Stabilize the shared Control API and make the CLI use the shared
-     application boundary for essential operations.
+   - Stabilize the shared Control API and make the CLI use shared
+     application-service boundaries for essential operations.
    - Build the optional dashboard against that same API only after service
      and execution lifecycles are interface-independent.
 
-6. **Run real-world validation and release hardening.**
+5. **Run real-world validation and release hardening.**
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** finish the task-preparation/dispatch seam and
-independent worker lifecycle. The M28.12 CLI preparation workflow is now
-implemented and included in the latest user-reported passing full suite.
-It performs durable analysis, approval, and atomic queue preparation, but
-does not dispatch or authorize execution. M28.10 project authorization is
-implemented and verified; deployment-specific trusted identity, registry,
-and policy configuration remain operational prerequisites. Worker lifecycle
-and shared interfaces depend on stable execution/application boundaries;
-dashboard work is deliberately later. Phase 7 validation does not replace
-these integration steps.
-
+**Immediate next work:** complete independent READY-task dispatch and
+worker-host integration, then exercise submission-to-result flows. M28.12
+task preparation is implemented and covered by the latest user-reported
+full-suite run, but it only creates a READY attempt; it does not dispatch
+or authorize execution. M28.10 project authorization is implemented and
+verified; deployment-specific trusted identity, registry, and policy
+configuration remain operational prerequisites. Dashboard work is
+deliberately later. Phase 7 validation does not replace these integration
+steps.
 ---
 
 ## Phase 1 — Product Definition and Architecture
