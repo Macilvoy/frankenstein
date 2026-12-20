@@ -117,10 +117,11 @@ def test_control_direct_task_access_rechecks_project_authorization():
         database, project_authorization_resolver=resolver
     )
 
+    task_id = "00000000-0000-0000-0000-000000000001"
     with pytest.raises(TaskControlError, match="Project authorization failed"):
-        controls.request("task-1", "pause")
+        controls.request(task_id, "pause")
     with pytest.raises(TaskControlError, match="Project authorization failed"):
-        controls.resume("task-1")
+        controls.resume(task_id)
 
     assert len(resolver.requests) == 2
     assert database.purposes == ["task.control.request", "task.resume"]
