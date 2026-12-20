@@ -43,6 +43,8 @@ __all__ = [
     "ModelDescriptor",
     "HermesAdapter",
     "OmpAdapter",
+    "WorkerService",
+    "WorkerServiceError",
     "build_default_harness_registry",
 ]
 
