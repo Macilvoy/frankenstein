@@ -6,6 +6,7 @@ fabricates quality, latency, cost, or locality values.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,9 @@ def load_planning_configuration(path: str | Path):
         data = json.loads(
             config_path.read_text(encoding="utf-8"),
             object_pairs_hook=_unique_object,
+            parse_constant=lambda value: (_ for _ in ()).throw(
+                PlanningConfigurationError(f"Invalid numeric constant: {value}")
+            ),
         )
     except OSError as exc:
         raise PlanningConfigurationError(
@@ -64,7 +68,7 @@ def load_planning_configuration(path: str | Path):
         {"required_context_tokens"},
         "planning configuration",
     )
-    if data["schema_version"] != 1 or isinstance(data["schema_version"], bool):
+    if isinstance(data["schema_version"], bool) or not isinstance(data["schema_version"], int) or data["schema_version"] != 1:
         raise PlanningConfigurationError("Unsupported planning configuration schema_version.")
     context_tokens = data.get("required_context_tokens", 0)
     if isinstance(context_tokens, bool) or not isinstance(context_tokens, int) or context_tokens < 0:
@@ -76,6 +80,7 @@ def load_planning_configuration(path: str | Path):
         raise PlanningConfigurationError("roles and routing_profiles must be arrays.")
 
     roles = []
+    role_ids = set()
     for index, item in enumerate(raw_roles):
         label = f"roles[{index}]"
         if not isinstance(item, dict):
@@ -95,6 +100,10 @@ def load_planning_configuration(path: str | Path):
         description = item.get("description", "")
         if not isinstance(description, str):
             raise PlanningConfigurationError(f"{label}.description must be a string.")
+        role_key = item["id"].casefold()
+        if role_key in role_ids:
+            raise PlanningConfigurationError(f"{label}.id duplicates another role.")
+        role_ids.add(role_key)
         roles.append(RoleDefinition(
             id=item["id"],
             capabilities=frozenset(item["capabilities"]),
@@ -120,8 +129,8 @@ def load_planning_configuration(path: str | Path):
                 raise PlanningConfigurationError(f"{label}.{field} must be a non-empty string.")
         for field in ("quality_score", "latency_seconds", "estimated_cost"):
             value = item[field]
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise PlanningConfigurationError(f"{label}.{field} must be numeric.")
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise PlanningConfigurationError(f"{label}.{field} must be a finite number.")
         if not isinstance(item["local"], bool):
             raise PlanningConfigurationError(f"{label}.local must be boolean.")
         metadata = item.get("metadata", {})
