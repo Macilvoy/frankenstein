@@ -154,6 +154,7 @@ class PostgresTaskRepository:
         authenticated_principal_provider: AuthenticatedPrincipalProvider | None = None,
         require_authenticated_approvals: bool = False,
         maximum_approval_authentication_age_seconds: int = 300,
+        project_authorization_resolver: Any | None = None,
     ) -> None:
         if not isinstance(require_authenticated_approvals, bool):
             raise TypeError("require_authenticated_approvals must be a boolean")
@@ -173,6 +174,11 @@ class PostgresTaskRepository:
         self._authenticated_principal_provider = authenticated_principal_provider
         self._require_authenticated_approvals = require_authenticated_approvals
         self._maximum_approval_authentication_age_seconds = maximum_approval_authentication_age_seconds
+        if project_authorization_resolver is not None and not callable(
+            getattr(project_authorization_resolver, "authorize_request", None)
+        ):
+            raise TypeError("project_authorization_resolver must authorize TaskRequest values")
+        self._project_authorization = project_authorization_resolver
         schema = database.settings.schema
         if not isinstance(schema, str) or not re.fullmatch(
             r"[a-z_][a-z0-9_]{0,62}", schema
@@ -184,6 +190,36 @@ class PostgresTaskRepository:
     def requires_authenticated_approvals(self) -> bool:
         """Whether this repository independently enforces authenticated approval."""
         return self._require_authenticated_approvals
+
+    def _authorize_request(self, request: TaskRequest) -> None:
+        """Enforce the deployment project policy at the repository boundary."""
+        if self._project_authorization is None:
+            return
+        try:
+            self._project_authorization.authorize_request(request)
+        except Exception as exc:
+            raise RepositoryError(
+                f"Project authorization failed: {type(exc).__name__}"
+            ) from exc
+
+    def _authorize_task_id(self, task_id: UUID | str) -> None:
+        """Resolve a persisted task selector before any repository operation."""
+        if self._project_authorization is None:
+            return
+        tasks = self._table("frank_tasks")
+        with self.database.connect(purpose="task.project.authorize") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT request FROM {tasks} WHERE id = %s",
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            raise TaskNotFoundError(str(task_id))
+        value = row[0]
+        if isinstance(value, str):
+            value = json.loads(value)
+        self._authorize_request(_request_from_json(value))
 
     def _resolve_approval_principal(
         self, expected_subject: str,
@@ -227,6 +263,7 @@ class PostgresTaskRepository:
         return f"{self._schema}.{name}"
 
     def create_task(self, task: TaskRecord, *, actor: str = "user") -> TaskRecord:
+        self._authorize_request(task.request)
         if task.status != TaskStatus.CREATED:
             raise ValueError("New tasks must begin in CREATED state.")
         if task.version != 0:
@@ -329,6 +366,10 @@ class PostgresTaskRepository:
         explicit_retry: bool = False,
     ) -> TaskRecord:
         """Change task state and append its event atomically."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not reason or not isinstance(reason, str):
             raise ValueError("A transition reason is required.")
         tasks = self._table("frank_tasks")
@@ -449,6 +490,8 @@ class PostgresTaskRepository:
         payload: Mapping[str, Any] | None = None,
     ) -> TaskRecord:
         """Atomically schedule a retry after verifying persisted execution state."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(available_at, datetime):
             raise TypeError("available_at must be a datetime")
         if available_at.tzinfo is None or available_at.utcoffset() is None:
@@ -684,6 +727,8 @@ class PostgresTaskRepository:
         The task row is locked while allocating the sequence number.
         Event insertion and task version update share one transaction.
         """
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(event_type, str) or not re.fullmatch(
             r"[a-z][a-z0-9_.-]{0,95}", event_type
         ):
@@ -838,6 +883,10 @@ class PostgresTaskRepository:
         Planning and attempt creation must be committed together so a crash
         cannot leave a PLANNING task with an orphaned or undispatchable attempt.
         """
+        if self._project_authorization is not None:
+            self._authorize_task_id(attempt.task_id)
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(attempt, ExecutionAttempt):
             raise TypeError("attempt must be an ExecutionAttempt")
         if attempt.status != AttemptStatus.QUEUED:
@@ -1015,6 +1064,8 @@ class PostgresTaskRepository:
 
     def create_attempt(self, attempt: ExecutionAttempt) -> ExecutionAttempt:
         """Persist an attempt and its task event atomically."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(attempt.task_id)
         attempts = self._table("frank_execution_attempts")
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -1147,6 +1198,8 @@ class PostgresTaskRepository:
         actor: str = "system",
     ) -> ExecutionAttempt:
         """Update an attempt and append its event atomically."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(attempt.task_id)
         if not isinstance(attempt, ExecutionAttempt):
             raise TypeError("attempt must be an ExecutionAttempt")
         if not isinstance(actor, str) or not actor or len(actor) > 128:
@@ -1381,6 +1434,10 @@ class PostgresTaskRepository:
         actor: str,
     ) -> TaskEvent:
         """Persist an advisory proposal without changing task lifecycle or authorization."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(analysis, TaskAnalysis):
             raise TypeError("analysis must be a TaskAnalysis")
         if not isinstance(actor, str) or not actor.strip() or len(actor) > 128:
@@ -1459,6 +1516,8 @@ class PostgresTaskRepository:
         expected_version: int,
     ) -> TaskEvent:
         """Atomically approve the latest persisted analysis without authorizing execution."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(analysis, TaskAnalysis):
             raise TypeError("analysis must be a TaskAnalysis")
         if not isinstance(approval, ApprovedTaskAnalysis):
@@ -1585,6 +1644,8 @@ class PostgresTaskRepository:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically move a READY task to WAITING_FOR_APPROVAL and record evidence."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(decision, AuthorizationDecision):
             raise TypeError("decision must be an AuthorizationDecision.")
         if decision.outcome != AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL:
@@ -1699,6 +1760,8 @@ class PostgresTaskRepository:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically fail a READY task when authorization is denied or unknown."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(decision, AuthorizationDecision):
             raise TypeError("decision must be an AuthorizationDecision.")
         if decision.outcome not in (
@@ -1820,6 +1883,8 @@ class PostgresTaskRepository:
         expected_policy_context_fingerprint: str | None = None,
     ) -> TaskRecord:
         """Atomically record human approval and transition WAITING_FOR_APPROVAL -> READY."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(evidence, ApprovalEvidence):
             raise TypeError("evidence must be an ApprovalEvidence.")
         authenticated_principal = (
@@ -1994,6 +2059,8 @@ class PostgresTaskRepository:
         target_status: TaskStatus = TaskStatus.CANCELLED,
     ) -> TaskRecord:
         """Atomically record human rejection and transition WAITING_FOR_APPROVAL -> CANCELLED/FAILED."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         if not isinstance(evidence, RejectionEvidence):
             raise TypeError("evidence must be a RejectionEvidence.")
         if target_status not in (TaskStatus.CANCELLED, TaskStatus.FAILED):
@@ -2159,6 +2226,8 @@ class PostgresTaskRepository:
         policy_reference: str = "manual-revocation",
     ) -> TaskRecord:
         """Atomically record authorization revocation and increment task version."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(task_id)
         trimmed_actor = validate_approver_identity(actor)
         authenticated_principal = (
             self._resolve_approval_principal(trimmed_actor)
