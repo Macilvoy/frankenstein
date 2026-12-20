@@ -144,3 +144,25 @@ def test_run_once_requires_started_service():
 def test_configuration_is_validated(kwargs):
     with pytest.raises(ValueError):
         WorkerService(FakeWorker(), **kwargs)
+
+
+def test_run_forever_stops_after_bounded_consecutive_failures():
+    class FailingWorker(FakeWorker):
+        def recover_next_execution(self):
+            raise RuntimeError("temporary storage failure")
+
+    worker = FailingWorker()
+    service = WorkerService(
+        worker,
+        poll_interval_seconds=0.001,
+        maximum_backoff_seconds=0.001,
+        max_consecutive_failures=2,
+    )
+
+    snapshot = service.run_forever()
+
+    assert snapshot["state"] == "failed"
+    assert snapshot["ready"] is False
+    assert snapshot["consecutive_failures"] == 2
+    assert snapshot["last_error"] == "RuntimeError"
+    assert worker.shutdown_requested is True
