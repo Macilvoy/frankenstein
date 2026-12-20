@@ -36,7 +36,7 @@ def _manager(tmp_path: Path, runner, worker_id="worker-test"):
     )
 
 
-def test_task_xml_uses_current_interactive_user_and_safe_restart_policy(tmp_path):
+def test_task_xml_uses_current_interactive_user_and_repeating_watchdog(tmp_path):
     def runner(command, **kwargs):
         assert command[0] == "whoami.exe"
         return CompletedProcess(command, 0, f'"USER","{SID}"\n', "")
@@ -56,16 +56,16 @@ def test_task_xml_uses_current_interactive_user_and_safe_restart_policy(tmp_path
     assert principal.findtext("t:LogonType", namespaces=NS) == "InteractiveToken"
     assert principal.findtext("t:RunLevel", namespaces=NS) == "LeastPrivilege"
     assert root.find("t:Triggers/t:LogonTrigger", NS) is not None
+    watchdog = root.find("t:Triggers/t:TimeTrigger", NS)
+    assert watchdog is not None
+    assert watchdog.findtext("t:Enabled", namespaces=NS) == "true"
+    assert watchdog.findtext("t:Repetition/t:Interval", namespaces=NS) == "PT1M"
+    assert watchdog.findtext("t:Repetition/t:Duration", namespaces=NS) is None
     settings = root.find("t:Settings", NS)
     assert settings.findtext("t:MultipleInstancesPolicy", namespaces=NS) == "IgnoreNew"
     assert settings.findtext("t:AllowHardTerminate", namespaces=NS) == "false"
     assert settings.findtext("t:ExecutionTimeLimit", namespaces=NS) == "PT0S"
-    assert settings.findtext(
-        "t:RestartOnFailure/t:Count", namespaces=NS,
-    ) == "3"
-    assert settings.findtext(
-        "t:RestartOnFailure/t:Interval", namespaces=NS,
-    ) == "PT1M"
+    assert settings.find("t:RestartOnFailure", NS) is None
     action = root.find("t:Actions/t:Exec", NS)
     assert root.find("t:Actions", NS).attrib["Context"] == "Author"
     assert action.findtext("t:Command", namespaces=NS) == str(manager.executable)
@@ -198,3 +198,46 @@ def test_start_and_status_refuse_unowned_scheduled_task(tmp_path, monkeypatch):
     with pytest.raises(TaskSchedulerError, match="not owned by Frankenstein"):
         manager.status()
     assert len(calls) == 2
+
+
+
+def test_start_enables_watchdog_before_running_task(tmp_path, monkeypatch):
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if "/Query" in command:
+            return CompletedProcess(command, 0, _owned_xml("worker-test"), "")
+        return CompletedProcess(command, 0, "SUCCESS", "")
+
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
+    manager = _manager(tmp_path, runner)
+    manager.start()
+    assert any("/ENABLE" in call for call in calls)
+    enable_index = next(i for i, call in enumerate(calls) if "/ENABLE" in call)
+    run_index = next(i for i, call in enumerate(calls) if "/Run" in call)
+    assert enable_index < run_index
+
+
+def test_disable_disables_only_owned_task(tmp_path, monkeypatch):
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if "/Query" in command:
+            return CompletedProcess(command, 0, _owned_xml("worker-test"), "")
+        return CompletedProcess(command, 0, "SUCCESS", "")
+
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
+    manager = _manager(tmp_path, runner)
+    assert manager.disable() is True
+    assert any("/DISABLE" in call for call in calls)
+
+
+def test_disable_missing_task_is_noop(tmp_path, monkeypatch):
+    def runner(command, **kwargs):
+        return CompletedProcess(command, 1, "", "not found")
+
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
+    manager = _manager(tmp_path, runner)
+    assert manager.disable() is False
