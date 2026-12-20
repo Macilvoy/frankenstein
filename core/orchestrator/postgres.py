@@ -15,6 +15,17 @@ from core.orchestrator.database import DatabaseSettings
 class PostgresConnectionError(RuntimeError):
     """Safe error raised when an authorized database connection fails."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        stage: str | None = None,
+        cause_type: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.stage = stage
+        self.cause_type = cause_type
+
 
 RequestFactory = Callable[
     [DatabaseSettings, str],
@@ -108,6 +119,7 @@ class PostgresCredentialConnectionFactory:
 
         lease = None
         connection = None
+        stage = "request_factory"
 
         try:
             request = self.request_factory(settings, purpose)
@@ -128,6 +140,7 @@ class PostgresCredentialConnectionFactory:
                 )
 
             if self.lease_factory is not None:
+                stage = "lease_factory"
                 lease = self.lease_factory(request)
 
                 if not isinstance(lease, CredentialLease):
@@ -145,6 +158,7 @@ class PostgresCredentialConnectionFactory:
                         "The credential lease does not match the request."
                     )
 
+            stage = "credential_resolution"
             credential = self.credential_resolver.resolve(
                 request,
                 allowed_scopes=self.allowed_scopes,
@@ -163,8 +177,10 @@ class PostgresCredentialConnectionFactory:
                     "Credential resolution returned an invalid value."
                 )
 
+            stage = "credential_reveal"
             conninfo = credential.reveal()
 
+            stage = "driver_load"
             connect = self.connect_function
             if connect is None:
                 try:
@@ -177,6 +193,7 @@ class PostgresCredentialConnectionFactory:
 
                 connect = psycopg.connect
 
+            stage = "postgres_connect"
             try:
                 connection = connect(
                     conninfo,
@@ -198,9 +215,14 @@ class PostgresCredentialConnectionFactory:
 
         except PostgresConnectionError:
             raise
-        except Exception:
+        except Exception as exc:
+            # Report only a fixed stage and exception class. Never include
+            # exception text, connection info, credential values, or headers.
             raise PostgresConnectionError(
-                "Authorized PostgreSQL connection setup failed."
+                "Authorized PostgreSQL connection setup failed "
+                f"(stage={stage}, cause={type(exc).__name__}).",
+                stage=stage,
+                cause_type=type(exc).__name__,
             ) from None
         finally:
             if lease is not None:
