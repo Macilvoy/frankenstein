@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -18,7 +19,7 @@ def _owned_xml(worker_id: str) -> str:
         '<?xml version="1.0"?>'
         '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'
         '<RegistrationInfo><Description>'
-        + WindowsTaskScheduler.DESCRIPTION_PREFIX + worker_id
+        + WindowsTaskScheduler.DESCRIPTION_PREFIX + hashlib.sha256(worker_id.encode('utf-8')).hexdigest()[:24]
         + '</Description></RegistrationInfo></Task>'
     )
 
@@ -58,6 +59,7 @@ def test_task_xml_uses_current_interactive_user_and_safe_restart_policy(tmp_path
         "t:RestartOnFailure/t:Interval", namespaces=NS,
     ) == "PT1M"
     action = root.find("t:Actions/t:Exec", NS)
+    assert root.find("t:Actions", NS).attrib["Context"] == "Author"
     assert action.findtext("t:Command", namespaces=NS) == str(manager.executable)
     arguments = action.findtext("t:Arguments", namespaces=NS)
     assert "--worker-id worker-test" in arguments
