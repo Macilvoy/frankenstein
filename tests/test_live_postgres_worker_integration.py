@@ -25,7 +25,7 @@ from core.orchestrator.bootstrap import create_local_database_runtime
 from core.orchestrator.database import DatabaseRuntime
 from core.orchestrator.migrations import apply_migrations
 from core.application import create_application
-from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskStatus
+from core.orchestrator.models import AttemptStatus, TaskStatus
 from core.orchestrator.repositories import PostgresTaskRepository
 from core.orchestrator.workers import WorkerCoordinator
 from core.policies.task_authorization import JsonTaskAuthorizationPolicy
