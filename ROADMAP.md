@@ -57,9 +57,11 @@ elsewhere in the roadmap.
    - Durable human authorization approval/rejection/revocation is now
      exposed through task-scoped CLI controls backed by the existing atomic
      repository operations and append-only event history.
-   - Add installed process-manager integration, bounded operational
-     shutdown policy, health/status controls, and deployment recovery
-     validation.
+   - Add installed process-manager integration and deployment recovery
+     validation. M28.20 implements bounded graceful-shutdown overdue
+     reporting; M28.21 adds atomic cross-process worker health snapshots and
+     the `frank worker status` reader. These do not yet install or supervise
+     a platform service manager.
    - Complete task inspection, approvals/rejection/revocation, cancellation,
      progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
@@ -89,9 +91,12 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** run the opt-in live PostgreSQL authorization
+**Immediate next work:** validate the cross-process worker status publisher
+and reader on Windows, then implement installed process-manager integration
+and deployment recovery validation. The opt-in live PostgreSQL authorization
 dispatch suite and installed Hermes/OMP process-adapter smoke test documented
-in docs/architecture/INDEPENDENT_WORKER_SERVICE.md. M28.18 adds real PostgreSQL
+in docs/architecture/INDEPENDENT_WORKER_SERVICE.md remain separate execution
+boundary checks. M28.18 adds real PostgreSQL
 worker/authorization integration coverage with a deterministic adapter;
 installed-harness smoke remains a separate adapter-level diagnostic and does
 not yet prove the complete WorkerService-to-native-harness path. Installed
