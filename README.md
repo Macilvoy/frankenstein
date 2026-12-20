@@ -129,16 +129,23 @@ frank services list
 frank services start postgresql
 ```
 
-Running `frank` opens the interactive prompt. The CLI supports service
-inspection and lifecycle controls, plus persisted task submission and lookup:
+Running `frank` opens the interactive prompt. The CLI supports service inspection and lifecycle controls, persisted
+task submission and lookup, verified target discovery, and explicit
+human-approved task preparation:
 
 ```powershell
+frank task targets
 frank task submit "Implement the next TrendScope milestone" --project trendscope
+frank task prepare TASK_ID --approved-by OPERATOR --task-type implementation --require-capability coding --acceptance-criteria "Tests pass"
 frank task show TASK_ID
 ```
 
-Task submission creates a durable task record through the shared
-`OrchestrationService`; it does not yet plan, dispatch, or execute the task.
+Submission creates a durable task record. Preparation performs explicit
+analysis, approval, verified route selection, trusted project/checkout
+validation, and atomic READY queue preparation. It does **not** dispatch a
+harness or authorize execution. See
+[`TASK_PREPARATION_WORKFLOW.md`](docs/architecture/TASK_PREPARATION_WORKFLOW.md)
+for configuration and limitations.
 When local orchestration database and credential configuration is present,
 CLI startup uses the shared application lifecycle to start and verify
 PostgreSQL. Without that configuration it opens in infrastructure/diagnostic
