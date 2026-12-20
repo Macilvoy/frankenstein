@@ -490,14 +490,35 @@ Task-level permission snapshots and orchestration lifecycle integration remain P
 
 ## Implementation Status
 
-The repository contains foundational credential-management functionality. The approved security architecture in this specification remains authoritative for all implementation and integration work.
+The repository now contains substantial credential-management infrastructure:
+scoped credential references and values, environment and OS credential-store
+providers, layered authorization, expiry checks, lease invalidation,
+lifecycle operations, redacted operation status, append-only audit events,
+hash-chain integrity, archival/indexing, and crash-recovery transaction
+handling. The approved security architecture in this specification remains
+authoritative.
+
+This implementation does not mean credentials are enabled for real harness
+execution. Managed delivery remains disabled in the active adapters pending
+a trusted model-isolated broker, real process-boundary verification, and
+output-sink redaction tests. The latest user-reported full suite passes
+1,349 tests (18 skipped, 2 expected registry-recovery warnings); real-harness
+security verification remains outstanding.
 
 ### Established foundations
 
-- Credential reference and configuration foundations.
-- Credential-management module foundations.
-- Separation of credential references from literal secret values.
-- Initial support for secure credential-management workflows.
+- Credential reference schemas and strict identifier/value handling.
+- Scoped references and authorization across user, project, task, and
+  session layers, with persistent user-global/project storage boundaries.
+- Environment and OS credential-store provider support.
+- Authorization-before-provider-lookup, expiry enforcement, and lease
+  invalidation.
+- Lifecycle manager operations for initialize, revoke, rotate, restore,
+  and deletion of provider/reference state.
+- Append-only audit events with redaction, hash-chain integrity checks,
+  archive indexing, retention configuration, and transaction recovery.
+- Tests for denial, corruption, concurrency, crash recovery, archival
+  integrity, and secret-value exclusion from audit records.
 
 These foundations do not establish that every provider, authorization layer, delivery mechanism, lifecycle operation, or output-sink protection is complete.
 
@@ -505,18 +526,19 @@ These foundations do not establish that every provider, authorization layer, del
 
 The following requirements remain in scope unless supported by implementation and test evidence:
 
-- Complete and verify supported operating-system credential providers.
-- Complete credential add, inspect, update, rotate, validate, revoke, and delete lifecycle operations.
-- Verify credential scope resolution and explicit authorization.
-- Complete task-level permission snapshots and execution authorization.
+- Complete platform-specific provider compatibility verification and
+  deployment configuration beyond the tested operating-system paths.
+- Finish any remaining user-facing credential management/validation
+  operations and operational recovery tooling.
+- Complete dispatch-time task permission snapshots and revalidation against
+  the final selected project, role, model, and harness.
 - Implement and verify harness-specific secure credential delivery.
 - Verify per-execution credential allowlists and process environment isolation.
 - Complete centralized secret redaction across structured, textual, and streaming output.
 - Verify UTF-8 boundary handling, bounded buffers, and redaction across chunk boundaries.
 - Verify that secrets are redacted before persistence, logging, or forwarding.
-- Complete audit event integrity and hash-chain verification.
-- Complete retention and archival lifecycle integration.
-- Verify crash-safe archival and integrity checks.
+- Continue long-running, multi-process, filesystem-failure, and
+  deployment-scale audit/archive stress verification.
 - Verify revocation behavior for active executions.
 - Complete real output-sink leakage tests once actual harness execution and output pipelines are available.
 
