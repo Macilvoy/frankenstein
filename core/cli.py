@@ -22,6 +22,7 @@ from core.orchestrator.planning_config import load_planning_configuration
 from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
 from core.policies.authorization import validate_approver_identity
 from integrations.worker_host import WorkerHost, WorkerHostResult
+from core.policies.task_authorization import JsonTaskAuthorizationPolicy
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -55,6 +56,12 @@ def _build_parser() -> argparse.ArgumentParser:
     worker_run.add_argument("--max-recoveries-per-cycle", type=int, default=2)
     worker_run.add_argument("--max-consecutive-failures", type=int, default=5)
     worker_run.add_argument("--maximum-backoff", type=float, default=30.0)
+    worker_run.add_argument(
+        "--authorization-policy",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+        help="Deployment-owned task authorization policy JSON file.",
+    )
 
     tasks = commands.add_parser("task", help="Create or inspect orchestration tasks.")
     task_actions = tasks.add_subparsers(dest="task_action", required=True)
@@ -167,6 +174,12 @@ def _dispatch(
             return 2
         if application is None:
             raise RuntimeError("Worker hosting requires the application runtime.")
+        policy = JsonTaskAuthorizationPolicy.from_file(
+            args.authorization_policy,
+            expected_worker_id=args.worker_id,
+        )
+        application.authorization_evaluator = policy
+        application.policy_context_provider = policy.policy_context
         service = application.create_worker_service(
             worker_id=args.worker_id,
             poll_interval_seconds=args.poll_interval,
