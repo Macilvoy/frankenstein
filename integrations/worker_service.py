@@ -134,16 +134,21 @@ class WorkerService:
         # authorization and adapter-specific identity checks before reattach.
         if not stopping:
             for _ in range(self._max_recoveries):
-                if len(self._sessions) >= self._max_active:
+                with self._lock:
+                    at_capacity = len(self._sessions) >= self._max_active
+                if at_capacity:
                     break
                 session = self._worker.recover_next_execution()
                 if session is None:
                     break
-                self._sessions[(session.task_id, session.attempt_id)] = session
+                with self._lock:
+                    self._sessions[(session.task_id, session.attempt_id)] = session
                 recovered += 1
 
         # On poll failure retain the session; never release a live native task.
-        for key, session in tuple(self._sessions.items()):
+        with self._lock:
+            sessions_to_poll = tuple(self._sessions.items())
+        for key, session in sessions_to_poll:
             latest, result = self._worker.poll(session)
             status = getattr(result, "status", None)
             status = getattr(status, "value", status)
@@ -152,18 +157,27 @@ class WorkerService:
                 "succeeded", "success", "completed", "failed", "error",
                 "interrupted", "cancelled", "canceled",
             }:
-                self._sessions.pop(key, None)
+                with self._lock:
+                    self._sessions.pop(key, None)
                 completed += 1
             else:
-                self._sessions[key] = latest
+                with self._lock:
+                    self._sessions[key] = latest
 
         # A graceful stop never claims or recovers additional work.
-        if not stopping and len(self._sessions) < self._max_active:
-            while len(self._sessions) < self._max_active:
+        with self._lock:
+            may_dispatch = not stopping and len(self._sessions) < self._max_active
+        if may_dispatch:
+            while True:
+                with self._lock:
+                    at_capacity = len(self._sessions) >= self._max_active
+                if at_capacity:
+                    break
                 session = self._worker.claim_and_dispatch()
                 if session is None:
                     break
-                self._sessions[(session.task_id, session.attempt_id)] = session
+                with self._lock:
+                    self._sessions[(session.task_id, session.attempt_id)] = session
                 dispatched += 1
 
         with self._lock:
