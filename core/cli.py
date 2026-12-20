@@ -15,6 +15,10 @@ from pathlib import Path
 from core.application import ApplicationRuntime, create_application
 from core.environment import EnvironmentManager
 from core.orchestrator.models import TaskRequest
+from core.orchestrator.planning import RoutingPolicy, assign_role, select_route
+from core.orchestrator.capability_routing import build_routing_candidates
+from core.orchestrator.planning_config import load_planning_configuration
+from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -42,6 +46,25 @@ def _build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--checkout", dest="checkout_id", help="Registered checkout location UUID.")
     show = task_actions.add_parser("show", help="Show a persisted task.")
     show.add_argument("task_id", help="Task identifier.")
+    task_actions.add_parser("targets", help="Discover verified harness/model targets.")
+    prepare = task_actions.add_parser(
+        "prepare", help="Analyze, explicitly approve, plan and queue a task (never dispatch)."
+    )
+    prepare.add_argument("task_id", help="Created task identifier.")
+    prepare.add_argument("--approved-by", required=True, help="Human reviewer identity.")
+    prepare.add_argument("--task-type", help="Reviewer-approved task type.")
+    prepare.add_argument(
+        "--require-capability", action="append", default=[],
+        help="Reviewer-approved capability requirement (repeatable).",
+    )
+    prepare.add_argument(
+        "--acceptance-criteria", action="append", default=[],
+        help="Reviewer-approved acceptance criterion (repeatable).",
+    )
+    prepare.add_argument(
+        "--config", dest="planning_config",
+        help="Planning configuration JSON (defaults to config/orchestration-planning.json).",
+    )
 
     return parser
 
@@ -81,6 +104,7 @@ def _dispatch(
     args: argparse.Namespace,
     environment: EnvironmentManager,
     orchestration=None,
+    application: ApplicationRuntime | None = None,
 ) -> int:
     if args.command in (None, "status"):
         return _print_services(environment)
@@ -136,11 +160,104 @@ def _dispatch(
         if args.task_action == "show":
             _print_task(orchestration.get_task(args.task_id))
             return 0
+        if args.task_action == "targets":
+            if application is None:
+                raise RuntimeError("Capability discovery requires the application runtime.")
+            inventory = application.discover_capabilities()
+            if not inventory.targets:
+                print("No verified harness/model targets are currently available.")
+            for target in inventory.targets:
+                capabilities = ", ".join(sorted(target.verified_capabilities)) or "(none verified)"
+                print(
+                    f"{target.harness.descriptor.identifier}/{target.model.identifier} "
+                    f"[{target.model.provider}; context={target.model.context_window or 'unknown'}]"
+                )
+                print(f"  verified capabilities: {capabilities}")
+            for diagnostic in inventory.diagnostics:
+                print(f"  diagnostic: {diagnostic}")
+            return 0
+        if args.task_action == "prepare":
+            if application is None:
+                raise RuntimeError("Task preparation requires the application runtime.")
+            config_path = (
+                Path(args.planning_config)
+                if args.planning_config
+                else Path(__file__).resolve().parents[1] / "config" / "orchestration-planning.json"
+            )
+            roles, profiles, context_tokens = load_planning_configuration(config_path)
+            task = orchestration.get_task(args.task_id)
+            if task.status.value != "created":
+                raise ValueError(
+                    f"Task must be CREATED before this one-shot preparation command; found {task.status.value}."
+                )
+            inventory = application.discover_capabilities()
+            candidates = build_routing_candidates(inventory, profiles)
+            if not candidates:
+                raise ValueError(
+                    "No configured routing profile matches a currently verified target. "
+                    "Run 'frank task targets' and update the planning configuration."
+                )
+            approved_capabilities = tuple(args.require_capability)
+            role = assign_role(
+                roles,
+                required_capabilities=approved_capabilities,
+                task_type=args.task_type,
+            )
+            if role is None:
+                raise ValueError(
+                    "No configured role satisfies the explicitly approved task type/capabilities."
+                )
+            route = select_route(
+                candidates,
+                RoutingPolicy(
+                    required_capabilities=frozenset(approved_capabilities),
+                    required_context_tokens=context_tokens,
+                ),
+            )
+            if route.selected is None:
+                raise ValueError(
+                    "No verified target satisfies the approved capabilities and context requirement."
+                )
+
+            coordinator = application.create_task_preparation_coordinator(
+                analyzer=ExplicitTaskAnalyzer(),
+                routing_profiles=profiles,
+                roles=roles,
+                required_context_tokens=context_tokens,
+            )
+            analyzed = coordinator.analyze(
+                task.id, expected_version=task.version, actor=args.approved_by,
+            )
+            approved = coordinator.approve(
+                task.id,
+                analyzed.analysis,
+                expected_version=analyzed.task.version,
+                approved_by=args.approved_by,
+                task_type=args.task_type,
+                required_capabilities=approved_capabilities,
+                acceptance_criteria=tuple(args.acceptance_criteria),
+            )
+            submission = coordinator.prepare(
+                task.id,
+                analyzed.analysis,
+                approved.approval,
+                expected_version=approved.task.version,
+                actor=args.approved_by,
+            )
+            print(f"Task prepared: {submission.task.id}")
+            print(f"Status: {submission.task.status.value}")
+            print(f"Role: {submission.plan.role.role_id if submission.plan.role else 'none'}")
+            print(
+                f"Route: {submission.plan.route.selected.harness_id}/"
+                f"{submission.plan.route.selected.model_id}"
+            )
+            print("Execution is queued; no harness has been dispatched.")
+            return 0
 
     return 2
 
 
-def _interactive(environment: EnvironmentManager, orchestration=None) -> int:
+def _interactive(environment: EnvironmentManager, orchestration=None, application=None) -> int:
     print("Frankenstein")
     print("Local-first AI orchestration")
     print("Type 'help' for commands; 'exit' to quit.")
@@ -158,7 +275,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None) -> int:
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
-            print("          task show TASK_ID, exit")
+            print("          task show TASK_ID | task targets | task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
             continue
 
         try:
@@ -220,8 +337,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if application.diagnostics:
                 for diagnostic in application.diagnostics:
                     print(f"Notice: {diagnostic}")
-            return _interactive(application.environment, getattr(application, "orchestration", None))
-        return _dispatch(args, application.environment, getattr(application, "orchestration", None))
+            return _interactive(application.environment, getattr(application, "orchestration", None), application)
+        return _dispatch(args, application.environment, getattr(application, "orchestration", None), application)
     except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
