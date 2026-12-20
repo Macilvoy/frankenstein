@@ -339,11 +339,11 @@
 ## M28.7 — Authenticated authorization decisions (implementation committed; verification pending)
 
 - Extended the repository-owned principal resolver so it binds to an expected reviewer subject rather than only the task-analysis approval type.
-- When `require_authenticated_approvals=True`, `PostgresTaskRepository.approve_task()` and `reject_task()` now resolve the current principal from the configured trusted provider before opening the state-transition transaction.
-- Both authorization-decision events persist the same bounded, non-secret authenticated-principal provenance already used by durable task-analysis approval: issuer, subject, provider identifier, authentication timestamp, expiry, authentication method, and assurance level.
+- When `require_authenticated_approvals=True`, `PostgresTaskRepository.approve_task()`, `reject_task()`, and `revoke_authorization()` now resolve the current principal from the configured trusted provider before opening the state-transition transaction.
+- Authorization approval, rejection, and revocation events persist the same bounded, non-secret authenticated-principal provenance already used by durable task-analysis approval: issuer, subject, provider identifier, authentication timestamp, expiry, authentication method, and assurance level.
 - A provider failure, invalid principal, stale/expired assertion, future authentication timestamp, or subject mismatch fails closed before task status/version/event mutation.
 - Legacy behavior remains unchanged when repository enforcement is disabled. The service still cannot supply a principal object; identity is resolved at the repository boundary.
-- Added parameterized success and adversarial subject-mismatch tests for both approval and rejection, including assertions that mismatches leave task state/version and event history unchanged.
-- Commits: `31abc29` (repository enforcement), `36c0181` (tests).
+- Added parameterized success and adversarial subject-mismatch tests for approval, rejection, and revocation, including assertions that mismatches leave task state/version and event history unchanged.
+- Commits: `31abc29` and `f8d355c` (repository enforcement), `36c0181` and `63a28c7` (tests).
 - **Verification pending:** run focused authorization/task-analysis tests and then the full suite.
 - **Trust limitation unchanged:** the configured provider remains the trust anchor. This milestone does not implement OIDC/JWT signature, issuer/audience, revocation, or session verification; production composition must provide those checks before enabling authenticated approvals.
