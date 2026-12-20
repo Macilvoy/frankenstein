@@ -183,6 +183,15 @@ class JsonTaskAuthorizationPolicy:
                 policy_reference=self.policy_id,
             )
 
+        if not context.requirements:
+            return AuthorizationDecision(
+                outcome=AuthorizationOutcome.UNKNOWN,
+                requirements_evaluated=(),
+                policy_context_fingerprint=context.policy_context_fingerprint,
+                reason="Task has no explicit authorization requirements.",
+                policy_reference=self.policy_id,
+            )
+
         satisfied = set(self.satisfied)
         approval = set(self.approval_required)
         denied = set(self.denied)
