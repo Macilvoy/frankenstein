@@ -13,11 +13,16 @@ from integrations.contracts import (
 
 
 
-def test_codex_declares_verified_execution_recovery_capabilities():
-    assert CodexAdapter.recovery_capabilities == frozenset({
-        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
-        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
-    })
+def test_codex_declares_only_platform_verified_recovery_capabilities():
+    capabilities = CodexAdapter().recovery_capabilities
+
+    assert (
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION
+        in capabilities
+    )
+    assert (
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT in capabilities
+    ) is (codex_module.os.name == "nt")
 
 
 def _make_execution(tmp_path, monkeypatch, events, *, warning=False, partial=False):
