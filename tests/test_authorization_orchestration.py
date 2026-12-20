@@ -1975,7 +1975,7 @@ def test_authenticated_authorization_decisions_persist_trusted_identity_provenan
         )
         expected_event = "authorization.approved"
         expected_status = TaskStatus.READY
-    else:
+    elif decision_kind == "reject":
         evidence = RejectionEvidence(
             approver_id="reviewer",
             decided_at=datetime.now(timezone.utc),
@@ -2029,7 +2029,7 @@ def test_authenticated_authorization_decisions_reject_spoofed_subject_without_mu
         operation = lambda: repository.approve_task(
             task_id, expected_version=task.version, evidence=evidence,
         )
-    else:
+    elif decision_kind == "reject":
         evidence = RejectionEvidence(
             approver_id="reviewer",
             decided_at=datetime.now(timezone.utc),
