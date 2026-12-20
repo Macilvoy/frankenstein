@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import signal
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -19,6 +20,8 @@ class WorkerHostResult:
     snapshot: dict[str, object]
     shutdown_requested: bool
     error: str | None = None
+    shutdown_overdue: bool = False
+    shutdown_elapsed_seconds: float | None = None
 
 
 class WorkerHost:
@@ -41,9 +44,17 @@ class WorkerHost:
         *,
         on_ready: Callable[[dict[str, object]], None] | None = None,
         on_stopped: Callable[[WorkerHostResult], None] | None = None,
+        on_shutdown_overdue: Callable[[dict[str, object]], None] | None = None,
+        shutdown_timeout_seconds: float = 60.0,
         install_signal_handlers: bool = True,
     ) -> WorkerHostResult:
         """Start, supervise, and gracefully drain until stopped or failed."""
+        if (
+            isinstance(shutdown_timeout_seconds, bool)
+            or not isinstance(shutdown_timeout_seconds, (int, float))
+            or shutdown_timeout_seconds <= 0
+        ):
+            raise ValueError("shutdown_timeout_seconds must be positive")
         if install_signal_handlers and threading.current_thread() is not threading.main_thread():
             raise RuntimeError("OS signal handlers can only be installed from the main thread.")
 
@@ -90,10 +101,27 @@ class WorkerHost:
             supervisor.start()
 
             shutdown_requested = False
+            shutdown_started_at: float | None = None
+            shutdown_overdue = False
+            shutdown_elapsed: float | None = None
             while not finished.wait(0.1):
                 if stop_requested.is_set() and not shutdown_requested:
                     shutdown_requested = True
+                    shutdown_started_at = time.monotonic()
                     self._service.request_shutdown()
+                if shutdown_started_at is not None and not shutdown_overdue:
+                    shutdown_elapsed = max(0.0, time.monotonic() - shutdown_started_at)
+                    if shutdown_elapsed >= float(shutdown_timeout_seconds):
+                        shutdown_overdue = True
+                        if on_shutdown_overdue is not None:
+                            overdue_snapshot = dict(self._service.snapshot())
+                            overdue_snapshot.update({
+                                "shutdown_overdue": True,
+                                "shutdown_elapsed_seconds": round(shutdown_elapsed, 3),
+                                "shutdown_timeout_seconds": float(shutdown_timeout_seconds),
+                                "shutdown_policy": "continue_draining",
+                            })
+                            on_shutdown_overdue(overdue_snapshot)
 
             supervisor.join()
             snapshot = thread_result.get("snapshot")
@@ -108,6 +136,11 @@ class WorkerHost:
                 snapshot=snapshot,
                 shutdown_requested=shutdown_requested,
                 error=error,
+                shutdown_overdue=shutdown_overdue,
+                shutdown_elapsed_seconds=(
+                    round(max(0.0, time.monotonic() - shutdown_started_at), 3)
+                    if shutdown_started_at is not None else None
+                ),
             )
             if on_stopped is not None:
                 on_stopped(result)
