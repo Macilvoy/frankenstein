@@ -95,19 +95,24 @@ class WorkerService:
             return self.snapshot()
 
     def request_shutdown(self) -> dict[str, object]:
-        """Stop new claims and let currently supervised executions drain."""
-        with self._lock:
-            if self._state in {"stopped", "failed"}:
-                return self.snapshot()
-            if self._state == "created":
-                self._state = "stopped"
+        """Stop new claims and let currently supervised executions drain.
+
+        Serialize the shutdown barrier with supervision cycles so a concurrent
+        cycle cannot claim or recover additional work after this call returns.
+        """
+        with self._cycle_lock:
+            with self._lock:
+                if self._state in {"stopped", "failed"}:
+                    return self.snapshot()
+                if self._state == "created":
+                    self._state = "stopped"
+                    self._stop_event.set()
+                    return self.snapshot()
+                self._state = "stopping"
+                self._ready = False
                 self._stop_event.set()
+                self._worker.request_shutdown()
                 return self.snapshot()
-            self._state = "stopping"
-            self._ready = False
-            self._stop_event.set()
-            self._worker.request_shutdown()
-            return self.snapshot()
 
     def run_once(self) -> dict[str, object]:
         """Perform one bounded supervision cycle, serializing concurrent callers."""
