@@ -220,6 +220,12 @@ class TaskPreparationCoordinator:
                 f"Task version changed: expected {expected_version}, found {task.version}"
             )
         validate_approved_task_analysis(task.request, analysis, approval)
+        if task.request.project_id is not None:
+            if self._project_context_builder is None:
+                raise RuntimeError(
+                    "Project-scoped preparation requires trusted project context validation."
+                )
+            self._project_context_builder(task)
         inventory = self._discover_capabilities()
         plan = build_approved_discovered_execution_plan(
             inventory=inventory,
