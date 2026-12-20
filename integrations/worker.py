@@ -800,6 +800,37 @@ class HarnessWorker:
         """Renew the lease, then poll and reconcile native execution."""
         renewed = self.heartbeat(session)
 
+        # The independent WorkerService drives this poll method directly.
+        # Deliver pending cancellation before polling so cancellation does not
+        # depend on a separate caller invoking checkpoint().
+        try:
+            pending_before_poll = self._orchestration.get_pending_worker_control(
+                renewed.lease
+            )
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Unable to read pending worker control before native polling."
+            ) from exc
+
+        if pending_before_poll is not None:
+            action = getattr(pending_before_poll, "action", None)
+            if action not in ("pause", "cancel"):
+                raise HarnessWorkerError(
+                    "Worker received an unsupported control action."
+                )
+            if action == "cancel":
+                try:
+                    # Repeated requests are intentional: native cancellation
+                    # must remain requested until terminal state is observed.
+                    self._executions.cancel(
+                        renewed.task_id,
+                        renewed.attempt_id,
+                    )
+                except Exception as exc:
+                    raise HarnessWorkerError(
+                        "Native cancellation request failed; control remains pending."
+                    ) from exc
+
         try:
             result = self._executions.poll(
                 renewed.task_id,
