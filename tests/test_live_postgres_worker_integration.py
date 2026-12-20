@@ -26,6 +26,7 @@ from core.orchestrator.database import DatabaseRuntime
 from core.orchestrator.migrations import apply_migrations
 from core.orchestrator.repositories import PostgresTaskRepository
 from core.orchestrator.workers import WorkerCoordinator
+from integrations.contracts import ExecutionRecoveryCapability
 from integrations.worker import HarnessWorker
 
 
@@ -264,6 +265,10 @@ def test_expired_execution_lease_is_retained_then_reclaimed_without_redispatch(
 
 
 class _ExistingExecutionOnly:
+    recovery_capabilities = frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+    })
+
     def __init__(self):
         self.start_calls = []
         self.poll_calls = []
