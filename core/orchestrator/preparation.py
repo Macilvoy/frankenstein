@@ -58,8 +58,14 @@ class TaskPreparationCoordinator:
             raise ValueError("orchestration is required")
         if not callable(getattr(analyzer, "analyze", None)):
             raise TypeError("analyzer must implement analyze(request)")
-        if not callable(getattr(capability_catalog, "discover", None)):
-            raise TypeError("capability_catalog must implement discover()")
+        discover = getattr(capability_catalog, "discover", None)
+        if not callable(discover):
+            discover = getattr(capability_catalog, "discover_capabilities", None)
+        if not callable(discover):
+            raise TypeError(
+                "capability_catalog must implement discover() or "
+                "discover_capabilities()"
+            )
         if not isinstance(routing_profiles, (tuple, list)) or any(
             not isinstance(item, RoutingCandidate) for item in routing_profiles
         ):
@@ -76,7 +82,7 @@ class TaskPreparationCoordinator:
             raise ValueError("required_context_tokens must be a non-negative integer")
         self._orchestration = orchestration
         self._analyzer = analyzer
-        self._catalog = capability_catalog
+        self._discover_capabilities = discover
         self._profiles = tuple(routing_profiles)
         self._roles = tuple(roles)
         self._required_context_tokens = required_context_tokens
@@ -203,7 +209,7 @@ class TaskPreparationCoordinator:
                 f"Task version changed: expected {expected_version}, found {task.version}"
             )
         validate_approved_task_analysis(task.request, analysis, approval)
-        inventory = self._catalog.discover()
+        inventory = self._discover_capabilities()
         plan = build_approved_discovered_execution_plan(
             inventory=inventory,
             profiles=self._profiles,
