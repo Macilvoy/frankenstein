@@ -62,8 +62,14 @@ class WorkerHost:
 
         try:
             ready_snapshot = self._service.start()
-            if on_ready is not None:
-                on_ready(ready_snapshot)
+            try:
+                if on_ready is not None:
+                    on_ready(ready_snapshot)
+            except BaseException:
+                # Startup reporting is part of host startup. If it fails,
+                # close the claim gate before propagating the error.
+                self._service.request_shutdown()
+                raise
 
             def _run_service() -> None:
                 try:
