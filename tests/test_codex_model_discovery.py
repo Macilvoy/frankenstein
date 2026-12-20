@@ -87,6 +87,8 @@ class _FakeProcess:
         self._terminated = False
 
     def wait(self, timeout=None):
+        if not self._terminated:
+            raise subprocess.TimeoutExpired("codex app-server", timeout)
         return self.returncode
 
     def poll(self):
