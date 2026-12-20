@@ -441,7 +441,7 @@ def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
         def __init__(self, service):
             pass
 
-        def run(self, *, on_ready):
+        def run(self, *, on_ready, on_shutdown_overdue, shutdown_timeout_seconds):
             return WorkerHostResult(
                 exit_code=1,
                 snapshot={
