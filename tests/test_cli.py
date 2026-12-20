@@ -713,3 +713,67 @@ def test_worker_status_returns_failure_for_stale_record(monkeypatch, capsys):
     )
     assert main(["worker", "status", "--worker-id", "worker-a"]) == 1
     assert "Status: stale" in capsys.readouterr().out
+
+
+
+def test_cli_parses_worker_stop_command():
+    args = _build_parser().parse_args([
+        "worker", "stop", "--worker-id", "worker-main",
+    ])
+    assert args.command == "worker"
+    assert args.worker_action == "stop"
+    assert args.worker_id == "worker-main"
+
+
+def test_worker_stop_requests_graceful_shutdown_without_starting_runtime(monkeypatch, capsys):
+    from integrations.worker_control import WorkerControlStore
+    from integrations.worker_status import WorkerStatusStore
+
+    requested = []
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "running"},
+            "process_alive": True,
+            "heartbeat_stale": False,
+        }),
+    )
+    monkeypatch.setattr(
+        WorkerControlStore,
+        "request_stop",
+        lambda self: requested.append(self.worker_id),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
+    )
+
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 0
+    assert requested == ["worker-main"]
+    assert "graceful shutdown requested" in capsys.readouterr().out
+
+
+def test_worker_stop_refuses_stale_worker_without_control_request(monkeypatch, capsys):
+    from integrations.worker_control import WorkerControlStore
+    from integrations.worker_status import WorkerStatusStore
+
+    requested = []
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "running"},
+            "process_alive": True,
+            "heartbeat_stale": True,
+        }),
+    )
+    monkeypatch.setattr(
+        WorkerControlStore,
+        "request_stop",
+        lambda self: requested.append(self.worker_id),
+    )
+
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 1
+    assert requested == []
+    assert "stale heartbeat" in capsys.readouterr().err
