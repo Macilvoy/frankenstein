@@ -51,6 +51,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "status", help="Read the latest cross-process worker health snapshot."
     )
     worker_status.add_argument("--worker-id", required=True)
+    worker_stop = worker_actions.add_parser(
+        "stop", help="Request graceful shutdown of a running worker."
+    )
+    worker_stop.add_argument("--worker-id", required=True)
     worker_run.add_argument(
         "--worker-id", required=True,
         help="Stable worker identity used for leases and recovery.",
@@ -212,6 +216,26 @@ def _dispatch(
 
     if args.command == "worker":
         from integrations.worker_status import WorkerStatusStore
+        if args.worker_action == "stop":
+            from integrations.worker_control import WorkerControlStore
+            record = WorkerStatusStore.read(args.worker_id)
+            if record is None:
+                print(f"Worker {args.worker_id}: no status record", file=sys.stderr)
+                return 1
+            service = record["service"]
+            state = service.get("state", "unknown")
+            if state in {"stopped", "failed"} or not record["process_alive"]:
+                print(f"Worker {args.worker_id}: already {state}")
+                return 0 if state == "stopped" else 1
+            if record["heartbeat_stale"]:
+                print(
+                    f"Worker {args.worker_id}: stale heartbeat; refusing stop request.",
+                    file=sys.stderr,
+                )
+                return 1
+            WorkerControlStore(args.worker_id).request_stop()
+            print(f"Worker {args.worker_id}: graceful shutdown requested.")
+            return 0
         if args.worker_action == "status":
             record = WorkerStatusStore.read(args.worker_id)
             if record is None:
@@ -260,9 +284,12 @@ def _dispatch(
                 flush=True,
             )
 
+        from integrations.worker_control import WorkerControlStore
         status_store = WorkerStatusStore(args.worker_id)
+        control_store = WorkerControlStore(args.worker_id)
         status_store.acquire()
         try:
+            control_store.clear()
             status_store.publish({"state": "starting", "ready": False})
 
             def _publish_status(snapshot):
@@ -276,6 +303,7 @@ def _dispatch(
             result = WorkerHost(service).run(
                 on_ready=_on_ready,
                 on_status=_publish_status,
+                should_stop=control_store.consume_stop_request,
                 on_shutdown_overdue=_shutdown_overdue,
                 shutdown_timeout_seconds=args.shutdown_timeout,
             )
@@ -552,7 +580,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
             print("          worker run --worker-id ID [--shutdown-timeout SECONDS]")
-            print("          worker status --worker-id ID")
+            print("          worker status --worker-id ID | worker stop --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task events TASK_ID | task targets")
             print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
@@ -608,7 +636,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "worker" and args.worker_action == "status":
+    if args.command == "worker" and args.worker_action in {"status", "stop"}:
         try:
             return _dispatch(args, None)
         except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
