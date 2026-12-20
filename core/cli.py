@@ -131,6 +131,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--config", dest="planning_config",
         help="Planning configuration JSON (defaults to config/orchestration-planning.json).",
     )
+    cancel = task_actions.add_parser("cancel", help="Cancel a task that must not be dispatched.")
+    cancel.add_argument("task_id", help="Task identifier.")
+    cancel.add_argument("--cancelled-by", required=True, help="Human operator identity.")
+    cancel.add_argument("--reason", required=True, help="Audited cancellation reason.")
     events = task_actions.add_parser("events", help="Show append-only task event history.")
     events.add_argument("task_id", help="Task identifier.")
     events.add_argument("--after-sequence", type=int, default=0)
@@ -427,6 +431,17 @@ def _dispatch(
                 print("No task is currently eligible for worker dispatch.")
                 return 0
             _print_task(task)
+            return 0
+        if args.task_action == "cancel":
+            task = orchestration.get_task(args.task_id)
+            updated = orchestration.transition_task(
+                task.id,
+                TaskStatus.CANCELLED,
+                expected_version=task.version,
+                reason=args.reason,
+                actor=args.cancelled_by,
+            )
+            print(f"Task {updated.id}: {updated.status.value}")
             return 0
         if args.task_action == "events":
             for event in orchestration.list_task_events(
