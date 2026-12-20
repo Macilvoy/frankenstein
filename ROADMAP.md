@@ -304,11 +304,17 @@ orchestration, and execution-boundary enforcement. The CLI now supports
 durable task submission and lookup through the existing `OrchestrationService`;
 submission is intentionally distinct from planning and execution.
 
-Live PostgreSQL worker claim/recovery/shutdown tests have passed. The
-user-reported full suite, with the live integration opt-in enabled, is
-**1,161 passed, 18 skipped, 2 warnings in 30.07s** (2026-12-20; latest user-reported full-suite run). The skipped
-tests are Windows permission/symlink capability limitations; warnings are
-expected project-registry backup recovery.
+Live PostgreSQL worker, project-authorization, and recovery integration
+tests have passed. Latest user-reported verification (2026-12-20), with
+`FRANKENSTEIN_POSTGRES_INTEGRATION=1`:
+
+- Focused live PostgreSQL integration: **7 passed**.
+- Full test suite: **1,303 passed, 18 skipped, 2 warnings in 32.48s**.
+- Both commands returned exit code 0.
+- The tracked working tree was clean and synchronized with the remote branch.
+
+The skipped tests are environment-dependent; warnings are expected
+project-registry backup-recovery scenarios.
 
 **Remaining validation and completion work:**
 - Connect task validation and trusted context preparation to real
@@ -622,12 +628,13 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Add opt-in service-level project authorization preflight for task creation and task lookup; reject broad unscoped worker claims/lookups when the resolver is configured.
 - [x] Pass an explicitly supplied project authorization resolver through OIDC orchestration composition.
 - [x] Bind persisted-task authorization to each repository, worker, and control operation transaction: lock the task row with `SELECT ... FOR UPDATE`, authorize its persisted project/checkout selectors through the deployment resolver, then perform the operation using the same cursor/connection.
-- [x] Add opt-in live PostgreSQL integration tests proving the task row remains locked while project authorization runs and denied task transitions leave task state/events unchanged (execution pending against a configured PostgreSQL instance).
-- [ ] Add concurrent cross-project access and task/attempt/lease lock-order integration coverage; separately define the consistency contract for external registry/principal state.
+- [x] Add and execute opt-in live PostgreSQL integration tests proving the task row remains locked while project authorization runs and denied task transitions leave task state/events unchanged.
+- [x] Add and execute live PostgreSQL recovery tests proving concurrent recovery claims grant exactly one owner and expiry-scan races preserve the lease; recovery follows task -> attempt -> lease lock ordering.
+- [ ] Add concurrent cross-project authorization tests and define the consistency contract for external registry, checkout-manifest, principal-provider, and policy state.
 - [x] Fail closed in the resolver on unknown projects, unregistered checkouts, invalid/unavailable checkout state, stale/expired principals, and policy failures.
 - [x] Add focused resolver tests for forged checkout IDs, cross-project location substitution, manifest tampering, policy denial/exception, and authentication freshness.
 - [ ] Add end-to-end cross-project tests proving rejected task operations do not mutate state.
 - [x] Add service-boundary tests proving denied task creation/read and broad worker claims fail before downstream mutation.
 - [ ] Add deterministic persistence-boundary denial tests and run focused/full suites.
 
-**Security boundary:** service, repository, worker, and control enforcement are opt-in and require the same deployment-owned resolver. For persisted tasks, repository/worker/control operations now lock the task row and authorize its stored project/checkout selectors inside the same PostgreSQL transaction before continuing on that cursor. This closes the database task-row TOCTOU window for cooperating operations. The trusted registry, checkout filesystem/manifest, authenticated-principal provider, and access policy are external to PostgreSQL and are not atomically committed with it; task creation also authorizes its not-yet-persisted request before insertion. Cross-project PostgreSQL concurrency and task/attempt/lease lock-order tests, plus an explicit external-state consistency contract, remain required. Do not treat M28.10 as complete or production-ready yet.
+**Security boundary:** service, repository, worker, and control enforcement are opt-in and require the same deployment-owned resolver. For persisted tasks, repository/worker/control operations now lock the task row and authorize its stored project/checkout selectors inside the same PostgreSQL transaction before continuing on that cursor. This closes the database task-row TOCTOU window for cooperating operations. The trusted registry, checkout filesystem/manifest, authenticated-principal provider, and access policy are external to PostgreSQL and are not atomically committed with it; task creation also authorizes its not-yet-persisted request before insertion. The task/attempt/lease recovery lock-order and concurrent-claim tests have been executed successfully. Cross-project authorization concurrency and an explicit external-state consistency contract remain outstanding; project authorization is opt-in and must not be described as production-ready until deployment supplies and validates its trusted registry, identity, and access-policy integrations.
