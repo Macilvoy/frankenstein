@@ -350,3 +350,14 @@
 - The two warnings are the expected project-registry recovery warnings (corrupt primary recovered from validated backup; missing primary recovered from validated backup). The 18 skips are environment-dependent tests.
 - M28.7 implementation, focused tests, and full-suite verification are complete.
 - **Trust limitation unchanged:** the configured provider remains the trust anchor. This milestone does not implement OIDC/JWT signature, issuer/audience, revocation, or session verification; production composition must provide those checks before enabling authenticated approvals.
+
+
+## M28.8 — Production OIDC identity adapter (implementation pending verification)
+
+- Added a provider-neutral current-ID-token source contract and mandatory session-validation contract. Token acquisition and session/revocation lookup remain application/provider integrations; neither is inferred from task data.
+- Added deployment-owned OIDC trust configuration for exact HTTPS issuer and JWKS endpoints, audience, provider ID, bounded authentication age, clock skew, and JWKS timeout.
+- Added an OIDC principal provider using PyJWT with an explicit asymmetric signing-algorithm allowlist, trusted JWKS key selection, signature/issuer/audience/expiry/issued-at validation, required identity claims, multi-audience authorized-party checks, and mandatory session/revocation validation.
+- The adapter rejects stale authentication and missing assurance/authentication-method claims. It returns only the existing bounded `AuthenticatedPrincipal`; token material and raw provider exception messages are not exposed in the principal or adapter errors.
+- Added focused tests for valid principal mapping, issuer/audience/timestamp/subject/assurance failures, revoked sessions, missing tokens, HTTPS trust configuration, and multi-audience authorized-party mismatch.
+- Added `PyJWT[crypto]` as a runtime dependency. No identity provider, token source, JWKS endpoint, or session backend is configured by default; authenticated approvals remain disabled unless a deployment explicitly composes and enables a trusted provider.
+- **Verification pending:** install updated dependencies and run `tests/test_oidc_identity.py`, then the full suite. Review provider-specific requirements for `jti`, `auth_time`, `amr`, and `acr` before selecting a concrete IdP integration.
