@@ -55,6 +55,9 @@ from integrations.contracts import (
     HarnessExecutionRequest,
 )
 from integrations.worker import HarnessWorker, HarnessWorkerError
+from integrations.execution import HarnessExecutionCoordinator
+from integrations.worker_service import WorkerService
+from core.policies.task_authorization import JsonTaskAuthorizationPolicy
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2070,3 +2073,166 @@ def test_authenticated_authorization_decisions_reject_spoofed_subject_without_mu
         item["event_type"] in {"authorization.approved", "authorization.rejected", "authorization.revoked"}
         for item in db.events
     )
+
+
+class DeterministicHarnessAdapter:
+    """In-process adapter exercising the real execution coordinator boundary."""
+
+    identifier = "codex"
+
+    def __init__(self):
+        self.started = []
+
+    def start(self, request):
+        self.started.append(request)
+        return HarnessExecution(
+            execution_id=f"deterministic-{request.attempt_id}",
+            harness_id=self.identifier,
+            task_id=request.task_id,
+            attempt_id=request.attempt_id,
+            status="running",
+        )
+
+    def poll(self, execution_id):
+        return SimpleNamespace(status="running")
+
+    def cancel(self, execution_id):
+        return None
+
+
+def test_worker_service_dispatches_through_real_execution_coordinator():
+    db = InMemoryDatabase()
+    task_id, attempt_id = db.seed_ready_task(
+        authorization_requirements=("project.read", "code.modify"),
+    )
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="integration-policy-v1",
+        worker_id="worker-integration",
+        identity_id="test-deployment",
+        role="test-worker",
+        satisfied=("project.read", "code.modify"),
+        approval_required=("external.publish",),
+        denied=("production.deploy",),
+    )
+    app, repo, _, _, _ = make_runtime(db, evaluator=policy)
+    adapter = DeterministicHarnessAdapter()
+    app.harness_execution_coordinator = HarnessExecutionCoordinator(
+        repository=repo,
+        registry=SimpleNamespace(get_adapter=lambda harness_id: adapter),
+    )
+    try:
+        worker = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-integration",
+            policy_context_provider=policy.policy_context,
+        )
+        service = WorkerService(worker, max_active_executions=1)
+        started = service.start()
+        assert started["ready"] is True
+        assert started["dispatched"] == 0
+
+        result = service.run_once()
+
+        assert result["dispatched"] == 1
+        assert result["active_execution_count"] == 1
+        assert len(adapter.started) == 1
+        assert adapter.started[0].task_id == task_id
+        assert adapter.started[0].attempt_id == attempt_id
+        assert repo.get_task(task_id).status == TaskStatus.EXECUTING
+        attempt = next(
+            item for item in repo.get_attempts(task_id)
+            if str(item.id) == attempt_id
+        )
+        assert attempt.status == AttemptStatus.RUNNING
+        assert attempt.harness_id == "codex"
+        assert attempt.metadata["dispatch_state"] == "started"
+        assert attempt.metadata["harness_execution_id"] == (
+            f"deterministic-{attempt_id}"
+        )
+        assert task_id in db.leases
+        events = repo.list_events(task_id)
+        claim = next(
+            event for event in events
+            if event.event_type == "worker.task_claimed"
+        )
+        assert claim.payload["authorization_outcome"] == "satisfied"
+        assert claim.payload["policy_reference"] == "integration-policy-v1"
+        assert not any(
+            event.event_type == "authorization.approval_requested"
+            for event in events
+        )
+    finally:
+        app.close()
+
+
+def test_worker_service_requires_durable_approval_before_adapter_handoff():
+    db = InMemoryDatabase()
+    task_id, _ = db.seed_ready_task(
+        authorization_requirements=("external.publish",),
+    )
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="integration-policy-v1",
+        worker_id="worker-integration",
+        identity_id="test-deployment",
+        role="test-worker",
+        satisfied=("project.read", "code.modify"),
+        approval_required=("external.publish",),
+        denied=("production.deploy",),
+    )
+    app, repo, _, orchestration, _ = make_runtime(db, evaluator=policy)
+    adapter = DeterministicHarnessAdapter()
+    app.harness_execution_coordinator = HarnessExecutionCoordinator(
+        repository=repo,
+        registry=SimpleNamespace(get_adapter=lambda harness_id: adapter),
+    )
+    try:
+        worker = app.create_harness_worker(
+            request_factory=make_request_factory(),
+            worker_id="worker-integration",
+            policy_context_provider=policy.policy_context,
+        )
+        service = WorkerService(worker, max_active_executions=1)
+        service.start()
+
+        pending = service.run_once()
+        assert pending["dispatched"] == 0
+        assert pending["active_execution_count"] == 0
+        assert adapter.started == []
+        assert task_id not in db.leases
+        task = repo.get_task(task_id)
+        assert task.status == TaskStatus.WAITING_FOR_APPROVAL
+
+        request_event = next(
+            event for event in reversed(repo.list_events(task_id))
+            if event.event_type == "authorization.approval_requested"
+        )
+        approved = orchestration.approve_task(
+            task_id,
+            expected_version=task.version,
+            approver_id="integration-reviewer",
+            requirements_covered=("external.publish",),
+            policy_reference=request_event.payload["policy_reference"],
+            policy_context_fingerprint=request_event.payload[
+                "policy_context_fingerprint"
+            ],
+            reason="Deterministic integration approval",
+        )
+        assert approved.status == TaskStatus.READY
+        assert adapter.started == []
+        assert task_id not in db.leases
+
+        dispatched = service.run_once()
+        assert dispatched["dispatched"] == 1
+        assert len(adapter.started) == 1
+        assert repo.get_task(task_id).status == TaskStatus.EXECUTING
+        events = repo.list_events(task_id)
+        claim = next(
+            event for event in events
+            if event.event_type == "worker.task_claimed"
+        )
+        assert claim.payload["authorization_outcome"] == (
+            "requires_human_approval"
+        )
+        assert claim.payload["policy_reference"] == "integration-policy-v1"
+    finally:
+        app.close()
