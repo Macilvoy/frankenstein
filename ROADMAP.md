@@ -616,14 +616,16 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 
 - [x] Define a deployment-owned project access policy/resolver for authenticated principals; authentication alone does not imply project access.
 - [x] Resolve project and checkout selectors through the trusted project-location registry; selectors are not trusted paths or authority.
-- [ ] Bind task reads, planning/approval, execution preparation, worker claims, and control operations to the authorized project context.
+- [x] Add repository-level project authorization preflight to task creation, reads, events, attempts, analysis, planning, execution preparation, retries, and approval/authorization mutations.
+- [x] Add project authorization preflight to task-specific worker lease, recovery, heartbeat, release, and finalization operations; reject broad unscoped worker claims, lookups, and bulk lease recovery.
+- [x] Add project authorization preflight to direct task-control request, poll, acknowledgement, and resume operations.
 - [x] Add opt-in service-level project authorization preflight for task creation and task lookup; reject broad unscoped worker claims/lookups when the resolver is configured.
 - [x] Pass an explicitly supplied project authorization resolver through OIDC orchestration composition.
-- [ ] Move authorization into repository/worker/control persistence boundaries so direct calls and race conditions cannot bypass service preflight.
+- [ ] Make authorization and database operations transactionally bound; current resolver preflight uses a separate database read and leaves a time-of-check/time-of-use window.
 - [x] Fail closed in the resolver on unknown projects, unregistered checkouts, invalid/unavailable checkout state, stale/expired principals, and policy failures.
 - [x] Add focused resolver tests for forged checkout IDs, cross-project location substitution, manifest tampering, policy denial/exception, and authentication freshness.
 - [ ] Add end-to-end cross-project tests proving rejected task operations do not mutate state.
 - [x] Add service-boundary tests proving denied task creation/read and broad worker claims fail before downstream mutation.
-- [ ] Verify focused and complete test suites.
+- [ ] Add deterministic persistence-boundary denial tests and run focused/full suites.
 
-**Security boundary:** service-level preflight is now available only when a deployment explicitly supplies the resolver. It is not atomic with database operations and does not protect direct repository/worker/control calls. Do not treat this as complete project isolation or production-ready project authorization; repository-enforced scope binding and cross-project transaction tests remain mandatory.
+**Security boundary:** service, repository, worker, and control preflights are opt-in and require the same deployment-owned resolver. Direct task-bound persistence entry points now check the registered project/checkout and principal before proceeding; broad worker operations fail closed. These checks currently perform a separate registry/database preflight before the operation transaction, so a time-of-check/time-of-use window remains. Do not treat this as complete project isolation or production-ready project authorization until transactional scope binding and cross-project concurrency tests are complete.
