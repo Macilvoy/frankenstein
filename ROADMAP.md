@@ -63,9 +63,12 @@ elsewhere in the roadmap.
      the `frank worker status` reader. M28.22 adds a separate one-shot
      same-user graceful-stop control channel and `frank worker stop`; focused
      tests and Windows cross-process shutdown are verified. M28.23 adds a
-     same-user Windows Task Scheduler adapter with logon startup and bounded
-     restart-on-failure registration; focused tests and target-machine
-     install/start/health/stop/uninstall verification are complete.
+     same-user Windows Task Scheduler adapter with logon startup and a repeating
+     watchdog trigger; focused tests and target-machine
+     install/start/health/stop/uninstall verification are complete. The
+     initial abnormal-exit test showed RestartOnFailure does not supervise an
+     action after successful launch; M28.24 replaces it with a periodic
+     watchdog and persistent graceful-stop disablement.
    - Complete task inspection, approvals/rejection/revocation, cancellation,
      progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
@@ -776,8 +779,7 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 ## M28.23 — Windows Task Scheduler worker integration (verified — 2026-12-21)
 
 - [x] Register a same-user, current-user-logon scheduled task with an interactive token and no stored password.
-- [x] Configure bounded restart-on-failure behavior.
-- [x] Verify scheduled installation and start on the target Windows machine.
+- [x] Configure same-user logon startup and verify scheduled installation/start on the target Windows machine.
 - [x] Verify sustained worker operation: status reported RUNNING, a live PID, fresh heartbeat, ready/accepting-work health, four initial cycles, and no service errors.
 - [x] Verify graceful shutdown through `frank worker stop`: the worker reached STOPPED, reported `can_exit: true`, had no active executions, and exposed shutdown-requested health.
 - [x] Verify scheduled-task uninstall.
@@ -792,9 +794,10 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 **Objective:** prove that a worker deployment recovers durable orchestration
 and native execution state safely after an unexpected worker-process exit.
 
-- [ ] Verify the Task Scheduler's bounded restart behavior after an abnormal
-  worker exit, using the same configured worker identity and deployment
-  policy.
+- [ ] Verify the repeating one-minute Task Scheduler watchdog relaunches the
+  worker after abnormal exit, using the same configured worker identity and
+  deployment policy. The initial RestartOnFailure approach failed this
+  target-machine test and has been replaced in code with a repeating trigger.
 - [ ] Verify startup recovery runs before new task dispatch and reattaches
   only to an existing execution whose persisted adapter identity is valid.
 - [ ] Verify a recovered execution is never restarted through a new adapter
@@ -816,8 +819,14 @@ and native execution state safely after an unexpected worker-process exit.
   service, and host recovery regression suites: **94 passed**.
 - [x] Run the opt-in live PostgreSQL worker integration suite:
   **10 passed** (2026-12-21).
-- [ ] Run a controlled target-Windows abnormal-exit/restart exercise and
-  verify startup recovery ordering and worker health; record exact results.
+- [ ] Run a controlled target-Windows abnormal-exit/restart exercise against
+  the revised watchdog; verify a new PID, fresh heartbeat, same worker ID and
+  policy, and no overlapping worker. Also verify graceful stop disables the
+  task and explicit start re-enables it.
+- [x] Replace ineffective RestartOnFailure-only supervision with a repeating
+  one-minute time-trigger watchdog; preserve single-instance behavior with
+  IgnoreNew and disable the task on graceful stop / re-enable on explicit
+  start. Focused XML and lifecycle tests updated; target-Windows proof pending.
 - **Boundary:** M28.23 verified scheduler installation/start/healthy idle
   operation/graceful stop/uninstall. It did not verify automatic restart
   after abnormal exit or recovery of an active native execution. M28.24 must
