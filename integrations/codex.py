@@ -19,6 +19,7 @@ from typing import Any
 from .credential_runtime import build_subprocess_environment
 from .identity import validate_execution_id
 from .contracts import (
+    ExecutionRecoveryCapability,
     AvailabilityStatus,
     CapabilityEvidence,
     EvidenceStatus,
@@ -297,6 +298,10 @@ class CodexAdapter:
 
     identifier = "codex"
     supports_managed_credentials = False
+    recovery_capabilities = frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+    })
 
     def __init__(
         self,
