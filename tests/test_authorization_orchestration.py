@@ -38,6 +38,7 @@ from core.orchestrator.capability_planning import build_approved_execution_plan
 from core.orchestrator.workers import WorkerCoordinator
 from core.policies.authorization import (
     ApprovalEvidence,
+    AuthenticatedPrincipal,
     AuthorizationContext,
     AuthorizationDecision,
     AuthorizationOutcome,
@@ -1710,3 +1711,165 @@ def test_service_cannot_use_in_memory_approval_without_durable_approval_event():
     assert set(db.attempts) == attempt_ids_before
     assert len(db.events) == event_count_before
 
+
+
+def _authenticated_principal(
+    *,
+    subject="reviewer",
+    authenticated_at=None,
+    expires_at=None,
+):
+    now = datetime.now(timezone.utc)
+    return AuthenticatedPrincipal(
+        issuer="https://identity.example.test",
+        subject=subject,
+        provider_id="test-oidc-adapter",
+        authenticated_at=authenticated_at or now - timedelta(seconds=5),
+        expires_at=expires_at or now + timedelta(minutes=5),
+        authentication_method="webauthn",
+        assurance_level="aal2",
+    )
+
+
+def _task_analysis_approval_fixture(*, principal, require_authenticated=True):
+    db = InMemoryDatabase()
+    task_id, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repository = PostgresTaskRepository(db)
+    provider = SimpleNamespace(resolve_current_principal=lambda: principal)
+    service = OrchestrationService(
+        task_repository=repository,
+        authenticated_principal_provider=provider,
+        require_authenticated_approvals=require_authenticated,
+    )
+    task = repository.get_task(task_id)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    service.record_task_analysis(
+        task_id, analysis, expected_version=task.version, actor="fixture",
+    )
+    current = repository.get_task(task_id)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    return db, repository, service, task_id, analysis, approval
+
+
+def test_authenticated_task_analysis_approval_persists_trusted_identity_provenance():
+    principal = _authenticated_principal()
+    db, repository, service, task_id, analysis, approval = _task_analysis_approval_fixture(
+        principal=principal,
+    )
+    current = repository.get_task(task_id)
+
+    event = service.approve_task_analysis(
+        task_id, analysis, approval, expected_version=current.version,
+    )
+
+    assert event.actor == "reviewer"
+    provenance = event.payload["authenticated_principal"]
+    assert provenance["issuer"] == principal.issuer
+    assert provenance["subject"] == principal.subject
+    assert provenance["provider_id"] == principal.provider_id
+    assert provenance["authentication_method"] == "webauthn"
+    assert provenance["assurance_level"] == "aal2"
+    assert provenance["authenticated_at"] == principal.authenticated_at.isoformat()
+    assert repository.get_task(task_id).status == TaskStatus.PLANNING
+    assert not any(item["event_type"].startswith("authorization.") for item in db.events)
+
+
+def test_authenticated_task_analysis_approval_rejects_reviewer_spoofing_without_mutation():
+    principal = _authenticated_principal(subject="different-user")
+    db, repository, service, task_id, analysis, approval = _task_analysis_approval_fixture(
+        principal=principal,
+    )
+    current = repository.get_task(task_id)
+    event_count = len(db.events)
+
+    with pytest.raises(OrchestrationServiceError, match="does not match"):
+        service.approve_task_analysis(
+            task_id, analysis, approval, expected_version=current.version,
+        )
+
+    unchanged = repository.get_task(task_id)
+    assert unchanged.version == current.version
+    assert unchanged.status == current.status
+    assert len(db.events) == event_count
+    assert not any(item["event_type"] == "task_analysis.approved" for item in db.events)
+
+
+@pytest.mark.parametrize(
+    ("authenticated_at", "expires_at", "message"),
+    [
+        (
+            datetime.now(timezone.utc) - timedelta(minutes=10),
+            datetime.now(timezone.utc) + timedelta(minutes=5),
+            "too old",
+        ),
+        (
+            datetime.now(timezone.utc) - timedelta(seconds=5),
+            datetime.now(timezone.utc) - timedelta(seconds=1),
+            "expired",
+        ),
+    ],
+)
+def test_authenticated_task_analysis_approval_rejects_stale_or_expired_principal(
+    authenticated_at, expires_at, message,
+):
+    principal = _authenticated_principal(
+        authenticated_at=authenticated_at,
+        expires_at=expires_at,
+    )
+    db, repository, service, task_id, analysis, approval = _task_analysis_approval_fixture(
+        principal=principal,
+    )
+    current = repository.get_task(task_id)
+    event_count = len(db.events)
+
+    with pytest.raises(OrchestrationServiceError, match=message):
+        service.approve_task_analysis(
+            task_id, analysis, approval, expected_version=current.version,
+        )
+
+    assert repository.get_task(task_id).version == current.version
+    assert len(db.events) == event_count
+
+
+def test_authenticated_task_analysis_approval_fails_closed_when_provider_errors():
+    db = InMemoryDatabase()
+    task_id, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repository = PostgresTaskRepository(db)
+    provider = SimpleNamespace(
+        resolve_current_principal=lambda: (_ for _ in ()).throw(RuntimeError("private detail")),
+    )
+    service = OrchestrationService(
+        task_repository=repository,
+        authenticated_principal_provider=provider,
+        require_authenticated_approvals=True,
+    )
+    task = repository.get_task(task_id)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    service.record_task_analysis(
+        task_id, analysis, expected_version=task.version, actor="fixture",
+    )
+    current = repository.get_task(task_id)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    event_count = len(db.events)
+
+    with pytest.raises(OrchestrationServiceError, match="resolution failed: RuntimeError"):
+        service.approve_task_analysis(
+            task_id, analysis, approval, expected_version=current.version,
+        )
+
+    assert repository.get_task(task_id).version == current.version
+    assert len(db.events) == event_count
+
+
+def test_authenticated_approval_mode_requires_a_principal_provider():
+    with pytest.raises(ValueError, match="provider is required"):
+        OrchestrationService(
+            task_repository=object(),
+            require_authenticated_approvals=True,
+        )
