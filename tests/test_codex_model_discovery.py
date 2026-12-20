@@ -92,7 +92,9 @@ class _FakeProcess:
         return self.returncode
 
     def poll(self):
-        return None if not self._terminated else self.returncode
+        if self._terminated or self.returncode != 0:
+            return self.returncode
+        return None
 
     def terminate(self):
         self._terminated = True
