@@ -285,6 +285,33 @@ class InMemoryCursor:
             self.rowcount = 1
             return
 
+        if norm.startswith("INSERT INTO") and "frank_execution_attempts" in norm:
+            (
+                aid, tid, attempt_number, status, role_id, harness_id,
+                model_id, metadata_raw, failure_category, started_at,
+                finished_at, created_at,
+            ) = params
+            aid = str(aid)
+            if aid in self._db.attempts:
+                err = RuntimeError("duplicate")
+                err.sqlstate = "23505"
+                raise err
+            self._db.attempts[aid] = {
+                "id": aid,
+                "task_id": str(tid),
+                "attempt_number": int(attempt_number),
+                "status": status,
+                "role_id": role_id,
+                "harness_id": harness_id,
+                "model_id": model_id,
+                "started_at": started_at,
+                "finished_at": finished_at,
+                "failure_category": failure_category,
+                "metadata": json.loads(metadata_raw),
+            }
+            self.rowcount = 1
+            return
+
         if norm.startswith("INSERT INTO") and "frank_worker_leases" in norm:
             tid, wid, tok, sec = params
             now = datetime.now(timezone.utc)
@@ -497,8 +524,7 @@ class InMemoryDatabase:
             "metadata": dict(attempt_metadata or {}),
         }
         self.events.append({
-            "id": str(uuid4()),
-            "task_id": tid,
+            "id": str(uuid4()),            "task_id": tid,
             "sequence": 1,
             "event_type": "task.created",
             "actor": "user",
@@ -997,8 +1023,7 @@ def test_concurrent_approval_and_worker_claim_conflict():
     db = InMemoryDatabase()
     tid, _ = db.seed_ready_task(authorization_requirements=("req-1",))
     evaluator = MappingPolicyEvaluator({"req-1": AuthorizationOutcome.SATISFIED})
-    app, repo, workers, _, _ = make_runtime(db, evaluator=evaluator)
-    try:
+    app, repo, workers, _, _ = make_runtime(db, evaluator=evaluator)    try:
         task = repo.get_task(tid)
         ctx = AuthorizationContext(
             task_id=tid,
