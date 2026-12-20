@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import json
 from dataclasses import dataclass, field, replace
+from collections.abc import Sequence
+from typing import Any
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
@@ -164,6 +166,37 @@ class ApplicationRuntime:
             compatibility_provider=provider,
         )
         return catalog.discover()
+
+    def create_task_preparation_coordinator(
+        self,
+        *,
+        analyzer,
+        routing_profiles: Sequence,
+        roles: Sequence,
+        required_context_tokens: int = 0,
+    ):
+        """Compose durable task preparation with this runtime's verified discovery.
+
+        The returned coordinator can analyze, obtain explicit approval and
+        prepare a queued attempt. It does not start a worker or dispatch a harness.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        if self.orchestration is None:
+            raise RuntimeError("PostgreSQL orchestration is not configured.")
+        if self.harness_registry is None:
+            raise RuntimeError("Harness registry is not configured.")
+
+        from core.orchestrator.preparation import TaskPreparationCoordinator
+
+        return TaskPreparationCoordinator(
+            orchestration=self.orchestration,
+            analyzer=analyzer,
+            capability_catalog=self,
+            routing_profiles=routing_profiles,
+            roles=roles,
+            required_context_tokens=required_context_tokens,
+        )
 
     def create_harness_worker(
         self,
