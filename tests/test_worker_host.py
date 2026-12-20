@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import signal
+import threading
+
+from integrations.worker_host import WorkerHost
+
+
+class FakeService:
+    def __init__(self, *, terminal_state="stopped"):
+        self._shutdown = threading.Event()
+        self._terminal_state = terminal_state
+        self.started = False
+        self.shutdown_calls = 0
+
+    def start(self):
+        self.started = True
+        return {"state": "running", "ready": True}
+
+    def run_forever(self):
+        self._shutdown.wait(2)
+        state = self._terminal_state
+        return {
+            "state": state,
+            "ready": False,
+            "can_exit": state in {"stopped", "failed"},
+        }
+
+    def request_shutdown(self):
+        self.shutdown_calls += 1
+        self._shutdown.set()
+        return self.snapshot()
+
+    def snapshot(self):
+        return {
+            "state": "stopped" if self._shutdown.is_set() else "running",
+            "ready": not self._shutdown.is_set(),
+            "can_exit": self._shutdown.is_set(),
+        }
+
+
+def test_host_starts_service_and_returns_after_graceful_shutdown(monkeypatch):
+    service = FakeService()
+    handlers = {}
+    monkeypatch.setattr(signal, "getsignal", lambda signum: None)
+    monkeypatch.setattr(
+        signal, "signal",
+        lambda signum, handler: handlers.__setitem__(signum, handler),
+    )
+    ready = []
+    stopped = []
+    signal_thread = None
+
+    def on_ready(snapshot):
+        nonlocal signal_thread
+        ready.append(snapshot)
+        signal_thread = threading.Thread(
+            target=lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)
+        )
+        signal_thread.start()
+
+    result = WorkerHost(service).run(
+        on_ready=on_ready,
+        on_stopped=stopped.append,
+    )
+    signal_thread.join()
+
+    assert service.started is True
+    assert service.shutdown_calls == 1
+    assert ready == [{"state": "running", "ready": True}]
+    assert result.exit_code == 0
+    assert result.shutdown_requested is True
+    assert result.snapshot["state"] == "stopped"
+    assert stopped == [result]
+
+
+def test_host_reports_supervisor_failure():
+    service = FakeService(terminal_state="failed")
+    result = WorkerHost(service).run(install_signal_handlers=False)
+
+    assert result.exit_code == 1
+    assert result.snapshot["state"] == "failed"
+    assert result.shutdown_requested is False
+
+
+def test_signal_handlers_must_be_installed_from_main_thread():
+    service = FakeService()
+    errors = []
+
+    def run_host():
+        try:
+            WorkerHost(service).run()
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    thread = threading.Thread(target=run_host)
+    thread.start()
+    thread.join()
+
+    assert errors == [
+        "OS signal handlers can only be installed from the main thread."
+    ]
