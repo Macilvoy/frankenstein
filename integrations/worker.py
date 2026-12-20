@@ -23,7 +23,7 @@ from core.policies.authorization import (
     verify_approval_for_dispatch,
     verify_recovery_authorization,
 )
-from .contracts import HarnessExecutionRequest
+from .contracts import ExecutionRecoveryCapability, HarnessExecutionRequest
 
 
 class HarnessWorkerError(RuntimeError):
@@ -628,12 +628,28 @@ class HarnessWorker:
                 )
 
             metadata = dict(attempt.metadata or {})
+            harness_id = attempt.harness_id
+            if not isinstance(harness_id, str) or not harness_id.strip():
+                raise HarnessWorkerError(
+                    "Recovered attempt has no persisted harness assignment."
+                )
+            recovery_capabilities = self._executions.recovery_capabilities(
+                harness_id
+            )
 
             terminal_statuses = {
                 "succeeded", "failed", "cancelled", "interrupted"
             }
 
             if attempt.status.value in terminal_statuses:
+                if (
+                    ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION
+                    not in recovery_capabilities
+                ):
+                    raise HarnessWorkerError(
+                        f"Harness '{harness_id}' does not declare terminal-state "
+                        "reconciliation; manual reconciliation is required."
+                    )
                 required_identity = (
                     "harness_execution_id",
                     "native_process_id",
@@ -646,8 +662,7 @@ class HarnessWorker:
                     for key in required_identity
                 )
                 if (
-                    attempt.harness_id != "codex"
-                    or metadata.get("dispatch_state") != "started"
+                    metadata.get("dispatch_state") != "started"
                     or not identity_complete
                     or attempt.started_at is None
                     or not metadata.get("last_reconciled_at")
@@ -671,10 +686,21 @@ class HarnessWorker:
 
                 return None
 
+            if attempt.status.value != "running":
+                raise HarnessWorkerError(
+                    f"Recovered attempt status '{attempt.status.value}' is not "
+                    "eligible for live process reattachment."
+                )
             if (
-                attempt.status.value != "running"
-                or attempt.harness_id != "codex"
-                or metadata.get("dispatch_state") != "started"
+                ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT
+                not in recovery_capabilities
+            ):
+                raise HarnessWorkerError(
+                    f"Harness '{harness_id}' does not declare live process "
+                    "reattachment; manual reconciliation is required."
+                )
+            if (
+                metadata.get("dispatch_state") != "started"
                 or not metadata.get("harness_execution_id")
                 or not metadata.get("native_process_id")
                 or not metadata.get("native_manifest_path")
@@ -696,7 +722,7 @@ class HarnessWorker:
 
             execution = HarnessExecution(
                 execution_id=str(metadata["harness_execution_id"]),
-                harness_id="codex",
+                harness_id=harness_id,
                 task_id=task_id,
                 attempt_id=attempt_id,
                 status=str(result.status),
@@ -719,16 +745,18 @@ class HarnessWorker:
                 execution=execution,
             ))
 
+        except HarnessWorkerError:
+            # Capability and identity failures are actionable; preserve their
+            # exact classification while retaining the recovery lease.
+            raise
         except Exception as exc:
             # A failed reattachment is not proof that the native execution is
-            # permanently unrecoverable. In particular, context and backend
-            # failures are transient. Preserve execution evidence and allow a
-            # later recovery attempt; never redispatch from this path.
+            # permanently unrecoverable. Preserve evidence and never redispatch.
             raise HarnessWorkerError(
-                "Existing Codex execution could not be safely reattached. "
-                "No redispatch was attempted. The execution evidence was "
-                "preserved so a later recovery attempt can retry. Inspect "
-                "the recovery lease before any further action."
+                f"Existing {attempt.harness_id if attempt else 'harness'} "
+                "execution could not be safely recovered. No redispatch was "
+                "attempted. Execution evidence and the recovery lease were "
+                "preserved so a later recovery attempt can retry."
             ) from exc
 
     def heartbeat(
