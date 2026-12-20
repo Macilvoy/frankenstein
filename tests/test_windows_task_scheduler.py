@@ -159,8 +159,13 @@ def test_uninstall_deletes_owned_task_after_worker_exit(tmp_path, monkeypatch):
     assert any("/Delete" in call for call in calls)
 
 
-def test_scheduler_operations_are_windows_only(tmp_path):
-    manager = _manager(tmp_path, lambda *args, **kwargs: None)
+def test_scheduler_operations_are_windows_only(tmp_path, monkeypatch):
+    manager = _manager(tmp_path, lambda *args, **kwargs: pytest.fail("runner must not be called"))
+
+    def reject_non_windows():
+        raise TaskSchedulerError("Windows Task Scheduler is available only on Windows.")
+
+    monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(reject_non_windows))
     with pytest.raises(TaskSchedulerError, match="only on Windows"):
         manager.start()
 
