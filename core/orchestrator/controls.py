@@ -30,13 +30,13 @@ class PendingTaskControl:
 
 
 class TaskControlService:
-    _project_authorization: Any | None = None
-
     """Coordinates durable controls with the worker holding the lease.
 
     Controls are requests, not process-kill commands. A worker acknowledges
     them at a safe checkpoint using apply_worker_control().
     """
+
+    _project_authorization: Any | None = None
 
     def __init__(self, database: DatabaseRuntime, *, project_authorization_resolver: Any | None = None) -> None:
         self.database = database
