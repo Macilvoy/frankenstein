@@ -47,6 +47,7 @@ class WorkerHost:
         on_stopped: Callable[[WorkerHostResult], None] | None = None,
         on_shutdown_overdue: Callable[[dict[str, object]], None] | None = None,
         on_status: Callable[[dict[str, object]], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
         status_interval_seconds: float = 5.0,
         shutdown_timeout_seconds: float = 60.0,
         install_signal_handlers: bool = True,
@@ -61,6 +62,8 @@ class WorkerHost:
             raise ValueError("shutdown_timeout_seconds must be positive")
         if (isinstance(status_interval_seconds, bool) or not isinstance(status_interval_seconds, (int, float)) or not math.isfinite(status_interval_seconds) or status_interval_seconds <= 0):
             raise ValueError("status_interval_seconds must be positive")
+        if should_stop is not None and not callable(should_stop):
+            raise TypeError("should_stop must be callable")
         if install_signal_handlers and threading.current_thread() is not threading.main_thread():
             raise RuntimeError("OS signal handlers can only be installed from the main thread.")
 
@@ -112,8 +115,16 @@ class WorkerHost:
             shutdown_elapsed: float | None = None
             overdue_callback_error: str | None = None
             status_callback_error: str | None = None
+            control_callback_error: str | None = None
             next_status_at = time.monotonic()
             while not finished.wait(0.1):
+                if should_stop is not None and control_callback_error is None:
+                    try:
+                        if should_stop():
+                            stop_requested.set()
+                    except Exception as exc:
+                        control_callback_error = type(exc).__name__
+                        stop_requested.set()
                 if stop_requested.is_set() and not shutdown_requested:
                     shutdown_requested = True
                     shutdown_started_at = time.monotonic()
@@ -154,7 +165,14 @@ class WorkerHost:
             snapshot = thread_result.get("snapshot")
             if not isinstance(snapshot, dict):
                 snapshot = self._service.snapshot()
-            error = thread_result.get("error") or status_callback_error
+            error = (
+                thread_result.get("error")
+                or status_callback_error
+                or control_callback_error
+            )
+            if control_callback_error is not None:
+                snapshot = dict(snapshot)
+                snapshot["control_callback_error"] = control_callback_error
             if status_callback_error is not None:
                 snapshot = dict(snapshot)
                 snapshot["status_callback_error"] = status_callback_error
