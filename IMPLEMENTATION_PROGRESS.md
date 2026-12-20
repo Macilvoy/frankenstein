@@ -488,3 +488,18 @@ by later dated verification entries or the ordered sequence above.
   identity, registry, and access-policy integrations; this is not a
   blanket production-readiness claim.
 
+
+
+## M28.12 — End-to-end task preparation CLI (implemented; local verification pending)
+
+- Added `core/orchestrator/planning_config.py`, a strict versioned JSON loader for role definitions and per-target routing profiles. It rejects duplicate JSON keys, unknown/missing fields, duplicate roles/targets, malformed types, non-finite metrics, and missing routing measurements.
+- Added `config/orchestration-planning.json` as an intentionally empty template. Roles and routing profiles must be populated with reviewed role definitions and measured quality, latency, cost, and locality values; no synthetic benchmark numbers are shipped.
+- Added `frank task targets` to invoke lazy verified harness/model discovery and display model identity, context capacity, verified capabilities, and discovery diagnostics without requiring task-database access.
+- Extended `frank task submit` to preserve structured intended outcome, explicit requirements, acceptance criteria, and user constraints in `TaskRequest`.
+- Added `frank task prepare TASK_ID --approved-by ID` with explicit task type, required-capability, acceptance-criteria, and configuration options. The default analyzer is `ExplicitTaskAnalyzer`; it does not infer task type or capability requirements from raw request text.
+- The CLI preflights configured role/route eligibility against verified discovery before mutating task state, then runs the existing versioned analysis -> approval -> atomic queue-preparation coordinator. Approval identity and explicit values are validated before lifecycle mutation.
+- Wired registered project/checkout context validation into `TaskPreparationCoordinator` through `ApplicationRuntime`. Project context is resolved before analysis state mutation and revalidated before queue preparation; worker dispatch still rebuilds trusted context independently.
+- Added focused tests for configuration validation, CLI parsing/target discovery/preparation/structured submission, and project-context validation across analysis and preparation.
+- Added `docs/architecture/TASK_PREPARATION_WORKFLOW.md` with operator setup, example config, CLI usage, explicit measurement requirements, and current limitations.
+- **Verification pending:** run `tests/test_task_preparation.py`, `tests/test_task_analysis.py`, `tests/test_planning_config.py`, `tests/test_cli.py`, related application/runtime and live PostgreSQL orchestration tests, then the full suite with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`.
+- **Known boundary:** the CLI command performs multiple durable versioned steps, not one database transaction. If interrupted after analysis/approval but before queue preparation, automatic CLI resume is not yet implemented. Queue preparation itself remains atomic. This path does not dispatch or authorize execution.
