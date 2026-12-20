@@ -290,10 +290,20 @@
 - Focused local verification reported by the user: **50 passed** across `test_task_analysis.py`, `test_capability_planning.py`, and `test_authorization_orchestration.py`.
 - Durable proposal and approval events are committed atomically with task version increments. The approval remains separate from execution authorization and does not change task status.
 
-## M28.4 — Approved-analysis execution gate (in progress)
+## M28.4 — Approved-analysis execution gate
+
+**Implemented and focused-test verified — 2026-12-20.**
 
 - Added an opt-in `require_approved_task_analysis` setting to `OrchestrationService`. It defaults to `False`, preserving existing task behavior; deployments that require reviewed analysis can enable it explicitly.
-- Execution preparation can now receive the reviewed `TaskAnalysis` and its `ApprovedTaskAnalysis`. The service verifies that both match the current request and that the `ExecutionPlan` carries the same approval fingerprints. Approved planning builders now produce fingerprint-bound plans; an ordinary unbound plan cannot be submitted as if it were based on an approval. The repository rechecks the matching approval event while holding the task-row lock in the same transaction that creates the attempt and moves the task to READY.
-- The repository checks the latest task-analysis event, so a newer proposal invalidates an older approval. The event's request and analysis fingerprints must both match.
-- Added tests for successful gated preparation, missing approval, unbound plans, legacy default behavior, and invalidation by a newer proposal. Focused verification is pending.
-- Legacy callers remain compatible when the gate is disabled; the repository's existing preparation contract remains unchanged when no analysis fingerprints are supplied.
+- Execution preparation can receive the reviewed `TaskAnalysis` and its `ApprovedTaskAnalysis`. The service verifies that both match the current request and that the `ExecutionPlan` carries the same approval fingerprints. Approved planning builders produce fingerprint-bound plans; an ordinary unbound plan cannot be submitted as if it were based on an approval.
+- The repository rechecks the matching approval event while holding the task-row lock in the same transaction that creates the attempt and moves the task to READY. It checks the latest task-analysis event, so a newer proposal invalidates an older approval.
+- The in-memory transactional test double now models execution-attempt insertion and the conditional task status/version update used by atomic preparation.
+- User-reported focused verification: **66 passed** in **1.08s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
+- Full-suite verification after M28.4 remains pending.
+
+## M28.5 — Adversarial execution-boundary verification (next)
+
+- Extend tests around request/analysis fingerprint mismatch, stale proposal/approval ordering, malformed or non-human reviewer identity, forged generic events, approval-versus-execution-authorization separation, and plan/approval binding.
+- Assert rejected preparation leaves task status/version and execution-attempt records unchanged, including concurrent version conflicts.
+- Review legacy behavior with the opt-in gate disabled and ensure it cannot silently bypass an enabled gate.
+- Run focused tests, then the full suite. Do not treat planning approval as execution authorization.
