@@ -628,7 +628,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
             print("          worker run --worker-id ID [--shutdown-timeout SECONDS]")
-            print("          worker status --worker-id ID | worker stop --worker-id ID")
+            print("          worker status|stop|install|start|scheduled-status|uninstall --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task events TASK_ID | task targets")
             print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
