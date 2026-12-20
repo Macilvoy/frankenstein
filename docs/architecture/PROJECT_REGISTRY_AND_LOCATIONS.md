@@ -210,7 +210,73 @@ Require explicit confirmation for destructive lifecycle operations.
 9. Integrate task checkout pinning with orchestration, context, and memory.
 10. Implement the project management interface.
 
-## 14. Acceptance criteria
+
+
+## 15. Project authorization consistency and freshness contract
+
+Project authorization combines PostgreSQL task state with trusted state held
+outside PostgreSQL: the project-location registry, checkout filesystem and
+manifest, authenticated-principal/session provider, and deployment-owned
+project access policy. These systems do not share one atomic transaction.
+The following contract defines the guarantees and limitations.
+
+### Authorization is a point-in-time decision
+
+- Every protected operation must resolve the task's persisted project and
+  checkout selectors from the trusted registry and revalidate the current
+  checkout/manifest state. Task-supplied paths are never authority.
+- For an existing task, the repository, worker, or control operation locks
+  the persisted task row and performs authorization before mutation, using
+  the same PostgreSQL transaction and connection. Cooperating operations
+  therefore cannot change that task row between selector read, authorization,
+  and the protected database mutation.
+- The registry, filesystem, principal provider, and policy are external to
+  PostgreSQL. Their state is observed during authorization but cannot be
+  atomically locked or committed with the task transaction. The result is a
+  point-in-time authorization decision, not a distributed transaction.
+- A deployment must not claim instantaneous revocation or filesystem
+  immutability from the PostgreSQL row lock. External changes may occur
+  immediately after their observation.
+
+### Required freshness behavior
+
+- Resolve the current authenticated principal for each protected operation;
+  do not reuse a principal or authorization result indefinitely across
+  requests. Enforce expiry and the configured maximum authentication age.
+- Resolve the project and checkout from the current registry state for each
+  protected operation. Reject unknown, unavailable, unregistered, or
+  mismatched checkouts and manifest fingerprint changes.
+- Evaluate the deployment access policy for the current principal and
+  logical project on each protected operation. Only literal `True` grants
+  access; provider errors, policy exceptions, invalid values, and missing
+  dependencies fail closed.
+- Do not cache positive authorization decisions across operations unless a
+  separately specified bounded cache includes explicit invalidation and
+  revocation semantics. No such cache is implied by this contract.
+
+### Execution and deployment obligations
+
+- Revalidate at each security boundary, including task creation,
+  execution preparation, worker claim/recovery, and any later operation
+  that can expose project data or mutate project-scoped state.
+- Bind an execution attempt to the verified project and checkout snapshot
+  used to prepare it. Before dispatch or reopening a checkout after a
+  restart, verify that the checkout is still registered, available, and
+  consistent with the captured identity. If it is not, stop and require
+  reauthorization/re-preparation rather than silently redirecting execution.
+- Deployments are responsible for making principal/session and policy
+  providers sufficiently fresh for their revocation requirements, and for
+  protecting registry and checkout metadata from untrusted writes.
+- If a deployment requires stronger guarantees than point-in-time checks
+  (for example, immediate revocation or immutable checkout contents during
+  execution), it must add a coordinated lease/version protocol or equivalent
+  mechanism spanning those external systems. This implementation does not
+  claim that guarantee.
+- Project authorization remains opt-in. Production use requires a trusted
+  registry, checkout validation, principal/session provider, and explicit
+  access policy to be configured and operational.
+
+## 16. Acceptance criteria
 
 - Register an existing TrendScope folder as project `trendscope`.
 - Relocate its checkout without changing project or location identity.
