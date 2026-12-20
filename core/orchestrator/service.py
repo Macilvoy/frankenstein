@@ -18,6 +18,8 @@ from .task_analysis import (
 )
 from core.policies.authorization import (
     ApprovalEvidence,
+    AuthenticatedPrincipal,
+    AuthenticatedPrincipalProvider,
     AuthorizationContext,
     AuthorizationDecision,
     AuthorizationPolicyEvaluator,
@@ -76,6 +78,9 @@ class OrchestrationService:
         routing_policy: RoutingPolicy | None = None,
         escalation_policy: EscalationPolicy | None = None,
         require_approved_task_analysis: bool = False,
+        authenticated_principal_provider: AuthenticatedPrincipalProvider | None = None,
+        require_authenticated_approvals: bool = False,
+        maximum_approval_authentication_age_seconds: int = 300,
     ) -> None:
         if task_repository is None:
             raise ValueError("task_repository is required")
@@ -88,6 +93,48 @@ class OrchestrationService:
         if not isinstance(require_approved_task_analysis, bool):
             raise TypeError("require_approved_task_analysis must be a boolean")
         self._require_approved_task_analysis = require_approved_task_analysis
+        if not isinstance(require_authenticated_approvals, bool):
+            raise TypeError("require_authenticated_approvals must be a boolean")
+        if (
+            isinstance(maximum_approval_authentication_age_seconds, bool)
+            or not isinstance(maximum_approval_authentication_age_seconds, int)
+            or not 1 <= maximum_approval_authentication_age_seconds <= 3600
+        ):
+            raise ValueError("maximum approval authentication age must be 1..3600 seconds")
+        if require_authenticated_approvals and authenticated_principal_provider is None:
+            raise ValueError("authenticated_principal_provider is required when authenticated approvals are enforced")
+        self._authenticated_principal_provider = authenticated_principal_provider
+        self._require_authenticated_approvals = require_authenticated_approvals
+        self._maximum_approval_authentication_age_seconds = maximum_approval_authentication_age_seconds
+
+    def _resolve_approval_principal(
+        self, approval: ApprovedTaskAnalysis,
+    ) -> AuthenticatedPrincipal:
+        provider = self._authenticated_principal_provider
+        resolver = getattr(provider, "resolve_current_principal", None)
+        if not callable(resolver):
+            raise OrchestrationServiceError("Trusted authenticated-principal provider is unavailable")
+        try:
+            principal = resolver()
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Authenticated-principal resolution failed: {type(exc).__name__}"
+            ) from exc
+        if not isinstance(principal, AuthenticatedPrincipal):
+            raise OrchestrationServiceError("Authentication provider returned an invalid principal")
+        now = datetime.now(timezone.utc)
+        authenticated_at = principal.authenticated_at.astimezone(timezone.utc)
+        expires_at = principal.expires_at.astimezone(timezone.utc)
+        age = (now - authenticated_at).total_seconds()
+        if age < -30:
+            raise OrchestrationServiceError("Authenticated principal timestamp is in the future")
+        if age > self._maximum_approval_authentication_age_seconds:
+            raise OrchestrationServiceError("Authenticated principal is too old for approval")
+        if expires_at <= now:
+            raise OrchestrationServiceError("Authenticated principal has expired")
+        if principal.subject != approval.approved_by:
+            raise OrchestrationServiceError("Authenticated principal does not match approval reviewer")
+        return principal
 
     @property
     def task_repository(self) -> Any:
@@ -766,14 +813,22 @@ class OrchestrationService:
                 f"Task version changed: expected {expected_version}, found {task.version}"
             )
         validate_approved_task_analysis(task.request, analysis, approval)
+        authenticated_principal = None
+        if self._require_authenticated_approvals:
+            authenticated_principal = self._resolve_approval_principal(approval)
         method = getattr(self._tasks, "approve_task_analysis", None)
         if not callable(method):
             raise OrchestrationServiceError(
                 "Task repository does not support durable task-analysis approval"
             )
         try:
+            if authenticated_principal is None:
+                return method(
+                    task_id, analysis, approval, expected_version=expected_version,
+                )
             return method(
                 task_id, analysis, approval, expected_version=expected_version,
+                authenticated_principal=authenticated_principal,
             )
         except Exception as exc:
             raise OrchestrationServiceError(
