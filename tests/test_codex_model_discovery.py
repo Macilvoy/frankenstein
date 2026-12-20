@@ -163,6 +163,62 @@ def test_codex_catalog_uses_app_server_provider_and_model_list(monkeypatch):
     assert "not been tested" in compatibility.diagnostic
 
 
+def test_codex_catalog_enriches_context_window_from_debug_models(monkeypatch):
+    calls, _ = _install_rpc(monkeypatch, _rpc_output())
+    debug_payload = {
+        "models": [
+            {
+                "slug": "gpt-example",
+                "context_window": 272000,
+                "max_context_window": 872000,
+                "effective_context_window_percent": 95,
+            },
+            {"slug": "unrelated-model", "context_window": 999999},
+            {"slug": "invalid-model", "context_window": True},
+        ]
+    }
+    debug_calls = []
+
+    def run(command, **kwargs):
+        debug_calls.append((command, kwargs))
+        return subprocess.CompletedProcess(
+            command, 0, json.dumps(debug_payload), ""
+        )
+
+    monkeypatch.setattr("integrations.model_discovery.subprocess.run", run)
+    provider = CodexModelDiscoveryProvider(executable="codex-test")
+    model, = provider.list_models("codex")
+
+    assert model.context_window == 272000
+    assert debug_calls[0][0] == ["codex-test", "debug", "models"]
+    assert debug_calls[0][1]["stdin"] is subprocess.DEVNULL
+    assert debug_calls[0][1]["stderr"] is subprocess.DEVNULL
+    assert debug_calls[0][1]["shell"] is False
+
+
+@pytest.mark.parametrize(
+    "returncode, stdout",
+    [
+        (1, "{}"),
+        (0, "not-json"),
+        (0, json.dumps({"models": [{"slug": "gpt-example", "context_window": True}]})),
+        (0, json.dumps({"models": [{"slug": "different-model", "context_window": 128000}]})),
+    ],
+)
+def test_codex_debug_catalog_failure_or_unmatched_metadata_is_nonfatal(
+    monkeypatch, returncode, stdout
+):
+    _install_rpc(monkeypatch, _rpc_output())
+
+    def run(command, **kwargs):
+        return subprocess.CompletedProcess(command, returncode, stdout, "")
+
+    monkeypatch.setattr("integrations.model_discovery.subprocess.run", run)
+    provider = CodexModelDiscoveryProvider(executable="codex-test")
+    model, = provider.list_models("codex")
+    assert model.context_window is None
+
+
 def test_codex_catalog_uses_active_custom_provider_identity(monkeypatch):
     _install_rpc(monkeypatch, _rpc_output(provider="local-gateway"))
     provider = CodexModelDiscoveryProvider(executable="codex-test")
