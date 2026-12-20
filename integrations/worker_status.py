@@ -167,7 +167,7 @@ class WorkerStatusStore:
         except (KeyError, TypeError, ValueError) as exc:
             raise WorkerStatusError("Worker status timestamp is invalid.") from exc
         document["heartbeat_age_seconds"] = round(age, 1)
-        document["heartbeat_stale"] = age > 10.0
+        document["heartbeat_stale"] = age > 15.0
         pid = document["pid"]
         if isinstance(pid, bool) or pid < 1:
             raise WorkerStatusError("Worker status PID is invalid.")
