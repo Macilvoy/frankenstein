@@ -95,9 +95,12 @@ def test_recovery_is_bounded_and_precedes_new_dispatch():
         "task-r1", "task-r2"
     ]
     next_snapshot = service.run_once()
-    assert next_snapshot["active_execution_count"] == 3
+    # The third persisted execution is recovered on cycle two, then all
+    # supervised sessions (including the new dispatch) are polled.
+    assert next_snapshot["recovered"] == 3
+    assert next_snapshot["active_execution_count"] == 4
     assert [item.task_id for item in worker.polled] == [
-        "task-r1", "task-r2", "task-r1", "task-r2", "task-new"
+        "task-r1", "task-r2", "task-r1", "task-r2", "task-new", "task-r3"
     ]
 
 
