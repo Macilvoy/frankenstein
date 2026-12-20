@@ -118,6 +118,7 @@ def test_oidc_provider_returns_only_verified_principal(identity_setup):
         {"exp": int((NOW - timedelta(seconds=1)).timestamp())},
         {"auth_time": int((NOW - timedelta(minutes=10)).timestamp())},
         {"iat": int((NOW + timedelta(minutes=2)).timestamp())},
+        {"nbf": int((NOW + timedelta(minutes=2)).timestamp())},
         {"amr": []},
         {"acr": ""},
         {"jti": ""},
