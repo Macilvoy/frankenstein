@@ -559,3 +559,16 @@ This sequence supersedes historical unchecked items where later dated
 implementation and verification evidence has closed them. Historical
 milestone notes remain as an audit trail; use the current status and roadmap
 sequence rather than treating old test counts as current.
+
+
+## M28.13 — Default approved-task execution request construction (implemented; verification pending)
+
+- Added `TaskExecutionRequestFactory` as the default bridge from persisted task/attempt state and trusted Context Engine output to `HarnessExecutionRequest`.
+- The factory requires a durable task-analysis proposal and explicit approval, verifies both against the current task-request fingerprint, and carries the approved task type, capabilities, and acceptance criteria into the harness prompt.
+- Includes task intent, intended outcome, explicit requirements, user constraints, and prepared context items. It preserves context items as structured request context as well as rendering them into the prompt consumed by the current adapters.
+- Project-scoped requests are pinned to the checkout identity returned by the verified Context Engine result; the working directory is resolved again through the trusted project-location registry.
+- Updated worker context/request factory invocation to pass the same persisted event set. Context preparation now receives approved criteria/capabilities, and recovery rebuilds context using that evidence.
+- `ApplicationRuntime.create_harness_worker()` and `create_worker_service()` now default to this factory when no custom request factory is supplied. Custom factories remain compatible.
+- Added focused tests for approved prompt construction, context inclusion, checkout pinning, stale/missing approval rejection, event handoff, and legacy two-argument custom factories.
+- **Verification pending:** run `tests/test_task_execution_request.py`, `tests/test_execution_lifecycle_integration.py`, `tests/test_execution_dispatch_boundaries.py`, `tests/test_worker_service.py`, then the full suite. No tests have been run for this change yet.
+- **Remaining host gap:** no CLI worker-run command or installed process supervisor has been added. A trusted authorization evaluator and deployment-owned identity/policy configuration are still required to create a standard runtime worker. Managed credential delivery remains disabled.
