@@ -152,9 +152,9 @@ def test_codex_catalog_uses_app_server_provider_and_model_list(monkeypatch):
     assert kwargs["shell"] is False
     requests = [json.loads(line) for line in process.stdin.getvalue().splitlines()]
     assert [item["method"] for item in requests] == [
-        "initialize", "initialized", "modelProvider/list", "model/list"
+        "initialize", "initialized", "model/list", "modelProvider/list"
     ]
-    assert requests[-1]["params"] == {"limit": 200, "includeHidden": False}
+    assert requests[2]["params"] == {"limit": 200, "includeHidden": False}
     assert environment == {}
 
     compatibility = provider.resolve(_inspection(), model)
