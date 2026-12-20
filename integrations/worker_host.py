@@ -5,6 +5,7 @@ own ApplicationRuntime; callers must keep the runtime alive until run() exits.
 """
 from __future__ import annotations
 
+import math
 import signal
 import threading
 import time
@@ -52,6 +53,7 @@ class WorkerHost:
         if (
             isinstance(shutdown_timeout_seconds, bool)
             or not isinstance(shutdown_timeout_seconds, (int, float))
+            or not math.isfinite(shutdown_timeout_seconds)
             or shutdown_timeout_seconds <= 0
         ):
             raise ValueError("shutdown_timeout_seconds must be positive")
@@ -104,6 +106,7 @@ class WorkerHost:
             shutdown_started_at: float | None = None
             shutdown_overdue = False
             shutdown_elapsed: float | None = None
+            overdue_callback_error: str | None = None
             while not finished.wait(0.1):
                 if stop_requested.is_set() and not shutdown_requested:
                     shutdown_requested = True
@@ -121,13 +124,19 @@ class WorkerHost:
                                 "shutdown_timeout_seconds": float(shutdown_timeout_seconds),
                                 "shutdown_policy": "continue_draining",
                             })
-                            on_shutdown_overdue(overdue_snapshot)
+                            try:
+                                on_shutdown_overdue(overdue_snapshot)
+                            except Exception as exc:
+                                overdue_callback_error = type(exc).__name__
 
             supervisor.join()
             snapshot = thread_result.get("snapshot")
             if not isinstance(snapshot, dict):
                 snapshot = self._service.snapshot()
             error = thread_result.get("error")
+            if overdue_callback_error is not None:
+                snapshot = dict(snapshot)
+                snapshot["shutdown_overdue_callback_error"] = overdue_callback_error
             state = snapshot.get("state")
             can_exit = snapshot.get("can_exit") is True
             exit_code = 0 if state == "stopped" and can_exit and error is None else 1
