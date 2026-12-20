@@ -30,6 +30,8 @@ class PendingTaskControl:
 
 
 class TaskControlService:
+    _project_authorization: Any | None = None
+
     """Coordinates durable controls with the worker holding the lease.
 
     Controls are requests, not process-kill commands. A worker acknowledges
