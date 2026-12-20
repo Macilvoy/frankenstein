@@ -490,7 +490,7 @@ by later dated verification entries or the ordered sequence above.
 
 
 
-## M28.12 — End-to-end task preparation CLI (implemented; local verification pending)
+## M28.12 — End-to-end task preparation CLI (implemented; full-suite covered 2026-12-20)
 
 - Added `core/orchestrator/planning_config.py`, a strict versioned JSON loader for role definitions and per-target routing profiles. It rejects duplicate JSON keys, unknown/missing fields, duplicate roles/targets, malformed types, non-finite metrics, and missing routing measurements.
 - Added `config/orchestration-planning.json` as an intentionally empty template. Roles and routing profiles must be populated with reviewed role definitions and measured quality, latency, cost, and locality values; no synthetic benchmark numbers are shipped.
@@ -501,7 +501,7 @@ by later dated verification entries or the ordered sequence above.
 - Wired registered project/checkout context validation into `TaskPreparationCoordinator` through `ApplicationRuntime`. Project context is resolved before analysis state mutation and revalidated before queue preparation; worker dispatch still rebuilds trusted context independently.
 - Added focused tests for configuration validation, CLI parsing/target discovery/preparation/structured submission, and project-context validation across analysis and preparation.
 - Added `docs/architecture/TASK_PREPARATION_WORKFLOW.md` with operator setup, example config, CLI usage, explicit measurement requirements, and current limitations.
-- **Verification pending:** run `tests/test_task_preparation.py`, `tests/test_task_analysis.py`, `tests/test_planning_config.py`, `tests/test_cli.py`, related application/runtime and live PostgreSQL orchestration tests, then the full suite with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`.
+- **Verification:** the latest user-reported full suite on this branch passed 1,349 tests, with 18 skipped and 2 expected project-registry recovery warnings. This covers the committed CLI preparation implementation. The run was not reported with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`; do not infer live PostgreSQL coverage from it.
 - **Known boundary:** the CLI command performs multiple durable versioned steps, not one database transaction. If interrupted after analysis/approval but before queue preparation, automatic CLI resume is not yet implemented. Queue preparation itself remains atomic. This path does not dispatch or authorize execution.
 
 
