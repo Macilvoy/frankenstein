@@ -26,6 +26,58 @@ class InvalidApproverError(AuthorizationError):
     """Raised when an approver identity is invalid or non-human."""
 
 
+@dataclass(frozen=True, slots=True)
+class AuthenticatedPrincipal:
+    """Identity assertion returned by a trusted authentication adapter.
+
+    The provider is the trust anchor: callers must not construct this value
+    from request parameters or user-supplied identity strings.
+    """
+
+    issuer: str
+    subject: str
+    provider_id: str
+    authenticated_at: datetime
+    expires_at: datetime
+    authentication_method: str
+    assurance_level: str
+
+    def __post_init__(self) -> None:
+        for name in ("issuer", "provider_id", "authentication_method", "assurance_level"):
+            value = getattr(self, name)
+            if (
+                not isinstance(value, str) or not value.strip()
+                or len(value) > 256 or _has_control_chars(value)
+            ):
+                raise InvalidApproverError(f"Authenticated principal {name} is invalid.")
+        object.__setattr__(self, "subject", validate_approver_identity(self.subject))
+        for name in ("authenticated_at", "expires_at"):
+            value = getattr(self, name)
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise InvalidApproverError(f"Authenticated principal {name} must be timezone-aware.")
+        if self.expires_at <= self.authenticated_at:
+            raise InvalidApproverError("Authenticated principal expiry must follow authentication time.")
+
+    def to_audit_payload(self) -> dict[str, str]:
+        """Return bounded, non-secret provenance suitable for an append-only event."""
+        return {
+            "issuer": self.issuer,
+            "subject": self.subject,
+            "provider_id": self.provider_id,
+            "authenticated_at": self.authenticated_at.astimezone(timezone.utc).isoformat(),
+            "expires_at": self.expires_at.astimezone(timezone.utc).isoformat(),
+            "authentication_method": self.authentication_method,
+            "assurance_level": self.assurance_level,
+        }
+
+
+class AuthenticatedPrincipalProvider(Protocol):
+    """Trusted adapter that resolves the currently authenticated principal."""
+
+    def resolve_current_principal(self) -> AuthenticatedPrincipal:
+        ...
+
+
 class AuthorizationOutcome(StrEnum):
     SATISFIED = "satisfied"
     REQUIRES_HUMAN_APPROVAL = "requires_human_approval"
