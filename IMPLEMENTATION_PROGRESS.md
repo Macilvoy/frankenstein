@@ -503,3 +503,59 @@ by later dated verification entries or the ordered sequence above.
 - Added `docs/architecture/TASK_PREPARATION_WORKFLOW.md` with operator setup, example config, CLI usage, explicit measurement requirements, and current limitations.
 - **Verification pending:** run `tests/test_task_preparation.py`, `tests/test_task_analysis.py`, `tests/test_planning_config.py`, `tests/test_cli.py`, related application/runtime and live PostgreSQL orchestration tests, then the full suite with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`.
 - **Known boundary:** the CLI command performs multiple durable versioned steps, not one database transaction. If interrupted after analysis/approval but before queue preparation, automatic CLI resume is not yet implemented. Queue preparation itself remains atomic. This path does not dispatch or authorize execution.
+
+
+## Latest verification and M28.12 closeout — 2026-12-20
+
+The latest user-reported local full-suite run on
+`feat/credential-execution-boundary` completed successfully:
+
+```text
+.venv\\Scripts\\python.exe -m pytest -q
+1,349 passed, 18 skipped, 2 warnings
+```
+
+The two warnings are expected project-registry backup-recovery warnings.
+This is the latest normal full-suite result reported by the user; do not
+reinterpret it as proof that opt-in live PostgreSQL tests were enabled in
+this run. The earlier explicitly enabled PostgreSQL integration evidence is
+recorded in the M28.10 closeout above.
+
+### M28.12 — End-to-end task preparation CLI (implemented and full-suite covered)
+
+The M28.12 CLI preparation workflow is now included in the latest reported
+passing full suite. It adds strict role/routing configuration, verified
+target discovery, structured task submission, and explicit human-approved
+task preparation with trusted project/checkout context validation.
+
+The workflow is deliberately bounded:
+- `frank task targets` performs lazy verified discovery without task DB access.
+- `frank task submit` persists the structured request; it does not dispatch.
+- `frank task prepare` runs analysis, approval, and atomic READY preparation.
+- The complete multi-step CLI operation is not one database transaction.
+  Automatic resume after interruption between durable steps is not yet
+  implemented.
+- Queue preparation does not itself dispatch work or authorize execution.
+
+### Immediate engineering handoff
+
+The next implementation sequence is:
+1. Complete READY-task dispatch and the independent worker lifecycle.
+2. Add safe restart/recovery, bounded shutdown, task inspection and controls,
+   cancellation, results, and artifact retrieval.
+3. Integrate trusted project context, current authorization, context payload,
+   selected model/harness, and execution attempt at the actual dispatch
+   boundary; keep managed credential delivery disabled until the broker and
+   output protections are independently verified.
+4. Exercise full submission-to-result flows with live integrations and
+   failure/interruption scenarios.
+5. Stabilize Environment/Runtime Manager, shared Control API, and CLI
+   application-service boundaries; build the optional dashboard later.
+6. Run representative TrendScope, AxiomLab, and UEFN evaluations with
+   recorded quality, success, token, latency, compute, cost, retry, recovery,
+   and user-effort measurements.
+
+This sequence supersedes historical unchecked items where later dated
+implementation and verification evidence has closed them. Historical
+milestone notes remain as an audit trail; use the current status and roadmap
+sequence rather than treating old test counts as current.
