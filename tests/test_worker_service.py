@@ -90,13 +90,22 @@ def test_recovery_is_bounded_and_precedes_new_dispatch():
     assert snapshot["recovered"] == 2
     assert snapshot["dispatched"] == 1
     assert snapshot["active_execution_count"] == 3
+    # Newly dispatched sessions are first polled on the next cycle.
     assert [item.task_id for item in worker.polled] == [
-        "task-r1", "task-r2", "task-new"
+        "task-r1", "task-r2"
+    ]
+    next_snapshot = service.run_once()
+    assert next_snapshot["active_execution_count"] == 3
+    assert [item.task_id for item in worker.polled] == [
+        "task-r1", "task-r2", "task-r1", "task-r2", "task-new"
     ]
 
 
 def test_terminal_poll_completes_session_and_shutdown_drains():
-    worker = FakeWorker(dispatch=[Session("task-1", "attempt-1")])
+    worker = FakeWorker(
+        dispatch=[Session("task-1", "attempt-1")],
+        poll_status="completed",
+    )
     service = WorkerService(worker)
     service.start()
     service.run_once()
