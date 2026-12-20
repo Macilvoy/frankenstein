@@ -49,10 +49,10 @@ def test_oidc_composition_enforces_identity_at_repository_and_service_boundaries
     monkeypatch.setattr(composition, "OrchestrationService", Service)
 
     database = object()
-    worker = object()
-    controls = object()
     config = make_config()
     project_resolver = object()
+    worker = SimpleNamespace(_project_authorization=project_resolver)
+    controls = SimpleNamespace(_project_authorization=project_resolver)
     result = composition.build_oidc_orchestration_runtime(
         database=database,
         config=config,
@@ -73,6 +73,7 @@ def test_oidc_composition_enforces_identity_at_repository_and_service_boundaries
     assert repository_kwargs["authenticated_principal_provider"] is result.identity_provider
     assert repository_kwargs["require_authenticated_approvals"] is True
     assert repository_kwargs["maximum_approval_authentication_age_seconds"] == 420
+    assert repository_kwargs["project_authorization_resolver"] is project_resolver
 
     service_kwargs = captured["service_kwargs"]
     assert service_kwargs["task_repository"] is result.task_repository
