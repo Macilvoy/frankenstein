@@ -54,6 +54,18 @@ def build_oidc_orchestration_runtime(
     if not isinstance(config, OidcIdentityConfig):
         raise TypeError("config must be an OidcIdentityConfig")
 
+    if project_authorization_resolver is not None:
+        for component_name, component in (
+            ("worker_coordinator", worker_coordinator),
+            ("control_service", control_service),
+        ):
+            if component is not None and getattr(
+                component, "_project_authorization", None
+            ) is not project_authorization_resolver:
+                raise ValueError(
+                    f"{component_name} must be constructed with the same project authorization resolver"
+                )
+
     identity_provider = OidcAuthenticatedPrincipalProvider(
         config,
         token_source=token_source,
