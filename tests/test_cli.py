@@ -142,6 +142,45 @@ def test_cli_task_show_reads_authoritative_task_snapshot(capsys):
     assert "Request: Inspect current task" in output
 
 
+def test_cli_task_cancel_uses_versioned_audited_transition(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Cancel stale validation task"),
+        status=TaskStatus.READY,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return task
+
+        def transition_task(self, task_id, target, *, expected_version, reason, actor):
+            calls.append((task_id, target, expected_version, reason, actor))
+            return TaskRecord(
+                request=task.request,
+                id=task.id,
+                status=target,
+                created_at=task.created_at,
+                updated_at=task.updated_at,
+                version=task.version + 1,
+            )
+
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args([
+        "task", "cancel", task.id, "--cancelled-by", "operator",
+        "--reason", "Stale task lacks durable task-analysis approval evidence",
+    ])
+
+    assert _dispatch(args, environment, StubOrchestration()) == 0
+    assert calls == [(
+        task.id, TaskStatus.CANCELLED, task.version,
+        "Stale task lacks durable task-analysis approval evidence", "operator",
+    )]
+    assert f"Task {task.id}: cancelled" in capsys.readouterr().out
+
+
 def test_cli_task_ready_inspects_next_dispatch_candidate(capsys):
     task = TaskRecord(
         request=TaskRequest(request="Inspect queued task"),
