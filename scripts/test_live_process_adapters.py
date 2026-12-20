@@ -103,7 +103,12 @@ def run_adapter(registry, harness_id):
 
     else:
         print("TIMEOUT: cancelling execution.", flush=True)
-        coordinator.cancel(task_id, attempt_id, actor="diagnostic")
+        coordinator.cancel(task_id, attempt_id)
+        # Cancellation is adapter-side; poll once more so the coordinator
+        # persists the native terminal state in the diagnostic repository.
+        result = coordinator.poll(
+            task_id, attempt_id, actor="diagnostic"
+        )
 
     return {
         "harness": harness_id,
