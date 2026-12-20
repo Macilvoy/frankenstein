@@ -305,7 +305,16 @@ def _dispatch(
                 print("Execution authorization revoked; any prior approval is invalidated.")
                 return 0
 
-            history = orchestration.list_task_events(task.id, limit=1000)
+            history = []
+            after_sequence = 0
+            while True:
+                page = orchestration.list_task_events(
+                    task.id, after_sequence=after_sequence, limit=1000,
+                )
+                history.extend(page)
+                if len(page) < 1000:
+                    break
+                after_sequence = page[-1].sequence
             requests = [
                 event for event in history
                 if event.event_type == "authorization.approval_requested"
