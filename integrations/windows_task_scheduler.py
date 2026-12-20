@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import os
 import subprocess
 import sys
 import tempfile
@@ -178,6 +179,7 @@ class WindowsTaskScheduler:
                 "A task already occupies this worker identity but is not owned by Frankenstein."
             )
         return existing
+
     def install(self) -> None:
         """Register/update only a task already owned by this integration."""
         self._require_windows()
