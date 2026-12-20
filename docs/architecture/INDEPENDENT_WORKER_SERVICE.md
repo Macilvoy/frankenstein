@@ -1,8 +1,9 @@
 # Independent Worker Service
 
-**Status:** Worker process-service and application-runtime factory implemented;
-host/deployment integration and adapter-specific recovery coverage remain
-incomplete. See `ROADMAP.md` for current verification and next steps.
+**Status:** Worker process service, application-runtime factory, foreground
+signal-aware host, and CLI run command implemented. Trusted CLI authorization
+policy composition and installed process-manager integration remain
+incomplete. Adapter-specific recovery coverage remains limited. See `ROADMAP.md` for current verification and next steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
@@ -41,9 +42,10 @@ protections are independently verified.
 
 1. Start required environment services and construct `ApplicationRuntime`.
 2. Create a worker service with a stable worker ID and a request factory. The runtime factory starts and verifies configured required services (including PostgreSQL when orchestration is enabled) before returning the service.
-3. Run `WorkerService.run_forever()` in a dedicated process.
-4. On process-manager shutdown, call `request_shutdown()` from the host's signal/control path. The service stops accepting new work and continues polling its active sessions until they are terminal.
-5. Close `ApplicationRuntime` only after the service reports `state="stopped"` and `can_exit=true`.
+3. Run `frank worker run --worker-id <stable-id>` in a dedicated foreground process, or embed `WorkerHost` around the service. The host starts the service, reports readiness, and runs the supervisor loop on a dedicated thread.
+4. Ctrl+C / SIGTERM only sets a host stop event; the main thread then calls `request_shutdown()`. The service stops accepting new work and continues polling active sessions until they are terminal.
+5. The host restores prior signal handlers and returns only after the supervisor thread exits. Close `ApplicationRuntime` only after the service reports `state="stopped"` and `can_exit=true`.
+6. The CLI currently has no built-in task authorization policy configuration. Its application runtime therefore has no evaluator by default, and `worker run` fails closed until a trusted evaluator is explicitly composed. Do not work around this by adding an allow-all evaluator.
 
 `run_once()` is available for embedding in an external scheduler or deterministic tests. Do not call it concurrently to create additional worker capacity; configure `max_active_executions` instead.
 
@@ -62,4 +64,4 @@ protections are independently verified.
 
 ## Scope
 
-This adds a reusable process service and application-runtime factory. It does not yet install a Windows service, daemon, container, CLI command, HTTP control API, or dashboard. Those are host/deployment integrations built on this boundary.
+The foreground host and `frank worker run` provide a usable process boundary for manual/service-manager supervision. They do not install a Windows service, daemon, container definition, HTTP control API, or dashboard. The CLI's missing trusted task-policy composition is a deliberate fail-closed blocker, not an implicit permissive default.
