@@ -686,8 +686,8 @@ def test_worker_status_reports_cleanly_stopped_worker(monkeypatch, capsys):
         classmethod(lambda cls, worker_id, directory=None: {
             "worker_id": worker_id,
             "pid": 123,
-            "heartbeat_age_seconds": 0.5,
-            "heartbeat_stale": False,
+            "heartbeat_age_seconds": 18.9,
+            "heartbeat_stale": True,
             "process_alive": False,
             "service": {"state": "stopped"},
             "health": None,
