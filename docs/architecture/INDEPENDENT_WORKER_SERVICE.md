@@ -1,0 +1,32 @@
+# Independent Worker Service
+
+`WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
+
+## Ownership
+
+- `ApplicationRuntime` composes the shared database, authorization, context and harness services.
+- `HarnessWorker` owns task claims, authorization rechecks, leases, checkpoints and execution reconciliation.
+- `WorkerService` owns the process supervision loop, readiness state, bounded recovery batches, concurrency limit, backoff and graceful drain.
+- Harness adapters retain their native execution loops. The service never launches a replacement execution when persisted dispatch state is ambiguous.
+
+## Host lifecycle
+
+1. Start required environment services and construct `ApplicationRuntime`.
+2. Create a worker service with a stable worker ID and a request factory.
+3. Run `WorkerService.run_forever()` in a dedicated process.
+4. On process-manager shutdown, call `request_shutdown()` from the host's signal/control path. The service stops accepting new work and continues polling its active sessions until they are terminal.
+5. Close `ApplicationRuntime` only after the service reports `state="stopped"` and `can_exit=true`.
+
+`run_once()` is available for embedding in an external scheduler or deterministic tests. Do not call it concurrently to create additional worker capacity; configure `max_active_executions` instead.
+
+## Recovery and failure behavior
+
+- Startup does not claim work. The first supervision cycle attempts to reattach to persisted executions before dispatching new work.
+- Recovery work is capped by `max_recoveries_per_cycle`; active work is capped by `max_active_executions`.
+- Reattachment continues to use the worker's current authorization and adapter-specific identity checks. The service does not weaken those checks or add adapter recovery support.
+- Transient supervision failures use bounded exponential backoff. After `max_consecutive_failures`, the service enters `failed`, stops accepting work and exits its loop. It does not release active leases or terminate native processes; those remain subject to durable lease expiry and the existing recovery/reconciliation rules.
+- A failed service is not a successful graceful drain. Inspect its health snapshot and persisted task/attempt state before treating the deployment as healthy.
+
+## Scope
+
+This adds a reusable process service and application-runtime factory. It does not yet install a Windows service, daemon, container, CLI command, HTTP control API, or dashboard. Those are host/deployment integrations built on this boundary.
