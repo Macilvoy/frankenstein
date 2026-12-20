@@ -346,6 +346,7 @@ def test_cli_parses_foreground_worker_options():
         "--poll-interval", "2.5", "--max-active-executions", "3",
         "--max-recoveries-per-cycle", "4",
         "--authorization-policy", "D:/deployment/task-policy.json",
+        "--shutdown-timeout", "45",
     ])
 
     assert args.command == "worker"
@@ -355,6 +356,7 @@ def test_cli_parses_foreground_worker_options():
     assert args.max_active_executions == 3
     assert args.max_recoveries_per_cycle == 4
     assert args.authorization_policy == Path("D:/deployment/task-policy.json")
+    assert args.shutdown_timeout == 45.0
 
 
 def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
@@ -376,7 +378,9 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
         def __init__(self, received):
             assert received is service
 
-        def run(self, *, on_ready):
+        def run(self, *, on_ready, on_shutdown_overdue, shutdown_timeout_seconds):
+            assert callable(on_shutdown_overdue)
+            assert shutdown_timeout_seconds == 60.0
             on_ready({"state": "running", "ready": True})
             return WorkerHostResult(
                 exit_code=0,
