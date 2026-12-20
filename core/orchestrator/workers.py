@@ -295,6 +295,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.claim.authorized") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 # Lock order: task -> attempt -> lease.
                 cursor.execute(
                     f"""
@@ -580,6 +581,8 @@ class WorkerCoordinator:
         target = UUID(str(task_id)) if task_id is not None else None
         with self.database.connect(purpose="worker.recovery.peek") as connection:
             with connection.cursor() as cursor:
+                if self._project_authorization is not None:
+                    self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""SELECT t.id, t.request, t.status, t.created_at, t.updated_at,
                                t.version, t.parent_task_id, t.attempt_count, t.current_attempt_id
@@ -638,6 +641,8 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
+                if self._project_authorization is not None:
+                    self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT t.id, a.id, t.status, a.status, a.metadata, t.version
