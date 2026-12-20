@@ -45,14 +45,48 @@ class WorkerLease:
 class WorkerCoordinator:
     """Coordinates exclusive task ownership using PostgreSQL row locks."""
 
-    def __init__(self, database: DatabaseRuntime) -> None:
+    def __init__(self, database: DatabaseRuntime, *, project_authorization_resolver: Any | None = None) -> None:
         self.database = database
+        if project_authorization_resolver is not None and not callable(
+            getattr(project_authorization_resolver, "authorize_request", None)
+        ):
+            raise TypeError("project_authorization_resolver must authorize TaskRequest values")
+        self._project_authorization = project_authorization_resolver
         schema = database.settings.schema
         if not isinstance(schema, str) or not re.fullmatch(
             r"[a-z_][a-z0-9_]{0,62}", schema
         ):
             raise ValueError("Invalid PostgreSQL schema identifier.")
         self._schema = '"' + schema + '"'
+
+    def _authorize_task_id(self, task_id: UUID | str) -> None:
+        if self._project_authorization is None:
+            return
+        tasks = self._table("frank_tasks")
+        with self.database.connect(purpose="worker.project.authorize") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT request FROM {tasks} WHERE id = %s",
+                    (str(task_id),),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            raise WorkerCoordinationError("Task does not exist")
+        value = row[0]
+        if isinstance(value, str):
+            value = json.loads(value)
+        try:
+            self._project_authorization.authorize_request(_request_from_json(value))
+        except Exception as exc:
+            raise WorkerCoordinationError(
+                f"Project authorization failed: {type(exc).__name__}"
+            ) from exc
+
+    def _require_scoped_worker_operation(self, operation: str) -> None:
+        if self._project_authorization is not None:
+            raise WorkerCoordinationError(
+                f"{operation} requires explicit project scope; broad worker operations are disabled"
+            )
 
     def _table(self, name: str) -> str:
         allowed = {
@@ -90,6 +124,7 @@ class WorkerCoordinator:
         lease_seconds: int = 60,
     ) -> WorkerLease | None:
         """Atomically claim the oldest READY task and record its event."""
+        self._require_scoped_worker_operation("claim_ready_task")
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
 
@@ -200,6 +235,7 @@ class WorkerCoordinator:
 
     def peek_ready_task(self) -> TaskRecord | None:
         """Identify the oldest READY task without acquiring a lease."""
+        self._require_scoped_worker_operation("peek_ready_task")
         tasks = self._table("frank_tasks")
         with self.database.connect(purpose="worker.peek") as connection:
             with connection.cursor() as cursor:
@@ -236,6 +272,10 @@ class WorkerCoordinator:
         lease_seconds: int = 60,
     ) -> WorkerLease | None:
         """Atomically revalidate task, version, and authorization, then claim lease."""
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_scoped_worker_operation("claim_authorized_task")
+            self._authorize_task_id(task_id)
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
         if not isinstance(decision, AuthorizationDecision):
@@ -441,6 +481,8 @@ class WorkerCoordinator:
         lease_seconds: int = 60,
     ) -> WorkerLease:
         """Extend an unexpired lease owned by this worker."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(lease.task_id)
         self._validate_worker(lease.worker_id)
         self._validate_duration(lease_seconds)
 
@@ -487,6 +529,8 @@ class WorkerCoordinator:
         Active executions retain their lease until terminal finalization
         or an explicit recovery handoff.
         """
+        if self._project_authorization is not None:
+            self._authorize_task_id(lease.task_id)
         tasks = self._table("frank_tasks")
         leases = self._table("frank_worker_leases")
 
@@ -526,6 +570,10 @@ class WorkerCoordinator:
 
     def peek_recoverable_task(self, task_id: UUID | str | None = None) -> TaskRecord | None:
         """Read a recoverable native execution candidate without taking a lease."""
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_scoped_worker_operation("peek_recoverable_task")
+            self._authorize_task_id(task_id)
         tasks = self._table("frank_tasks")
         attempts = self._table("frank_execution_attempts")
         leases = self._table("frank_worker_leases")
@@ -572,6 +620,10 @@ class WorkerCoordinator:
         authorization_decision: AuthorizationDecision | None = None,
     ) -> WorkerLease | None:
         """Reclaim an existing execution after atomic authorization verification."""
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_scoped_worker_operation("claim_recoverable_task")
+            self._authorize_task_id(task_id)
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
 
@@ -833,6 +885,7 @@ class WorkerCoordinator:
         A recovery worker must claim the existing execution through
         claim_recoverable_task(); this method never makes it redispatchable.
         """
+        self._require_scoped_worker_operation("recover_expired_leases")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
             raise ValueError("Recovery limit must be between 1 and 500.")
 
@@ -1023,6 +1076,8 @@ class WorkerCoordinator:
         actor: str = "worker",
     ) -> TaskStatus:
         """Atomically fail a definitely undispatched attempt and release its lease."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(lease.task_id)
         if not isinstance(failure_type, str) or not failure_type or len(failure_type) > 128:
             raise ValueError("Invalid pre-dispatch failure type.")
         if not isinstance(actor, str) or not actor or len(actor) > 128:
@@ -1271,6 +1326,8 @@ class WorkerCoordinator:
         actor: str = "worker",
     ) -> TaskStatus:
         """Atomically finalize a terminal attempt and release its lease."""
+        if self._project_authorization is not None:
+            self._authorize_task_id(lease.task_id)
         tasks = self._table("frank_tasks")
         attempts = self._table("frank_execution_attempts")
         leases = self._table("frank_worker_leases")
