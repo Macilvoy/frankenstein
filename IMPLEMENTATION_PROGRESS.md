@@ -625,3 +625,13 @@ sequence rather than treating old test counts as current.
 - These are deterministic execution-boundary integration tests, not claims of live Codex/Hermes/OMP dispatch. Real installed-harness validation and live PostgreSQL race/lease verification remain deployment validation steps; managed credential delivery remains disabled.
 - Existing tests continue to cover denial/unknown outcomes, stale or revoked approvals, policy-context changes, retries, duplicate-dispatch prevention, recovery reauthorization, and concurrent claim conflicts.
 - **Verification passed (Windows, 2026-12-20):** focused authorization/worker/recovery/dispatch/policy suite: 110 passed, 1 skipped in 5.53s. Full suite: 1,382 passed, 19 skipped, 2 expected project-registry recovery warnings in 32.24s.
+
+## M28.18 — Live PostgreSQL authorization dispatch integration (implemented; opt-in verification pending)
+
+- Extended the opt-in live PostgreSQL worker integration suite to exercise the real ApplicationRuntime, WorkerService, trusted HarnessWorker, PostgresTaskRepository, WorkerCoordinator, and HarnessExecutionCoordinator against a disposable PostgreSQL schema.
+- Added satisfied-policy dispatch and durable approval-gate scenarios using a deterministic adapter. The tests verify persisted task/attempt transitions, durable authorization evidence, worker lease ownership, and adapter handoff.
+- Added live PostgreSQL denial, approval revocation, and policy-context-change scenarios. Each must block adapter handoff and leave no worker lease; revocation and policy changes force a fresh approval request.
+- All live database operations retain the configured credential resolver and connection factory. Tests use randomly generated schemas and clean up only those schemas; the configured application schema is not modified.
+- Documented the explicit PowerShell command for running both live PostgreSQL integration modules and the separate installed Hermes/OMP process-adapter smoke test.
+- The installed Hermes/OMP smoke script still uses an in-memory attempt repository and does not validate PostgreSQL authorization or the full WorkerService path. The new live PostgreSQL tests use a deterministic adapter and do not launch a model. These two checks are complementary, not interchangeable.
+- **Verification pending:** user must run the opt-in live PostgreSQL suite against their configured local database and the installed Hermes/OMP process smoke test. No local PostgreSQL or installed harness was accessible through GitHub.
