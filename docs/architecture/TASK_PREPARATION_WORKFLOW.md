@@ -79,6 +79,21 @@ selected role and route. It does **not** dispatch a harness, bypass execution
 authorization, or start a worker. Normal worker authorization still applies
 when a separately managed worker claims the `READY` task.
 
+## Dispatch request construction
+
+The default runtime worker can build a harness request from the durable
+approved task state without requiring each caller to write its own request
+factory. It includes the original task, intended outcome, explicit
+requirements, user constraints, approved task type/capabilities/acceptance
+criteria, and the prepared Context Engine items. It verifies the approval
+fingerprint against the current task request and pins project execution to
+the verified checkout and its registered working directory.
+
+This is request construction, not worker hosting. A deployment must still
+supply a trusted authorization evaluator and run the `WorkerService` under
+a process/host lifecycle that handles readiness, shutdown, restart, and
+health. No managed credential values are injected by this factory.
+
 ## Current boundaries
 
 - The CLI preparation path is a single command, but its lifecycle stages are
