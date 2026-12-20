@@ -293,7 +293,7 @@
 ## M28.4 — Approved-analysis execution gate (in progress)
 
 - Added an opt-in `require_approved_task_analysis` setting to `OrchestrationService`. It defaults to `False`, preserving existing task behavior; deployments that require reviewed analysis can enable it explicitly.
-- Execution preparation can now receive the reviewed `TaskAnalysis` and its `ApprovedTaskAnalysis`. The service verifies that both match the current request, and the repository rechecks the matching approval event while holding the task-row lock in the same transaction that creates the attempt and moves the task to READY.
+- Execution preparation can now receive the reviewed `TaskAnalysis` and its `ApprovedTaskAnalysis`. The service verifies that both match the current request and that the `ExecutionPlan` carries the same approval fingerprints. Approved planning builders now produce fingerprint-bound plans; an ordinary unbound plan cannot be submitted as if it were based on an approval. The repository rechecks the matching approval event while holding the task-row lock in the same transaction that creates the attempt and moves the task to READY.
 - The repository checks the latest task-analysis event, so a newer proposal invalidates an older approval. The event's request and analysis fingerprints must both match.
-- Added tests for successful gated preparation, missing approval, and invalidation by a newer proposal. Focused verification is pending.
+- Added tests for successful gated preparation, missing approval, unbound plans, legacy default behavior, and invalidation by a newer proposal. Focused verification is pending.
 - Legacy callers remain compatible when the gate is disabled; the repository's existing preparation contract remains unchanged when no analysis fingerprints are supplied.
