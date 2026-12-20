@@ -1398,14 +1398,18 @@ def test_task_analysis_approval_rejects_changed_analysis_after_proposal():
         )
 
 
-def test_generic_event_append_cannot_forge_task_analysis_events():
+@pytest.mark.parametrize(
+    "event_type",
+    ("task_analysis.proposed", "task_analysis.approved"),
+)
+def test_generic_event_append_cannot_forge_task_analysis_events(event_type):
     db = InMemoryDatabase()
     tid, _ = db.seed_ready_task()
     repo = PostgresTaskRepository(db)
 
     with pytest.raises(ValueError, match="reserved"):
         repo.append_event(
-            tid, event_type="task_analysis.approved",
+            tid, event_type=event_type,
             payload={"approved": True}, actor="reviewer",
         )
 
@@ -1610,3 +1614,99 @@ def test_service_rejects_unbound_plan_even_when_approval_is_supplied():
             approved_analysis=approval, task_analysis=analysis,
         )
     assert repo.get_task(tid).status == TaskStatus.PLANNING
+
+
+def test_repository_execution_gate_rejects_mismatched_request_fingerprint_atomically():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    task = repo.get_task(tid)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    repo.record_task_analysis(
+        tid, analysis, expected_version=task.version, actor="fixture",
+    )
+    current = repo.get_task(tid)
+    approval = approve_task_analysis(
+        current.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    repo.approve_task_analysis(
+        tid, analysis, approval, expected_version=current.version,
+    )
+    current = repo.get_task(tid)
+    attempt_ids_before = set(db.attempts)
+    event_count_before = len(db.events)
+
+    with pytest.raises(RepositoryError, match="stale or does not match"):
+        repo.prepare_execution(
+            ExecutionAttempt(
+                task_id=tid, status=AttemptStatus.QUEUED,
+                role_id="coder", harness_id="codex", model_id="gpt-5",
+            ),
+            expected_version=current.version,
+            required_analysis_fingerprint=approval.analysis_fingerprint,
+            required_request_fingerprint="0" * 64,
+        )
+
+    unchanged = repo.get_task(tid)
+    assert unchanged.status == TaskStatus.PLANNING
+    assert unchanged.version == current.version
+    assert set(db.attempts) == attempt_ids_before
+    assert len(db.events) == event_count_before
+    assert not any(e["event_type"] == "execution.prepared" for e in db.events)
+
+
+def test_repository_execution_gate_rejects_malformed_fingerprints_without_mutation():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    task = repo.get_task(tid)
+    attempt_ids_before = set(db.attempts)
+    event_count_before = len(db.events)
+
+    with pytest.raises(ValueError, match="fingerprint"):
+        repo.prepare_execution(
+            ExecutionAttempt(task_id=tid, status=AttemptStatus.QUEUED),
+            expected_version=task.version,
+            required_analysis_fingerprint="not-a-sha256",
+            required_request_fingerprint="0" * 64,
+        )
+
+    unchanged = repo.get_task(tid)
+    assert unchanged.status == TaskStatus.PLANNING
+    assert unchanged.version == task.version
+    assert set(db.attempts) == attempt_ids_before
+    assert len(db.events) == event_count_before
+
+
+def test_service_cannot_use_in_memory_approval_without_durable_approval_event():
+    db = InMemoryDatabase()
+    tid, _ = db.seed_ready_task(status=TaskStatus.PLANNING)
+    repo = PostgresTaskRepository(db)
+    service = OrchestrationService(task_repository=repo)
+    task = repo.get_task(tid)
+    analysis = TaskAnalysis(analyzer_id="fixture")
+    approval = approve_task_analysis(
+        task.request, analysis, approved_by="reviewer",
+        task_type=None, required_capabilities=(), acceptance_criteria=(),
+    )
+    plan = build_approved_execution_plan(
+        roles=(RoleDefinition("coder"),),
+        candidates=(RoutingCandidate("codex", "gpt-5"),),
+        approval=approval,
+    )
+    attempt_ids_before = set(db.attempts)
+    event_count_before = len(db.events)
+
+    with pytest.raises(OrchestrationServiceError, match="Execution preparation failed"):
+        service.prepare_execution(
+            tid, plan, expected_version=task.version,
+            approved_analysis=approval, task_analysis=analysis,
+        )
+
+    unchanged = repo.get_task(tid)
+    assert unchanged.status == TaskStatus.PLANNING
+    assert unchanged.version == task.version
+    assert set(db.attempts) == attempt_ids_before
+    assert len(db.events) == event_count_before
+
