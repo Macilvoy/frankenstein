@@ -60,7 +60,7 @@ def test_task_xml_uses_current_interactive_user_and_repeating_watchdog(tmp_path)
     assert watchdog is not None
     assert watchdog.findtext("t:Enabled", namespaces=NS) == "true"
     assert watchdog.findtext("t:Repetition/t:Interval", namespaces=NS) == "PT1M"
-    assert watchdog.findtext("t:Repetition/t:Duration", namespaces=NS) is None
+    assert watchdog.findtext("t:Repetition/t:Duration", namespaces=NS) == "P3650D"
     settings = root.find("t:Settings", NS)
     assert settings.findtext("t:MultipleInstancesPolicy", namespaces=NS) == "IgnoreNew"
     assert settings.findtext("t:AllowHardTerminate", namespaces=NS) == "false"
