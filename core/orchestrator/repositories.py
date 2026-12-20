@@ -39,6 +39,7 @@ from core.orchestrator.state_machine import (
 )
 from core.policies.authorization import (
     ApprovalEvidence,
+    AuthenticatedPrincipal,
     AuthorizationDecision,
     AuthorizationOutcome,
     RejectionEvidence,
@@ -1395,6 +1396,7 @@ class PostgresTaskRepository:
         approval: ApprovedTaskAnalysis,
         *,
         expected_version: int,
+        authenticated_principal: AuthenticatedPrincipal | None = None,
     ) -> TaskEvent:
         """Atomically approve the latest persisted analysis without authorizing execution."""
         if not isinstance(analysis, TaskAnalysis):
@@ -1438,6 +1440,12 @@ class PostgresTaskRepository:
                 ):
                     raise RepositoryError("Task-analysis proposal is stale or does not match approval")
                 payload = approval.to_event_payload()
+                if authenticated_principal is not None:
+                    if not isinstance(authenticated_principal, AuthenticatedPrincipal):
+                        raise TypeError("authenticated_principal must be an AuthenticatedPrincipal")
+                    if authenticated_principal.subject != approval.approved_by:
+                        raise RepositoryError("Authenticated principal does not match approval actor")
+                    payload["authenticated_principal"] = authenticated_principal.to_audit_payload()
                 validate_no_sensitive_data(payload, context_label="approved task analysis")
                 cursor.execute(
                     f"""UPDATE {tasks}
