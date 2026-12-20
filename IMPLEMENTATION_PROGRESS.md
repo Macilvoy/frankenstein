@@ -619,7 +619,7 @@ sequence rather than treating old test counts as current.
 
 ## M28.17 — Worker dispatch authorization integration (implemented; local verification pending)
 
-- Added deterministic integration coverage that composes the real ApplicationRuntime worker, WorkerService supervision cycle, trusted HarnessWorker dispatch path, PostgresTaskRepository/WorkerCoordinator transaction boundaries, and HarnessExecutionCoordinator with a deterministic in-process adapter.
+- Added deterministic integration coverage that composes the real ApplicationRuntime worker, WorkerService supervision cycle, trusted HarnessWorker dispatch path, PostgresTaskRepository/WorkerCoordinator transaction code against the transactional in-memory database test double, and HarnessExecutionCoordinator with a deterministic in-process adapter.
 - The satisfied-policy test verifies deployment worker identity and policy reference, atomic task claim/lease, durable worker.task_claimed evidence, persisted dispatch intent, adapter handoff, native execution identity persistence, and RUNNING attempt state.
 - The approval-required test verifies that the first worker cycle records a durable approval request but creates no lease and performs no adapter handoff; an explicit durable authorization approval still creates no lease/dispatch by itself; only the next worker cycle re-evaluates policy, validates the approval evidence, claims the task, and hands it to the adapter.
 - These are deterministic execution-boundary integration tests, not claims of live Codex/Hermes/OMP dispatch. Real installed-harness validation and live PostgreSQL race/lease verification remain deployment validation steps; managed credential delivery remains disabled.
