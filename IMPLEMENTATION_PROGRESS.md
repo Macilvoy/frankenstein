@@ -403,5 +403,8 @@
 - Added opt-in `tests/test_live_postgres_project_authorization_integration.py`, using the existing credential-backed runtime and a fresh disposable schema per module. Cleanup drops only that generated schema.
 - Added a deterministic lock probe: the resolver blocks while the repository operation is in progress, and a second PostgreSQL transaction must fail to acquire the same task row with `FOR UPDATE NOWAIT`. This verifies that authorization executes while the persisted task row remains locked.
 - Added a denied-transition integration test that verifies the task remains `ready` at version zero and no task events are written after project authorization rejects the operation.
-- These tests are **not yet executed against live PostgreSQL**. They remain opt-in via `FRANKENSTEIN_POSTGRES_INTEGRATION=1`; a passing unit-test suite does not substitute for this evidence.
-- Remaining: concurrent cross-project access and task/attempt/lease lock-order integration coverage, plus an explicit consistency contract for registry, checkout filesystem/manifest, principal-provider, and policy state external to PostgreSQL.
+- User-reported live PostgreSQL execution with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`: the project-authorization and worker integration modules completed with **7 passed**.
+- The live authorization tests verified that the task row remains locked during authorization and that a denied transition leaves task state and events unchanged.
+- The live worker tests include concurrent recovery claims (exactly one owner) and an expiry-scan/recovery-claim race that preserves the lease, exercising the task -> attempt -> lease lock order.
+- User-reported full-suite verification with live PostgreSQL enabled: **1,303 passed, 18 skipped, 2 warnings in 32.48s**; both focused and full-suite commands returned exit code 0.
+- Remaining: concurrent cross-project authorization tests and an explicit consistency contract for registry, checkout filesystem/manifest, principal-provider, and policy state external to PostgreSQL.
