@@ -61,17 +61,16 @@ class WorkerCoordinator:
             raise ValueError("Invalid PostgreSQL schema identifier.")
         self._schema = '"' + schema + '"'
 
-    def _authorize_task_id(self, task_id: UUID | str) -> None:
+    def _authorize_task_id(self, cursor, task_id: UUID | str) -> None:
+        """Lock and authorize the persisted task within the caller's transaction."""
         if self._project_authorization is None:
             return
         tasks = self._table("frank_tasks")
-        with self.database.connect(purpose="worker.project.authorize") as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"SELECT request FROM {tasks} WHERE id = %s",
-                    (str(task_id),),
-                )
-                row = cursor.fetchone()
+        cursor.execute(
+            f"SELECT request FROM {tasks} WHERE id = %s FOR UPDATE",
+            (str(task_id),),
+        )
+        row = cursor.fetchone()
         if row is None:
             raise WorkerCoordinationError("Task does not exist")
         value = row[0]
@@ -483,8 +482,6 @@ class WorkerCoordinator:
         lease_seconds: int = 60,
     ) -> WorkerLease:
         """Extend an unexpired lease owned by this worker."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(lease.task_id)
         self._validate_worker(lease.worker_id)
         self._validate_duration(lease_seconds)
 
@@ -492,6 +489,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.heartbeat") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     UPDATE {leases}
@@ -531,13 +529,12 @@ class WorkerCoordinator:
         Active executions retain their lease until terminal finalization
         or an explicit recovery handoff.
         """
-        if self._project_authorization is not None:
-            self._authorize_task_id(lease.task_id)
         tasks = self._table("frank_tasks")
         leases = self._table("frank_worker_leases")
 
         with self.database.connect(purpose="worker.release") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     SELECT status
@@ -1078,8 +1075,6 @@ class WorkerCoordinator:
         actor: str = "worker",
     ) -> TaskStatus:
         """Atomically fail a definitely undispatched attempt and release its lease."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(lease.task_id)
         if not isinstance(failure_type, str) or not failure_type or len(failure_type) > 128:
             raise ValueError("Invalid pre-dispatch failure type.")
         if not isinstance(actor, str) or not actor or len(actor) > 128:
@@ -1093,6 +1088,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.release") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 # Preserve the repository-wide task -> attempt -> lease lock order.
                 cursor.execute(
                     f"""
@@ -1328,8 +1324,6 @@ class WorkerCoordinator:
         actor: str = "worker",
     ) -> TaskStatus:
         """Atomically finalize a terminal attempt and release its lease."""
-        if self._project_authorization is not None:
-            self._authorize_task_id(lease.task_id)
         tasks = self._table("frank_tasks")
         attempts = self._table("frank_execution_attempts")
         leases = self._table("frank_worker_leases")
@@ -1339,6 +1333,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.release") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     SELECT status, version, current_attempt_id
