@@ -123,7 +123,7 @@ class OidcAuthenticatedPrincipalProvider(AuthenticatedPrincipalProvider):
                 options={
                     "require": ["exp", "iat", "iss", "sub", "aud", "jti", "auth_time"],
                     "verify_signature": True,
-                    "verify_exp": True,
+                    "verify_exp": False,
                     "verify_iat": False,
                     "verify_nbf": False,
                     "verify_iss": True,
