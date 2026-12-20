@@ -52,6 +52,7 @@ def test_oidc_composition_enforces_identity_at_repository_and_service_boundaries
     worker = object()
     controls = object()
     config = make_config()
+    project_resolver = object()
     result = composition.build_oidc_orchestration_runtime(
         database=database,
         config=config,
@@ -61,6 +62,7 @@ def test_oidc_composition_enforces_identity_at_repository_and_service_boundaries
         worker_coordinator=worker,
         control_service=controls,
         require_approved_task_analysis=True,
+        project_authorization_resolver=project_resolver,
     )
 
     assert isinstance(result.identity_provider, OidcAuthenticatedPrincipalProvider)
@@ -75,6 +77,7 @@ def test_oidc_composition_enforces_identity_at_repository_and_service_boundaries
     service_kwargs = captured["service_kwargs"]
     assert service_kwargs["task_repository"] is result.task_repository
     assert service_kwargs["require_authenticated_approvals"] is True
+    assert service_kwargs["project_authorization_resolver"] is project_resolver
     assert service_kwargs["require_approved_task_analysis"] is True
     assert service_kwargs["worker_coordinator"] is worker
     assert service_kwargs["control_service"] is controls
