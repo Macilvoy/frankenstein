@@ -39,6 +39,9 @@ class MemoryOrchestration:
         self.lease = lease
         self.finalized = []
 
+    def claim_recoverable_task(self, *, worker_id, lease_seconds):
+        return None
+
     def claim_next_task(self, *, worker_id, lease_seconds):
         if self.lease is None:
             return None
