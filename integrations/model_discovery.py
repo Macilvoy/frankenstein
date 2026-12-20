@@ -323,24 +323,24 @@ class CodexModelDiscoveryProvider:
             ))
             responses[1] = receive(1)
             responses[2] = receive(2)
-            assert process.stdin is not None
-            process.stdin.close()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise subprocess.TimeoutExpired(command, self.timeout_seconds)
-            return_code = process.wait(timeout=remaining)
-            if return_code != 0:
-                raise RuntimeError("Codex app-server model discovery failed")
         except (BrokenPipeError, OSError):
             raise RuntimeError("Codex app-server model discovery failed") from None
         finally:
+            # app-server is a long-lived service. Receiving both metadata
+            # responses completes discovery; waiting for natural process exit
+            # would wait for a server that is designed to keep running.
+            if process.stdin is not None and not process.stdin.closed:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
             if process.poll() is None:
                 process.terminate()
-                try:
-                    process.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
             if process.stdout is not None:
                 process.stdout.close()
             reader.join(timeout=1)
