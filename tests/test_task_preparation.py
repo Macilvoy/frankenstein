@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecutionTarget
+from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
+from core.orchestrator.planning import RoleDefinition, RoutingCandidate
+from core.orchestrator.preparation import TaskPreparationCoordinator
+from core.orchestrator.service import TaskSubmission
+from core.orchestrator.task_analysis import TaskAnalysis, TaskEvidence
+from integrations.contracts import (
+    AvailabilityStatus,
+    ExecutionCompatibility,
+    HarnessDescriptor,
+    HarnessInspection,
+    ModelDescriptor,
+)
+
+
+class _Analyzer:
+    def analyze(self, request):
+        return TaskAnalysis(
+            suggested_task_type="implementation",
+            suggested_capabilities=("coding",),
+            evidence=(TaskEvidence("request", request.request, 0, len(request.request)),),
+            analyzer_id="fixture",
+        )
+
+
+class _Catalog:
+    def discover(self):
+        harness = HarnessInspection(
+            descriptor=HarnessDescriptor(
+                identifier="fake",
+                display_name="Fake",
+                availability=AvailabilityStatus.AVAILABLE,
+            ),
+            availability=AvailabilityStatus.AVAILABLE,
+        )
+        model = ModelDescriptor(
+            identifier="model-a",
+            provider="local",
+            context_window=32768,
+        )
+        compatibility = ExecutionCompatibility(
+            harness_id="fake",
+            model_id="model-a",
+            provider_id="local",
+            compatible=True,
+        )
+        return CapabilityInventory(targets=(
+            DiscoveredExecutionTarget(
+                harness=harness,
+                model=model,
+                compatibility=compatibility,
+                verified_capabilities=frozenset({"coding"}),
+            ),
+        ))
+
+
+class _Orchestration:
+    def __init__(self):
+        self.task = TaskRecord(request=TaskRequest("Build app"))
+
+    def get_task(self, task_id):
+        assert task_id == self.task.id
+        return self.task
+
+    def transition_task(self, task_id, target, *, expected_version, reason, actor):
+        assert self.task.version == expected_version
+        self.task = replace(
+            self.task, status=target, version=self.task.version + 1,
+        )
+        return self.task
+
+    def record_task_analysis(self, task_id, analysis, *, expected_version, actor):
+        assert self.task.version == expected_version
+        self.task = replace(self.task, version=self.task.version + 1)
+        self.analysis = analysis
+
+    def approve_task_analysis(self, task_id, analysis, approval, *, expected_version):
+        assert self.task.version == expected_version
+        assert analysis is self.analysis
+        self.task = replace(self.task, version=self.task.version + 1)
+        self.approval = approval
+
+    def prepare_execution(
+        self, task_id, plan, *, expected_version, actor,
+        approved_analysis, task_analysis,
+    ):
+        assert self.task.version == expected_version
+        assert approved_analysis is self.approval
+        assert task_analysis is self.analysis
+        assert plan.route.selected.harness_id == "fake"
+        assert plan.role.role_id == "coder"
+        self.task = replace(
+            self.task, status=TaskStatus.READY, version=self.task.version + 1,
+            attempt_count=1,
+        )
+        return TaskSubmission(task=self.task, plan=plan)
+
+
+def _coordinator(orchestration):
+    return TaskPreparationCoordinator(
+        orchestration=orchestration,
+        analyzer=_Analyzer(),
+        capability_catalog=_Catalog(),
+        routing_profiles=(RoutingCandidate(
+            "fake", "model-a", quality_score=0.9,
+            latency_seconds=1.0, estimated_cost=0.0,
+        ),),
+        roles=(RoleDefinition(
+            "coder",
+            capabilities=frozenset({"coding"}),
+            task_types=frozenset({"implementation"}),
+        ),),
+    )
+
+
+def test_preparation_workflow_requires_explicit_approval_and_only_queues():
+    orchestration = _Orchestration()
+    coordinator = _coordinator(orchestration)
+
+    analyzed = coordinator.analyze(
+        orchestration.task.id, expected_version=0, actor="operator",
+    )
+    assert analyzed.task.status == TaskStatus.PLANNING
+    assert analyzed.task.version == 3
+    assert analyzed.analysis.suggested_capabilities == ("coding",)
+
+    approval = coordinator.approve(
+        orchestration.task.id,
+        analyzed.analysis,
+        expected_version=3,
+        approved_by="operator",
+        task_type="implementation",
+        required_capabilities=("coding",),
+        acceptance_criteria=("Tests pass",),
+    )
+    assert orchestration.task.status == TaskStatus.PLANNING
+    assert orchestration.task.version == 4
+
+    submission = coordinator.prepare(
+        orchestration.task.id,
+        analyzed.analysis,
+        approval,
+        expected_version=4,
+        actor="operator",
+    )
+    assert submission.task.status == TaskStatus.READY
+    assert submission.task.attempt_count == 1
+    assert submission.plan.approved_analysis_fingerprint == approval.analysis_fingerprint
+
+
+def test_analysis_rejects_stale_task_version_before_running_analyzer():
+    orchestration = _Orchestration()
+    coordinator = _coordinator(orchestration)
+
+    with pytest.raises(ValueError, match="version changed"):
+        coordinator.analyze(orchestration.task.id, expected_version=9)
