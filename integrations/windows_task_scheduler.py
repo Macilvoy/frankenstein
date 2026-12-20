@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import os
 import subprocess
 import sys
 import tempfile
@@ -22,7 +21,6 @@ class TaskSchedulerError(RuntimeError):
 
 
 class WindowsTaskScheduler:
-    TASK_FOLDER = r"\Frankenstein\Workers"
     DESCRIPTION_PREFIX = "Managed by Frankenstein worker integration; "
 
     def __init__(
@@ -41,6 +39,7 @@ class WindowsTaskScheduler:
         self.working_directory = Path(working_directory or Path.cwd()).resolve()
         self._runner = runner or subprocess.run
         digest = hashlib.sha256(worker_id.encode("utf-8")).hexdigest()[:24]
+        self.ownership_description = self.DESCRIPTION_PREFIX + digest
         self.task_name = f"\\Frankenstein-Worker-{digest}"
         if executable is None:
             invoked = Path(sys.argv[0])
@@ -123,7 +122,7 @@ class WindowsTaskScheduler:
 
         root = ET.Element(f"{{{ns}}}Task", {"version": "1.4"})
         registration = tag(root, "RegistrationInfo")
-        tag(registration, "Description", self.DESCRIPTION_PREFIX + self.worker_id)
+        tag(registration, "Description", self.ownership_description)
         sid = self._current_user_sid()
         triggers = tag(root, "Triggers")
         logon = tag(triggers, "LogonTrigger")
@@ -164,21 +163,25 @@ class WindowsTaskScheduler:
             return None
         return result.stdout
 
+    def _owned_definition(self) -> str | None:
+        existing = self._query_definition()
+        if existing is None:
+            return None
+        try:
+            root = ET.fromstring(existing)
+            ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+            description = root.findtext("t:RegistrationInfo/t:Description", namespaces=ns) or ""
+        except ET.ParseError as exc:
+            raise TaskSchedulerError("Existing scheduled task definition is invalid.") from exc
+        if description != self.ownership_description:
+            raise TaskSchedulerError(
+                "A task already occupies this worker identity but is not owned by Frankenstein."
+            )
+        return existing
     def install(self) -> None:
         """Register/update only a task already owned by this integration."""
         self._require_windows()
-        existing = self._query_definition()
-        if existing:
-            try:
-                root = ET.fromstring(existing)
-                ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
-                description = root.findtext("t:RegistrationInfo/t:Description", namespaces=ns) or ""
-            except ET.ParseError as exc:
-                raise TaskSchedulerError("Existing scheduled task definition is invalid.") from exc
-            if description != self.DESCRIPTION_PREFIX + self.worker_id:
-                raise TaskSchedulerError(
-                    "A task already occupies this worker identity but is not owned by Frankenstein."
-                )
+        self._owned_definition()
         if not self.working_directory.is_dir():
             raise TaskSchedulerError(
                 f"Worker working directory does not exist: {self.working_directory}"
@@ -199,12 +202,14 @@ class WindowsTaskScheduler:
 
     def start(self) -> None:
         """Start the registered task now; the logon trigger remains enabled."""
-        if self._query_definition() is None:
+        if self._owned_definition() is None:
             raise TaskSchedulerError("Worker scheduled task is not installed.")
         self._run(["/Run", "/TN", self.task_name])
 
     def status(self) -> str:
         """Return Task Scheduler's verbose status text without locale assumptions."""
+        if self._owned_definition() is None:
+            raise TaskSchedulerError("Worker scheduled task is not installed.")
         result = self._run(["/Query", "/TN", self.task_name, "/FO", "LIST", "/V"], check=False)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip()
@@ -214,17 +219,8 @@ class WindowsTaskScheduler:
     def uninstall(self) -> None:
         """Remove an owned task only after its worker process has exited."""
         self._require_windows()
-        existing = self._query_definition()
-        if existing is None:
+        if self._owned_definition() is None:
             return
-        try:
-            root = ET.fromstring(existing)
-            ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
-            description = root.findtext("t:RegistrationInfo/t:Description", namespaces=ns) or ""
-        except ET.ParseError as exc:
-            raise TaskSchedulerError("Existing scheduled task definition is invalid.") from exc
-        if description != self.DESCRIPTION_PREFIX + self.worker_id:
-            raise TaskSchedulerError("Refusing to remove a scheduled task not owned by Frankenstein.")
         from integrations.worker_status import WorkerStatusStore
         record = WorkerStatusStore.read(self.worker_id)
         if record is not None and record.get("process_alive"):
