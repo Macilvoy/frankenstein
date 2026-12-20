@@ -746,7 +746,7 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
   production readiness.
 
 
-## M28.12 — End-to-end task preparation CLI (implemented; local verification pending)
+## M28.12 — End-to-end task preparation CLI (implemented; full-suite covered 2026-12-20)
 
 - [x] Add strict, versioned JSON configuration for role definitions and per-target routing profiles; reject duplicate keys/roles/targets, unknown fields, incomplete measurements, and non-finite metrics.
 - [x] Keep the checked-in planning configuration intentionally empty. Operators must add reviewed roles and measured quality/latency/cost/locality values; no routing benchmark data is fabricated.
@@ -756,5 +756,5 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Validate project-scoped context through the registered project/checkout runtime before analysis state mutation and revalidate it before queue preparation; worker dispatch continues to rebuild context independently.
 - [x] Preflight role and route availability before changing task state; validate approver identity and explicit approval values before analysis.
 - [x] Document configuration, commands, routing measurement requirements, and current interruption/resume boundary in `docs/architecture/TASK_PREPARATION_WORKFLOW.md`.
-- [ ] Run focused preparation/configuration/CLI tests, live PostgreSQL orchestration integration tests, and the full suite with `FRANKENSTEIN_POSTGRES_INTEGRATION=1`.
+- [x] User-reported full suite after this implementation: 1,349 passed, 18 skipped, 2 expected project-registry recovery warnings. This was the normal full-suite run; it does not replace opt-in live PostgreSQL integration verification.
 - **Boundary:** preparation queues a `READY` attempt only. It does not dispatch a harness, authorize execution, start the worker service, or claim that interrupted multi-step CLI preparation automatically resumes.
