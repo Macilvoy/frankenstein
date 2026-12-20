@@ -1,0 +1,223 @@
+"""Long-lived, independently hosted worker lifecycle.
+
+A CLI, service manager or container can own this loop without owning the
+lifetime of submitted tasks. Native harness execution remains inside adapters.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+
+class WorkerServiceError(RuntimeError):
+    """Worker service lifecycle or supervision failure."""
+
+
+class WorkerService:
+    """Supervise a HarnessWorker with bounded recovery and graceful shutdown.
+
+    run_once is deterministic and suitable for service managers and tests.
+    run_forever supplies the process loop. Failures are retried with bounded
+    exponential backoff; exhausted retries leave leases and native executions
+    for normal lease-expiry recovery.
+    """
+
+    def __init__(
+        self,
+        worker: Any,
+        *,
+        poll_interval_seconds: float = 1.0,
+        max_active_executions: int = 1,
+        max_recoveries_per_cycle: int = 2,
+        max_consecutive_failures: int = 5,
+        maximum_backoff_seconds: float = 30.0,
+    ) -> None:
+        if worker is None:
+            raise ValueError("worker is required")
+        for name in (
+            "claim_and_dispatch", "recover_next_execution", "poll",
+            "request_shutdown", "shutdown_snapshot", "health_snapshot",
+        ):
+            if not callable(getattr(worker, name, None)):
+                raise TypeError(f"worker must provide {name}()")
+        if (
+            isinstance(poll_interval_seconds, bool)
+            or not isinstance(poll_interval_seconds, (int, float))
+            or poll_interval_seconds <= 0
+        ):
+            raise ValueError("poll_interval_seconds must be positive")
+        for name, value in (
+            ("max_active_executions", max_active_executions),
+            ("max_recoveries_per_cycle", max_recoveries_per_cycle),
+            ("max_consecutive_failures", max_consecutive_failures),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if (
+            isinstance(maximum_backoff_seconds, bool)
+            or not isinstance(maximum_backoff_seconds, (int, float))
+            or maximum_backoff_seconds < poll_interval_seconds
+        ):
+            raise ValueError(
+                "maximum_backoff_seconds must be >= poll_interval_seconds"
+            )
+
+        self._worker = worker
+        self._poll_interval = float(poll_interval_seconds)
+        self._max_active = max_active_executions
+        self._max_recoveries = max_recoveries_per_cycle
+        self._max_failures = max_consecutive_failures
+        self._max_backoff = float(maximum_backoff_seconds)
+        self._stop_event = threading.Event()
+        self._lock = threading.RLock()
+        self._sessions: dict[tuple[str, str], Any] = {}
+        self._state = "created"
+        self._ready = False
+        self._last_error: str | None = None
+        self._consecutive_failures = 0
+        self._cycles = 0
+        self._recovered = 0
+        self._dispatched = 0
+        self._completed = 0
+
+    def start(self) -> dict[str, object]:
+        """Mark ready without claiming work during startup."""
+        with self._lock:
+            if self._state == "running":
+                return self.snapshot()
+            if self._state != "created":
+                raise WorkerServiceError(
+                    f"Cannot start worker service in state {self._state!r}"
+                )
+            self._state = "running"
+            self._ready = True
+            return self.snapshot()
+
+    def request_shutdown(self) -> dict[str, object]:
+        """Stop new claims and let currently supervised executions drain."""
+        with self._lock:
+            if self._state in {"stopped", "failed"}:
+                return self.snapshot()
+            if self._state == "created":
+                self._state = "stopped"
+                self._stop_event.set()
+                return self.snapshot()
+            self._state = "stopping"
+            self._ready = False
+            self._stop_event.set()
+            self._worker.request_shutdown()
+            return self.snapshot()
+
+    def run_once(self) -> dict[str, object]:
+        """Perform one bounded supervision cycle."""
+        with self._lock:
+            if self._state not in {"running", "stopping"}:
+                raise WorkerServiceError(
+                    f"Worker service is not active (state={self._state!r})"
+                )
+            stopping = self._state == "stopping"
+
+        recovered = dispatched = completed = 0
+
+        # Reattach only to persisted executions. The worker enforces current
+        # authorization and adapter-specific identity checks before reattach.
+        if not stopping:
+            for _ in range(self._max_recoveries):
+                if len(self._sessions) >= self._max_active:
+                    break
+                session = self._worker.recover_next_execution()
+                if session is None:
+                    break
+                self._sessions[(session.task_id, session.attempt_id)] = session
+                recovered += 1
+
+        # On poll failure retain the session; never release a live native task.
+        for key, session in tuple(self._sessions.items()):
+            latest, result = self._worker.poll(session)
+            status = getattr(result, "status", None)
+            status = getattr(status, "value", status)
+            normalized = status.strip().lower() if isinstance(status, str) else ""
+            if normalized in {
+                "succeeded", "success", "completed", "failed", "error",
+                "interrupted", "cancelled", "canceled",
+            }:
+                self._sessions.pop(key, None)
+                completed += 1
+            else:
+                self._sessions[key] = latest
+
+        # A graceful stop never claims or recovers additional work.
+        if not stopping and len(self._sessions) < self._max_active:
+            while len(self._sessions) < self._max_active:
+                session = self._worker.claim_and_dispatch()
+                if session is None:
+                    break
+                self._sessions[(session.task_id, session.attempt_id)] = session
+                dispatched += 1
+
+        with self._lock:
+            self._cycles += 1
+            self._recovered += recovered
+            self._dispatched += dispatched
+            self._completed += completed
+            self._consecutive_failures = 0
+            self._last_error = None
+            if self._state == "stopping" and not self._sessions:
+                self._state = "stopped"
+            return self.snapshot()
+
+    def run_forever(self) -> dict[str, object]:
+        """Run until graceful drain or the bounded failure budget is exhausted."""
+        if self._state == "created":
+            self.start()
+        while self._state in {"running", "stopping"}:
+            try:
+                self.run_once()
+            except Exception as exc:
+                with self._lock:
+                    self._consecutive_failures += 1
+                    self._last_error = type(exc).__name__
+                    if self._consecutive_failures >= self._max_failures:
+                        self._state = "failed"
+                        self._ready = False
+                        self._worker.request_shutdown()
+                        break
+                    delay = min(
+                        self._poll_interval * (2 ** (self._consecutive_failures - 1)),
+                        self._max_backoff,
+                    )
+                self._stop_event.wait(delay)
+                continue
+
+            if self._state == "stopped":
+                break
+            self._stop_event.wait(self._poll_interval)
+
+        return self.snapshot()
+
+    def snapshot(self) -> dict[str, object]:
+        """Return lifecycle state and aggregate execution counters."""
+        with self._lock:
+            worker_shutdown = self._worker.shutdown_snapshot()
+            return {
+                "state": self._state,
+                "ready": self._ready,
+                "worker_id": worker_shutdown.get("worker_id"),
+                "active_execution_count": len(self._sessions),
+                "active_task_ids": sorted({key[0] for key in self._sessions}),
+                "cycles": self._cycles,
+                "recovered": self._recovered,
+                "dispatched": self._dispatched,
+                "completed": self._completed,
+                "consecutive_failures": self._consecutive_failures,
+                "last_error": self._last_error,
+                "can_exit": self._state in {"stopped", "failed"}
+                and not self._sessions,
+            }
+
+    def health_snapshot(self) -> dict[str, object]:
+        """Combine supervisor state with worker execution health."""
+        return {
+            "service": self.snapshot(),
+            "worker": self._worker.health_snapshot(),
+        }
