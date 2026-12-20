@@ -89,10 +89,12 @@ class JsonTaskAuthorizationPolicy:
         *,
         expected_worker_id: str,
     ) -> "JsonTaskAuthorizationPolicy":
-        policy_path = Path(path).expanduser()
+        policy_path = Path(path).expanduser().absolute()
         try:
-            if policy_path.is_symlink():
-                raise TaskAuthorizationPolicyError("Policy file must not be a symbolic link.")
+            if any(part.is_symlink() for part in (policy_path, *policy_path.parents)):
+                raise TaskAuthorizationPolicyError(
+                    "Policy path must not contain symbolic links."
+                )
             metadata = policy_path.stat()
             if not stat.S_ISREG(metadata.st_mode):
                 raise TaskAuthorizationPolicyError("Policy path must be a regular file.")
