@@ -590,7 +590,7 @@ sequence rather than treating old test counts as current.
 ## M28.15 — Deployment-owned task authorization policy (implemented; verification pending)
 
 - Added `JsonTaskAuthorizationPolicy`, a strict local JSON evaluator implementing the existing `AuthorizationPolicyEvaluator` contract.
-- Policy schema requires a policy ID, exact worker identity binding (`worker_id`, deployment identity label, role), and explicit arrays for satisfied, approval-required, and denied opaque requirement identifiers.
+- Policy schema requires a policy ID, exact worker identity binding (`worker_id`, deployment identity label, role), and explicit arrays for satisfied, approval-required, and denied opaque requirement identifiers. Tasks with no authorization requirements are UNKNOWN and cannot dispatch.
 - Unclassified requirements produce UNKNOWN; missing, malformed, duplicate-key, oversized, symlinked, worker-ID-mismatched, or conflicting policy configuration blocks worker startup.
 - The worker CLI accepts `--authorization-policy PATH`, defaults to `config/task-authorization-policy.json`, and requires the file's worker ID to match `--worker-id`. The active deployment policy is gitignored; a non-active example is provided.
 - Task submission now accepts repeatable `--authorization-requirement` identifiers, so policy decisions are not limited to empty requirement sets.
