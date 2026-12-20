@@ -84,3 +84,34 @@ protections are independently verified.
 The foreground host and `frank worker run` provide a usable process boundary for manual/service-manager supervision. They do not install a Windows service, daemon, container definition, HTTP control API, or dashboard. The CLI now loads an explicit deployment-owned task policy; missing, invalid,
 mismatched, or unclassified policy decisions fail closed. The policy file
 identity is a local deployment binding, not external authentication.
+## Opt-in deployment verification
+
+The normal unit suite deliberately does not connect to the configured PostgreSQL
+instance or launch an installed model harness. Run the live checks explicitly
+from the repository root in PowerShell:
+
+```powershell
+$env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"
+.venv\Scripts\python.exe -m pytest -q tests\test_live_postgres_worker_integration.py tests\test_live_postgres_project_authorization_integration.py
+```
+
+The PostgreSQL integration fixtures use randomly generated disposable schemas,
+apply the repository migrations there, and drop only those schemas during
+cleanup. They retain the configured credential resolver and connection factory.
+The worker integration suite exercises real PostgreSQL transactions through
+ApplicationRuntime, WorkerService, trusted HarnessWorker, and
+HarnessExecutionCoordinator, using a deterministic adapter. It covers
+satisfied policy, durable approval, denial, revocation, policy-context changes,
+lease ownership, and persisted attempt state. It does not launch a real model.
+
+The installed Hermes/OMP process smoke test is separate:
+
+```powershell
+.venv\Scripts\python.exe scripts\test_live_process_adapters.py
+```
+
+That diagnostic invokes the installed harness CLIs with a constrained
+one-shot marker prompt and records artifacts/coordinator_diagnostic.json.
+It tests the native process adapters and execution coordinator using an
+in-memory attempt repository; it is not a PostgreSQL or authorization-worker
+integration test. Do not treat either check as a substitute for the other.
