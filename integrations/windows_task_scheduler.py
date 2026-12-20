@@ -140,6 +140,7 @@ class WindowsTaskScheduler:
         tag(watchdog, "Enabled", "true")
         repetition = tag(watchdog, "Repetition")
         tag(repetition, "Interval", "PT1M")
+        tag(repetition, "Duration", "P3650D")
 
         principals = tag(root, "Principals")
         principal = tag(principals, "Principal")
