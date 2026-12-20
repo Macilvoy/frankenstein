@@ -122,6 +122,12 @@ def _install_rpc(monkeypatch, output, *, returncode=0):
         build_environment,
     )
     monkeypatch.setattr("integrations.model_discovery.subprocess.Popen", popen)
+    monkeypatch.setattr(
+        "integrations.model_discovery.subprocess.run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, '{"models":[]}', ""
+        ),
+    )
     return calls, environment
 
 def test_codex_catalog_uses_app_server_provider_and_model_list(monkeypatch):
