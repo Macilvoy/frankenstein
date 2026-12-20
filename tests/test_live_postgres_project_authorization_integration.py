@@ -264,7 +264,7 @@ def test_concurrent_cross_project_operations_isolate_denial_and_state(live_datab
                 (str(allowed_task_id), str(denied_task_id)),
             )
             event_counts = {
-                row[0]: row[1] for row in cursor.fetchall()
+                str(row[0]): row[1] for row in cursor.fetchall()
             }
 
     assert allowed_task.id == str(allowed_task_id)
