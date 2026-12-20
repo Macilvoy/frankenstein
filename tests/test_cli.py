@@ -379,6 +379,14 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
                 shutdown_requested=True,
             )
 
+    class StubPolicy:
+        def policy_context(self, task, attempt, context_result):
+            return {"deployment_worker": {"worker_id": "worker-test"}}
+
+    monkeypatch.setattr(
+        "core.cli.JsonTaskAuthorizationPolicy.from_file",
+        lambda path, *, expected_worker_id: StubPolicy(),
+    )
     monkeypatch.setattr("core.cli.WorkerHost", StubHost)
     args = _build_parser().parse_args([
         "worker", "run", "--worker-id", "worker-test",
@@ -436,10 +444,52 @@ def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
                 error="RuntimeError",
             )
 
+    class StubPolicy:
+        def policy_context(self, task, attempt, context_result):
+            return {"deployment_worker": {"worker_id": "worker-test"}}
+
     monkeypatch.setattr("core.cli._create_cli_application", StubApplication)
+    monkeypatch.setattr(
+        "core.cli.JsonTaskAuthorizationPolicy.from_file",
+        lambda path, *, expected_worker_id: StubPolicy(),
+    )
     monkeypatch.setattr("core.cli.WorkerHost", StubHost)
 
     result = main(["worker", "run", "--worker-id", "worker-test"])
 
     assert result == 1
     assert closed == []
+
+
+
+def test_cli_worker_rejects_invalid_policy_before_service_construction(monkeypatch):
+    from core.policies.task_authorization import TaskAuthorizationPolicyError
+
+    class StubApplication:
+        authorization_evaluator = None
+        policy_context_provider = None
+
+        def create_worker_service(self, **kwargs):
+            raise AssertionError("worker service must not be constructed")
+
+    def reject_policy(path, *, expected_worker_id):
+        raise TaskAuthorizationPolicyError("policy identity mismatch")
+
+    monkeypatch.setattr(
+        "core.cli.JsonTaskAuthorizationPolicy.from_file", reject_policy
+    )
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-test",
+        "--authorization-policy", "missing-policy.json",
+    ])
+
+    try:
+        _dispatch(
+            args,
+            SimpleNamespace(services=StubServices()),
+            application=StubApplication(),
+        )
+    except TaskAuthorizationPolicyError as exc:
+        assert "identity mismatch" in str(exc)
+    else:
+        raise AssertionError("invalid authorization policy must block startup")
