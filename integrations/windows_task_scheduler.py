@@ -9,8 +9,6 @@ from __future__ import annotations
 import csv
 import hashlib
 import os
-import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -126,17 +124,18 @@ class WindowsTaskScheduler:
         root = ET.Element(f"{{{ns}}}Task", {"version": "1.4"})
         registration = tag(root, "RegistrationInfo")
         tag(registration, "Description", self.DESCRIPTION_PREFIX + self.worker_id)
+        sid = self._current_user_sid()
         principals = tag(root, "Principals")
-        principal = tag(principals, "Principal", )
+        principal = tag(principals, "Principal")
         principal.set("id", "Author")
-        tag(principal, "UserId", self._current_user_sid())
+        tag(principal, "UserId", sid)
         tag(principal, "LogonType", "InteractiveToken")
         tag(principal, "RunLevel", "LeastPrivilege")
 
         triggers = tag(root, "Triggers")
         logon = tag(triggers, "LogonTrigger")
         tag(logon, "Enabled", "true")
-        tag(logon, "UserId", self._current_user_sid())
+        tag(logon, "UserId", sid)
 
         settings = tag(root, "Settings")
         tag(settings, "MultipleInstancesPolicy", "IgnoreNew")
@@ -178,7 +177,10 @@ class WindowsTaskScheduler:
                 raise TaskSchedulerError(
                     "A task already occupies this worker identity but is not owned by Frankenstein."
                 )
-        self.working_directory.mkdir(parents=True, exist_ok=True)
+        if not self.working_directory.is_dir():
+            raise TaskSchedulerError(
+                f"Worker working directory does not exist: {self.working_directory}"
+            )
         temporary_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
