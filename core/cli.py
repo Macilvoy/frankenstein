@@ -19,6 +19,7 @@ from core.orchestrator.planning import RoutingPolicy, assign_role, select_route
 from core.orchestrator.capability_routing import build_routing_candidates
 from core.orchestrator.planning_config import load_planning_configuration
 from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
+from core.policies.authorization import validate_approver_identity
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -205,7 +206,17 @@ def _dispatch(
                     "No configured routing profile matches a currently verified target. "
                     "Run 'frank task targets' and update the planning configuration."
                 )
+            approved_by = validate_approver_identity(args.approved_by)
+            if args.task_type is not None and not args.task_type.strip():
+                raise ValueError("--task-type must be non-empty when supplied.")
             approved_capabilities = tuple(args.require_capability)
+            if any(not value.strip() for value in approved_capabilities):
+                raise ValueError("--require-capability values must be non-empty.")
+            if len({value.casefold() for value in approved_capabilities}) != len(approved_capabilities):
+                raise ValueError("--require-capability values must be unique.")
+            acceptance_criteria = tuple(args.acceptance_criteria)
+            if any(not value.strip() for value in acceptance_criteria):
+                raise ValueError("--acceptance-criteria values must be non-empty.")
             role = assign_role(
                 roles,
                 required_capabilities=approved_capabilities,
@@ -234,23 +245,23 @@ def _dispatch(
                 required_context_tokens=context_tokens,
             )
             analyzed = coordinator.analyze(
-                task.id, expected_version=task.version, actor=args.approved_by,
+                task.id, expected_version=task.version, actor=approved_by,
             )
             approved = coordinator.approve(
                 task.id,
                 analyzed.analysis,
                 expected_version=analyzed.task.version,
-                approved_by=args.approved_by,
+                approved_by=approved_by,
                 task_type=args.task_type,
                 required_capabilities=approved_capabilities,
-                acceptance_criteria=tuple(args.acceptance_criteria),
+                acceptance_criteria=acceptance_criteria,
             )
             submission = coordinator.prepare(
                 task.id,
                 analyzed.analysis,
                 approved.approval,
                 expected_version=approved.task.version,
-                actor=args.approved_by,
+                actor=approved_by,
             )
             print(f"Task prepared: {submission.task.id}")
             print(f"Status: {submission.task.status.value}")
