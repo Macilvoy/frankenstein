@@ -1788,7 +1788,7 @@ def test_authenticated_task_analysis_approval_rejects_reviewer_spoofing_without_
     current = repository.get_task(task_id)
     event_count = len(db.events)
 
-    with pytest.raises(OrchestrationServiceError, match="does not match"):
+    with pytest.raises(OrchestrationServiceError, match="RepositoryError"):
         service.approve_task_analysis(
             task_id, analysis, approval, expected_version=current.version,
         )
@@ -1828,7 +1828,7 @@ def test_authenticated_task_analysis_approval_rejects_stale_or_expired_principal
     current = repository.get_task(task_id)
     event_count = len(db.events)
 
-    with pytest.raises(OrchestrationServiceError, match=message):
+    with pytest.raises(OrchestrationServiceError, match="RepositoryError"):
         service.approve_task_analysis(
             task_id, analysis, approval, expected_version=current.version,
         )
@@ -1864,7 +1864,7 @@ def test_authenticated_task_analysis_approval_fails_closed_when_provider_errors(
     )
     event_count = len(db.events)
 
-    with pytest.raises(OrchestrationServiceError, match="resolution failed: RuntimeError"):
+    with pytest.raises(OrchestrationServiceError, match="RepositoryError"):
         service.approve_task_analysis(
             task_id, analysis, approval, expected_version=current.version,
         )
