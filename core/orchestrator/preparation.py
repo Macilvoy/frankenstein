@@ -21,6 +21,7 @@ from core.orchestrator.task_analysis import (
     TaskAnalyzer,
     analyze_task_request,
     approve_task_analysis,
+    validate_approved_task_analysis,
 )
 
 
@@ -123,10 +124,16 @@ class TaskPreparationCoordinator:
             actor=actor,
         )
         proposed = self._orchestration.get_task(task_id)
+        expected_proposal_version = validating.version + 1
+        if (
+            proposed.status != TaskStatus.VALIDATING
+            or proposed.version != expected_proposal_version
+        ):
+            raise ValueError("Task changed concurrently while analysis was being persisted")
         planning = self._orchestration.transition_task(
             task_id,
             TaskStatus.PLANNING,
-            expected_version=proposed.version,
+            expected_version=expected_proposal_version,
             reason="Advisory analysis validated and persisted",
             actor=actor,
         )
@@ -184,6 +191,7 @@ class TaskPreparationCoordinator:
             raise ValueError(
                 f"Task version changed: expected {expected_version}, found {task.version}"
             )
+        validate_approved_task_analysis(task.request, analysis, approval)
         inventory = self._catalog.discover()
         plan = build_approved_discovered_execution_plan(
             inventory=inventory,
