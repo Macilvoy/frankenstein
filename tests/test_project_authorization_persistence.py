@@ -79,7 +79,10 @@ def test_repository_direct_task_access_rechecks_project_authorization():
 
     assert len(resolver.requests) == 1
     assert resolver.requests[0].project_id == "project-a"
-    assert database.purposes == ["task.project.authorize"]
+    assert database.purposes == ["task.read"]
+    assert len(database.connection._cursor.executed) == 1
+    query = database.connection._cursor.executed[0][0]
+    assert "FOR UPDATE" in query
 
 
 def test_worker_direct_task_access_rechecks_project_authorization():
@@ -93,6 +96,9 @@ def test_worker_direct_task_access_rechecks_project_authorization():
         workers.heartbeat(SimpleNamespace(task_id="task-1", worker_id="worker", token="token"))
 
     assert len(resolver.requests) == 1
+    assert database.purposes == ["worker.heartbeat"]
+    assert len(database.connection._cursor.executed) == 1
+    assert "FOR UPDATE" in database.connection._cursor.executed[0][0]
 
 
 def test_worker_broad_operations_fail_closed_with_project_authorization():
@@ -117,6 +123,9 @@ def test_control_direct_task_access_rechecks_project_authorization():
         controls.resume("task-1")
 
     assert len(resolver.requests) == 2
+    assert database.purposes == ["task.control.request", "task.resume"]
+    assert len(database.connection._cursor.executed) == 2
+    assert all("FOR UPDATE" in query for query, _ in database.connection._cursor.executed)
 
 
 def test_components_accept_only_a_project_resolver_contract():
