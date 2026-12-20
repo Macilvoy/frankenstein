@@ -21,7 +21,7 @@ from core.orchestrator.capability_routing import build_routing_candidates
 from core.orchestrator.planning_config import load_planning_configuration
 from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
 from core.policies.authorization import validate_approver_identity
-from integrations.worker_host import WorkerHost
+from integrations.worker_host import WorkerHost, WorkerHostResult
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -187,7 +187,7 @@ def _dispatch(
         )
         if result.error:
             print(f"Worker host error: {result.error}", file=sys.stderr)
-        return result.exit_code
+        return result
 
     if args.command == "task":
         if args.task_action == "targets":
@@ -345,6 +345,10 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
         try:
             args = _build_parser().parse_args(shlex.split(line))
             code = _dispatch(args, environment, orchestration, application)
+            if isinstance(code, WorkerHostResult):
+                if code.snapshot.get("can_exit") is not True:
+                    setattr(application, "_preserve_runtime_on_exit", True)
+                code = code.exit_code
             if code:
                 print(f"Command failed (exit code {code}).", file=sys.stderr)
         except SystemExit as exc:
@@ -402,12 +406,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for diagnostic in application.diagnostics:
                     print(f"Notice: {diagnostic}")
             return _interactive(application.environment, getattr(application, "orchestration", None), application)
-        return _dispatch(args, application.environment, getattr(application, "orchestration", None), application)
+        result = _dispatch(
+            args, application.environment,
+            getattr(application, "orchestration", None), application,
+        )
+        if isinstance(result, WorkerHostResult):
+            if result.snapshot.get("can_exit") is not True:
+                setattr(application, "_preserve_runtime_on_exit", True)
+            return result.exit_code
+        return result
     except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     finally:
-        application.close()
+        if not getattr(application, "_preserve_runtime_on_exit", False):
+            application.close()
 
 
 if __name__ == "__main__":
