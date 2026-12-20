@@ -2,6 +2,8 @@
 
 from .authorization import (
     ApprovalEvidence,
+    AuthenticatedPrincipal,
+    AuthenticatedPrincipalProvider,
     AuthorizationContext,
     AuthorizationDecision,
     AuthorizationError,
@@ -22,6 +24,8 @@ from .authorization import (
 
 __all__ = [
     "ApprovalEvidence",
+    "AuthenticatedPrincipal",
+    "AuthenticatedPrincipalProvider",
     "AuthorizationContext",
     "AuthorizationDecision",
     "AuthorizationError",
