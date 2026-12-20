@@ -272,7 +272,14 @@ class ApplicationRuntime:
             else self.policy_context_provider
         )
 
-        def _prepare_context(task: TaskRecord) -> ContextResult:
+        def _prepare_context(
+            task: TaskRecord,
+            *,
+            events=(),
+        ) -> ContextResult:
+            _, approved_capabilities, approved_criteria = (
+                TaskExecutionRequestFactory.approved_inputs(task, events)
+            )
             location_id = (
                 UUID(task.request.checkout_id)
                 if task.request.checkout_id is not None
@@ -283,6 +290,12 @@ class ApplicationRuntime:
                 task_description=task.request.request,
                 project_id=task.request.project_id,
                 checkout_location_id=task.request.checkout_id,
+                acceptance_criteria=tuple(dict.fromkeys(
+                    (*task.request.acceptance_criteria, *approved_criteria)
+                )),
+                context_requirements=tuple(dict.fromkeys(
+                    (*task.request.explicit_requirements, *approved_capabilities)
+                )),
             )
             return self._build_context_result(
                 context_request,
