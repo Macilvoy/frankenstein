@@ -1,4 +1,4 @@
-r"""Opt-in live PostgreSQL tests for worker leases and recovery.
+r"""Opt-in live PostgreSQL tests for worker leases, recovery, and authorized dispatch.
 
 Run against the configured local credential-backed database with:
 
