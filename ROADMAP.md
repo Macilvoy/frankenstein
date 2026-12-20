@@ -594,3 +594,20 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - [x] Compose Codex and OMP providers behind one harness-dispatched discovery interface.
 - [ ] Verify Codex discovery against the installed CLI and run focused/full test suites.
 - [ ] Add equivalent evidence-backed model discovery for Hermes.
+
+
+### M28.8 OIDC verification closeout — 2026-12-20
+
+- [x] Verify OIDC identity adapter: 15 focused tests passed.
+- [x] Verify complete suite: 1,274 passed, 18 skipped, 2 expected project-registry recovery warnings.
+- [ ] Review provider-specific claim compatibility before selecting a concrete identity provider.
+
+### M28.9 — OIDC orchestration composition
+
+- [x] Compose the OIDC principal provider with repository-enforced authenticated approvals and the matching orchestration-service gate.
+- [x] Keep identity trust inputs deployment-owned; do not infer issuer, audience, JWKS, token source, or session validation from task/project data.
+- [x] Align repository authentication freshness with the configured OIDC maximum authentication age.
+- [x] Complete the explicit database operation allowlist for task analysis, approval/rejection/revocation, execution preparation, worker claim, inspection, and recovery.
+- [x] Add composition and operation-allowlist regression tests.
+- [ ] Verify focused and complete test suites.
+- [ ] Add project-level authorization and trusted project/checkout context binding. An authenticated identity is not automatically authorized for every project.
