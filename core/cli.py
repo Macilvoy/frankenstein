@@ -55,6 +55,26 @@ def _build_parser() -> argparse.ArgumentParser:
         "stop", help="Request graceful shutdown of a running worker."
     )
     worker_stop.add_argument("--worker-id", required=True)
+    worker_install = worker_actions.add_parser(
+        "install", help="Register same-user Windows logon startup and restart behavior."
+    )
+    worker_install.add_argument("--worker-id", required=True)
+    worker_install.add_argument(
+        "--authorization-policy", type=Path,
+        default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+    )
+    worker_start = worker_actions.add_parser(
+        "start", help="Start the installed Windows scheduled worker now."
+    )
+    worker_start.add_argument("--worker-id", required=True)
+    worker_status_task = worker_actions.add_parser(
+        "scheduled-status", help="Show Windows Task Scheduler state for an installed worker."
+    )
+    worker_status_task.add_argument("--worker-id", required=True)
+    worker_uninstall = worker_actions.add_parser(
+        "uninstall", help="Remove an installed Windows scheduled worker after it has stopped."
+    )
+    worker_uninstall.add_argument("--worker-id", required=True)
     worker_run.add_argument(
         "--worker-id", required=True,
         help="Stable worker identity used for leases and recovery.",
@@ -216,6 +236,34 @@ def _dispatch(
 
     if args.command == "worker":
         from integrations.worker_status import WorkerStatusStore
+        if args.worker_action in {"install", "start", "scheduled-status", "uninstall"}:
+            from integrations.windows_task_scheduler import WindowsTaskScheduler
+            policy_path = getattr(
+                args, "authorization_policy",
+                Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+            )
+            manager = WindowsTaskScheduler(
+                args.worker_id,
+                policy_path=policy_path,
+                working_directory=Path.cwd(),
+            )
+            if args.worker_action == "install":
+                if not policy_path.is_file():
+                    raise ValueError(f"Authorization policy does not exist: {policy_path}")
+                manager.install()
+                print(f"Worker {args.worker_id}: installed for current-user logon.")
+                print("The task uses an interactive token; no password is stored.")
+                return 0
+            if args.worker_action == "start":
+                manager.start()
+                print(f"Worker {args.worker_id}: scheduled task start requested.")
+                return 0
+            if args.worker_action == "scheduled-status":
+                print(manager.status())
+                return 0
+            manager.uninstall()
+            print(f"Worker {args.worker_id}: scheduled task uninstalled.")
+            return 0
         if args.worker_action == "stop":
             from integrations.worker_control import WorkerControlStore
             record = WorkerStatusStore.read(args.worker_id)
@@ -636,7 +684,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "worker" and args.worker_action in {"status", "stop"}:
+    if args.command == "worker" and args.worker_action in {
+        "status", "stop", "install", "start", "scheduled-status", "uninstall",
+    }:
         try:
             return _dispatch(args, None)
         except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
