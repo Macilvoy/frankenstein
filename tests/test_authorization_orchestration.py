@@ -223,6 +223,15 @@ class InMemoryCursor:
                 self._results = [(copy.deepcopy(matches[0]["payload"]),)]
             return
 
+        if norm.startswith("SELECT COALESCE(MAX(attempt_number), 0) + 1") and "frank_execution_attempts" in norm:
+            tid = str(params[0])
+            numbers = [
+                a["attempt_number"] for a in self._db.attempts.values()
+                if a["task_id"] == tid
+            ]
+            self._results = [((max(numbers) if numbers else 0) + 1,)]
+            return
+
         if norm.startswith("SELECT COALESCE(MAX(sequence), 0) + 1"):
             tid = str(params[0])
             seqs = [e["sequence"] for e in self._db.events if e["task_id"] == tid]
