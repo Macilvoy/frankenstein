@@ -159,6 +159,29 @@ class OrchestrationService:
             raise OrchestrationServiceError("Task was not found")
         return self._authorize_task(task)
 
+    def list_task_events(
+        self,
+        task_id: str,
+        *,
+        after_sequence: int = 0,
+        limit: int = 100,
+    ) -> tuple[Any, ...]:
+        """Return the append-only event history for an authorized task."""
+        self.get_task(task_id)
+        method = getattr(self._tasks, "list_events", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support event history"
+            )
+        try:
+            return method(
+                task_id, after_sequence=after_sequence, limit=limit,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task event lookup failed: {type(exc).__name__}"
+            ) from exc
+
     def transition_task(
         self,
         task_id: str,
