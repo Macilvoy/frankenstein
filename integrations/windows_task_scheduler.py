@@ -24,7 +24,7 @@ class TaskSchedulerError(RuntimeError):
 
 
 class WindowsTaskScheduler:
-    TASK_FOLDER = r"\\Frankenstein\\Workers"
+    TASK_FOLDER = r"\Frankenstein\Workers"
     DESCRIPTION_PREFIX = "Managed by Frankenstein worker integration; "
 
     def __init__(
