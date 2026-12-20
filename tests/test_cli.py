@@ -635,3 +635,59 @@ def test_cli_authorization_revocation_records_actor_and_reason(capsys):
         },
     )]
     assert "authorization revoked" in capsys.readouterr().out
+
+
+
+def test_cli_parses_worker_status():
+    args = _build_parser().parse_args(["worker", "status", "--worker-id", "worker-a"])
+    assert args.command == "worker"
+    assert args.worker_action == "status"
+    assert args.worker_id == "worker-a"
+
+
+def test_worker_status_is_read_without_starting_application(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 0.5,
+            "heartbeat_stale": False,
+            "process_alive": True,
+            "service": {"state": "running", "ready": True},
+            "health": {"worker": {"healthy": True}},
+        }),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("application must not start")),
+    )
+
+    assert main(["worker", "status", "--worker-id", "worker-a"]) == 0
+    output = capsys.readouterr().out
+    assert "Status: running" in output
+    assert "PID: 123" in output
+    assert "Health:" in output
+
+
+def test_worker_status_returns_failure_for_stale_record(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 30.0,
+            "heartbeat_stale": True,
+            "process_alive": False,
+            "service": {"state": "running"},
+            "health": None,
+        }),
+    )
+    assert main(["worker", "status", "--worker-id", "worker-a"]) == 1
+    assert "Status: stale" in capsys.readouterr().out
