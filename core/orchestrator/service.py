@@ -159,6 +159,46 @@ class OrchestrationService:
             raise OrchestrationServiceError("Task was not found")
         return self._authorize_task(task)
 
+    def transition_task(
+        self,
+        task_id: str,
+        target: TaskStatus,
+        *,
+        expected_version: int,
+        reason: str,
+        actor: str = "orchestrator",
+        explicit_retry: bool = False,
+    ) -> Any:
+        """Apply one state-machine transition through the authorized repository."""
+        if not isinstance(target, TaskStatus):
+            raise TypeError("target must be a TaskStatus")
+        task = self.get_task(task_id)
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        transition = getattr(self._tasks, "transition", None)
+        if not callable(transition):
+            raise OrchestrationServiceError(
+                "Task repository does not support lifecycle transitions"
+            )
+        try:
+            transition(
+                task_id,
+                expected_version=expected_version,
+                target=target,
+                reason=reason,
+                actor=actor,
+                explicit_retry=explicit_retry,
+            )
+            return self.get_task(task_id)
+        except OrchestrationServiceError:
+            raise
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task transition failed: {type(exc).__name__}"
+            ) from exc
+
     def plan_task(
         self,
         *,
