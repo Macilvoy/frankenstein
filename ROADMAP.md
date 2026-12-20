@@ -54,8 +54,9 @@ elsewhere in the roadmap.
      it to the configured worker ID. Explicit satisfied, approval-required,
      and denied requirement classifications are supported; unclassified
      requirements remain UNKNOWN and fail closed.
-   - External identity attestation and the separate human authorization
-     approval workflow remain outstanding.
+   - Durable human authorization approval/rejection/revocation is now
+     exposed through task-scoped CLI controls backed by the existing atomic
+     repository operations and append-only event history.
    - Add installed process-manager integration, bounded operational
      shutdown policy, health/status controls, and deployment recovery
      validation.
@@ -88,14 +89,16 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** validate the configured policy against real
-worker dispatch and a real harness, then implement durable human
-authorization approval/rejection/revocation controls and installed
-process-manager integration. M28.12 preparation creates a READY attempt;
-it does not dispatch or authorize execution. M28.13 request construction,
-M28.14 foreground host/CLI wiring, and M28.15 deployment-owned policy
-composition are implemented; focused tests and the full suite are pending
-user execution. The JSON worker identity is a local deployment binding,
+**Immediate next work:** locally verify the task-scoped
+authorization CLI controls, then validate configured policy decisions
+against real worker dispatch and a real harness. Installed
+process-manager integration and external identity attestation remain
+outstanding. M28.12 preparation creates a READY attempt; it does not
+dispatch or authorize execution. M28.13 request construction, M28.14
+foreground host/CLI wiring, and M28.15 deployment-owned policy composition
+are implemented. Durable authorization evidence and atomic approve/reject/
+revoke operations predate this CLI integration; the operator commands and
+event-history surface are now implemented, with local verification pending. The JSON worker identity is a local deployment binding,
 not external identity attestation. M28.10 project authorization is
 implemented and verified; deployment-specific trusted identity, registry,
 and policy configuration remain operational prerequisites. Dashboard work
