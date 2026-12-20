@@ -408,3 +408,58 @@
 - The live worker tests include concurrent recovery claims (exactly one owner) and an expiry-scan/recovery-claim race that preserves the lease, exercising the task -> attempt -> lease lock order.
 - User-reported full-suite verification with live PostgreSQL enabled: **1,303 passed, 18 skipped, 2 warnings in 32.48s**; both focused and full-suite commands returned exit code 0.
 - Remaining: concurrent cross-project authorization tests and an explicit consistency contract for registry, checkout filesystem/manifest, principal-provider, and policy state external to PostgreSQL.
+
+
+## Current status and next implementation sequence — 2026-12-20
+
+`ROADMAP.md` is the authoritative product and phase roadmap. This section
+records the implementation handoff and clarifies that historical milestone
+notes are not necessarily current blockers.
+
+### Verified current baseline
+
+- Active integration branch: `feat/credential-execution-boundary`.
+- Latest user-reported full suite with live PostgreSQL enabled:
+  **1,303 passed, 18 skipped, 2 warnings** in **32.48s**, exit code 0.
+- Focused live PostgreSQL project-authorization and worker integration:
+  **7 passed**, exit code 0.
+- M28.10 task-row transaction binding, denied-transition non-mutation,
+  recovery-claim exclusivity, and expiry-scan race coverage are implemented
+  and live-verified.
+- Phase 4 Context Engine implementation is complete.
+- Phase 5 has durable task submission/lookup, planning and routing
+  foundations, worker coordination, recovery, authorization, and execution
+  preparation foundations. Submission is not yet an automatic
+  plan-and-execute workflow.
+- Codex, Hermes, and OMP adapters are implemented with the validation
+  levels recorded in `ROADMAP.md`. Managed credential delivery remains
+  disabled pending a trusted, model-isolated brokered mechanism.
+
+### Remaining work, in dependency order
+
+1. **M28.10 closeout:** concurrent cross-project authorization tests and
+   the consistency/freshness contract for external registry, checkout
+   manifest/filesystem, principal-provider, and policy state. Do not redo
+   already-verified transaction binding or recovery work.
+2. **End-to-end task preparation:** connect task validation and trusted
+   context to task analysis, verified capability discovery, role selection,
+   planning/routing, and atomic READY preparation.
+3. **Independent execution lifecycle:** workers must continue independently
+   of the CLI/dashboard process, with restart recovery and bounded shutdown.
+   Complete essential task controls, inspection, approvals, cancellation,
+   results, and artifact retrieval.
+4. **Execution security and validation:** complete representative
+   submission-to-result workflows, adapter failure/cancellation/recovery
+   tests, and trusted brokered credential delivery before managed secrets
+   are enabled for harnesses. Establish quality/reliability/efficiency
+   baselines.
+5. **Shared platform interfaces:** Environment/Runtime Manager, stable
+   Control API, CLI integration, then optional dashboard against the same
+   API. Keep dashboard implementation behind the shared service boundary.
+6. **Real-world validation:** TrendScope, AxiomLab, and UEFN workloads,
+   measured against explicit quality, efficiency, reliability, and usability
+   baselines, followed by release hardening.
+
+Historical sections above record implementation at earlier points. Their
+old test counts and unchecked items are not current status when superseded
+by later dated verification entries or the ordered sequence above.
