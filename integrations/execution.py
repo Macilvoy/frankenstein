@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.orchestrator.models import AttemptStatus
-from .contracts import HarnessExecutionRequest
+from .contracts import ExecutionRecoveryCapability, HarnessExecutionRequest
 
 
 class HarnessExecutionCoordinatorError(RuntimeError):
@@ -70,6 +70,25 @@ class HarnessExecutionCoordinator:
         self._repository = repository
         self._registry = registry
         self._credential_validator = credential_validator
+
+    def recovery_capabilities(
+        self, harness_id: str
+    ) -> frozenset[ExecutionRecoveryCapability]:
+        """Return only recovery operations explicitly declared by the adapter."""
+        adapter = self._adapter(harness_id)
+        declared = getattr(adapter, "recovery_capabilities", frozenset())
+        if not isinstance(declared, (set, frozenset, tuple)):
+            raise HarnessExecutionCoordinatorError(
+                "Adapter recovery_capabilities must be a collection."
+            )
+        if any(
+            not isinstance(item, ExecutionRecoveryCapability)
+            for item in declared
+        ):
+            raise HarnessExecutionCoordinatorError(
+                "Adapter declared an unknown execution recovery capability."
+            )
+        return frozenset(declared)
 
     def _attempt(self, task_id: str, attempt_id: str) -> Any:
         for attempt in self._repository.get_attempts(task_id):
