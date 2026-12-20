@@ -4,7 +4,6 @@ import os
 import json
 from dataclasses import dataclass, field, replace
 from collections.abc import Sequence
-from typing import Any
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
