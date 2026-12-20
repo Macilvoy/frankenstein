@@ -96,15 +96,14 @@ file and atomic replacement. On POSIX, the directory and status record use
 restrictive permissions.
 
 The record includes the worker ID, PID, process start time, last update time,
-service snapshot, and worker health snapshot. The host refreshes it once per
-second. Query it from another terminal without starting the application
+service snapshot, and worker health snapshot. The host refreshes it every five seconds. Query it from another terminal without starting the application
 runtime or connecting to PostgreSQL:
 
 ```powershell
 .\.venv\Scripts\frank.exe worker status --worker-id worker-main
 ```
 
-A heartbeat older than ten seconds or a PID that no longer exists is reported
+A heartbeat older than fifteen seconds or a PID that no longer exists is reported
 as stale and returns a nonzero exit code. A failed worker also returns a
 nonzero exit code. A stopped worker remains visible as a terminal record.
 Status is operational telemetry only: it is not authoritative task state,
