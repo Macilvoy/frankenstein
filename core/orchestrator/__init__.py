@@ -44,6 +44,8 @@ from .planning import (
     evaluate_retry, select_route,
 )
 
+from .preparation import TaskAnalysisResult, TaskPreparationCoordinator
+
 from .service import (
     OrchestrationService, OrchestrationServiceError,
     RetryResult, TaskSubmission,
