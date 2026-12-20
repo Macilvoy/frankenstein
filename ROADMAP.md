@@ -60,8 +60,10 @@ elsewhere in the roadmap.
    - Add installed process-manager integration and deployment recovery
      validation. M28.20 implements bounded graceful-shutdown overdue
      reporting; M28.21 adds atomic cross-process worker health snapshots and
-     the `frank worker status` reader. These do not yet install or supervise
-     a platform service manager.
+     the `frank worker status` reader. M28.22 adds a separate one-shot
+     same-user graceful-stop control channel and `frank worker stop`; focused
+     and Windows live verification are pending. These capabilities do not yet
+     install or supervise a platform process manager.
    - Complete task inspection, approvals/rejection/revocation, cancellation,
      progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
@@ -91,13 +93,14 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** implement installed process-manager integration
-for the independent worker, then validate deployment startup, graceful stop,
-crash detection, and restart recovery. Cross-process worker status publication
-and reading are now verified on Windows: the focused worker/CLI suite passed
-48 tests with one environment-dependent skip, and a live foreground run
-confirmed ready/running snapshots, PID and heartbeat visibility, graceful
-shutdown, and a persistent stopped record. The opt-in live PostgreSQL
+**Immediate next work:** verify the M28.22 cross-process graceful-stop
+channel on Windows, then implement installed process-manager integration and
+deployment recovery validation. Cross-process worker status publication and
+reading are verified on Windows: the focused worker/CLI suite passed 48 tests
+with one environment-dependent skip, and a live foreground run confirmed
+ready/running snapshots, PID and heartbeat visibility, graceful shutdown, and
+a persistent stopped record. The M28.22 stop-request implementation is
+committed but has not yet been tested locally. The opt-in live PostgreSQL
 authorization dispatch suite and installed Hermes/OMP process-adapter smoke
 test documented in docs/architecture/INDEPENDENT_WORKER_SERVICE.md remain
 separate execution-boundary checks. M28.18 adds real PostgreSQL
