@@ -323,6 +323,8 @@ class CodexModelDiscoveryProvider:
             ))
             responses[1] = receive(1)
             responses[2] = receive(2)
+            if process.poll() is not None and process.returncode != 0:
+                raise RuntimeError("Codex app-server model discovery failed")
         except (BrokenPipeError, OSError):
             raise RuntimeError("Codex app-server model discovery failed") from None
         finally:
