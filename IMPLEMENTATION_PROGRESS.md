@@ -301,7 +301,7 @@
 - User-reported focused verification: **66 passed** in **1.08s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
 - Full-suite verification after M28.4 remains pending.
 
-## M28.5 — Adversarial execution-boundary verification (in progress)
+## M28.5 — Adversarial execution-boundary verification (verified)
 
 - Extended generic-event forgery coverage to both `task_analysis.proposed` and `task_analysis.approved`; the repository reserves the entire `task_analysis.*` namespace for dedicated operations.
 - Added repository-level rejection coverage for a mismatched request fingerprint and malformed SHA-256 fingerprints. Both tests assert that task status/version, attempt records, and event history remain unchanged.
@@ -309,4 +309,6 @@
 - Existing tests also cover changed-analysis fingerprints, newer-proposal invalidation, missing approvals, unbound plans, reserved/non-human reviewer labels, and the separation of planning approval from worker authorization.
 - User verification of the expanded focused suite: **70 passed** in **1.07s** across `test_task_analysis.py`, `test_capability_planning.py`, `test_authorization_orchestration.py`, `test_capability_routing.py`, and `test_capability_application.py`.
 - **Identity limitation identified during review:** `approved_by` is currently a caller-supplied identity string checked against malformed/reserved actor values. There is no authenticated-principal provider or cryptographic binding in this approval path yet. Do not interpret the stored reviewer string alone as proof of a real authenticated human; trusted identity integration remains a security prerequisite before production use.
-- Remaining verification: run the focused orchestration/task-analysis/planning tests, then the complete suite. Do not treat planning approval as execution authorization.
+- User-reported complete-suite verification: `.\\.venv\\Scripts\\python.exe -m pytest -q` -> **1,245 passed, 18 skipped, 2 warnings** in **32.26s**.
+- The two warnings are the expected project-registry recovery warnings: corrupt primary restored from a validated backup, and missing primary restored from a validated backup. The 18 skips remain environment-dependent tests.
+- M28.5 focused and complete-suite verification are complete. Planning approval remains distinct from execution authorization; trusted authenticated-principal integration is still required before treating reviewer identity as authenticated in production.
