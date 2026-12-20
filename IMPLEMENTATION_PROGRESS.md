@@ -397,3 +397,11 @@
 - **Database transaction binding implemented (tests pending):** repository, worker, and control entry points now lock the persisted task row with `SELECT ... FOR UPDATE`, resolve authorization from the persisted request, and continue the operation on the same cursor/connection. This removes the task-row database TOCTOU window for these operations and establishes task-first lock ordering. The trusted registry, checkout filesystem/manifest, principal provider, and access policy remain external state and cannot be atomically committed with PostgreSQL; new-task creation still authorizes the request before insertion. PostgreSQL integration tests for cross-project concurrency, lock ordering, and rejected-operation non-mutation remain mandatory. Do not treat this as complete production project isolation.
 - **Verification pending:** run the new persistence-boundary tests, resolver/registry tests, related orchestration/worker/control tests, and the full suite.
 - Project membership remains deployment-owned; no concrete IdP or provider-specific project claims are selected.
+
+## M28.10 — Live PostgreSQL authorization-boundary coverage (2026-12-20)
+
+- Added opt-in `tests/test_live_postgres_project_authorization_integration.py`, using the existing credential-backed runtime and a fresh disposable schema per module. Cleanup drops only that generated schema.
+- Added a deterministic lock probe: the resolver blocks while the repository operation is in progress, and a second PostgreSQL transaction must fail to acquire the same task row with `FOR UPDATE NOWAIT`. This verifies that authorization executes while the persisted task row remains locked.
+- Added a denied-transition integration test that verifies the task remains `ready` at version zero and no task events are written after project authorization rejects the operation.
+- These tests are **not yet executed against live PostgreSQL**. They remain opt-in via `FRANKENSTEIN_POSTGRES_INTEGRATION=1`; a passing unit-test suite does not substitute for this evidence.
+- Remaining: concurrent cross-project access and task/attempt/lease lock-order integration coverage, plus an explicit consistency contract for registry, checkout filesystem/manifest, principal-provider, and policy state external to PostgreSQL.
