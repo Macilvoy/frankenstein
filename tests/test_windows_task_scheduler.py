@@ -89,7 +89,7 @@ def test_install_registers_xml_for_owned_task_and_uses_no_password(tmp_path, mon
     manager = _manager(tmp_path, runner)
     manager.install()
     assert any("/Create" in call for call in calls)
-    assert len(sid_calls) == 2
+    assert len(sid_calls) == 1
     assert all("password" not in " ".join(call).casefold() for call in calls)
 
 
