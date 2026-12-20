@@ -33,6 +33,14 @@ class TaskAnalysisResult:
     analysis: TaskAnalysis
 
 
+@dataclass(frozen=True, slots=True)
+class TaskApprovalResult:
+    """Explicit planning approval and the updated durable task snapshot."""
+
+    task: Any
+    approval: ApprovedTaskAnalysis
+
+
 class TaskPreparationCoordinator:
     """Run analysis, approval and verified planning as explicit separate steps."""
 
@@ -149,7 +157,7 @@ class TaskPreparationCoordinator:
         task_type: str | None,
         required_capabilities: tuple[str, ...],
         acceptance_criteria: tuple[str, ...],
-    ) -> ApprovedTaskAnalysis:
+    ) -> TaskApprovalResult:
         """Persist explicit reviewer-selected constraints for this exact analysis."""
         task = self._orchestration.get_task(task_id)
         if task.status != TaskStatus.PLANNING:
@@ -172,7 +180,10 @@ class TaskPreparationCoordinator:
             approval,
             expected_version=expected_version,
         )
-        return approval
+        return TaskApprovalResult(
+            task=self._orchestration.get_task(task_id),
+            approval=approval,
+        )
 
     def prepare(
         self,
