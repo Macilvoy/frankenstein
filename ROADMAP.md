@@ -46,15 +46,15 @@ elsewhere in the roadmap.
    - The explicit CLI path performs structured submission, verified target
      discovery, trusted project/checkout validation, typed analysis,
      human approval, and atomic READY preparation.
-   - The default `TaskExecutionRequestFactory` now bridges persisted
-     approved task state and verified Context Engine output into a
-     `HarnessExecutionRequest`; focused verification is pending.
-   - Compose the trusted authorization evaluator and policy context for the
-     worker runtime without inventing identity or policy configuration.
-   - Run the reusable `WorkerService` under a real host/process manager with
-     readiness, bounded shutdown, restart recovery, and operator controls.
-   - Add explicit worker health/status and lifecycle commands only after
-     the host contract is stable.
+   - The default `TaskExecutionRequestFactory` bridges persisted approved
+     task state and verified Context Engine output into a harness request.
+   - A signal-aware foreground `WorkerHost` and `frank worker run`
+     command now start and supervise the worker in a dedicated process.
+   - Compose a trusted task-authorization evaluator and policy context for
+     the CLI runtime; worker dispatch remains fail-closed without it.
+   - Add installed process-manager integration, bounded operational
+     shutdown policy, health/status controls, and deployment recovery
+     validation.
    - Complete task inspection, approvals/rejection/revocation, cancellation,
      progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
@@ -84,15 +84,17 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** verify the new default approved-task request
-factory, then compose a trusted authorization runtime and a supervised
-worker host. M28.12 preparation creates a READY attempt; it does not
-dispatch or authorize execution. The new request factory bridges that
-persisted plan into a harness request, but its focused tests have not yet
-been run. M28.10 project authorization is implemented and verified;
-deployment-specific trusted identity, registry, and policy configuration
-remain operational prerequisites. Dashboard work is deliberately later.
-Phase 7 validation does not replace these integration steps.
+**Immediate next work:** compose a trusted task-authorization evaluator for
+the CLI runtime and validate the foreground worker host against a configured
+database and real harness. M28.12 preparation creates a READY attempt; it
+does not dispatch or authorize execution. M28.13 request construction and
+M28.14 foreground host/CLI wiring are implemented; their focused tests are
+pending user execution. The worker CLI currently fails closed because the
+default CLI runtime does not compose a task-authorization evaluator.
+M28.10 project authorization is implemented and verified; deployment-specific
+trusted identity, registry, and policy configuration remain operational
+prerequisites. Dashboard work is deliberately later. Phase 7 validation does
+not replace these integration steps.
 ---
 
 ## Phase 1 — Product Definition and Architecture
