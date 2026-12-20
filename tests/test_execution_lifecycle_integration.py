@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt
 from core.orchestrator.workers import WorkerLease
 from integrations.contracts import (
