@@ -62,8 +62,10 @@ elsewhere in the roadmap.
      reporting; M28.21 adds atomic cross-process worker health snapshots and
      the `frank worker status` reader. M28.22 adds a separate one-shot
      same-user graceful-stop control channel and `frank worker stop`; focused
-     and Windows live verification are pending. These capabilities do not yet
-     install or supervise a platform process manager.
+     tests and Windows cross-process shutdown are verified. M28.23 adds a
+     same-user Windows Task Scheduler adapter with logon startup and bounded
+     restart-on-failure registration; local tests and target-machine
+     verification are pending.
    - Complete task inspection, approvals/rejection/revocation, cancellation,
      progress, results, and artifact retrieval.
    - Keep task and execution ownership in shared application services,
