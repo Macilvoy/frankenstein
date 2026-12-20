@@ -182,8 +182,9 @@ refuses to overwrite/delete a task whose ownership description does not match
 the Frankenstein worker identity. The task definition is operational
 configuration, not external identity attestation. Protect the executable,
 working directory, policy file, and parent directories with appropriate
-filesystem ACLs. Scheduled startup and retry behavior still require a live
-Windows verification on the target machine.
+filesystem ACLs. Target-machine installation, scheduled start, sustained worker health,
+graceful stop, and uninstall are verified. Automatic restart after an
+abnormal worker exit remains pending M28.24.
 
 ## Bounded graceful-shutdown reporting
 
