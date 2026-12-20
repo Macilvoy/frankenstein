@@ -47,6 +47,10 @@ def _build_parser() -> argparse.ArgumentParser:
     worker_run = worker_actions.add_parser(
         "run", help="Run a foreground worker until it is stopped."
     )
+    worker_status = worker_actions.add_parser(
+        "status", help="Read the latest cross-process worker health snapshot."
+    )
+    worker_status.add_argument("--worker-id", required=True)
     worker_run.add_argument(
         "--worker-id", required=True,
         help="Stable worker identity used for leases and recovery.",
@@ -207,6 +211,23 @@ def _dispatch(
             return 0 if result.success else 1
 
     if args.command == "worker":
+        from integrations.worker_status import WorkerStatusStore
+        if args.worker_action == "status":
+            record = WorkerStatusStore.read(args.worker_id)
+            if record is None:
+                print(f"Worker {args.worker_id}: no status record")
+                return 1
+            service = record["service"]
+            state = service.get("state", "unknown")
+            stale = record["heartbeat_stale"] or not record["process_alive"]
+            print(f"Worker: {args.worker_id}")
+            print(f"Status: {'stale' if stale else state}")
+            print(f"PID: {record['pid']}")
+            print(f"Heartbeat age: {record['heartbeat_age_seconds']}s")
+            print("Service: " + json.dumps(service, sort_keys=True))
+            if record.get("health") is not None:
+                print("Health: " + json.dumps(record["health"], sort_keys=True))
+            return 1 if stale or state == "failed" else 0
         if args.worker_action != "run":
             return 2
         if application is None:
@@ -238,11 +259,21 @@ def _dispatch(
                 flush=True,
             )
 
-        result = WorkerHost(service).run(
-            on_ready=_ready,
-            on_shutdown_overdue=_shutdown_overdue,
-            shutdown_timeout_seconds=args.shutdown_timeout,
-        )
+        status_store = WorkerStatusStore(args.worker_id)
+        status_store.acquire()
+        try:
+            def _publish_status(snapshot):
+                health = snapshot.pop("health", None)
+                status_store.publish(snapshot, health=health)
+
+            result = WorkerHost(service).run(
+                on_ready=lambda snapshot: (_ready(snapshot), _publish_status(snapshot)),
+                on_status=_publish_status,
+                on_shutdown_overdue=_shutdown_overdue,
+                shutdown_timeout_seconds=args.shutdown_timeout,
+            )
+        finally:
+            status_store.close(result.snapshot if "result" in locals() else None)
         print(
             "Worker stopped: " + json.dumps(result.snapshot, sort_keys=True),
             flush=True,
@@ -500,6 +531,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
             print("          worker run --worker-id ID [--shutdown-timeout SECONDS]")
+            print("          worker status --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task events TASK_ID | task targets")
             print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
@@ -554,6 +586,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI command or interactive terminal session."""
     parser = _build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "worker" and args.worker_action == "status":
+        try:
+            return _dispatch(args, None)
+        except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     try:
         application = _create_cli_application()
