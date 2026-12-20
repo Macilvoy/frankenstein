@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 
@@ -9,7 +8,7 @@ from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecut
 from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
 from core.orchestrator.planning import RoleDefinition, RoutingCandidate
 from core.orchestrator.preparation import TaskPreparationCoordinator
-from core.orchestrator.service import TaskSubmission
+from core.orchestrator.service import OrchestrationService, TaskSubmission
 from core.orchestrator.task_analysis import TaskAnalysis, TaskEvidence
 from integrations.contracts import (
     AvailabilityStatus,
@@ -161,3 +160,62 @@ def test_analysis_rejects_stale_task_version_before_running_analyzer():
 
     with pytest.raises(ValueError, match="version changed"):
         coordinator.analyze(orchestration.task.id, expected_version=9)
+
+
+
+def test_analysis_failure_moves_validating_task_to_failed():
+    orchestration = _Orchestration()
+
+    class BrokenAnalyzer:
+        def analyze(self, request):
+            raise RuntimeError("analysis unavailable")
+
+    coordinator = TaskPreparationCoordinator(
+        orchestration=orchestration,
+        analyzer=BrokenAnalyzer(),
+        capability_catalog=_Catalog(),
+        routing_profiles=(),
+        roles=(),
+    )
+    with pytest.raises(RuntimeError, match="analysis unavailable"):
+        coordinator.analyze(orchestration.task.id, expected_version=0)
+    assert orchestration.task.status == TaskStatus.FAILED
+
+
+def test_service_transition_task_uses_repository_state_machine_and_version():
+    class Repository:
+        def __init__(self):
+            self.task = TaskRecord(request=TaskRequest("Build app"))
+
+        def get_task(self, task_id):
+            assert task_id == self.task.id
+            return self.task
+
+        def transition(self, task_id, *, expected_version, target, reason, actor, explicit_retry):
+            assert self.task.version == expected_version
+            assert reason
+            assert actor == "operator"
+            self.task = replace(
+                self.task, status=target, version=self.task.version + 1,
+            )
+
+    repository = Repository()
+    service = OrchestrationService(task_repository=repository)
+    updated = service.transition_task(
+        repository.task.id,
+        TaskStatus.VALIDATING,
+        expected_version=0,
+        reason="Begin preparation",
+        actor="operator",
+    )
+    assert updated.status == TaskStatus.VALIDATING
+    assert updated.version == 1
+
+    with pytest.raises(Exception, match="version changed"):
+        service.transition_task(
+            repository.task.id,
+            TaskStatus.PLANNING,
+            expected_version=0,
+            reason="Stale transition",
+            actor="operator",
+        )
