@@ -1,9 +1,15 @@
 # Independent Worker Service
 
 **Status:** Worker process service, application-runtime factory, foreground
-signal-aware host, CLI run command, strict JSON task-policy evaluator, and
-separate durable execution-authorization operator controls implemented. Installed process-manager integration and external identity
-attestation remain incomplete. Adapter-specific recovery coverage remains limited. See `ROADMAP.md` for current verification and next steps.
+signal-aware host, CLI run command, strict JSON task-policy evaluator,
+durable execution-authorization operator controls, and same-user Windows
+Task Scheduler integration are implemented. M28.23 Task Scheduler
+installation, launch, sustained operation, graceful stop, and uninstall were
+verified on the target Windows machine (2026-12-21). Automatic restart after
+an abnormal worker exit and deployment-level execution recovery remain
+unverified and are the focus of M28.24. External identity attestation and
+adapter-specific recovery coverage remain limited. See `ROADMAP.md` for
+current verification and next steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
@@ -202,7 +208,9 @@ loop and is not a hard real-time bound on signal handling or process exit.
 The foreground host, `frank worker run`, `frank worker status`, and
 `frank worker stop` provide a usable process boundary for manual supervision.
 The Windows Task Scheduler adapter adds same-user logon startup and bounded
-restart-on-failure registration; target-machine verification remains pending.
+restart-on-failure registration. Target-machine installation, start,
+sustained idle operation, graceful stop, and uninstall are verified;
+automatic restart after abnormal exit remains pending M28.24.
 No Windows service, daemon, container definition, HTTP control API, or
 dashboard is provided. The CLI now loads an explicit deployment-owned task
 policy; missing, invalid, mismatched, or unclassified policy decisions fail
