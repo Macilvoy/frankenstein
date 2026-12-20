@@ -248,10 +248,8 @@ class CodexModelDiscoveryProvider:
 
         def receive(request_id: int) -> Mapping[str, object]:
             nonlocal output_chars
-            cached = responses.get(request_id)
-            if cached is not None:
-                return cached
-            while True:
+            message = responses.pop(request_id, None)
+            while message is None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise subprocess.TimeoutExpired(command, self.timeout_seconds)
@@ -267,30 +265,30 @@ class CodexModelDiscoveryProvider:
                 if output_chars > self.max_output_chars:
                     raise ValueError("Codex model catalog output exceeded its limit")
                 try:
-                    message = json.loads(line)
+                    candidate = json.loads(line)
                 except (json.JSONDecodeError, TypeError):
                     raise ValueError("Codex app-server returned invalid JSONL") from None
-                if not isinstance(message, Mapping):
+                if not isinstance(candidate, Mapping):
                     continue
-                response_id = message.get("id")
-                if isinstance(response_id, int) and response_id != request_id:
-                    responses[response_id] = message
+                response_id = candidate.get("id")
+                if not isinstance(response_id, int):
                     continue
                 if response_id != request_id:
+                    responses[response_id] = candidate
                     continue
-                if "error" in message:
-                    label = {
-                        0: "initialize",
-                        1: "provider list",
-                        2: "model list",
-                    }[request_id]
-                    raise ValueError(
-                        f"Codex app-server {label} request failed"
-                    )
-                response = message.get("result")
-                if not isinstance(response, Mapping):
-                    raise ValueError("Codex app-server returned an invalid response")
-                return response
+                message = candidate
+
+            if "error" in message:
+                label = {
+                    0: "initialize",
+                    1: "provider list",
+                    2: "model list",
+                }[request_id]
+                raise ValueError(f"Codex app-server {label} request failed")
+            response = message.get("result")
+            if not isinstance(response, Mapping):
+                raise ValueError("Codex app-server returned an invalid response")
+            return response
 
         try:
             process = subprocess.Popen(
