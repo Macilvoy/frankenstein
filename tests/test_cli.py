@@ -1,4 +1,5 @@
 from __future__ import annotations
+from pathlib import Path
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -353,7 +354,7 @@ def test_cli_parses_foreground_worker_options():
     assert args.poll_interval == 2.5
     assert args.max_active_executions == 3
     assert args.max_recoveries_per_cycle == 4
-    assert str(args.authorization_policy) == "D:/deployment/task-policy.json"
+    assert args.authorization_policy == Path("D:/deployment/task-policy.json")
 
 
 def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
