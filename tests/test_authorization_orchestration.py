@@ -1023,7 +1023,8 @@ def test_concurrent_approval_and_worker_claim_conflict():
     db = InMemoryDatabase()
     tid, _ = db.seed_ready_task(authorization_requirements=("req-1",))
     evaluator = MappingPolicyEvaluator({"req-1": AuthorizationOutcome.SATISFIED})
-    app, repo, workers, _, _ = make_runtime(db, evaluator=evaluator)    try:
+    app, repo, workers, _, _ = make_runtime(db, evaluator=evaluator)
+    try:
         task = repo.get_task(tid)
         ctx = AuthorizationContext(
             task_id=tid,
