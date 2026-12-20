@@ -177,6 +177,18 @@ class HarnessWorker:
             metadata=base_meta,
         )
 
+    def _invoke_context_builder(self, task: Any, events: Any) -> Any:
+        context_builder = self._context_builder
+        sig = inspect.signature(context_builder)
+        params = sig.parameters
+        accepts_kwargs = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in params.values()
+        )
+        if "events" in params or accepts_kwargs:
+            return context_builder(task, events=events)
+        return context_builder(task)
+
     def _invoke_request_factory(
         self,
         task: Any,
@@ -254,7 +266,7 @@ class HarnessWorker:
             )
 
         try:
-            context_result = context_builder(task)
+            context_result = self._invoke_context_builder(task, events)
         except Exception as exc:
             raise HarnessWorkerError(
                 f"Context preparation failed before claiming: {type(exc).__name__}"
