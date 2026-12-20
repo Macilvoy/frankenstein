@@ -248,6 +248,9 @@ class CodexModelDiscoveryProvider:
 
         def receive(request_id: int) -> Mapping[str, object]:
             nonlocal output_chars
+            cached = responses.get(request_id)
+            if cached is not None:
+                return cached
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -267,7 +270,13 @@ class CodexModelDiscoveryProvider:
                     message = json.loads(line)
                 except (json.JSONDecodeError, TypeError):
                     raise ValueError("Codex app-server returned invalid JSONL") from None
-                if not isinstance(message, Mapping) or message.get("id") != request_id:
+                if not isinstance(message, Mapping):
+                    continue
+                response_id = message.get("id")
+                if isinstance(response_id, int) and response_id != request_id:
+                    responses[response_id] = message
+                    continue
+                if response_id != request_id:
                     continue
                 if "error" in message:
                     label = {
