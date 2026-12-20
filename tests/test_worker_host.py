@@ -190,3 +190,32 @@ def test_shutdown_timeout_must_be_positive():
         assert str(exc) == "shutdown_timeout_seconds must be positive"
     else:
         raise AssertionError("non-positive shutdown timeout must be rejected")
+
+
+
+def test_host_publishes_periodic_status_snapshots():
+    service = FakeService()
+    published = []
+    signal_thread = None
+
+    def on_ready(_snapshot):
+        nonlocal signal_thread
+        signal_thread = threading.Thread(
+            target=lambda: (
+                threading.Event().wait(0.25),
+                service._shutdown.set(),
+            )
+        )
+        signal_thread.start()
+
+    result = WorkerHost(service).run(
+        on_ready=on_ready,
+        on_status=published.append,
+        install_signal_handlers=False,
+        status_interval_seconds=0.05,
+    )
+    signal_thread.join()
+
+    assert result.exit_code == 0
+    assert published
+    assert published[0]["state"] == "running"
