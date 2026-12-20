@@ -156,7 +156,7 @@ class WindowsTaskScheduler:
         tag(action, "Command", str(self.executable))
         tag(action, "Arguments", subprocess.list2cmdline(self.arguments))
         tag(action, "WorkingDirectory", str(self.working_directory))
-        return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+        return ET.tostring(root, encoding="utf-16", xml_declaration=True)
 
     def _query_definition(self) -> str | None:
         result = self._run(["/Query", "/TN", self.task_name, "/XML"], check=False)
