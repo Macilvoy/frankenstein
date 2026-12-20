@@ -220,3 +220,46 @@ def test_registered_checkout_from_another_project_is_rejected(setup, tmp_path):
         resolver.resolve("test-project", other_location.location_id)
 
     assert policy.calls == []
+
+def test_concurrent_project_authorization_keeps_policy_decisions_scoped(
+    setup, tmp_path
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    registry, _, _, principal, _, _, now = setup
+    other_checkout = make_project(tmp_path / "other-concurrent", "other-project")
+    registry.register(other_checkout)
+    rendezvous = Barrier(2)
+
+    class ProjectScopedConcurrentPolicy:
+        def __init__(self):
+            self.calls = []
+
+        def is_project_allowed(self, current_principal, project_id):
+            assert current_principal is principal
+            self.calls.append(project_id)
+            rendezvous.wait(timeout=5)
+            return project_id == "test-project"
+
+    policy = ProjectScopedConcurrentPolicy()
+    resolver = ProjectAuthorizationResolver(
+        registry=registry,
+        principal_provider=PrincipalProvider(principal),
+        access_policy=policy,
+        clock=lambda: now,
+    )
+
+    def resolve(project_id):
+        return resolver.resolve(project_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        allowed_future = pool.submit(resolve, "test-project")
+        denied_future = pool.submit(resolve, "other-project")
+        allowed_context = allowed_future.result(timeout=10)
+        with pytest.raises(ProjectAccessDeniedError):
+            denied_future.result(timeout=10)
+
+    assert allowed_context.snapshot.project_id == "test-project"
+    assert sorted(policy.calls) == ["other-project", "test-project"]
+
