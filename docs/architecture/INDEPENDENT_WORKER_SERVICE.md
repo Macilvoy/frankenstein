@@ -5,11 +5,15 @@ signal-aware host, CLI run command, strict JSON task-policy evaluator,
 durable execution-authorization operator controls, and same-user Windows
 Task Scheduler integration are implemented. M28.23 Task Scheduler
 installation, launch, sustained operation, graceful stop, and uninstall were
-verified on the target Windows machine (2026-12-21). Automatic restart after
-an abnormal worker exit and deployment-level execution recovery remain
-unverified and are the focus of M28.24. External identity attestation and
-adapter-specific recovery coverage remain limited. See `ROADMAP.md` for
-current verification and next steps.
+verified on the target Windows machine (2026-12-21). The initial abnormal-exit
+exercise disproved the assumption that Task Scheduler `RestartOnFailure`
+restarts an action that successfully launched and subsequently crashed.
+M28.24 replaces that assumption with a repeating one-minute time-trigger
+watchdog and explicit disable-on-graceful-stop / enable-on-start behavior.
+The revised scheduler definition and focused tests are committed, but target
+Windows verification is still required. Deployment-level execution recovery,
+external identity attestation, and adapter-specific recovery coverage remain
+limited. See `ROADMAP.md` for current verification and next steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
@@ -248,3 +252,27 @@ one-shot marker prompt and records artifacts/coordinator_diagnostic.json.
 It tests the native process adapters and execution coordinator using an
 in-memory attempt repository; it is not a PostgreSQL or authorization-worker
 integration test. Do not treat either check as a substitute for the other.
+
+
+## Windows scheduled worker watchdog
+
+The Windows task has two triggers: current-user logon and a repeating
+one-minute time trigger (bounded to ten years). The time trigger is the
+crash watchdog: `MultipleInstancesPolicy=IgnoreNew` prevents overlapping
+worker instances while the worker is alive; after an abnormal process exit,
+the next trigger can launch the configured worker again through the same
+executable, worker ID, authorization-policy path, and working directory.
+
+A graceful `frank worker stop` disables the owned scheduled task before
+publishing the one-shot shutdown request. This prevents the watchdog or a
+subsequent logon trigger from undoing an intentional stop. An explicit
+`frank worker start` re-enables the task before requesting an immediate
+launch. Reinstalling the task also restores its enabled state. The watchdog
+does not kill an active process, does not infer native execution exit, and
+does not itself prove that recovered harness work is safe to reattach.
+
+The previous `RestartOnFailure` XML setting was removed because it did not
+restart an action that Task Scheduler had successfully launched and that
+later exited abnormally. The target-machine abnormal-exit exercise is the
+acceptance test for this behavior; do not mark it complete based only on XML
+inspection or mocked tests.
