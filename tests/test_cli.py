@@ -5,6 +5,12 @@ from types import SimpleNamespace
 
 from core.cli import _build_parser, _dispatch, main
 from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
+from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecutionTarget
+from core.orchestrator.service import TaskSubmission
+from integrations.contracts import (
+    AvailabilityStatus, ExecutionCompatibility, HarnessDescriptor,
+    HarnessInspection, ModelDescriptor,
+)
 
 
 class StubServices:
@@ -168,3 +174,134 @@ def test_main_returns_service_failure(monkeypatch, capsys):
     monkeypatch.setattr("core.cli._create_cli_application", lambda: application)
     assert main(["services", "start", "postgresql"]) == 1
     assert "startup failed" in capsys.readouterr().out
+
+
+def test_cli_parses_explicit_task_preparation_options():
+    args = _build_parser().parse_args([
+        "task", "prepare", "task-123", "--approved-by", "reviewer",
+        "--task-type", "implementation", "--require-capability", "coding",
+        "--acceptance-criteria", "Tests pass",
+    ])
+    assert args.task_action == "prepare"
+    assert args.task_id == "task-123"
+    assert args.approved_by == "reviewer"
+    assert args.require_capability == ["coding"]
+    assert args.acceptance_criteria == ["Tests pass"]
+
+
+def test_task_targets_are_discoverable_without_database(capsys):
+    harness = HarnessInspection(
+        descriptor=HarnessDescriptor(
+            identifier="codex", display_name="Codex",
+            availability=AvailabilityStatus.AVAILABLE,
+        ),
+        availability=AvailabilityStatus.AVAILABLE,
+    )
+    model = ModelDescriptor(
+        identifier="model-a", provider="local", context_window=8192,
+    )
+    target = DiscoveredExecutionTarget(
+        harness=harness,
+        model=model,
+        compatibility=ExecutionCompatibility(
+            harness_id="codex", model_id="model-a",
+            provider_id="local", compatible=True,
+        ),
+        verified_capabilities=frozenset({"coding"}),
+    )
+    application = SimpleNamespace(
+        discover_capabilities=lambda: CapabilityInventory(targets=(target,))
+    )
+    args = _build_parser().parse_args(["task", "targets"])
+
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), application=application) == 0
+    output = capsys.readouterr().out
+    assert "codex/model-a" in output
+    assert "coding" in output
+
+
+def test_task_prepare_uses_explicit_approval_and_only_queues(tmp_path, capsys):
+    task = TaskRecord(request=TaskRequest("Implement a feature"))
+    harness = HarnessInspection(
+        descriptor=HarnessDescriptor(
+            identifier="codex", display_name="Codex",
+            availability=AvailabilityStatus.AVAILABLE,
+        ),
+        availability=AvailabilityStatus.AVAILABLE,
+    )
+    model = ModelDescriptor(
+        identifier="model-a", provider="local", context_window=8192,
+    )
+    inventory = CapabilityInventory(targets=(DiscoveredExecutionTarget(
+        harness=harness,
+        model=model,
+        compatibility=ExecutionCompatibility(
+            harness_id="codex", model_id="model-a",
+            provider_id="local", compatible=True,
+        ),
+        verified_capabilities=frozenset({"coding"}),
+    ),))
+    config = tmp_path / "planning.json"
+    config.write_text(
+        '{"schema_version":1,"roles":[{"id":"coder","capabilities":["coding"]}],'
+        '"routing_profiles":[{"harness_id":"codex","model_id":"model-a",'
+        '"quality_score":0.8,"latency_seconds":2.0,"estimated_cost":0.0,"local":true}]}',
+        encoding="utf-8",
+    )
+
+    calls = []
+    class Coordinator:
+        def analyze(self, task_id, *, expected_version, actor):
+            calls.append(("analyze", task_id, expected_version, actor))
+            return SimpleNamespace(task=SimpleNamespace(version=3), analysis=object())
+
+        def approve(self, task_id, analysis, *, expected_version, approved_by,
+                    task_type, required_capabilities, acceptance_criteria):
+            calls.append(("approve", approved_by, task_type, required_capabilities, acceptance_criteria))
+            return SimpleNamespace(task=SimpleNamespace(version=4), approval=object())
+
+        def prepare(self, task_id, analysis, approval, *, expected_version, actor):
+            calls.append(("prepare", expected_version, actor))
+            return TaskSubmission(
+                task=SimpleNamespace(id=task_id, status=TaskStatus.READY),
+                plan=SimpleNamespace(
+                    role=SimpleNamespace(role_id="coder"),
+                    route=SimpleNamespace(selected=SimpleNamespace(
+                        harness_id="codex", model_id="model-a",
+                    )),
+                ),
+            )
+
+    class Orchestration:
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return task
+
+    class Application:
+        def discover_capabilities(self):
+            return inventory
+
+        def create_task_preparation_coordinator(self, **kwargs):
+            assert kwargs["analyzer"].__class__.__name__ == "ExplicitTaskAnalyzer"
+            assert kwargs["routing_profiles"]
+            assert kwargs["roles"]
+            return Coordinator()
+
+    args = _build_parser().parse_args([
+        "task", "prepare", task.id, "--approved-by", "reviewer",
+        "--task-type", "implementation", "--require-capability", "coding",
+        "--acceptance-criteria", "Tests pass", "--config", str(config),
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()),
+        Orchestration(), Application(),
+    ) == 0
+    output = capsys.readouterr().out
+    assert "Status: ready" in output
+    assert "codex/model-a" in output
+    assert "no harness has been dispatched" in output
+    assert calls == [
+        ("analyze", task.id, task.version, "reviewer"),
+        ("approve", "reviewer", "implementation", ("coding",), ("Tests pass",)),
+        ("prepare", 4, "reviewer"),
+    ]
