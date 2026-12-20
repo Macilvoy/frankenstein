@@ -166,14 +166,22 @@ The project and resource system has foundational implementations in the reposito
 
 ### Implemented foundations
 
-The repository includes foundations for:
+The repository includes implemented foundations and services for:
 
 - Project configuration and runtime handling.
-- Project identity and registry management.
-- Checkout-location tracking and project discovery.
-- Versioned resource package layout.
-- Resource loading and composition.
-- Credential references and credential-management foundations.
+- Stable project identity, project registry, and checkout-location tracking.
+- Project discovery and registered-checkout resolution.
+- Versioned resource packages, loading, composition, and resource lifecycle
+  transitions with validated history/retention inventory.
+- Credential references, scoped resolution, authorization, delivery
+  preparation, leases, lifecycle, audit, and archive foundations.
+- Integration of trusted project/checkout context into task preparation
+  and project authorization at persisted-task operation boundaries.
+
+The latest user-reported full suite (2026-12-20) passes 1,349 tests with
+18 skipped and 2 expected registry-recovery warnings. This broad regression
+result does not replace the remaining real execution-pipeline security and
+deployment integration tests.
 
 These foundations should be treated as the current implementation baseline, not proof that every lifecycle, recovery, or end-to-end requirement in this specification is complete.
 
@@ -181,14 +189,20 @@ These foundations should be treated as the current implementation baseline, not 
 
 The following areas require continued implementation, integration, or verification:
 
-- Complete project and checkout lifecycle behavior against the project registry and locations specification.
-- Verify relocation, missing-checkout recovery, concurrent registry access, and atomic persistence.
-- Complete resource lifecycle management, including retention, updates, pinning, rollback, and provenance.
-- Verify deterministic resource composition and explicit override behavior across Global, Project, and Task scopes.
-- Integrate project and resource resolution with task creation and execution.
-- Complete task-level credential authorization and lifecycle integration.
-- Verify security behavior across real harness execution and output pipelines.
-- Complete end-to-end tests that depend on the future orchestration and harness integration phases.
+- Continue adversarial and deployment-level verification of relocation,
+  missing-checkout recovery, concurrent registry access, and atomic
+  persistence across supported filesystems and platforms.
+- Complete any remaining resource update/pinning/rollback/provenance
+  integration gaps and verify retention inventory against all reference
+  sources before enabling deletion or pruning.
+- Complete end-to-end task/worker integration, including dispatch-time
+  revalidation of the selected project and checkout.
+- Validate project-scoped policy and identity-provider configuration in
+  deployment environments; the repository's authorization boundary is
+  implemented, but production policy/registry/identity providers are
+  deployment-owned.
+- Complete real harness execution and output-pipeline security tests,
+  including credential redaction and cross-project isolation.
 
 ### Architectural decisions
 
