@@ -141,6 +141,22 @@ def _dispatch(
             return 0 if result.success else 1
 
     if args.command == "task":
+        if args.task_action == "targets":
+            if application is None:
+                raise RuntimeError("Capability discovery requires the application runtime.")
+            inventory = application.discover_capabilities()
+            if not inventory.targets:
+                print("No verified harness/model targets are currently available.")
+            for target in inventory.targets:
+                capabilities = ", ".join(sorted(target.verified_capabilities)) or "(none verified)"
+                print(
+                    f"{target.harness.descriptor.identifier}/{target.model.identifier} "
+                    f"[{target.model.provider}; context={target.model.context_window or 'unknown'}]"
+                )
+                print(f"  verified capabilities: {capabilities}")
+            for diagnostic in inventory.diagnostics:
+                print(f"  diagnostic: {diagnostic}")
+            return 0
         if orchestration is None:
             raise RuntimeError(
                 "Task operations are unavailable: persistent orchestration "
@@ -159,22 +175,6 @@ def _dispatch(
             return 0
         if args.task_action == "show":
             _print_task(orchestration.get_task(args.task_id))
-            return 0
-        if args.task_action == "targets":
-            if application is None:
-                raise RuntimeError("Capability discovery requires the application runtime.")
-            inventory = application.discover_capabilities()
-            if not inventory.targets:
-                print("No verified harness/model targets are currently available.")
-            for target in inventory.targets:
-                capabilities = ", ".join(sorted(target.verified_capabilities)) or "(none verified)"
-                print(
-                    f"{target.harness.descriptor.identifier}/{target.model.identifier} "
-                    f"[{target.model.provider}; context={target.model.context_window or 'unknown'}]"
-                )
-                print(f"  verified capabilities: {capabilities}")
-            for diagnostic in inventory.diagnostics:
-                print(f"  diagnostic: {diagnostic}")
             return 0
         if args.task_action == "prepare":
             if application is None:
@@ -280,7 +280,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
 
         try:
             args = _build_parser().parse_args(shlex.split(line))
-            code = _dispatch(args, environment, orchestration)
+            code = _dispatch(args, environment, orchestration, application)
             if code:
                 print(f"Command failed (exit code {code}).", file=sys.stderr)
         except SystemExit as exc:
