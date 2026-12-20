@@ -1914,3 +1914,133 @@ def test_repository_authenticated_approval_rejects_forged_subject_without_mutati
         )
     assert repository.get_task(task_id).version == current.version
     assert len(db.events) == event_count
+
+
+def _authorization_decision_fixture(*, principal):
+    db = InMemoryDatabase()
+    task_id, _ = db.seed_ready_task(
+        authorization_requirements=("req-1",),
+        status=TaskStatus.WAITING_FOR_APPROVAL,
+    )
+    provider = SimpleNamespace(resolve_current_principal=lambda: principal)
+    repository = PostgresTaskRepository(
+        db,
+        authenticated_principal_provider=provider,
+        require_authenticated_approvals=True,
+    )
+    task = repository.get_task(task_id)
+    fingerprint = compute_policy_context_fingerprint(
+        requirements=("req-1",),
+    )
+    db.events.append({
+        "id": str(uuid4()),
+        "task_id": task_id,
+        "sequence": max(event["sequence"] for event in db.events if event["task_id"] == task_id) + 1,
+        "event_type": "authorization.approval_requested",
+        "actor": "orchestrator",
+        "from_status": TaskStatus.READY.value,
+        "to_status": TaskStatus.WAITING_FOR_APPROVAL.value,
+        "payload": {
+            "outcome": AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL.value,
+            "requirements": ["req-1"],
+            "approval_required_requirements": ["req-1"],
+            "policy_context_fingerprint": fingerprint,
+            "policy_reference": "policy:test-v1",
+            "task_version": task.version - 1,
+        },
+        "occurred_at": datetime.now(timezone.utc),
+    })
+    return db, repository, task_id, task, fingerprint
+
+
+@pytest.mark.parametrize("decision_kind", ("approve", "reject"))
+def test_authenticated_authorization_decisions_persist_trusted_identity_provenance(
+    decision_kind,
+):
+    principal = _authenticated_principal()
+    db, repository, task_id, task, fingerprint = _authorization_decision_fixture(
+        principal=principal,
+    )
+
+    if decision_kind == "approve":
+        evidence = ApprovalEvidence(
+            approver_id="reviewer",
+            decided_at=datetime.now(timezone.utc),
+            requirements_covered=("req-1",),
+            policy_reference="ticket-authorization",
+            policy_context_fingerprint=fingerprint,
+        )
+        result = repository.approve_task(
+            task_id, expected_version=task.version, evidence=evidence,
+        )
+        expected_event = "authorization.approved"
+        expected_status = TaskStatus.READY
+    else:
+        evidence = RejectionEvidence(
+            approver_id="reviewer",
+            decided_at=datetime.now(timezone.utc),
+            requirements_rejected=("req-1",),
+            policy_reference="ticket-authorization",
+            policy_context_fingerprint=fingerprint,
+        )
+        result = repository.reject_task(
+            task_id, expected_version=task.version, evidence=evidence,
+        )
+        expected_event = "authorization.rejected"
+        expected_status = TaskStatus.CANCELLED
+
+    event = next(item for item in reversed(db.events) if item["event_type"] == expected_event)
+    provenance = event["payload"]["authenticated_principal"]
+    assert result.status == expected_status
+    assert event["actor"] == "reviewer"
+    assert provenance["issuer"] == principal.issuer
+    assert provenance["subject"] == principal.subject
+    assert provenance["provider_id"] == principal.provider_id
+    assert provenance["authentication_method"] == principal.authentication_method
+    assert provenance["assurance_level"] == principal.assurance_level
+
+
+@pytest.mark.parametrize("decision_kind", ("approve", "reject"))
+def test_authenticated_authorization_decisions_reject_spoofed_subject_without_mutation(
+    decision_kind,
+):
+    principal = _authenticated_principal(subject="different-user")
+    db, repository, task_id, task, fingerprint = _authorization_decision_fixture(
+        principal=principal,
+    )
+    event_count = len(db.events)
+
+    if decision_kind == "approve":
+        evidence = ApprovalEvidence(
+            approver_id="reviewer",
+            decided_at=datetime.now(timezone.utc),
+            requirements_covered=("req-1",),
+            policy_reference="ticket-authorization",
+            policy_context_fingerprint=fingerprint,
+        )
+        operation = lambda: repository.approve_task(
+            task_id, expected_version=task.version, evidence=evidence,
+        )
+    else:
+        evidence = RejectionEvidence(
+            approver_id="reviewer",
+            decided_at=datetime.now(timezone.utc),
+            requirements_rejected=("req-1",),
+            policy_reference="ticket-authorization",
+            policy_context_fingerprint=fingerprint,
+        )
+        operation = lambda: repository.reject_task(
+            task_id, expected_version=task.version, evidence=evidence,
+        )
+
+    with pytest.raises(RepositoryError, match="does not match"):
+        operation()
+
+    unchanged = repository.get_task(task_id)
+    assert unchanged.status == TaskStatus.WAITING_FOR_APPROVAL
+    assert unchanged.version == task.version
+    assert len(db.events) == event_count
+    assert not any(
+        item["event_type"] in {"authorization.approved", "authorization.rejected"}
+        for item in db.events
+    )
