@@ -49,7 +49,11 @@ from core.policies.authorization import (
     evaluate_authorization,
 )
 from core.projects.location_registry import ProjectLocationRegistry
-from integrations.contracts import HarnessExecution, HarnessExecutionRequest
+from integrations.contracts import (
+    ExecutionRecoveryCapability,
+    HarnessExecution,
+    HarnessExecutionRequest,
+)
 from integrations.worker import HarnessWorker, HarnessWorkerError
 
 
@@ -554,6 +558,11 @@ class StubEnvironment:
 
 
 class FakeExecutionCoordinator:
+    recovery_capabilities = frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+    })
+
     def __init__(self, db: InMemoryDatabase) -> None:
         self._db = db
         self.started_requests: list[HarnessExecutionRequest] = []
