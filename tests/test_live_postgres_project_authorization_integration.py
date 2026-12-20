@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from threading import Event
@@ -46,15 +48,22 @@ def live_database():
         apply_migrations(database)
         yield database
     finally:
+        # Preserve the setup/test exception. A failed cleanup connection must
+        # never replace the original failure and hide its actual location.
+        active_exception = sys.exc_info()[0] is not None
         try:
             with database.connect(purpose="orchestration.migrations") as connection:
                 with connection.cursor() as cursor:
                     cursor.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
         except Exception as exc:
-            pytest.fail(
+            message = (
                 "Could not clean up the isolated project-authorization schema "
                 f"({type(exc).__name__})."
             )
+            if active_exception:
+                warnings.warn(message, RuntimeWarning, stacklevel=2)
+            else:
+                pytest.fail(message)
 
 
 def replace_database_schema(settings, schema):
