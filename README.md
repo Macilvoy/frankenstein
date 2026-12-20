@@ -98,7 +98,7 @@ The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, Toke
 
 Frankenstein has established foundations for project configuration and runtime, project registration and checkout locations, versioned resources, resource composition and lifecycle, and credential-management infrastructure.
 
-Phase 4 Context Engine implementation is complete. Phase 5 has a substantial operational orchestration baseline, including durable task submission and lookup, typed task analysis, explicit approval, verified target discovery, planning/routing constraints, trusted project-context checks, atomic READY preparation, default approved-task request construction, a reusable worker service, and a foreground signal-aware worker host. The end-to-end submit-to-result workflow is not yet operational from the default CLI: its runtime does not yet compose a trusted task-authorization evaluator, so worker startup fails closed until that policy integration is provided.
+Phase 4 Context Engine implementation is complete. Phase 5 has a substantial operational orchestration baseline, including durable task submission and lookup, typed task analysis, explicit approval, verified target discovery, planning/routing constraints, trusted project-context checks, atomic READY preparation, default approved-task request construction, a reusable worker service, and a foreground signal-aware worker host. A strict deployment-owned task authorization policy is now loaded by the worker CLI. The policy file must explicitly classify each opaque task authorization requirement; missing or unclassified requirements fail closed. External identity attestation, a separate human authorization-approval workflow, and installed process-manager integration remain outstanding.
 
 Phase 6 has three implemented adapters: Codex, Hermes, and Oh My Pi (OMP). Codex model/provider discovery and local context-window enrichment are implemented; live adapter validation levels and limitations are documented in the roadmap. Managed credential delivery is deliberately disabled pending a trusted, model-isolated broker.
 
@@ -135,7 +135,7 @@ human-approved task preparation:
 
 ```powershell
 frank task targets
-frank task submit "Implement the next TrendScope milestone" --project trendscope
+frank task submit "Implement the next TrendScope milestone" --project trendscope --authorization-requirement project.read
 frank task prepare TASK_ID --approved-by OPERATOR --task-type implementation --require-capability coding --acceptance-criteria "Tests pass"
 frank task show TASK_ID
 ```
@@ -143,13 +143,17 @@ frank task show TASK_ID
 A foreground worker host is also available:
 
 ```powershell
-frank worker run --worker-id frankenstein-worker-01
+frank worker run --worker-id frankenstein-worker-01 --authorization-policy config/task-authorization-policy.json
 ```
 
 It handles Ctrl+C / SIGTERM and drains supervised executions before exiting.
-The default CLI runtime does not yet configure a trusted task-authorization
-evaluator, so this command currently refuses to dispatch until that policy
-composition is implemented; do not bypass this guard with an allow-all policy.
+The policy file is deployment-owned and binds the configured worker identity
+to the supplied `--worker-id`. Start from
+`config/task-authorization-policy.example.json`, copy it to
+`config/task-authorization-policy.json`, and edit the worker identity and
+requirement classifications. Protect the file and its parent directories
+with restrictive filesystem ACLs. Unclassified requirements remain UNKNOWN
+and block dispatch; the example file is not active by default.
 
 Submission creates a durable task record. Preparation performs explicit
 analysis, approval, verified route selection, trusted project/checkout
