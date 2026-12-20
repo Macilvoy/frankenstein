@@ -201,11 +201,13 @@ loop and is not a hard real-time bound on signal handling or process exit.
 
 The foreground host, `frank worker run`, `frank worker status`, and
 `frank worker stop` provide a usable process boundary for manual supervision.
-The one-shot stop channel is implemented but awaits focused Windows
-verification. They do not yet install a Windows service, scheduled task,
-daemon, container definition, HTTP control API, or dashboard. The CLI now loads an explicit deployment-owned task policy; missing, invalid,
-mismatched, or unclassified policy decisions fail closed. The policy file
-identity is a local deployment binding, not external authentication.
+The Windows Task Scheduler adapter adds same-user logon startup and bounded
+restart-on-failure registration; target-machine verification remains pending.
+No Windows service, daemon, container definition, HTTP control API, or
+dashboard is provided. The CLI now loads an explicit deployment-owned task
+policy; missing, invalid, mismatched, or unclassified policy decisions fail
+closed. The policy file identity is a local deployment binding, not external
+authentication.
 ## Opt-in deployment verification
 
 The normal unit suite deliberately does not connect to the configured PostgreSQL
