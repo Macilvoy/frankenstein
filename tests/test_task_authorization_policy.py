@@ -8,6 +8,7 @@ from core.policies.authorization import (
     AuthorizationContext,
     AuthorizationOutcome,
     compute_policy_context_fingerprint,
+    evaluate_authorization,
 )
 from core.policies.task_authorization import (
     JsonTaskAuthorizationPolicy,
@@ -181,3 +182,22 @@ def test_policy_rejects_symlink_when_supported(tmp_path):
 
     with pytest.raises(TaskAuthorizationPolicyError, match="symbolic link"):
         JsonTaskAuthorizationPolicy.from_file(link, expected_worker_id="worker-01")
+
+
+
+def test_policy_decisions_pass_through_shared_fail_closed_validator(tmp_path):
+    policy = _load(tmp_path)
+
+    allowed = evaluate_authorization(
+        policy, _context(policy, ["project.read"])
+    )
+    unknown = evaluate_authorization(
+        policy, _context(policy, ["not.configured"])
+    )
+    approval = evaluate_authorization(
+        policy, _context(policy, ["external.publish"])
+    )
+
+    assert allowed.outcome == AuthorizationOutcome.SATISFIED
+    assert unknown.outcome == AuthorizationOutcome.UNKNOWN
+    assert approval.outcome == AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL
