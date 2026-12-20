@@ -379,10 +379,12 @@
 - **Remaining integration work:** bind authenticated principals to project-level access policy and trusted project/checkout context before treating OIDC authentication as complete application authorization. Authentication proves identity; it does not by itself grant access to every project.
 
 
-## M28.10 — Project authorization and trusted execution context (next)
+## M28.10 — Project authorization and trusted execution context (in progress)
 
-- Authentication proves which principal is acting; it does not grant access to every registered project. The next milestone must add a deployment-owned project authorization policy and bind every task/worker/control operation to trusted project and checkout context.
-- Resolve project identity and checkout location from the project registry. Never accept task payload fields or caller-supplied paths as authority for project selection.
-- Enforce the project boundary across task reads, analysis and approvals, execution preparation, worker claims, and task controls. Unknown or ambiguous project/checkout context and policy failures must fail closed before state mutation.
-- Add adversarial cross-project and checkout-substitution tests, then run focused and full-suite verification.
-- No concrete IdP or provider-specific project claims are selected by this milestone; project authorization remains deployment-owned.
+- Added `ProjectAuthorizationResolver` in `core/projects/authorization.py` with deployment-owned `ProjectAccessPolicy` and authenticated-principal provider dependencies.
+- Task-supplied project and checkout IDs are treated only as selectors. The resolver loads the logical project and checkout from `ProjectLocationRegistry`, rejects unregistered/mismatched locations, checks current checkout availability and manifest fingerprint, and returns an immutable `ProjectAuthorizationContext` containing the registry-derived snapshot.
+- Project access is denied unless the deployment policy returns literal `True`. Authentication-provider failures, policy exceptions, invalid principals, stale/expired assertions, and unknown/unavailable project contexts fail closed.
+- Added focused adversarial tests for forged checkout IDs, cross-project location substitution, unknown projects, manifest tampering, policy denial/non-boolean results/exceptions, and authentication freshness/expiry.
+- **Not yet integrated:** this resolver is not yet enforced by `OrchestrationService`, `PostgresTaskRepository`, `WorkerCoordinator`, or `TaskControlService`. The current OIDC runtime composition must not be treated as project-authorized; broad worker claims and task-control operations still need project-scoped enforcement before this milestone can close.
+- **Verification pending:** run `tests/test_project_authorization.py` and the full suite.
+- Project membership remains deployment-owned; no concrete IdP or provider-specific project claims are selected.
