@@ -1,6 +1,6 @@
 ﻿# Control Plane and User Interfaces
 
-**Status:** Proposed architecture
+**Status:** Proposed architecture; shared application/runtime foundations exist, full Control API and interface integration remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
