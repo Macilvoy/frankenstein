@@ -117,13 +117,18 @@ class WorkerStatusStore:
             if temp_path is not None:
                 temp_path.unlink(missing_ok=True)
 
-    def close(self, snapshot: dict[str, Any] | None = None) -> None:
+    def close(
+        self,
+        snapshot: dict[str, Any] | None = None,
+        *,
+        health: dict[str, Any] | None = None,
+    ) -> None:
         handle = self._lock_file
         if handle is None:
             return
         try:
             if snapshot is not None:
-                self.publish(snapshot)
+                self.publish(snapshot, health=health)
         finally:
             self._lock_file = None
             if os.name == "nt":
@@ -178,7 +183,7 @@ class WorkerStatusStore:
             kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
             process = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
             if not process:
-                document["process_alive"] = False
+                document["process_alive"] = ctypes.get_last_error() == 5
             else:
                 try:
                     document["process_alive"] = kernel32.WaitForSingleObject(process, 0) == 0x00000102
