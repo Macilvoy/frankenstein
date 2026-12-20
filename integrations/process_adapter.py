@@ -19,6 +19,7 @@ from .identity import validate_execution_id
 from .contracts import (
     AvailabilityStatus,
     CapabilityEvidence,
+    ExecutionRecoveryCapability,
     EvidenceStatus,
     HarnessDescriptor,
     HarnessExecution,
@@ -58,7 +59,7 @@ class ProcessHarnessAdapter:
     identifier = ""
     display_name = ""
     supports_managed_credentials = False
-    recovery_capabilities = frozenset()
+    recovery_capabilities: frozenset[ExecutionRecoveryCapability] = frozenset()
     config_directory = ""
 
     def __init__(
