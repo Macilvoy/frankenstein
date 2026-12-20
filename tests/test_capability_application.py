@@ -105,3 +105,25 @@ def test_application_runtime_requires_harness_registry_for_discovery():
         assert "registry" in str(exc)
     else:
         raise AssertionError("expected missing registry to reject discovery")
+
+
+
+def test_application_runtime_composes_task_preparation_coordinator():
+    from core.orchestrator.preparation import TaskPreparationCoordinator
+
+    class Analyzer:
+        def analyze(self, request):
+            raise NotImplementedError
+
+    runtime = ApplicationRuntime(
+        environment=object(),
+        context=object(),
+        harness_registry=HarnessRegistry(),
+        orchestration=object(),
+    )
+    coordinator = runtime.create_task_preparation_coordinator(
+        analyzer=Analyzer(),
+        routing_profiles=(),
+        roles=(),
+    )
+    assert isinstance(coordinator, TaskPreparationCoordinator)
