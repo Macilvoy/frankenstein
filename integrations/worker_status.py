@@ -10,7 +10,6 @@ import json
 import os
 import platform
 import tempfile
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -155,15 +154,42 @@ class WorkerStatusStore:
             or not isinstance(document.get("service"), dict)
         ):
             raise WorkerStatusError("Worker status record is invalid.")
-        updated = datetime.fromisoformat(str(document["updated_at"]))
-        age = max(0.0, (datetime.now(timezone.utc) - updated).total_seconds())
+        try:
+            updated = datetime.fromisoformat(str(document["updated_at"]))
+            if updated.tzinfo is None:
+                raise ValueError("timestamp must include a timezone")
+            age = max(0.0, (datetime.now(timezone.utc) - updated).total_seconds())
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WorkerStatusError("Worker status timestamp is invalid.") from exc
         document["heartbeat_age_seconds"] = round(age, 1)
         document["heartbeat_stale"] = age > 10.0
-        try:
-            os.kill(document["pid"], 0)
-            document["process_alive"] = True
-        except PermissionError:
-            document["process_alive"] = True
-        except (ProcessLookupError, OSError):
-            document["process_alive"] = False
+        pid = document["pid"]
+        if isinstance(pid, bool) or pid < 1:
+            raise WorkerStatusError("Worker status PID is invalid.")
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            kernel32.WaitForSingleObject.restype = wintypes.DWORD
+            kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+            process = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+            if not process:
+                document["process_alive"] = False
+            else:
+                try:
+                    document["process_alive"] = kernel32.WaitForSingleObject(process, 0) == 0x00000102
+                finally:
+                    kernel32.CloseHandle(process)
+        else:
+            try:
+                os.kill(pid, 0)
+                document["process_alive"] = True
+            except PermissionError:
+                document["process_alive"] = True
+            except (ProcessLookupError, OSError):
+                document["process_alive"] = False
         return document
