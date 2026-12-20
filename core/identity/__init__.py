@@ -1,5 +1,9 @@
 """Trusted authentication adapters for orchestration identity."""
 
+from .orchestration import (
+    OidcOrchestrationRuntime,
+    build_oidc_orchestration_runtime,
+)
 from .oidc import (
     CurrentIdentityTokenSource,
     OidcAuthenticatedPrincipalProvider,
@@ -14,4 +18,6 @@ __all__ = [
     "OidcAuthenticationError",
     "OidcIdentityConfig",
     "OidcSessionValidator",
+    "OidcOrchestrationRuntime",
+    "build_oidc_orchestration_runtime",
 ]
