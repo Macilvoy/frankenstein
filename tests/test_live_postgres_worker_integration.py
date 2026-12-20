@@ -265,9 +265,12 @@ def test_expired_execution_lease_is_retained_then_reclaimed_without_redispatch(
 
 
 class _ExistingExecutionOnly:
-    recovery_capabilities = frozenset({
-        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
-    })
+    def recovery_capabilities(self, harness_id: str):
+        if harness_id != "codex":
+            return frozenset()
+        return frozenset({
+            ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        })
 
     def __init__(self):
         self.start_calls = []
