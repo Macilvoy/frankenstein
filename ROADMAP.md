@@ -89,8 +89,12 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** validate the configured policy against an
-installed real harness and live PostgreSQL worker coordination. Installed
+**Immediate next work:** run the opt-in live PostgreSQL authorization
+dispatch suite and installed Hermes/OMP process-adapter smoke test documented
+in docs/architecture/INDEPENDENT_WORKER_SERVICE.md. M28.18 adds real PostgreSQL
+worker/authorization integration coverage with a deterministic adapter;
+installed-harness smoke remains a separate adapter-level diagnostic and does
+not yet prove the complete WorkerService-to-native-harness path. Installed
 process-manager integration and external identity attestation remain
 outstanding. M28.12 preparation creates a READY attempt; it does not
 dispatch or authorize execution. M28.13 request construction, M28.14
