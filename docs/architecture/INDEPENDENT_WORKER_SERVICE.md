@@ -134,6 +134,51 @@ boundary against other processes running as the same OS user. Malformed
 requests fail closed and cause the worker to begin shutdown rather than
 continue accepting work.
 
+## Windows Task Scheduler integration
+
+Register a same-user scheduled worker from an elevated terminal only if your
+deployment requires elevation; the task itself is always configured to run
+with the current user's least-privilege interactive token:
+
+```powershell
+.\\.venv\\Scripts\\frank.exe worker install --worker-id worker-main
+.\\.venv\\Scripts\\frank.exe worker start --worker-id worker-main
+.\\.venv\\Scripts\\frank.exe worker scheduled-status --worker-id worker-main
+```
+
+Installation creates a deterministic root-level Task Scheduler entry for the
+worker identity. It runs at that user's logon and can also be started on
+demand. The task uses `InteractiveToken`, `LeastPrivilege`, ignores duplicate
+instances, has no execution time limit, and retries an unexpected nonzero
+worker exit up to three times at one-minute intervals. It does not store a
+password, run under SYSTEM, or run when that user has no interactive logon
+token. A normal logoff/logon cycle is the supported startup boundary.
+
+The scheduled action invokes the installed `frank.exe` (or the active Python
+interpreter with `core.cli` when invoked from a source checkout), with the
+selected deployment authorization-policy path and repository working
+directory. The worker still acquires its normal identity lock, validates the
+policy's worker ID, publishes status, and uses the existing graceful drain.
+Task Scheduler's `IgnoreNew` policy and the worker's OS lock both prevent
+duplicate instances.
+
+Use `worker stop` for graceful shutdown; do not use Task Scheduler's forced
+End operation. Remove the registration only after the worker has exited:
+
+```powershell
+.\\.venv\\Scripts\\frank.exe worker stop --worker-id worker-main
+.\\.venv\\Scripts\\frank.exe worker status --worker-id worker-main
+.\\.venv\\Scripts\\frank.exe worker uninstall --worker-id worker-main
+```
+
+Uninstall refuses to remove the task while the worker PID is still alive and
+refuses to overwrite/delete a task whose ownership description does not match
+the Frankenstein worker identity. The task definition is operational
+configuration, not external identity attestation. Protect the executable,
+working directory, policy file, and parent directories with appropriate
+filesystem ACLs. Scheduled startup and retry behavior still require a live
+Windows verification on the target machine.
+
 ## Bounded graceful-shutdown reporting
 
 `frank worker run` accepts `--shutdown-timeout SECONDS` (default 60). This is an
