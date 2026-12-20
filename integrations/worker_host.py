@@ -69,6 +69,9 @@ class WorkerHost:
                 # Startup reporting is part of host startup. If it fails,
                 # close the claim gate before propagating the error.
                 self._service.request_shutdown()
+                run_once = getattr(self._service, "run_once", None)
+                if callable(run_once):
+                    run_once()
                 raise
 
             def _run_service() -> None:
