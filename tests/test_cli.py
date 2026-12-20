@@ -142,6 +142,28 @@ def test_cli_task_show_reads_authoritative_task_snapshot(capsys):
     assert "Request: Inspect current task" in output
 
 
+def test_cli_task_ready_inspects_next_dispatch_candidate(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Inspect queued task"),
+        status=TaskStatus.READY,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+
+    class StubOrchestration:
+        def find_ready_task(self):
+            return task
+
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args(["task", "ready"])
+
+    assert _dispatch(args, environment, StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert f"Task: {task.id}" in output
+    assert "Status: ready" in output
+    assert "Request: Inspect queued task" in output
+
+
 def test_cli_task_commands_fail_closed_without_orchestration(capsys):
     environment = SimpleNamespace(services=StubServices())
     args = _build_parser().parse_args(["task", "submit", "Do", "work"])
