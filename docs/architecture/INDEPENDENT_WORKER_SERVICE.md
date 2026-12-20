@@ -1,5 +1,9 @@
 # Independent Worker Service
 
+**Status:** Worker process-service and application-runtime factory implemented;
+host/deployment integration and adapter-specific recovery coverage remain
+incomplete. See `ROADMAP.md` for current verification and next steps.
+
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
 ## Ownership
