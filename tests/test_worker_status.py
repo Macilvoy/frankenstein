@@ -60,7 +60,7 @@ def test_status_store_detects_stale_heartbeat(tmp_path):
 
 def test_status_store_rejects_corrupt_record(tmp_path):
     store = WorkerStatusStore("worker-a", tmp_path)
-    store.directory.mkdir()
+    store.directory.mkdir(exist_ok=True)
     store.path.write_text("{broken", encoding="utf-8")
     with pytest.raises(WorkerStatusError, match="unreadable"):
         WorkerStatusStore.read("worker-a", tmp_path)
