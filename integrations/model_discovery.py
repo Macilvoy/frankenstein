@@ -362,6 +362,66 @@ class CodexModelDiscoveryProvider:
             )
         return provider_id, model_data
 
+    def _read_context_windows(self) -> dict[str, int]:
+        """Read optional context metadata from Codex's local debug catalog.
+
+        The app-server model/list response does not expose context-window
+        metadata. Codex's debug catalog does, but it is diagnostic/unstable
+        output, so failure must never make normal model discovery fail.
+        """
+        if not self.executable:
+            return {}
+        command = [self.executable, "debug", "models"]
+        environment, _ = build_subprocess_environment(
+            None, harness_id=self.harness_id
+        )
+        try:
+            try:
+                result = subprocess.run(
+                    command,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                    errors="strict",
+                    timeout=min(self.timeout_seconds, 10.0),
+                    check=False,
+                    shell=False,
+                )
+            except (OSError, subprocess.SubprocessError, UnicodeError):
+                return {}
+        finally:
+            environment.clear()
+
+        output = result.stdout or ""
+        if result.returncode != 0 or len(output) > self.max_output_chars:
+            return {}
+        try:
+            payload = json.loads(output)
+        except (json.JSONDecodeError, TypeError):
+            return {}
+        rows = payload.get("models") if isinstance(payload, Mapping) else None
+        if not isinstance(rows, list):
+            return {}
+
+        context_windows: dict[str, int] = {}
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            slug = row.get("slug")
+            value = row.get("context_window")
+            if (
+                isinstance(slug, str)
+                and slug.strip()
+                and isinstance(value, int)
+                and not isinstance(value, bool)
+                and value > 0
+            ):
+                context_windows[slug.casefold()] = value
+        return context_windows
+
     @staticmethod
     def _parse_model(row: object, provider_id: str) -> ModelDescriptor | None:
         if not isinstance(row, Mapping):
@@ -407,12 +467,18 @@ class CodexModelDiscoveryProvider:
                 f"No model catalog provider is configured for {harness_id}"
             )
         provider_id, rows = self._read_catalog()
+        context_windows = self._read_context_windows()
         models: list[ModelDescriptor] = []
         snapshot: dict[tuple[str, str], ModelDescriptor] = {}
         for row in rows:
             model = self._parse_model(row, provider_id)
             if model is None:
                 continue
+            context_window = context_windows.get(model.identifier.casefold())
+            if context_window is not None:
+                from dataclasses import replace
+
+                model = replace(model, context_window=context_window)
             key = (provider_id.casefold(), model.identifier.casefold())
             if key in snapshot:
                 continue
