@@ -766,8 +766,10 @@ evaluation, broader security stress evaluation, and optional ecosystem
 integration assessments remain outstanding. See the remaining validation
 section below.
 
-The Orchestration Engine is not yet implemented. Its consumption of this
-contract belongs to Phase 5.
+The Orchestration Engine now has an operational baseline and consumes the
+Context Engine contract through application/task-preparation boundaries.
+The remaining work is full dispatch-time integration and end-to-end
+validation; the Context Engine does not own task scheduling or execution.
 
 ## Current implementation status and integration contract
 
