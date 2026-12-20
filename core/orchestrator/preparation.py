@@ -95,7 +95,27 @@ class TaskPreparationCoordinator:
             reason="Task preparation analysis started",
             actor=actor,
         )
-        analysis = analyze_task_request(task.request, self._analyzer)
+        try:
+            analysis = analyze_task_request(task.request, self._analyzer)
+        except Exception:
+            # Do not leave a task indefinitely VALIDATING after analyzer failure.
+            try:
+                current = self._orchestration.get_task(task_id)
+                if (
+                    current.status == TaskStatus.VALIDATING
+                    and current.version == validating.version
+                ):
+                    self._orchestration.transition_task(
+                        task_id,
+                        TaskStatus.FAILED,
+                        expected_version=current.version,
+                        reason="Task analysis failed validation or execution",
+                        actor=actor,
+                    )
+            except Exception:
+                # Preserve the original analyzer/validation exception.
+                pass
+            raise
         self._orchestration.record_task_analysis(
             task_id,
             analysis,
