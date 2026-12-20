@@ -261,3 +261,49 @@ def test_prepared_credentials_require_matching_execution_identity(tmp_path):
             execution_id="different-execution",
             prepared_credentials=delivery,
         )
+
+
+
+@pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
+def test_stdout_eof_waits_for_process_exit_before_marking_capture_failed(
+    adapter_type, tmp_path, monkeypatch
+):
+    class ExitsAfterStdoutEof:
+        pid = 65432
+
+        def __init__(self):
+            self.returncode = None
+            self.stdout = io.BytesIO(b"complete output")
+            self.wait_called = False
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            self.wait_called = True
+            assert timeout == 10
+            self.returncode = 0
+            return self.returncode
+
+    process = ExitsAfterStdoutEof()
+
+    def fake_popen(command, **kwargs):
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    adapter = adapter_type(
+        executable="fake-harness",
+        data_dir=tmp_path / "runs",
+    )
+    execution = adapter.start(request(tmp_path))
+    record = adapter._executions[execution.execution_id]
+    record.reader.join(timeout=1)
+
+    assert not record.reader.is_alive()
+    assert process.wait_called
+    assert process.returncode == 0
+    assert not record.capture_failed
+
+    result = adapter.get_result(execution.execution_id)
+    assert result.status == "succeeded"
+    assert result.output == "complete output"
