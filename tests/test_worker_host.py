@@ -125,3 +125,68 @@ def test_readiness_callback_failure_closes_claim_gate():
 
     assert service.started is True
     assert service.shutdown_calls == 1
+
+
+
+def test_shutdown_deadline_reports_overdue_and_continues_draining(monkeypatch):
+    service = FakeService()
+    handlers = {}
+    monkeypatch.setattr(signal, "getsignal", lambda signum: None)
+    monkeypatch.setattr(
+        signal, "signal",
+        lambda signum, handler: handlers.__setitem__(signum, handler),
+    )
+    overdue = []
+    signal_thread = None
+
+    def on_ready(_snapshot):
+        nonlocal signal_thread
+        signal_thread = threading.Thread(
+            target=lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)
+        )
+        signal_thread.start()
+
+    # The service deliberately remains active beyond the deadline. The
+    # callback releases it only after overdue has been reported.
+    original_run_forever = service.run_forever
+
+    def delayed_run_forever():
+        service._shutdown.wait(2)
+        service._shutdown.clear()
+        service._shutdown.wait(2)
+        return original_run_forever()
+
+    service.run_forever = delayed_run_forever
+
+    def report_overdue(snapshot):
+        overdue.append(snapshot)
+        service._shutdown.set()
+
+    result = WorkerHost(service).run(
+        on_ready=on_ready,
+        on_shutdown_overdue=report_overdue,
+        shutdown_timeout_seconds=0.01,
+    )
+    signal_thread.join()
+
+    assert result.exit_code == 0
+    assert result.shutdown_requested is True
+    assert result.shutdown_overdue is True
+    assert result.shutdown_elapsed_seconds >= 0.01
+    assert overdue[0]["shutdown_policy"] == "continue_draining"
+    assert overdue[0]["shutdown_overdue"] is True
+    assert service.shutdown_calls == 1
+
+
+def test_shutdown_timeout_must_be_positive():
+    service = FakeService()
+
+    try:
+        WorkerHost(service).run(
+            shutdown_timeout_seconds=0,
+            install_signal_handlers=False,
+        )
+    except ValueError as exc:
+        assert str(exc) == "shutdown_timeout_seconds must be positive"
+    else:
+        raise AssertionError("non-positive shutdown timeout must be rejected")
