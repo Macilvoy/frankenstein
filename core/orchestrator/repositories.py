@@ -26,6 +26,7 @@ from core.orchestrator.task_analysis import (
     validate_task_analysis,
 )
 from core.orchestrator.models import (
+    TaskExecutionResult,
     AttemptStatus,
     ExecutionAttempt,
     TaskEvent,
@@ -1396,6 +1397,76 @@ class PostgresTaskRepository:
                     raise ConcurrentTaskUpdateError(str(attempt.task_id))
 
         return attempt
+
+    def save_execution_result(
+        self, task_id: UUID | str, attempt_id: UUID | str, output: str,
+        *, status: AttemptStatus,
+    ) -> TaskExecutionResult:
+        """Persist bounded output returned by the adapter's redacted sink."""
+        if not isinstance(output, str):
+            raise TypeError("Execution output must be text.")
+        if len(output) > 1_000_000:
+            raise ValueError("Execution output exceeds the storage limit.")
+        terminal = {
+            AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+            AttemptStatus.INTERRUPTED, AttemptStatus.CANCELLED,
+        }
+        if status not in terminal:
+            raise ValueError("Execution results may be stored only for terminal attempts.")
+        attempts = self._table("frank_execution_attempts")
+        results = self._table("frank_execution_results")
+        now = datetime.now(timezone.utc)
+        with self.database.connect(purpose="execution_result.save") as connection:
+            with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
+                cursor.execute(
+                    f"SELECT status FROM {attempts} WHERE id = %s AND task_id = %s FOR UPDATE",
+                    (str(attempt_id), str(task_id)),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(attempt_id))
+                if row[0] != status.value:
+                    raise RepositoryError(
+                        "Execution result status does not match the persisted attempt."
+                    )
+                cursor.execute(
+                    f"""INSERT INTO {results} AS stored
+                        (task_id, attempt_id, status, output, created_at)
+                        VALUES (%s, %s, %s, %s, %s)
+                        ON CONFLICT (attempt_id) DO UPDATE SET
+                            status = EXCLUDED.status,
+                            output = EXCLUDED.output,
+                            created_at = EXCLUDED.created_at
+                        WHERE stored.task_id = EXCLUDED.task_id""",
+                    (str(task_id), str(attempt_id), status.value, output, now),
+                )
+                if cursor.rowcount != 1:
+                    raise RepositoryError("Execution result conflicts with another task.")
+        return TaskExecutionResult(
+            task_id=str(task_id), attempt_id=str(attempt_id),
+            status=status, output=output, created_at=now,
+        )
+
+    def get_execution_result(
+        self, task_id: UUID | str, attempt_id: UUID | str
+    ) -> TaskExecutionResult | None:
+        results = self._table("frank_execution_results")
+        with self.database.connect(purpose="execution_result.read") as connection:
+            with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
+                cursor.execute(
+                    f"""SELECT task_id, attempt_id, status, output, created_at
+                        FROM {results} WHERE task_id = %s AND attempt_id = %s""",
+                    (str(task_id), str(attempt_id)),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            return None
+        return TaskExecutionResult(
+            task_id=str(row[0]), attempt_id=str(row[1]),
+            status=AttemptStatus(row[2]), output=row[3], created_at=row[4],
+        )
 
     def get_attempts(
         self, task_id: UUID | str
