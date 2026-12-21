@@ -1,6 +1,6 @@
 # Task Artifact Boundary
 
-**Status:** Codex adapter discovery, durable repository persistence, terminal coordinator collection, and task-authorized service retrieval are implemented. CLI export remains pending; artifacts are not yet exposed by a user-facing command.
+**Status:** Codex adapter discovery, durable repository persistence, terminal coordinator collection, task-authorized service retrieval, and bounded CLI listing/export are implemented. Export requires an explicit destination and never overwrites an existing file.
 
 ## Contract
 
@@ -70,11 +70,16 @@ enforces its configured project authorization resolver on each operation.
 ## Remaining boundary
 
 The adapter-side source is not itself authorization to disclose an artifact.
-Before any user-facing CLI retrieval is enabled, Frankenstein must add bounded
-listing and export with explicit destination handling. The trusted
-artifact-specific redactor must be supplied by deployment configuration;
-without it, collection remains blocked. Repository-level project
-authorization remains mandatory.
+The CLI exposes `frank task artifacts TASK_ID ATTEMPT_ID` for metadata-only
+listing and `frank task artifact TASK_ID ATTEMPT_ID ARTIFACT_ID --output PATH`
+for one explicit export. Both operations call the task-authorized orchestration
+service; repository-level project authorization remains mandatory. Listing
+never prints native adapter paths. Export requires an existing parent
+directory, rejects symlinked/redirected parent paths, creates the destination
+exclusively, and refuses to overwrite existing files. The trusted
+artifact-specific redactor must still be supplied by deployment
+configuration; without it, collection remains blocked. The CLI cannot make
+blocked or uncollected artifacts available.
 
 
 ## Durable repository boundary
@@ -85,5 +90,5 @@ authorization resolver, a matching terminal attempt, verified content hashes,
 and the shared per-file, per-attempt count, and aggregate size limits. A
 conflicting artifact ID cannot overwrite existing bytes. Listing returns
 metadata only; content reads revalidate the stored length and SHA-256 digest.
-The coordinator and service now call this boundary. Artifacts remain
-unavailable through the CLI until bounded listing and export are implemented.
+The coordinator, service, and CLI now call this boundary. CLI listing exposes
+metadata only; export retrieves one content-verified artifact at a time.
