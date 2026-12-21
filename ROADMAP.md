@@ -1065,16 +1065,16 @@ and native execution state safely after an unexpected worker-process exit.
 
 
 
-## M28.42 — Windows named-pipe AppContainer ACL isolation probe
+## M28.42 — Windows named-pipe AppContainer peer-isolation probe
 
-- [x] Add an opt-in Windows diagnostic that creates a uniquely named local named pipe with a protected DACL granting access to one temporary AppContainer package SID only.
+- [x] Add an opt-in Windows diagnostic that creates a uniquely named local named pipe with a protected DACL granting the current user SID and one temporary AppContainer package SID.
 - [x] Compile a minimal temporary pipe client and grant that package SID read/execute access only to its temporary directory.
 - [x] Launch the AppContainer client suspended, assign it to a kill-on-job-close Job Object, then resume it.
 - [ ] Verify a successful AppContainer pipe connection on the target Windows machine.
-- [ ] Verify the server-observed client PID and inspect the actual process token/package SID; do not trust client-supplied identity.
-- [ ] Start a separate same-user non-AppContainer process and require its connection attempt to fail specifically with `ERROR_ACCESS_DENIED`.
+- [ ] Verify the server-observed client PID, actual process token/package SID, and membership in the expected Job Object.
+- [ ] Connect a separate same-user non-AppContainer process and verify the trusted server rejects and disconnects it before parsing or dispatching any request. The OS may permit its initial pipe open because it shares the user SID.
 - [x] Bound waits, terminate test processes, close handles, and remove the temporary client directory and AppContainer profile on all cleanup paths.
 - [x] Document the diagnostic command, prerequisites, cleanup behavior, scope, and limitations.
 - **Implementation:** `scripts/windows_named_pipe_acl_probe.py`. Requires Windows PowerShell 5.1 and `icacls.exe`; no third-party Python dependencies.
-- **Boundary:** ACL diagnostic only. No production listener, task binding, operation dispatch, harness compatibility approval, or managed credential delivery.
-- **Verification:** The first ordinary-path run returned `ERROR_ACCESS_DENIED` (WinError 5); adding the low-integrity mandatory label alone did not resolve it. A subsequent experiment using the `LOCAL\\` path returned `ERROR_FILE_NOT_FOUND` (WinError 2), so the full-trust-server-to-AppContainer-client probe has returned to the ordinary local pipe path that the earlier run resolved. Review of Microsoft's AppContainer dual-principal access model identified that a package-SID-only DACL is insufficient. The DACL now grants `ALL APPLICATION PACKAGES` (`S-1-15-2-1`) for the normal group check and the unique execution package SID for the AppContainer-specific check; it does not grant the interactive user SID. This should permit only the intended AppContainer while denying an ordinary same-user process. This correction is not yet target-machine verified; require successful AppContainer connection, server-side token/SID verification, and same-user denial (WinError 5) before marking M28.42 verified.
+- **Boundary:** Peer-identity diagnostic only. No production listener, task binding, operation dispatch, harness compatibility approval, or managed credential delivery.
+- **Verification:** The first ordinary-path run returned `ERROR_ACCESS_DENIED` (WinError 5) with a package-SID-only DACL. Adding the low-integrity mandatory label alone did not resolve it. A subsequent experiment using the `LOCAL\\` path returned `ERROR_FILE_NOT_FOUND` (WinError 2), so the full-trust-server-to-AppContainer-client probe uses the ordinary local pipe path that the earlier run resolved. Review of Microsoft's AppContainer dual-principal access model established that both the current user SID and the AppContainer package SID are needed in the DACL. Consequently, a same-user non-AppContainer process may pass the initial pipe ACL; the trusted server must reject it using the kernel-reported PID, actual token/package SID, and Job Object membership before any request is parsed or dispatched. The revised probe now tests that server-side rejection. This correction is not yet target-machine verified; M28.42 remains open until the AppContainer peer passes all identity checks and the same-user peer is rejected before dispatch.
