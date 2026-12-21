@@ -182,6 +182,27 @@ class OrchestrationService:
                 f"Task event lookup failed: {type(exc).__name__}"
             ) from exc
 
+    def get_task_progress(
+        self,
+        task_id: str,
+        *,
+        event_limit: int = 50,
+    ):
+        """Return persisted progress for a project-authorized task."""
+        # Authorize through the application boundary before the reporter reads
+        # attempts and events from the repository.
+        self.get_task(task_id)
+        from .progress import TaskProgressReporter
+
+        try:
+            return TaskProgressReporter(self._tasks).get_progress(
+                task_id, event_limit=event_limit,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task progress lookup failed: {type(exc).__name__}"
+            ) from exc
+
     def transition_task(
         self,
         task_id: str,
