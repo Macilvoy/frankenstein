@@ -19,7 +19,10 @@ from integrations.contracts import (
     HarnessExecutionRequest,
     HarnessExecutionResult,
 )
-from integrations.execution import HarnessExecutionCoordinator
+from integrations.execution import (
+    HarnessExecutionCoordinator,
+    HarnessExecutionCoordinatorError,
+)
 from integrations.worker import HarnessWorker, HarnessWorkerError
 from integrations.worker_service import WorkerService
 
