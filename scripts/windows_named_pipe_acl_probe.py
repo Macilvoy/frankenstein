@@ -340,8 +340,13 @@ def run_probe() -> dict[str, Any]:
         if not in_job.value:
             raise RuntimeError("AppContainer client was not in the expected Job Object")
 
-        if kernel32.ResumeThread(process_info.hThread) != 1:
+        resume_result = kernel32.ResumeThread(process_info.hThread)
+        if resume_result == 0xFFFFFFFF:
             raise appcontainer._last_error("ResumeThread(AppContainer client)")
+        if resume_result != 1:
+            raise RuntimeError(
+                f"Unexpected AppContainer client suspend count: {resume_result}",
+            )
         checks["appcontainer_client_resumed"] = True
 
         if not _wait_for_connection(kernel32, pipe, 10.0):
