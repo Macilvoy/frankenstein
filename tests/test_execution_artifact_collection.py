@@ -344,3 +344,24 @@ def test_recovered_credentialed_execution_blocks_without_live_secret_redactor():
     assert repository.attempt.metadata["artifact_collection_failure_type"] == (
         "ManagedSecretRedactorUnavailable"
     )
+
+
+def test_managed_credential_json_artifact_is_redacted_before_deployment_redactor():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor()
+    )
+    adapter.content = b'{"api_key":"secret-value","nested":["secret-value"]}'
+    adapter.artifact = HarnessArtifact.identify(
+        "result.json", "application/json", len(adapter.content),
+        hashlib.sha256(adapter.content).hexdigest(),
+    )
+    secret_redactor = _ExecutionSecretRedactor("secret-value")
+    coordinator._output_redactors["native-execution"] = secret_redactor
+
+    coordinator.poll(task_id, attempt_id)
+
+    assert repository.attempt.metadata["artifact_collection_state"] == "stored"
+    safe_content = repository.saved[0][2][0][1]
+    assert b"secret-value" not in safe_content
+    assert b"[REDACTED]" in safe_content
+    assert secret_redactor.closed is True
