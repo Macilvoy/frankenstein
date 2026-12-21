@@ -1,6 +1,6 @@
 # Task Artifact Boundary
 
-**Status:** Codex adapter discovery and the repository persistence boundary are implemented. Coordinator collection, service-level retrieval, and CLI export remain pending. Artifacts are not yet exposed by a user-facing command.
+**Status:** Codex adapter discovery, durable repository persistence, terminal coordinator collection, and task-authorized service retrieval are implemented. CLI export remains pending; artifacts are not yet exposed by a user-facing command.
 
 ## Contract
 
@@ -44,17 +44,39 @@ event log, and manifest. It is not a general workspace scan. Whether the
 native harness can write there depends on its configured sandbox and
 filesystem permissions; the adapter does not silently weaken the sandbox.
 
+## Coordinator collection and service retrieval
+
+The execution coordinator accepts an optional, deployment-injected
+artifact-specific redactor. On terminal result polling, adapters that expose
+both listing and read methods are collected as one bounded set. Frankenstein
+validates the complete listing before reads, verifies every raw payload,
+redacts and re-identifies every item, and calls the repository only after the
+entire transformed set has passed validation. The repository transaction
+persists the set atomically and is idempotent for identical retries.
+
+If the redactor is absent, collection is recorded as blocked and no artifact
+bytes are stored. Listing, reading, validation, redaction, or persistence
+failures are isolated from the already-reconciled task result; only a bounded
+failure type is recorded, never adapter exception text, native paths, metadata,
+or bytes. A failed collection stages no partial set. Successful and empty
+collection states prevent repeated terminal polls from collecting again.
+Credentialed executions receive no exception to this rule: without the
+trusted artifact redactor, artifact persistence remains blocked.
+
+The orchestration service exposes metadata listing and individual byte
+retrieval only after task-scope authorization. The repository independently
+enforces its configured project authorization resolver on each operation.
+
 ## Remaining boundary
 
 The adapter-side source is not itself authorization to disclose an artifact.
 Before any user-facing retrieval is enabled, Frankenstein must:
 
-1. Integrate the artifact-specific redaction contract into the execution
-   coordinator. Until a trusted redactor is configured and verification is
-   explicit, artifact persistence must remain disabled.
-2. Collect and redact artifacts in the execution coordinator as one atomic set.
-3. Add service-level retrieval and CLI export.
-4. Preserve the repository's fail-closed project authorization requirement.
+1. Configure a trusted artifact-specific redactor in the execution
+   coordinator. Until it is configured and verification is explicit,
+   artifact persistence remains blocked.
+2. Add bounded CLI listing and export with explicit destination handling.
+3. Preserve the repository's fail-closed project authorization requirement.
 
 Until those steps are complete, artifacts remain unavailable through the CLI.
 
