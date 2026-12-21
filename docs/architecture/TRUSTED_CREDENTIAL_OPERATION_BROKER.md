@@ -1,6 +1,6 @@
 # Trusted Credential-Operation Broker
 
-**Status:** Architecture, internal GitHub metadata handler, and transport-independent protocol framing implemented; Windows IPC and trusted mediation not implemented  
+**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition implemented. M28.40 documents the Windows process-isolation requirements and candidate design; Windows IPC and trusted mediation remain unimplemented.  
 **Scope:** Phase 3 credential foundations integrated with Phase 5 authorization and Phase 6 harness execution  
 **Platform sequence:** Windows first; preserve portable contracts for later platforms
 
@@ -78,15 +78,32 @@ Every applicable policy layer must explicitly return literal `True`; missing, th
 
 ## 6. Windows-first transport
 
-The initial implementation should use local IPC with an authenticated same-user boundary, preferably a Windows named pipe with an explicit user/SID ACL and peer-process identity checks. The broker must not bind a TCP listener or expose a network service by default.
+The initial implementation must use local IPC with an authenticated **process security boundary**, not merely a same-user boundary. A Windows named pipe remains the preferred transport, but its DACL must authorize a security identity unique to the intended harness execution (or a separate trusted service identity). A user-SID-only ACL is explicitly insufficient.
+
+The current worker topology does not yet provide that distinction:
+- The Windows Task Scheduler worker runs with the current user's interactive token and least privilege; it is not a separately identified Windows service.
+- `ProcessHarnessAdapter` launches native harnesses with ordinary `subprocess.Popen`, so they inherit the worker's user token. `close_fds=True` prevents ordinary handle inheritance but does not create a process-security boundary.
+- Worker status and graceful-stop files are same-user operational channels. Their protections and worker-ID values are not authentication against another process running as that user.
+- A named pipe ACL granting the current user's SID therefore grants access to both the worker and its model-controlled harness processes. Pipe-name secrecy, process names, command lines, parent-PID claims, and a PID supplied in a request do not repair that gap.
+
+The broker must not create a listener until a harness process can be given and retain a distinct Windows security identity that unrelated same-user processes do not possess. The current preferred design candidate is a per-execution Windows AppContainer identity, subject to a compatibility spike:
+1. Create a unique AppContainer profile/package SID for the execution. Do not reuse a shared package SID across unrelated executions.
+2. Launch the harness under that AppContainer token. Create it suspended, place it in a worker-owned Job Object before resuming it, and configure the job to prevent breakaway and terminate contained processes when the execution is torn down. Do not grant the harness access to the Job Object handle.
+3. Create a per-execution named pipe whose DACL grants the unique AppContainer package SID, not the interactive user's SID. The worker hosts the server; the harness and its intended helper processes may connect as the narrowly scoped broker client.
+4. On connection, obtain the client PID with `GetNamedPipeClientProcessId`, inspect the actual client token (including its AppContainer/package SID), and verify that the process belongs to the execution's Job Object. Never trust a PID, package name, task ID, or execution ID supplied in the message. Reject clients with a missing/mismatched token identity, stale process, or wrong job membership.
+5. Use `PIPE_REJECT_REMOTE_CLIENTS`, non-inheritable handles, strict protocol-v1 framing, bounded I/O/deadlines, and per-connection execution binding. The pipe name is an address, not a credential.
+6. Bind the pipe instance to the task/attempt selected by trusted worker state at creation. The wire request continues to carry only request ID, operation ID, and operation arguments. It cannot select another task, project, attempt, credential, or execution.
+7. Expose only explicitly registered operation IDs and operation-specific schemas through this bridge. The harness may request an allowed operation, but it never receives the internal dispatcher, credential resolver, provider, reusable authenticated client, or a general-purpose authenticated endpoint.
+
+The AppContainer candidate is not approved for implementation until compatibility testing confirms that each supported harness can perform its required filesystem, checkout, network, configuration, and helper-process work without weakening the boundary. A dedicated low-privilege Windows account/service identity is the fallback isolation profile if AppContainer restrictions are incompatible. If neither profile can be enforced, broker IPC and managed credentials remain disabled for that harness.
 
 The transport contract must:
-- Authenticate the client process/user before accepting requests.
-- Bind each connection to one execution identity established by trusted orchestration.
+- Authenticate the actual client process token and its execution-scoped security identity before accepting requests.
+- Bind each connection to exactly one execution identity established by trusted worker state.
 - Use framed, versioned messages with strict maximum frame sizes.
 - Reject unknown protocol versions, fields, operation IDs, and malformed frames.
 - Enforce request deadlines, cancellation, and connection teardown.
-- Prevent cross-user access and avoid inheritable handles or permissive default ACLs.
+- Reject remote clients and avoid inheritable handles or permissive default ACLs.
 - Keep secrets entirely on the broker side of the IPC boundary.
 
 
@@ -135,6 +152,47 @@ peer first and must prevent model-controlled harness processes from reaching
 the privileged endpoint directly. No listener, Windows pipe, harness tool, or
 managed credential delivery is created by this milestone.
 
+
+### 6.5 M28.40 Windows process-isolation decision
+
+M28.40 inspected the actual worker and harness launch topology in
+`integrations/windows_task_scheduler.py`, `integrations/worker_host.py`,
+`integrations/process_adapter.py`, and the independent-worker architecture.
+The worker is launched under the current user's interactive token. Native
+harnesses are ordinary child processes launched with the same user token.
+Consequently, a pipe DACL granting that user's SID cannot distinguish the
+trusted worker from the model-controlled harness. The existing status and
+control stores are explicitly same-user operational mechanisms and are not
+security credentials.
+
+**Decision:** do not implement a same-user-only named pipe, and do not treat
+`GetNamedPipeClientProcessId` alone as authentication. A PID identifies the
+connected process but does not establish its execution authorization or
+prevent an unrelated same-user process from reaching a user-accessible pipe.
+Likewise, pipe names, process names, command lines, parent PID, and caller-
+supplied identity fields are not authenticators.
+
+The preferred candidate for a compatibility spike is a unique AppContainer
+identity per harness execution, coupled with a worker-owned Job Object and a
+per-execution pipe ACL scoped to that AppContainer package SID. The bridge
+must verify the connected process's actual token identity and Job Object
+membership, then bind the pipe instance to one trusted task/attempt snapshot.
+The harness and its helper processes can request only explicitly registered
+operations through this narrow bridge; they cannot invoke the internal
+dispatcher with caller-selected identity. The worker must create the harness
+suspended, assign it to the Job Object before resuming it, prohibit breakaway,
+and keep all privileged handles non-inheritable.
+
+This is a design candidate, not a claim that AppContainer launch compatibility
+or the complete Windows security sequence has been proven. The next
+implementation gate is a Windows-only compatibility/security spike covering
+the supported harnesses, helper processes, token inspection, Job Object
+membership, pipe DACL behavior, teardown, and negative same-user connection
+tests. A dedicated low-privilege Windows account/service identity is the
+fallback if AppContainer cannot support a harness without weakening isolation.
+No broker listener, tool registration, or managed-credential delivery is
+enabled by this decision.
+
 ## 7. Result safety and observability
 
 - Return only operation-specific, schema-validated data.
@@ -169,7 +227,7 @@ The first operation should be read-only if it provides meaningful value. If no o
 
 Managed credentials remain disabled in Codex, Hermes, and Oh My Pi until all applicable gates pass:
 
-1. Trusted orchestrator-to-broker mediation is demonstrated; the harness cannot directly invoke a privileged endpoint.
+1. Trusted orchestrator-to-broker mediation is demonstrated through a per-execution authenticated bridge; the harness cannot bypass the bridge or choose identity/credential scope.
 2. IPC peer identity, ACLs, message framing, and process boundaries are tested on Windows.
 3. Operation registration and schemas are immutable and reject malformed/unknown input.
 4. Authorization is operation-specific, execution-bound, and revalidated before use.
@@ -185,7 +243,7 @@ Passing unit tests or declaring adapter capabilities is not sufficient evidence 
 
 1. Select and review one concrete operation and its threat model.
 2. Define the broker request/response protocol and operation registration types. Protocol v1 framing and immutable in-process registration/dispatch are implemented.
-3. Implement authenticated Windows IPC and trusted orchestration mediation.
+3. Validate a distinct per-execution Windows process identity and launch boundary; only then implement authenticated Windows IPC and trusted orchestration mediation. M28.40 documents the current same-user limitation and AppContainer candidate.
 4. Integrate the internal GitHub metadata handler through the trusted broker runtime.
 5. Add negative, abuse, crash, timeout, replay, and output-leakage tests.
 6. Exercise the operation through a representative harness without exposing the credential.
