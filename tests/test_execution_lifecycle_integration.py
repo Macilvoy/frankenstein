@@ -25,12 +25,23 @@ class MemoryRepository:
         self.task = task
         self.attempt = attempt
         self.update_events = []
+        self.results = {}
 
     def get_task(self, task_id):
         return self.task if str(self.task.id) == str(task_id) else None
 
     def get_attempts(self, task_id):
         return [self.attempt] if str(self.attempt.task_id) == str(task_id) else []
+
+    def save_execution_result(self, task_id, attempt_id, output, *, status):
+        from core.orchestrator.models import TaskExecutionResult
+        self.results[str(attempt_id)] = TaskExecutionResult(
+            task_id=str(task_id), attempt_id=str(attempt_id),
+            status=status, output=output,
+        )
+
+    def get_execution_result(self, task_id, attempt_id):
+        return self.results.get(str(attempt_id))
 
     def update_attempt(self, attempt, *, expected_status, actor):
         assert self.attempt.status == expected_status
@@ -227,6 +238,7 @@ def test_worker_service_executes_prepared_attempt_through_terminal_persistence()
     assert repository.attempt.status == AttemptStatus.SUCCEEDED
     assert repository.attempt.finished_at is not None
     assert "successful result" not in repr(repository.attempt.metadata)
+    assert repository.results[attempt_id].output == "successful result; output is not attempt metadata"
     assert adapter.polled == ["integration-execution"]
     assert orchestration.finalized == [
         (task_id, attempt_id, "integration-worker")
