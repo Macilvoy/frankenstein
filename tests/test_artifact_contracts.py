@@ -373,3 +373,78 @@ def test_credentialed_json_suffix_media_type_is_supported():
         secret_redactor=_LiteralSecretRedactor(),
     )
     assert json.loads(safe)["value"] == "[REDACTED]"
+
+
+def test_credentialed_xml_artifact_redacts_text_and_attribute_values():
+    from integrations.artifacts import ArtifactRedactionResult, redact_and_validate_artifact
+    import xml.etree.ElementTree as ET
+    original = b'<?xml version="1.0"?><report token="secret-value"><message>prefix secret-value</message><empty /></report>'
+    artifact = HarnessArtifact.identify("report.xml", "application/xml", len(original), hashlib.sha256(original).hexdigest())
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            assert b"secret-value" not in content
+            return ArtifactRedactionResult(content, verified=True)
+    safe_artifact, safe = redact_and_validate_artifact(artifact, original, Redactor(), secret_redactor=_LiteralSecretRedactor())
+    root = ET.fromstring(safe)
+    assert root.attrib["token"] == "[REDACTED]"
+    assert root.findtext("message") == "prefix [REDACTED]"
+    assert root.find("empty") is not None
+    assert safe_artifact.sha256 == hashlib.sha256(safe).hexdigest()
+    assert safe_artifact.artifact_id != artifact.artifact_id
+
+
+@pytest.mark.parametrize("payload", [
+    b'<!DOCTYPE report [<!ENTITY secret "secret-value">]><report>&secret;</report>',
+    b'<!DOCTYPE report SYSTEM "file:///private/secret"><report />',
+    b'<report><message>unterminated</report>',
+    b'\\xff<report />',
+    b'<!-- secret-value --><report />',
+    b'<?target secret-value?><report />',
+])
+def test_credentialed_xml_artifact_rejects_unsafe_or_unsupported_constructs(payload):
+    from integrations.artifacts import ArtifactRedactionResult, redact_and_validate_artifact
+    artifact = HarnessArtifact.identify("report.xml", "application/xml", len(payload), hashlib.sha256(payload).hexdigest())
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            return ArtifactRedactionResult(content, verified=True)
+    with pytest.raises(ValueError):
+        redact_and_validate_artifact(artifact, payload, Redactor(), secret_redactor=_LiteralSecretRedactor())
+
+
+def test_credentialed_xml_artifact_rejects_secret_in_element_or_attribute_names():
+    from integrations.artifacts import ArtifactRedactionResult, redact_and_validate_artifact
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            return ArtifactRedactionResult(content, verified=True)
+    for payload in (b'<secret-value />', b'<report secret-value="x" />'):
+        artifact = HarnessArtifact.identify("report.xml", "application/xml", len(payload), hashlib.sha256(payload).hexdigest())
+        with pytest.raises(ValueError, match="names cannot be safely redacted"):
+            redact_and_validate_artifact(artifact, payload, Redactor(), secret_redactor=_LiteralSecretRedactor())
+
+
+def test_credentialed_xml_artifact_enforces_size_and_structural_limits():
+    from integrations.artifacts import ArtifactRedactionResult, MAX_XML_ARTIFACT_BYTES, redact_and_validate_artifact
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            return ArtifactRedactionResult(content, verified=True)
+    oversized = b"<r>" + b"x" * MAX_XML_ARTIFACT_BYTES + b"</r>"
+    artifact = HarnessArtifact.identify("large.xml", "application/xml", len(oversized), hashlib.sha256(oversized).hexdigest())
+    with pytest.raises(ValueError, match="size limit"):
+        redact_and_validate_artifact(artifact, oversized, Redactor(), secret_redactor=_LiteralSecretRedactor())
+    deep = b"<a>" * 66 + b"x" + b"</a>" * 66
+    artifact = HarnessArtifact.identify("deep.xml", "application/xml", len(deep), hashlib.sha256(deep).hexdigest())
+    with pytest.raises(ValueError, match="complexity"):
+        redact_and_validate_artifact(artifact, deep, Redactor(), secret_redactor=_LiteralSecretRedactor())
+
+
+def test_credentialed_xml_suffix_media_type_is_supported():
+    from integrations.artifacts import ArtifactRedactionResult, redact_and_validate_artifact
+    import xml.etree.ElementTree as ET
+    content = b'<report value="secret-value" />'
+    artifact = HarnessArtifact.identify("report.xml", "application/vnd.example+xml", len(content), hashlib.sha256(content).hexdigest())
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            assert b"secret-value" not in content
+            return ArtifactRedactionResult(content, verified=True)
+    _, safe = redact_and_validate_artifact(artifact, content, Redactor(), secret_redactor=_LiteralSecretRedactor())
+    assert ET.fromstring(safe).attrib["value"] == "[REDACTED]"
