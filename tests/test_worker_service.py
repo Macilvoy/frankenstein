@@ -177,16 +177,24 @@ def test_run_forever_exits_after_idle_timeout():
     assert worker.shutdown_requested is True
 
 
-def test_run_forever_resets_idle_period_while_execution_is_active():
-    worker = FakeWorker(
-        dispatch=[Session("task-1", "attempt-1")],
-        poll_status="completed",
-    )
+def test_run_forever_does_not_idle_exit_while_execution_is_active():
+    class SlowCompletionWorker(FakeWorker):
+        def __init__(self):
+            super().__init__(dispatch=[Session("task-1", "attempt-1")])
+            self.poll_count = 0
+
+        def poll(self, session):
+            self.poll_count += 1
+            self.polled.append(session)
+            status = "completed" if self.poll_count >= 5 else "running"
+            return session, Result(status)
+
+    worker = SlowCompletionWorker()
     service = WorkerService(
         worker,
-        poll_interval_seconds=0.001,
-        maximum_backoff_seconds=0.001,
-        idle_timeout_seconds=0.01,
+        poll_interval_seconds=0.01,
+        maximum_backoff_seconds=0.01,
+        idle_timeout_seconds=0.02,
     )
 
     snapshot = service.run_forever()
@@ -194,6 +202,7 @@ def test_run_forever_resets_idle_period_while_execution_is_active():
     assert snapshot["state"] == "stopped"
     assert snapshot["dispatched"] == 1
     assert snapshot["completed"] == 1
+    assert worker.poll_count >= 5
     assert snapshot["can_exit"] is True
 
 
