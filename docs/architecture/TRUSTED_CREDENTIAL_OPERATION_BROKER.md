@@ -253,6 +253,49 @@ separate named-pipe DACL test with both an AppContainer client bearing the
 execution package SID and an unrelated same-user non-container client; the
 former must connect and the latter must be denied.
 
+## 6.7 M28.42 named-pipe AppContainer ACL isolation probe
+
+`scripts/windows_named_pipe_acl_probe.py` is an opt-in Windows diagnostic.
+Run it from the repository root in a normal, non-elevated PowerShell session:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\windows_named_pipe_acl_probe.py
+```
+
+The diagnostic creates a unique temporary AppContainer profile and a local
+named pipe with a protected DACL containing one allow ACE for that profile's
+package SID and no inherited ACEs. It compiles a tiny temporary pipe client
+using Windows PowerShell 5.1, grants that package SID read/execute access only
+to the temporary client directory, and launches the client suspended in the
+AppContainer. The process is assigned to a kill-on-job-close Job Object before
+resume. After the client connects, the pipe server obtains the client PID using
+`GetNamedPipeClientProcessId`, opens that process, and verifies its actual
+AppContainer token and package SID against the SID in the pipe DACL.
+
+The probe then re-arms the pipe and starts a separate client process normally
+under the invoking interactive user. It requires that process to have a
+non-AppContainer token and that its pipe open fail specifically with
+`ERROR_ACCESS_DENIED` (WinError 5). A different error, timeout, missing
+client, unexpected successful connection, or failed cleanup is a failed
+probe—not evidence of isolation. Output is JSON; inspect the individual
+checks as well as `passed: true`.
+
+The script requires Windows PowerShell 5.1 and `icacls.exe`, both normally
+included with supported Windows installations. The only file ACL change is
+inside the unique temporary client directory; the directory, compiled client,
+pipe, process handles, Job Object, security descriptor, and AppContainer
+profile are cleaned up on exit. Run from a normal, non-elevated session to
+match the intended worker execution context.
+
+A successful run demonstrates that this Windows installation enforces the
+tested named-pipe DACL distinction between the specific AppContainer package
+SID and a separate process running under the same interactive user. It does
+not establish that any actual harness or its helper processes can run in an
+AppContainer, nor does it validate a production pipe protocol, task binding,
+broker operation authorization, or managed credential delivery. The pipe
+server here is only a diagnostic in the invoking process. Do not enable
+production broker IPC or credential delivery based on this probe alone.
+
 ## 7. Result safety and observability
 
 - Return only operation-specific, schema-validated data.
