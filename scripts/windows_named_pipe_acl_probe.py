@@ -46,6 +46,7 @@ ERROR_PIPE_CONNECTED = 535
 ERROR_PIPE_LISTENING = 536
 WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
+STILL_ACTIVE = 259
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 
@@ -350,7 +351,23 @@ def run_probe() -> dict[str, Any]:
         checks["appcontainer_client_resumed"] = True
 
         if not _wait_for_connection(kernel32, pipe, 10.0):
-            raise RuntimeError("AppContainer client did not connect to its package-SID pipe within 10 seconds")
+            client_exit_code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(
+                process_info.hProcess, ctypes.byref(client_exit_code),
+            ):
+                raise appcontainer._last_error(
+                    "GetExitCodeProcess(AppContainer pipe client after connection timeout)",
+                )
+            checks["appcontainer_client_exit_code"] = int(client_exit_code.value)
+            if client_exit_code.value == STILL_ACTIVE:
+                raise RuntimeError(
+                    "AppContainer client remained running but did not connect within 10 seconds"
+                )
+            raise RuntimeError(
+                "AppContainer client exited before connecting to the package-SID pipe "
+                f"(exit code {client_exit_code.value}, "
+                f"0x{client_exit_code.value:08X})"
+            )
         checks["appcontainer_client_connected"] = True
 
         client_pid = wintypes.ULONG()
