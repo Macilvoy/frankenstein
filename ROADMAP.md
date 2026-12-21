@@ -1061,5 +1061,17 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Verify Job Object membership, process completion, exit status, and temporary-profile cleanup; emit structured JSON and fail nonzero on any failed check.
 - [x] Document the diagnostic command, scope, cleanup requirements, and explicit limits; update the broker architecture and roadmap.
 - **Boundary:** Diagnostic only. It does not launch a harness, grant capabilities, test helper processes or named-pipe ACLs, create a broker listener, register harness tools, or enable managed credential delivery.
-- **Verification:** Target-machine runs confirmed AppContainer creation, suspended launch, pre-resume Job Object assignment/membership, and exact token package-SID equality. The first run exposed and led to a fix for an undersized `TokenAppContainerSid` query buffer. The next run reached the process-exit check but `whoami.exe /all` returned code 1; the probe now uses the simpler `whoami.exe` identity query. Final target-machine rerun is pending. A successful primitive probe is necessary but insufficient evidence for AppContainer harness isolation.
+- **Verification:** Target Windows run passed all checks: suspended AppContainer creation, pre-resume assignment and membership in the expected Job Object, kill-on-close/no-breakaway configuration, actual AppContainer token state, exact package-SID equality, successful `whoami.exe` exit, and temporary profile cleanup (`passed: true`, no errors; user-reported 2026-12-22). Earlier runs exposed and resolved token-information buffer sizing and the unnecessary `whoami.exe /all` access requirement. This validates only the primitive launch/token/job sequence; AppContainer harness compatibility and pipe ACL isolation remain unproven.
 
+
+
+## M28.42 — Windows named-pipe AppContainer ACL isolation probe
+
+- [ ] Build an opt-in Windows diagnostic that creates a uniquely named local named pipe with an explicit DACL granting access to one temporary AppContainer package SID only.
+- [ ] Launch a minimal AppContainer client under that exact package SID and verify it can connect to the pipe.
+- [ ] Attempt connection from an unrelated process running under the same interactive user token but outside the AppContainer; verify access is denied.
+- [ ] Verify the server observes the expected client PID and actual AppContainer token/package SID; do not trust client-supplied identity.
+- [ ] Bound connection/read/write waits, close all handles, terminate test processes, and remove the temporary AppContainer profile on every path.
+- [ ] Document the test's limits and update the broker architecture and roadmap.
+- **Boundary:** ACL diagnostic only. No production listener, task binding, operation dispatch, harness compatibility approval, or managed credential delivery.
+- **Verification:** Pending implementation and execution on the target Windows machine. Both positive AppContainer access and negative same-user non-container denial are required; any ambiguous result fails closed.
