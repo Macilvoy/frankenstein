@@ -17,11 +17,16 @@ class Repository:
         self.task = task
         self.attempts = attempts
 
-    def get_task(self, task_id):
-        return self.task if self.task and self.task.id == task_id else None
-
-    def get_attempts(self, task_id):
-        return self.attempts
+    def get_broker_execution_snapshot(self, task_id, attempt_id):
+        task = self.task if self.task and self.task.id == task_id else None
+        attempt = next(
+            (
+                item for item in self.attempts
+                if item.id == attempt_id and item.task_id == task_id
+            ),
+            None,
+        )
+        return task, attempt
 
 
 def state(
@@ -93,6 +98,7 @@ def test_context_is_immutable():
         ({"task_status": TaskStatus.READY}, "task_not_executing"),
         ({"current_attempt_id": "other-attempt"}, "attempt_not_current"),
         ({"attempt_status": AttemptStatus.FAILED}, "attempt_not_active"),
+        ({"attempt_status": AttemptStatus.QUEUED}, "attempt_not_active"),
         ({"dispatch_state": "ambiguous"}, "dispatch_not_confirmed"),
         ({"dispatch_state": "starting"}, "dispatch_not_confirmed"),
         ({"execution_id": None}, "execution_identity_unavailable"),
