@@ -152,6 +152,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     progress.add_argument("task_id", help="Task identifier.")
     progress.add_argument("--event-limit", type=int, default=20)
+    task_actions.add_parser(
+        "result", help="Show the safe, persisted outcome summary for a task."
+    ).add_argument("task_id", help="Task identifier.")
     events = task_actions.add_parser("events", help="Show append-only task event history.")
     events.add_argument("task_id", help="Task identifier.")
     events.add_argument("--after-sequence", type=int, default=0)
@@ -506,6 +509,26 @@ def _dispatch(
                     f"  Event {event.sequence}: {event.event_type} "
                     f"[{event.occurred_at.isoformat()}]"
                 )
+            return 0
+        if args.task_action == "result":
+            snapshot = orchestration.get_task_progress(
+                args.task_id, event_limit=1,
+            )
+            task = snapshot.task
+            print(f"Task: {task.id}")
+            print(f"Outcome: {task.status.value}")
+            if not snapshot.attempts:
+                print("Execution: no persisted attempts.")
+            for attempt in snapshot.attempts:
+                print(f"Attempt: {attempt.id}")
+                print(f"  Status: {attempt.status.value}")
+                print(f"  Harness: {attempt.harness_id or '-'}")
+                print(f"  Model: {attempt.model_id or '-'}")
+                print(f"  Started: {attempt.started_at.isoformat() if attempt.started_at else '-'}")
+                print(f"  Finished: {attempt.finished_at.isoformat() if attempt.finished_at else '-'}")
+                print(f"  Failure category: {attempt.failure_category or '-'}")
+            print("Output: not available through this safe summary.")
+            print("Artifacts: not exposed until validated, authorized retrieval is implemented.")
             return 0
         if args.task_action == "events":
             for event in orchestration.list_task_events(
