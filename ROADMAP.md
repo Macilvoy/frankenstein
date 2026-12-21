@@ -896,6 +896,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Re-identify the scrubbed intermediate bytes before format-aware verification and final persistence.
 - [x] Fail closed for credentialed binary, structured, non-UTF-8, or unsupported media types; do not attempt generic binary replacement.
 - [x] Clear the execution-scoped secret redactor after artifact collection, including failed collection and output-persistence failure paths.
+- [x] Persist a managed-secret-redaction-required marker and block credentialed artifact collection after worker restart when the in-memory redactor cannot be reattached.
 - [x] Add regression coverage for secret removal, terminal cleanup, and binary rejection; update the artifact security contract.
 - **Boundary:** This does not enable generic credentialed PDF/archive/image redaction. Such formats require a deployment implementation that can safely process and verify their format while handling managed secrets.
 - **Verification:** Pending target-Windows test run.
