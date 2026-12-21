@@ -397,7 +397,7 @@ def test_credentialed_xml_artifact_redacts_text_and_attribute_values():
     b'<!DOCTYPE report [<!ENTITY secret "secret-value">]><report>&secret;</report>',
     b'<!DOCTYPE report SYSTEM "file:///private/secret"><report />',
     b'<report><message>unterminated</report>',
-    b'\\xff<report />',
+    bytes([0xff]) + b'<report />',
     b'<!-- secret-value --><report />',
     b'<?target secret-value?><report />',
 ])
