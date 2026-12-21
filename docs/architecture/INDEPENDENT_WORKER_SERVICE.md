@@ -243,17 +243,21 @@ loop and is not a hard real-time bound on signal handling or process exit.
 
 ## Persisted execution output
 
-Harness adapters that accept managed credentials redact output at the capture
-boundary before writing their durable output stream. The process and Codex
-adapters use the execution-scoped redactor for streamed output and discard
-captured output if redaction fails. Frankenstein stores the resulting text in
-a dedicated frank_execution_results table, separate from attempt metadata and
-lifecycle events, with a one-megabyte bound per attempt. The result row is
-written only after the attempt reaches a terminal state and is retried on
-subsequent terminal polls if persistence previously failed. This storage
-change does not enable brokered credential delivery; adapter capability flags
-continue to reject managed credentials until their isolation guarantees are
-verified.
+Process and Codex adapters already redact credential-bearing output
+streams before durable capture when a prepared delivery is supplied, and
+discard captured data if that redaction fails. The coordinator adds a second
+execution-scoped redaction pass to the returned result before persistence or
+return to its caller. It retains only the redactor for the lifetime of the
+active execution and aborts it after terminal persistence. Oversized or
+unredactable output fails closed. This defense-in-depth path is covered even
+though managed credential delivery remains disabled by adapter capability
+flags until model-isolation guarantees are verified.
+
+Frankenstein stores the resulting text in a dedicated
+frank_execution_results table, separate from attempt metadata and lifecycle
+events, with a one-megabyte bound per attempt. The result row is written only
+after the attempt reaches a terminal state and is retried on subsequent
+terminal polls if persistence previously failed.
 
 frank task result obtains results through the task-authorized result service
 and prints only the separately stored output. It never reads native output
