@@ -11,7 +11,7 @@ from core.credentials.broker_dispatch import (
     BrokerOperationRegistry,
 )
 from core.credentials.broker_github import BrokerExecutionContext
-from core.credentials.broker_protocol import BrokerRequest
+from core.credentials.broker_protocol import BrokerProtocolError, BrokerRequest
 
 
 OPERATION_ID = "github.repository.read_metadata.v1"
@@ -39,9 +39,12 @@ def request(operation_id=OPERATION_ID, arguments=None):
     )
 
 
+_DEFAULT_RESULT = object()
+
+
 class RecordingHandler:
-    def __init__(self, result=None, error=None):
-        self.result = {"ok": True} if result is None else result
+    def __init__(self, result=_DEFAULT_RESULT, error=None):
+        self.result = {"ok": True} if result is _DEFAULT_RESULT else result
         self.error = error
         self.calls = []
 
@@ -163,7 +166,7 @@ def test_invalid_or_untrusted_context_is_rejected_before_handler():
     handler = RecordingHandler()
     dispatcher = BrokerDispatcher(registry_for(handler))
 
-    with pytest.raises(Exception):
+    with pytest.raises(BrokerProtocolError, match="invalid_execution_context"):
         dispatcher.dispatch(request(), context=object())
 
     assert handler.calls == []
