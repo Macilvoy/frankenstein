@@ -1,6 +1,7 @@
 """Trusted broker execution context bound to persisted orchestration state."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from core.orchestrator.models import AttemptStatus, TaskStatus
@@ -10,24 +11,24 @@ class BrokerExecutionContextError(RuntimeError):
     """Persisted orchestration state cannot establish a trusted execution."""
 
 
+@dataclass(frozen=True, slots=True)
 class BrokerExecutionContext:
-    """Immutable identity copied from trusted orchestration state."""
+    """Identity copied from trusted orchestration state, never model arguments."""
 
-    __slots__ = (
-        "execution_id", "task_id", "role", "harness", "requester_id",
-        "requester_kind", "project_id", "_sealed",
-    )
+    execution_id: str
+    task_id: str
+    role: str
+    harness: str
+    requester_id: str
+    requester_kind: str
+    project_id: str
 
-    def __init__(
-        self, *, execution_id: str, task_id: str, role: str, harness: str,
-        requester_id: str, requester_kind: str, project_id: str,
-    ) -> None:
-        values = {
-            "execution_id": execution_id, "task_id": task_id, "role": role,
-            "harness": harness, "requester_id": requester_id,
-            "requester_kind": requester_kind, "project_id": project_id,
-        }
-        for field, value in values.items():
+    def __post_init__(self) -> None:
+        for field in (
+            "execution_id", "task_id", "role", "harness",
+            "requester_id", "project_id",
+        ):
+            value = getattr(self, field)
             limit = 256 if field in {
                 "execution_id", "task_id", "requester_id", "project_id"
             } else 128
@@ -36,16 +37,8 @@ class BrokerExecutionContext:
                 or len(value) > limit or any(ord(ch) < 32 for ch in value)
             ):
                 raise ValueError("Invalid trusted execution context.")
-        if requester_kind not in {"human", "agent", "system"}:
+        if self.requester_kind not in {"human", "agent", "system"}:
             raise ValueError("Invalid trusted requester kind.")
-        for field, value in values.items():
-            object.__setattr__(self, field, value)
-        object.__setattr__(self, "_sealed", True)
-
-    def __setattr__(self, name: str, value: object) -> None:
-        if getattr(self, "_sealed", False):
-            raise AttributeError("Broker execution context is immutable.")
-        object.__setattr__(self, name, value)
 
 
 class PersistedBrokerExecutionContextFactory:
