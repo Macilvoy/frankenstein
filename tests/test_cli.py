@@ -232,7 +232,7 @@ def test_cli_task_result_shows_only_persisted_safe_metadata(capsys):
     assert "Status: succeeded" in output
     assert "Harness: codex" in output
     assert "safe redacted output" in output
-    assert "Artifacts: not exposed" in output
+    assert "task artifacts TASK_ID ATTEMPT_ID" in output
     assert "private" not in output
     assert "must not leak" not in output
 
