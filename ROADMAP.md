@@ -1085,7 +1085,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Record M28.42 target-machine evidence and distinguish the verified IPC peer-identity primitive from production broker IPC.
 - [x] Inventory the existing Hermes, Oh My Pi, and shared process-adapter launch contracts and identify the unverified dependencies: command shim/runtime, user configuration, project working directory, environment, network, and helper processes.
 - [x] Define a fail-closed compatibility sequence that starts with a no-credential version/diagnostic command in a disposable AppContainer and kill-on-close Job Object.
-- [ ] Identify the exact installed Windows command paths, command types, underlying runtime executables, and versions for Hermes and Oh My Pi.
+- [x] Identify the command paths, command types, and reported versions: Hermes is a native `hermes.exe` at `%LOCALAPPDATA%\\hermes\\bin\\hermes.exe` (Hermes Agent 1.0.2, install method `git`, install directory `%LOCALAPPDATA%\\hermes\\hermes-agent`, Python 3.14.9); Oh My Pi is a native `omp.exe` at `%LOCALAPPDATA%\\omp\\omp.exe` (omp/19.8.6). The underlying runtime/child-process behavior and file ACLs remain unverified.
 - [ ] Run the first real-harness AppContainer diagnostic with a minimal non-secret environment; record launch result, token identity, exit status, and cleanup.
 - [ ] Determine filesystem ACL and network capability requirements without broad recursive ACL changes or speculative AppContainer capabilities.
 - [ ] Verify helper-process creation and Job Object containment, including behavior when the parent exits or is cancelled.
@@ -1093,8 +1093,8 @@ and native execution state safely after an unexpected worker-process exit.
 - **Architecture:** `docs/architecture/TRUSTED_CREDENTIAL_OPERATION_BROKER.md` §6.8.
 - **Current adapter baseline:** `integrations/process_adapter.py` uses ordinary `subprocess.Popen`; Hermes and Oh My Pi adapters are one-shot command wrappers. No AppContainer launch integration is enabled.
 - **Security gate:** No production listener, harness credential channel, or managed credential delivery until the real process tree, filesystem, network, cancellation, and peer-authentication requirements are verified.
-- **Next operator input:** Exact command resolution is required before a safe harness-specific launcher can be tested. Use PowerShell:
-  `Get-Command hermes,omp -All | Format-List Name,CommandType,Source,Definition`
-  and:
-  `hermes --version; omp --version`
+- **Next operator input:** Inspect binary metadata, signatures, and read/execute ACLs before granting any AppContainer access. Use PowerShell:
+  `Get-Item "$env:LOCALAPPDATA\\hermes\\bin\\hermes.exe", "$env:LOCALAPPDATA\\omp\\omp.exe" | Select-Object FullName,Length,VersionInfo`
+  `Get-AuthenticodeSignature "$env:LOCALAPPDATA\\hermes\\bin\\hermes.exe", "$env:LOCALAPPDATA\\omp\\omp.exe" | Format-List Path,Status,SignerCertificate`
+  `icacls "$env:LOCALAPPDATA\\hermes\\bin\\hermes.exe"; icacls "$env:LOCALAPPDATA\\hermes\\hermes-agent"; icacls "$env:LOCALAPPDATA\\omp\\omp.exe"`
 
