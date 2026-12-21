@@ -78,7 +78,8 @@ elsewhere in the roadmap.
      separately from attempt metadata in a bounded result table through the
      task-authorized result service; adapters redact credential-bearing
      streams before durable capture and the coordinator applies a second
-     redaction pass before persistence. Native artifact paths and content
+     redaction pass before persistence. Redaction failures persist a blocking
+     attempt marker. Native artifact paths and content
      remain blocked pending validated discovery and artifact-specific
      authorization.
    - Keep task and execution ownership in shared application services,
