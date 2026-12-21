@@ -1061,5 +1061,5 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Verify Job Object membership, process completion, exit status, and temporary-profile cleanup; emit structured JSON and fail nonzero on any failed check.
 - [x] Document the diagnostic command, scope, cleanup requirements, and explicit limits; update the broker architecture and roadmap.
 - **Boundary:** Diagnostic only. It does not launch a harness, grant capabilities, test helper processes or named-pipe ACLs, create a broker listener, register harness tools, or enable managed credential delivery.
-- **Verification:** Awaiting execution on the target Windows machine. A successful primitive probe is necessary but insufficient evidence for AppContainer harness isolation.
+- **Verification:** First target-machine run confirmed AppContainer creation, suspended launch, pre-resume Job Object assignment, and Job Object membership, but exposed an undersized `TokenAppContainerSid` query buffer (`ERROR_INSUFFICIENT_BUFFER`, WinError 122). The probe now uses the two-call `GetTokenInformation` sizing pattern; target-machine rerun is pending. A successful primitive probe is necessary but insufficient evidence for AppContainer harness isolation.
 
