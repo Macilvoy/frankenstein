@@ -82,9 +82,12 @@ elsewhere in the roadmap.
      delivery remains disabled pending isolation verification. Redaction
      failures persist a blocking attempt marker. The optional harness
      artifact contract and bounded Codex per-execution discovery source are
-     implemented; artifacts remain unavailable through the CLI pending durable
-     task/attempt registration, artifact-specific authorization, and bounded
-     retrieval. See `docs/architecture/TASK_ARTIFACTS.md`.
+     implemented. A separate format-aware artifact-redaction contract rejects
+     unverified content and re-identifies transformed bytes; it is not yet
+     wired into execution or persistence. Artifacts remain unavailable through
+     the CLI pending coordinator integration, durable task/attempt registration,
+     mandatory project authorization at retrieval, and bounded export. See
+     `docs/architecture/TASK_ARTIFACTS.md`.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
 
