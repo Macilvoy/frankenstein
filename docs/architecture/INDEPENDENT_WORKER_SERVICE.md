@@ -144,7 +144,7 @@ A same-user operator can request a graceful stop without sending an OS signal
 to the worker process:
 
 ```powershell
-.\\.venv\\Scripts\\frank.exe worker stop --worker-id worker-main
+.\.venv\Scripts\frank.exe worker stop --worker-id worker-main
 ```
 
 The command verifies that the worker has a live PID and a fresh heartbeat,
@@ -193,9 +193,9 @@ Use `worker stop` for graceful shutdown; do not use Task Scheduler's forced
 End operation. Remove the registration only after the worker has exited:
 
 ```powershell
-.\\.venv\\Scripts\\frank.exe worker stop --worker-id worker-main
+.\.venv\Scripts\frank.exe worker stop --worker-id worker-main
 .\\.venv\\Scripts\\frank.exe worker status --worker-id worker-main
-.\\.venv\\Scripts\\frank.exe worker uninstall --worker-id worker-main
+.\.venv\Scripts\frank.exe worker uninstall --worker-id worker-main
 ```
 
 Uninstall refuses to remove the task while the worker PID is still alive and
@@ -241,8 +241,8 @@ To stop an existing Windows logon/watchdog registration from starting the
 worker automatically, gracefully stop any live worker and uninstall its task:
 
 ```powershell
-.\\.venv\\Scripts\\frank.exe worker stop --worker-id worker-main
-.\\.venv\\Scripts\\frank.exe worker uninstall --worker-id worker-main
+.\.venv\Scripts\frank.exe worker stop --worker-id worker-main
+.\.venv\Scripts\frank.exe worker uninstall --worker-id worker-main
 ```
 
 Uninstalling the scheduled task does not remove Frankenstein or disable
