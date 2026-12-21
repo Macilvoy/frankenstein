@@ -374,6 +374,8 @@ def run_probe() -> dict[str, Any]:
         resume_result = kernel32.ResumeThread(process_info.hThread)
         if resume_result == 0xFFFFFFFF:
             raise _last_error("ResumeThread")
+        if resume_result != 1:
+            raise RuntimeError(f"Unexpected prior suspend count: {resume_result}")
         checks["process_resumed"] = True
 
         wait_result = kernel32.WaitForSingleObject(process_info.hProcess, 10_000)
