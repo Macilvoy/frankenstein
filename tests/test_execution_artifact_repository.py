@@ -21,11 +21,12 @@ class Resolver:
 
 
 class Cursor:
-    def __init__(self, *, existing=()):
+    def __init__(self, *, existing=(), attempt_status="succeeded"):
         self.sql = ""
         self.params = None
         self.rowcount = -1
         self.existing = {item[0]: item for item in existing}
+        self.attempt_status = attempt_status
         self.rows = []
 
     def __enter__(self):
@@ -41,7 +42,7 @@ class Cursor:
         if "SELECT request FROM" in self.sql:
             self.rows = [(json.dumps({"request": "task", "project_id": "project-a"}),)]
         elif "SELECT status FROM" in self.sql:
-            self.rows = [("succeeded",)]
+            self.rows = [(self.attempt_status,)]
         elif "SELECT COUNT(*), COALESCE(SUM(size_bytes)" in self.sql:
             self.rows = [(len(self.existing), sum(row[3] for row in self.existing.values()))]
         elif self.sql.startswith("INSERT INTO") and "frank_execution_artifacts" in self.sql:
@@ -175,3 +176,43 @@ def test_artifact_read_detects_persisted_content_tampering():
     repo = repository(Cursor(existing=existing))
     with pytest.raises(ValueError, match="size"):
         repo.get_execution_artifact(TASK_ID, ATTEMPT_ID, item.artifact_id)
+
+
+def test_artifact_storage_rejects_attempt_status_mismatch():
+    cursor = Cursor(attempt_status="failed")
+    repo = repository(cursor)
+    with pytest.raises(RepositoryError, match="does not match"):
+        repo.save_execution_artifacts(
+            TASK_ID, ATTEMPT_ID, (artifact(),), status=AttemptStatus.SUCCEEDED
+        )
+
+
+def test_artifact_list_and_read_fail_closed_without_project_resolver():
+    item, _ = artifact()
+    existing = {
+        item.artifact_id: (
+            item.artifact_id, item.name, item.media_type, item.size_bytes,
+            item.sha256, b"safe output",
+        )
+    }
+    repo = repository(Cursor(existing=existing), authorized=False)
+    with pytest.raises(RepositoryError, match="authorization resolver"):
+        repo.list_execution_artifacts(TASK_ID, ATTEMPT_ID)
+    with pytest.raises(RepositoryError, match="authorization resolver"):
+        repo.get_execution_artifact(TASK_ID, ATTEMPT_ID, item.artifact_id)
+
+
+def test_artifact_batch_rejects_duplicate_ids_and_count_overflow_before_database():
+    cursor = Cursor()
+    repo = repository(cursor)
+    item = artifact()
+    with pytest.raises(ValueError, match="duplicate"):
+        repo.save_execution_artifacts(
+            TASK_ID, ATTEMPT_ID, (item, item), status=AttemptStatus.SUCCEEDED
+        )
+    items = tuple(artifact(name=f"result-{index}.txt") for index in range(101))
+    with pytest.raises(ValueError, match="excessive"):
+        repo.save_execution_artifacts(
+            TASK_ID, ATTEMPT_ID, items, status=AttemptStatus.SUCCEEDED
+        )
+    assert cursor.sql == ""
