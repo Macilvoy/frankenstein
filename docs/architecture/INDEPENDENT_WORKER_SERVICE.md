@@ -250,7 +250,10 @@ captured output if redaction fails. Frankenstein stores the resulting text in
 a dedicated frank_execution_results table, separate from attempt metadata and
 lifecycle events, with a one-megabyte bound per attempt. The result row is
 written only after the attempt reaches a terminal state and is retried on
-subsequent terminal polls if persistence previously failed.
+subsequent terminal polls if persistence previously failed. This storage
+change does not enable brokered credential delivery; adapter capability flags
+continue to reject managed credentials until their isolation guarantees are
+verified.
 
 frank task result obtains results through the task-authorized result service
 and prints only the separately stored output. It never reads native output
