@@ -182,6 +182,41 @@ def test_run_forever_stops_after_bounded_consecutive_failures():
 
 
 
+def test_transient_recovery_error_clears_after_successful_reattachment():
+    recovered = Session("task-recovered", "attempt-recovered")
+
+    class TransientRecoveryWorker(FakeWorker):
+        def __init__(self):
+            super().__init__()
+            self.recovery_calls = 0
+
+        def recover_next_execution(self):
+            self.recovery_calls += 1
+            if self.recovery_calls == 1:
+                raise HarnessWorkerError("temporary reattachment failure")
+            if self.recovery_calls == 2:
+                return recovered
+            return None
+
+    worker = TransientRecoveryWorker()
+    service = WorkerService(worker, max_recoveries_per_cycle=1)
+    service.start()
+
+    deferred = service.run_once()
+    assert deferred["recovery_deferred"] is True
+    assert deferred["deferred_recoveries"] == 1
+    assert deferred["recovered"] == 0
+    assert deferred["last_recovery_error"] == "HarnessWorkerError"
+
+    recovered_snapshot = service.run_once()
+    assert recovered_snapshot["recovery_deferred"] is False
+    assert recovered_snapshot["deferred_recoveries"] == 1
+    assert recovered_snapshot["recovered"] == 1
+    assert recovered_snapshot["last_recovery_error"] is None
+    assert recovered_snapshot["active_execution_count"] == 1
+    assert worker.polled == [recovered]
+
+
 def test_task_scoped_recovery_error_is_deferred_without_stopping_dispatch():
     class DeferredRecoveryWorker(FakeWorker):
         def recover_next_execution(self):
