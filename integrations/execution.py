@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.orchestrator.models import AttemptStatus
-from core.credentials.redaction import SecretRedactionError, SecretRedactor
+from core.credentials.redaction import SecretRedactor
 from .contracts import ExecutionRecoveryCapability, HarnessExecutionRequest
 
 
@@ -184,7 +184,10 @@ class HarnessExecutionCoordinator:
             if self._credential_validator is not None:
                 self._credential_validator(harness_id, request)
             if delivery is not None:
-                output_redactor = SecretRedactor(max_buffer_chars=8_000_000, max_chunk_chars=8_000_000)
+                output_redactor = SecretRedactor(
+                    max_buffer_chars=8_000_000,
+                    max_chunk_chars=8_000_000,
+                )
                 try:
                     output_redactor.register_many(
                         delivery.get_credential(item)
@@ -428,12 +431,18 @@ class HarnessExecutionCoordinator:
         raw_status = getattr(raw_status, "value", raw_status)
 
         if not isinstance(raw_status, str):
+            if output_redactor is not None:
+                output_redactor.abort()
+                self._output_redactors.pop(execution_id, None)
             raise HarnessExecutionCoordinatorError(
                 "Harness returned an invalid result status."
             )
 
         next_status = _STATUS_MAP.get(raw_status.lower())
         if next_status is None:
+            if output_redactor is not None:
+                output_redactor.abort()
+                self._output_redactors.pop(execution_id, None)
             raise HarnessExecutionCoordinatorError(
                 f"Unsupported harness result status: {raw_status}"
             )
