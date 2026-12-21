@@ -264,7 +264,11 @@ Run it from the repository root in a normal, non-elevated PowerShell session:
 
 The diagnostic creates a unique temporary AppContainer profile and a local
 named pipe with a protected DACL containing one allow ACE for that profile's
-package SID and no inherited ACEs. It compiles a tiny temporary pipe client
+package SID and no inherited ACEs. The pipe object also receives a low-integrity
+mandatory label with no-write-up (`S:(ML;;NW;;;LW)`). This addresses the
+separate mandatory-integrity check that can deny a low-integrity AppContainer
+client even when its package SID is allowed by the DACL; it does not add any
+other DACL principal or grant access to the same-user non-AppContainer client. It compiles a tiny temporary pipe client
 using Windows PowerShell 5.1, grants that package SID read/execute access only
 to the temporary client directory, and launches the client suspended in the
 AppContainer. The process is assigned to a kill-on-job-close Job Object before
@@ -278,7 +282,8 @@ that it remained running). This distinguishes a failed pipe open from a
 server-side connection-observation timeout; the exit code is the Win32 error
 returned by the temporary client when CreateFile fails.
 
-The probe then re-arms the pipe and starts a separate client process normally
+The probe reports the low-integrity pipe label as a separate check. It then
+re-arms the pipe and starts a separate client process normally
 under the invoking interactive user. It requires that process to have a
 non-AppContainer token and that its pipe open fail specifically with
 `ERROR_ACCESS_DENIED` (WinError 5). A different error, timeout, missing
