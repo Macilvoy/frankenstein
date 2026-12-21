@@ -9,8 +9,8 @@ from typing import Protocol
 MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 MAX_ARTIFACTS_PER_EXECUTION = 100
 MAX_ARTIFACT_TOTAL_BYTES = 200 * 1024 * 1024
-_ARTIFACT_ID = re.compile(r"[a-f0-9]{64}\\Z")
-_SHA256 = re.compile(r"[a-f0-9]{64}\\Z")
+_ARTIFACT_ID = re.compile(r"[a-f0-9]{64}\Z")
+_SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +29,7 @@ class HarnessArtifact:
         if (
             not isinstance(self.name, str) or not self.name.strip()
             or self.name in {".", ".."} or len(self.name) > 255
-            or any(char in self.name for char in ("/", "\\\\", "\\0"))
+            or any(char in self.name for char in ("/", "\\", "\0"))
             or any(ord(char) < 32 for char in self.name)
         ):
             raise ValueError("Artifact name must be a safe single filename.")
