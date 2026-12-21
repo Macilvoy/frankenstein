@@ -534,7 +534,9 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
         "max_recoveries_per_cycle": 2,
         "max_consecutive_failures": 5,
         "maximum_backoff_seconds": 30.0,
+        "idle_timeout_seconds": 10.0,
     }]
+    assert "On-demand mode: worker will exit after 10 idle seconds." in output
     assert "Worker ready:" in output
     assert "Worker stopped:" in output
 
