@@ -93,7 +93,9 @@ elsewhere in the roadmap.
      failure states without failing the completed task. Repeated terminal
      polls do not recollect successfully stored/empty sets. The orchestration
      service exposes task-authorized metadata listing and byte retrieval;
-     bounded CLI listing/export remains pending. See
+     `frank task artifacts` lists metadata; `frank task artifact` exports one
+     artifact to an explicit, new destination without overwriting or following
+     symlinked parent paths. See
      `docs/architecture/TASK_ARTIFACTS.md`.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
@@ -863,3 +865,15 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Document configuration, commands, routing measurement requirements, and current interruption/resume boundary in `docs/architecture/TASK_PREPARATION_WORKFLOW.md`.
 - [x] User-reported full suite after this implementation: 1,349 passed, 18 skipped, 2 expected project-registry recovery warnings. This was the normal full-suite run; it does not replace opt-in live PostgreSQL integration verification.
 - **Boundary:** preparation queues a `READY` attempt only. It does not dispatch a harness, authorize execution, start the worker service, or claim that interrupted multi-step CLI preparation automatically resumes.
+
+
+## M28.25 — Task artifact CLI retrieval
+
+- [x] Add metadata-only `frank task artifacts TASK_ID ATTEMPT_ID` listing.
+- [x] Add single-artifact `frank task artifact TASK_ID ATTEMPT_ID ARTIFACT_ID --output PATH` export.
+- [x] Route both operations through task-authorized orchestration service methods and the repository's independent project-authorization checks.
+- [x] Refuse existing destinations; require an existing, non-symlinked/non-redirected parent directory and create files exclusively.
+- [x] Add CLI parser, service-boundary, byte-integrity handoff, overwrite, and symlink-parent regression tests.
+- [x] Update the artifact architecture contract and roadmap in the same implementation batch.
+- **Boundary:** CLI export does not bypass artifact collection policy. Without a deployment-injected, verified format-aware artifact redactor, collection remains blocked and there are no artifact bytes to retrieve.
+- **Verification pending:** user must run the focused CLI and artifact suites on Windows.
