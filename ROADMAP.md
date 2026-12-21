@@ -969,3 +969,14 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Define operation-specific authorization and negative test requirements.
 - [x] Preserve the rule that the operation is not exposed to harnesses before trusted orchestrator mediation and Windows IPC/process-identity verification.
 - **Boundary:** Operation contract selected; handler, broker runtime, IPC bridge, and harness tool exposure are not implemented. Next: implement the internal trusted handler and its isolated tests without registering it as a model-callable harness tool.
+
+
+## M28.34 — Internal GitHub metadata broker handler
+
+- [x] Implement the fixed-purpose internal handler with trusted project/repository/credential binding.
+- [x] Compose existing authorization-first credential resolution with a short-lived broker-owned lease.
+- [x] Add a dedicated hash-chained `credential.broker_operation` audit event type and schema support.
+- [x] Enforce fixed HTTPS GET, no redirects, fixed headers, timeout, bounded response, strict UTF-8/JSON, duplicate-key rejection, repository identity validation, and allowlisted output.
+- [x] Reject secret-bearing output and sanitize provider/credential failures.
+- [x] Add focused tests for authorization denial, audit barrier, argument injection, project binding, response validation, size limits, and secret leakage.
+- **Boundary:** Internal handler only. No harness tool registration, broker IPC, or model-callable endpoint. Target-Windows test verification pending.
