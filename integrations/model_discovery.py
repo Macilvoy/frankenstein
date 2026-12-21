@@ -353,9 +353,15 @@ class CodexModelDiscoveryProvider:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-            if process.stdout is not None:
-                process.stdout.close()
+            # The reader may still hold the TextIOWrapper's internal lock
+            # while blocked in iteration. Joining before close avoids a
+            # Windows deadlock between TextIOWrapper.close() and read().
             reader.join(timeout=1)
+            if process.stdout is not None and not reader.is_alive():
+                process.stdout.close()
+            # If the reader did not exit within the bound, leave the pipe
+            # open rather than blocking cleanup while closing it from another
+            # thread. The reader is daemonized and the child has been reaped.
 
         provider_id = responses[1].get("defaultProviderId")
         if not isinstance(provider_id, str) or not provider_id.strip():
