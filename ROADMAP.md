@@ -959,3 +959,13 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Define the Windows-first local IPC and process-identity requirements without introducing a network listener or generic credential proxy.
 - [x] Identify the security gates and evidence required before enabling any managed-credential operation.
 - **Boundary:** Architecture only. No broker, operation handler, credential delivery, or harness enablement is implemented by this milestone. A concrete first operation must be selected and reviewed before implementation.
+
+
+## M28.33 — Select first trusted broker operation
+
+- [x] Select a concrete read-only operation grounded in the GitHub-backed development workflow: `github.repository.read_metadata.v1`.
+- [x] Bind the repository and credential reference to trusted project configuration; keep all model-supplied routing and authentication fields out of the request.
+- [x] Specify the fixed HTTPS endpoint, strict empty input schema, allowlisted metadata result, bounded response, safe errors, and audit requirements.
+- [x] Define operation-specific authorization and negative test requirements.
+- [x] Preserve the rule that the operation is not exposed to harnesses before trusted orchestrator mediation and Windows IPC/process-identity verification.
+- **Boundary:** Operation contract selected; handler, broker runtime, IPC bridge, and harness tool exposure are not implemented. Next: implement the internal trusted handler and its isolated tests without registering it as a model-callable harness tool.
