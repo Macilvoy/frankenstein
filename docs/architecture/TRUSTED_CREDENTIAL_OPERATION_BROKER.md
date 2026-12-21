@@ -1,6 +1,6 @@
 # Trusted Credential-Operation Broker
 
-**Status:** Proposed architecture; not implemented  
+**Status:** Architecture, internal GitHub metadata handler, and transport-independent protocol framing implemented; Windows IPC and trusted mediation not implemented  
 **Scope:** Phase 3 credential foundations integrated with Phase 5 authorization and Phase 6 harness execution  
 **Platform sequence:** Windows first; preserve portable contracts for later platforms
 
@@ -89,6 +89,15 @@ The transport contract must:
 - Prevent cross-user access and avoid inheritable handles or permissive default ACLs.
 - Keep secrets entirely on the broker side of the IPC boundary.
 
+
+### 6.1 Versioned message contract
+
+core/credentials/broker_protocol.py defines a transport-independent protocol (version 1). Requests contain exactly version, request_id, operation_id, and arguments. Responses contain exactly the common version/request ID/outcome fields plus either a bounded result object or a stable error code. Request frames are capped at 16 KiB and response frames at 64 KiB. Decoding requires strict UTF-8, rejects duplicate JSON keys, non-finite numbers, unknown envelope fields, unsupported versions, malformed identifiers, and invalid message shapes.
+
+The wire request intentionally contains no execution, task, project, role, harness, requester, credential, or authorization identity. The future trusted bridge must obtain those values from authenticated process/connection state and persisted orchestration state; it must never accept them from message arguments as identity claims. Operation-specific argument validation remains the registered handler's responsibility.
+
+This protocol is framing and validation only. It does not authenticate a peer, establish a trusted caller, prevent same-user harness processes from connecting, enforce deadlines/cancellation, or authorize an operation. No listener or harness-facing tool is created by the protocol module.
+
 A same-user ACL alone is not sufficient proof of model isolation: any process controlled by the harness under the same user may be able to connect if it can discover or access the endpoint. The design must therefore ensure the model-facing harness cannot invoke the privileged broker endpoint directly. Requests must be mediated by a trusted orchestrator-side tool/IPC bridge that authenticates the caller and constrains operation selection. If this mediation cannot be enforced, the broker must remain unavailable to that harness.
 
 The portable broker API must not depend on Windows-specific pipe types. Future Linux/macOS transports require their own peer-identity and permission verification before being enabled.
@@ -142,14 +151,14 @@ Passing unit tests or declaring adapter capabilities is not sufficient evidence 
 ## 11. Implementation sequence
 
 1. Select and review one concrete operation and its threat model.
-2. Define the broker request/response protocol and operation registration types.
+2. Define the broker request/response protocol and operation registration types. Protocol v1 framing is implemented; immutable registration/dispatch remains open.
 3. Implement authenticated Windows IPC and trusted orchestration mediation.
-4. Implement one handler using existing credential resolution, authorization, lifecycle, redaction, and audit services.
+4. Integrate the internal GitHub metadata handler through the trusted broker runtime.
 5. Add negative, abuse, crash, timeout, replay, and output-leakage tests.
 6. Exercise the operation through a representative harness without exposing the credential.
 7. Consider additional operations only after the first has passed all enablement gates.
 
-**Current decision:** architecture only. Raw managed-credential delivery remains rejected by active harness adapters.
+**Current decision:** internal GitHub metadata handler and strict protocol framing are implemented, but there is still no broker runtime, IPC listener, trusted bridge, or harness tool registration. Raw managed-credential delivery remains rejected by active harness adapters.
 
 
 ## 12. Selected first operation
