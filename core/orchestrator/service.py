@@ -203,6 +203,26 @@ class OrchestrationService:
                 f"Task progress lookup failed: {type(exc).__name__}"
             ) from exc
 
+    def get_task_results(self, task_id: str):
+        """Return separately persisted results after task-scope authorization."""
+        self.get_task(task_id)
+        reader = getattr(self._tasks, "get_execution_result", None)
+        if not callable(reader):
+            raise OrchestrationServiceError(
+                "Task repository does not support persisted execution results."
+            )
+        try:
+            return tuple(
+                result
+                for attempt in self._tasks.get_attempts(task_id)
+                for result in (reader(task_id, attempt.id),)
+                if result is not None
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task result lookup failed: {type(exc).__name__}"
+            ) from exc
+
     def transition_task(
         self,
         task_id: str,
