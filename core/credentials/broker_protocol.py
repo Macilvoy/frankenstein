@@ -201,6 +201,8 @@ def decode_request(frame: bytes) -> BrokerRequest:
             operation_id=payload["operation_id"],
             arguments=payload["arguments"],
         )
+    except BrokerProtocolError:
+        raise
     except (TypeError, ValueError):
         raise BrokerProtocolError("invalid_message") from None
 
@@ -238,6 +240,8 @@ def decode_response(frame: bytes) -> BrokerResponse:
                 outcome="success",
                 result=payload["result"],
             )
+        except BrokerProtocolError:
+            raise
         except (TypeError, ValueError):
             raise BrokerProtocolError("invalid_message") from None
     if payload.get("outcome") == "error":
@@ -250,6 +254,8 @@ def decode_response(frame: bytes) -> BrokerResponse:
                 outcome="error",
                 error_code=payload["error_code"],
             )
+        except BrokerProtocolError:
+            raise
         except (TypeError, ValueError):
             raise BrokerProtocolError("invalid_message") from None
     raise BrokerProtocolError("invalid_message")
