@@ -10,7 +10,7 @@ from core.credentials.broker_dispatch import (
     BrokerOperationRegistration,
     BrokerOperationRegistry,
 )
-from core.credentials.broker_github import BrokerExecutionContext
+from core.credentials.broker_context import BrokerExecutionContext
 from core.credentials.broker_protocol import BrokerProtocolError, BrokerRequest
 
 
