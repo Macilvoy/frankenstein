@@ -538,6 +538,7 @@ def create_application(
     authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
     policy_context_provider: Any = None,
     project_authorization_resolver: Any = None,
+    artifact_redactor: Any = None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
@@ -774,6 +775,7 @@ def create_application(
             harness_execution_coordinator = HarnessExecutionCoordinator(
                 repository=task_repository,
                 registry=harness_registry,
+                artifact_redactor=artifact_redactor,
             )
 
             diagnostics.append(
