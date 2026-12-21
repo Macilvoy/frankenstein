@@ -54,6 +54,19 @@ class StubServices:
         )
 
 
+def test_worker_run_defaults_to_on_demand_idle_exit():
+    args = _build_parser().parse_args(["worker", "run", "--worker-id", "worker-test"])
+    assert args.idle_timeout == 10.0
+    assert args.persistent is False
+
+
+def test_worker_run_can_explicitly_request_persistent_mode():
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-test", "--persistent",
+    ])
+    assert args.persistent is True
+
+
 def test_cli_parses_service_start_command():
     args = _build_parser().parse_args(["services", "start", "postgresql"])
     assert args.command == "services"
