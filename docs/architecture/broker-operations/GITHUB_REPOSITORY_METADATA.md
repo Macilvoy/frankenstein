@@ -14,7 +14,7 @@ It is not a general GitHub integration and does not provide arbitrary API access
 
 ## 2. Trusted registration
 
-The operation registration is deployment/application-owned and immutable while the broker is running. It binds:
+The operation registration is deployment/application-owned and immutable while the broker is running. `BrokerOperationRegistry` snapshots explicit registrations at construction; the trusted dispatcher resolves only exact operation IDs. The GitHub handler is not installed globally or by default: trusted application composition must bind the configured handler to this ID. It binds:
 - One project ID.
 - One repository owner and repository name.
 - One logical credential reference ID.
