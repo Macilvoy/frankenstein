@@ -123,6 +123,9 @@ internal static class PipeAclProbeClient
     private static int Main(string[] args)
     {
         if (args.Length != 1) return 87;
+        // Give the parent time to inspect this process token before the
+        // connection attempt, especially for the expected-denial client.
+        Thread.Sleep(750);
         IntPtr handle = CreateFile(
             args[0], 0xC0000000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero);
         if (handle == new IntPtr(-1))
