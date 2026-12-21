@@ -400,6 +400,8 @@ def test_credentialed_xml_artifact_redacts_text_and_attribute_values():
     bytes([0xff]) + b'<report />',
     b'<!-- secret-value --><report />',
     b'<?target secret-value?><report />',
+    b'<report><!-- secret-value --></report>',
+    b'<report><?target secret-value?></report>',
 ])
 def test_credentialed_xml_artifact_rejects_unsafe_or_unsupported_constructs(payload):
     from integrations.artifacts import ArtifactRedactionResult, redact_and_validate_artifact
