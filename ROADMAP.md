@@ -907,8 +907,23 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add structural redaction for `application/json` and `+json` media types; redact every JSON string value and object key before deployment-specific artifact redaction.
 - [x] Reject duplicate keys, post-redaction key collisions, non-finite values, invalid UTF-8, oversized JSON, excessive nesting, and excessive node counts.
 - [x] Re-serialize and re-identify transformed JSON bytes before the deployment redactor; retain the existing verified-result and final hash checks.
-- [x] Keep XML, binary, and other unsupported credentialed formats fail-closed.
+- [x] Add bounded XML redaction for `application/xml`, `text/xml`, and `+xml`; forbid DTDs, entities, and external resources, and scrub text/tail nodes plus attribute values.
+- [x] Reject comments, processing instructions, secret-bearing element/attribute names, malformed UTF-8/XML, and excessive XML size/depth/node counts.
 - [x] Add contract tests for nested values/keys, malformed and ambiguous JSON, key collisions, media-type suffixes, size/depth limits, and coordinator integration.
 - [x] Update the artifact security contract.
-- **Boundary:** JSON formatting and insignificant whitespace may change because content is parsed and serialized. No XML, PDF, archive, image, or generic binary redaction is enabled.
+- **Boundary:** JSON/XML formatting and insignificant whitespace may change because content is parsed and serialized. XML comments and processing instructions are unsupported; secret-bearing XML names fail closed. PDF, archive, image, and generic binary redaction remain disabled.
+- **Verification:** Windows focused artifact and execution suites pending user run.
+
+
+## M28.29 — Bounded credential-aware XML artifact redaction
+
+- [x] Add `defusedxml` as a parser dependency and enable XML redaction for `application/xml`, `text/xml`, and `+xml` media types.
+- [x] Forbid DTD declarations, entity expansion, and external resource access at parser level.
+- [x] Redact element text, tail text, and attribute values; fail closed if a managed secret would alter an element or attribute name.
+- [x] Reject comments and processing instructions rather than silently dropping potentially sensitive content.
+- [x] Enforce strict UTF-8, a 5 MiB input cap, 64-level nesting, and 250,000 element/attribute structural nodes.
+- [x] Re-serialize and re-identify transformed XML before the deployment redactor; preserve final verified-redactor and hash checks.
+- [x] Add regression coverage for text/attribute redaction, DTD/entity/external-resource rejection, malformed input, comments/PIs, name redaction, size/depth limits, and `+xml` media types.
+- [x] Update the artifact architecture contract.
+- **Boundary:** XML formatting, namespace prefixes, and declaration details may change. Comments and processing instructions are rejected. Binary, PDF, archive, and image formats remain blocked for managed-secret executions.
 - **Verification:** Pending target-Windows test run.
