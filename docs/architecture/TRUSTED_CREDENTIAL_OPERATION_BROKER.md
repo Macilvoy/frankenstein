@@ -98,6 +98,13 @@ The wire request intentionally contains no execution, task, project, role, harne
 
 This protocol is framing and validation only. It does not authenticate a peer, establish a trusted caller, prevent same-user harness processes from connecting, enforce deadlines/cancellation, or authorize an operation. No listener or harness-facing tool is created by the protocol module.
 
+
+### 6.2 Immutable registry and trusted dispatcher
+
+`core/credentials/broker_dispatch.py` adds an application-composed immutable operation map and a transport-independent dispatcher. The registry accepts only explicit trusted registrations, rejects duplicate/invalid operation IDs and handlers without an `execute` method, snapshots registrations at construction, and exposes no mutation API. The dispatcher resolves only exact registered IDs, passes the validated argument object to the registered handler, and receives `BrokerExecutionContext` as a separate trusted call parameter. It never constructs that context from request arguments. Unknown operations and handler failures map to stable non-sensitive errors; invalid/non-JSON result objects fail closed.
+
+This is not yet a process boundary. The dispatcher is an in-process trusted component and must only be called by the future authenticated orchestrator bridge. Its constructor is not a plugin or model-facing registration surface. The current GitHub handler remains unregistered by default; deployment composition must explicitly construct a registration from trusted project configuration.
+
 A same-user ACL alone is not sufficient proof of model isolation: any process controlled by the harness under the same user may be able to connect if it can discover or access the endpoint. The design must therefore ensure the model-facing harness cannot invoke the privileged broker endpoint directly. Requests must be mediated by a trusted orchestrator-side tool/IPC bridge that authenticates the caller and constrains operation selection. If this mediation cannot be enforced, the broker must remain unavailable to that harness.
 
 The portable broker API must not depend on Windows-specific pipe types. Future Linux/macOS transports require their own peer-identity and permission verification before being enabled.
@@ -151,14 +158,14 @@ Passing unit tests or declaring adapter capabilities is not sufficient evidence 
 ## 11. Implementation sequence
 
 1. Select and review one concrete operation and its threat model.
-2. Define the broker request/response protocol and operation registration types. Protocol v1 framing is implemented; immutable registration/dispatch remains open.
+2. Define the broker request/response protocol and operation registration types. Protocol v1 framing and immutable in-process registration/dispatch are implemented.
 3. Implement authenticated Windows IPC and trusted orchestration mediation.
 4. Integrate the internal GitHub metadata handler through the trusted broker runtime.
 5. Add negative, abuse, crash, timeout, replay, and output-leakage tests.
 6. Exercise the operation through a representative harness without exposing the credential.
 7. Consider additional operations only after the first has passed all enablement gates.
 
-**Current decision:** internal GitHub metadata handler and strict protocol framing are implemented, but there is still no broker runtime, IPC listener, trusted bridge, or harness tool registration. Raw managed-credential delivery remains rejected by active harness adapters.
+**Current decision:** internal GitHub metadata handler, strict protocol framing, and immutable in-process registry/dispatcher are implemented, but there is still no broker runtime, IPC listener, trusted bridge, or harness tool registration. Raw managed-credential delivery remains rejected by active harness adapters.
 
 
 ## 12. Selected first operation
