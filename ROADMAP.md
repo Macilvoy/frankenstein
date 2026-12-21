@@ -1014,7 +1014,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add regression tests for valid binding, immutable context, stale/missing state, and rejected caller identity overrides.
 - [x] Document the remaining authenticated-peer and operation-authorization requirements.
 - **Boundary:** Context binding only. It does not authenticate a process, authorize broker operations, create an IPC endpoint, or expose the broker to harnesses. The future bridge must authenticate the peer before requesting a context.
-- **Verification:** Windows focused broker/context/dispatcher/protocol/GitHub/audit/resolver suite: **159 passed, 1 skipped** (user-reported, 2026-12-22).
+- **Verification:** Windows focused broker/context/dispatcher/protocol/GitHub/audit/resolver suite: **160 passed, 1 skipped** (user-reported, 2026-12-22).
 
 
 ## M28.38 — Atomic broker execution identity snapshot
@@ -1027,3 +1027,15 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Update broker architecture and roadmap.
 - **Boundary:** This closes an inconsistent-read gap in execution identity binding. It does not make authorization and dispatch atomic with the later broker operation, authenticate an IPC peer, or replace the bridge's required immediate pre-operation revalidation.
 - **Verification:** Windows focused broker/context/dispatcher/protocol/GitHub/audit/resolver suite: **160 passed, 1 skipped** (user-reported, 2026-12-22).
+
+
+## M28.39 — Trusted broker invocation composition
+
+- [x] Add an immutable in-process invocation service that composes the persisted execution-context factory with the immutable operation dispatcher.
+- [x] Require every invocation to obtain one atomic task/attempt snapshot before dispatch.
+- [x] Treat task and attempt identifiers only as selectors; keep execution, project, requester, role, and harness identity sourced from trusted composition and persisted state.
+- [x] Map stale, missing, inactive, or ambiguous execution state to a stable safe response without invoking the operation handler.
+- [x] Add tests for successful binding, rejected selectors, inactive attempts, immutability, and validated request requirements.
+- [x] Document the service's trust assumptions and explicit non-IPC boundary.
+- **Boundary:** In-process composition only. This service does not authenticate a process, create a Windows pipe, or prove harness isolation. Only a future authenticated orchestrator-side bridge may call it. No harness registration or managed credential delivery is enabled.
+- **Verification:** Awaiting user-run Windows tests.
