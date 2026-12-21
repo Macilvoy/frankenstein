@@ -46,8 +46,11 @@ class HarnessArtifact:
             or not _MEDIA_TYPE.fullmatch(self.media_type)
         ):
             raise ValueError("Artifact media type is invalid.")
-        if self.artifact_id != hashlib.sha256(self.name.encode("utf-8")).hexdigest():
-            raise ValueError("Artifact ID does not match its safe filename.")
+        expected_id = hashlib.sha256(
+            self.name.encode("utf-8") + b"\0" + self.sha256.encode("ascii")
+        ).hexdigest()
+        if self.artifact_id != expected_id:
+            raise ValueError("Artifact ID does not match its filename and content hash.")
         if (
             isinstance(self.size_bytes, bool) or not isinstance(self.size_bytes, int)
             or not 0 <= self.size_bytes <= MAX_ARTIFACT_BYTES
@@ -58,7 +61,9 @@ class HarnessArtifact:
 
     @classmethod
     def identify(cls, name: str, media_type: str, size_bytes: int, sha256: str) -> "HarnessArtifact":
-        artifact_id = hashlib.sha256(name.encode("utf-8")).hexdigest()
+        artifact_id = hashlib.sha256(
+            name.encode("utf-8") + b"\0" + sha256.encode("ascii")
+        ).hexdigest()
         return cls(artifact_id, name, media_type, size_bytes, sha256)
 
 
