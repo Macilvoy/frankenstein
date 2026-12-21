@@ -899,4 +899,16 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Persist a managed-secret-redaction-required marker and block credentialed artifact collection after worker restart when the in-memory redactor cannot be reattached.
 - [x] Add regression coverage for secret removal, terminal cleanup, and binary rejection; update the artifact security contract.
 - **Boundary:** This does not enable generic credentialed PDF/archive/image redaction. Such formats require a deployment implementation that can safely process and verify their format while handling managed secrets.
+- **Verification:** Windows focused artifact/execution suite passed **82 passed, 2 skipped** (user-reported, 2026-12-22).
+
+
+## M28.28 — Bounded credential-aware JSON artifact redaction
+
+- [x] Add structural redaction for `application/json` and `+json` media types; redact every JSON string value and object key before deployment-specific artifact redaction.
+- [x] Reject duplicate keys, post-redaction key collisions, non-finite values, invalid UTF-8, oversized JSON, excessive nesting, and excessive node counts.
+- [x] Re-serialize and re-identify transformed JSON bytes before the deployment redactor; retain the existing verified-result and final hash checks.
+- [x] Keep XML, binary, and other unsupported credentialed formats fail-closed.
+- [x] Add contract tests for nested values/keys, malformed and ambiguous JSON, key collisions, media-type suffixes, size/depth limits, and coordinator integration.
+- [x] Update the artifact security contract.
+- **Boundary:** JSON formatting and insignificant whitespace may change because content is parsed and serialized. No XML, PDF, archive, image, or generic binary redaction is enabled.
 - **Verification:** Pending target-Windows test run.
