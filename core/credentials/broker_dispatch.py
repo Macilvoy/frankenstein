@@ -7,6 +7,7 @@ identity or authorization context from model-controlled arguments.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from types import MappingProxyType
 from typing import Iterable, Mapping, Protocol
 
@@ -17,7 +18,7 @@ from core.credentials.broker_protocol import (
     BrokerProtocolError,
 )
 
-_OPERATION_ID_MAX = 128
+_OPERATION_ID_RE = re.compile(r"^[a-z][a-z0-9_.-]{2,127}$")
 
 
 class BrokerOperationHandler(Protocol):
@@ -39,12 +40,7 @@ class BrokerOperationRegistration:
     def __post_init__(self) -> None:
         if (
             not isinstance(self.operation_id, str)
-            or not 3 <= len(self.operation_id) <= _OPERATION_ID_MAX
-            or not self.operation_id[0].islower()
-            or any(
-                not (char.islower() or char.isdigit() or char in "_.-")
-                for char in self.operation_id
-            )
+            or not _OPERATION_ID_RE.fullmatch(self.operation_id)
         ):
             raise ValueError("Invalid broker operation ID.")
         if not callable(getattr(self.handler, "execute", None)):
