@@ -195,6 +195,7 @@ def test_execution_coordinator_redacts_managed_credentials_before_result_persist
     repository = MemoryRepository(task, attempt)
     adapter = MemoryAdapter()
     adapter.supports_managed_credentials = True
+    adapter.supports_output_redaction = True
     adapter.result_output = f"result contains {secret} and is otherwise safe"
     capabilities = HarnessCredentialCapabilities(
         harness_id="codex",
@@ -232,6 +233,58 @@ def test_execution_coordinator_redacts_managed_credentials_before_result_persist
     assert repository.results[attempt_id].output == result.output
     assert secret not in repository.results[attempt_id].output
     assert execution_id not in coordinator._output_redactors
+
+
+def test_output_redaction_failure_permanently_blocks_result_persistence():
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    execution_id = "redaction-failure-execution"
+    secret = "credential-output-secret-123456"
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id, id=attempt_id, status=AttemptStatus.QUEUED,
+        role_id="implementation", harness_id="codex", model_id="test-model",
+        metadata={"plan_version": 1},
+    )
+    repository = MemoryRepository(task, attempt)
+    adapter = MemoryAdapter()
+    adapter.supports_managed_credentials = True
+    adapter.supports_output_redaction = True
+    adapter.result_output = "x" * 8_000_001
+    capabilities = HarnessCredentialCapabilities(
+        harness_id="codex",
+        supported_methods=frozenset({"environment"}),
+        environment_allowlist=frozenset({"FRANK_TEST_TOKEN"}),
+        subprocess_environment_control=True,
+        prevents_model_context_exposure=True,
+        execution_isolation=True,
+    )
+    lease = CredentialLease(
+        execution_id=execution_id, harness_id="codex",
+        credentials={"token": CredentialValue(secret)},
+        allowed_credential_ids=frozenset({"token"}),
+    )
+    delivery = prepare_credential_delivery(
+        lease=lease, capabilities=capabilities, method="environment",
+        credential_ids=("token",),
+        environment_bindings={"token": "FRANK_TEST_TOKEN"},
+    )
+    request = HarnessExecutionRequest(
+        task_id=task_id, attempt_id=attempt_id, role_id="implementation",
+        prompt="Run the test", execution_id=execution_id,
+        prepared_credentials=delivery,
+    )
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository, registry=MemoryRegistry(adapter),
+    )
+    coordinator.start(request)
+
+    for _ in range(2):
+        with pytest.raises(HarnessExecutionCoordinatorError, match="redaction"):
+            coordinator.poll(task_id, attempt_id)
+
+    assert attempt_id not in repository.results
+    assert secret not in repr(repository.results)
 
 
 def test_worker_service_executes_prepared_attempt_through_terminal_persistence():
