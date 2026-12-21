@@ -520,7 +520,8 @@ def _dispatch(
             if not snapshot.attempts:
                 print("Execution: no persisted attempts.")
             results_by_attempt = {
-                item.attempt_id: item for item in getattr(snapshot, "results", ())
+                item.attempt_id: item
+                for item in orchestration.get_task_results(args.task_id)
             }
             for attempt in snapshot.attempts:
                 print(f"Attempt: {attempt.id}")
