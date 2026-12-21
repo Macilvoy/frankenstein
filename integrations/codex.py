@@ -399,7 +399,8 @@ class CodexAdapter:
         """List only direct, regular files in this execution's dedicated artifact directory."""
         try:
             canonical_id = validate_execution_id(execution_id)
-            execution_directory = _execution_data_root().resolve() / canonical_id
+            directory = self._artifact_directory(canonical_id)
+            execution_directory = directory.parent
             manifest_path = execution_directory / "manifest.json"
             if manifest_path.is_symlink() or not manifest_path.is_file():
                 raise HarnessExecutionError("Execution manifest is unavailable.")
@@ -412,7 +413,6 @@ class CodexAdapter:
                 or manifest.get("state") not in {"succeeded", "failed", "cancelled", "interrupted"}
             ):
                 raise HarnessExecutionError("Execution is not in a verified terminal state.")
-            directory = self._artifact_directory(canonical_id)
             entries = sorted(directory.iterdir(), key=lambda item: item.name.casefold())
             if len(entries) > MAX_ARTIFACTS_PER_EXECUTION:
                 raise HarnessExecutionError("Artifact count exceeds the execution limit.")
