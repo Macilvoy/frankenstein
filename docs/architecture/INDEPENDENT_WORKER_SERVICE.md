@@ -90,19 +90,22 @@ protections are independently verified.
 
 ## Safe task result summary
 
-The result summary is intentionally metadata-only while native output and
-artifact retrieval are being secured:
-
 ```powershell
 .\\.venv\\Scripts\\frank.exe task result <task-id>
 ```
 
-It authorizes the task through the same orchestration boundary and displays
-persisted task/attempt outcome, harness/model assignment, timestamps, and
-failure category. It never prints attempt metadata, native paths, raw harness
-output, or arbitrary artifact contents. Raw output is not currently persisted
-by the coordinator. Output-sink redaction and validated artifact authorization
-must be implemented and verified before content retrieval is enabled.
+The command authorizes the task through the orchestration service and displays
+persisted task/attempt outcome, harness/model assignment, timestamps, failure
+category, and separately stored terminal output. Attempt metadata, native
+paths, diagnostics, and arbitrary artifact contents are never used as result
+sources. When managed credentials are supplied, the coordinator registers
+their values with an execution-scoped redactor before dispatch and applies a
+second redaction pass to every returned output before persistence or return to
+the worker. Redaction failure or oversized output fails closed. The native
+adapters must still redact their durable output streams so protection survives
+worker restart. Managed credential delivery remains disabled until adapter
+isolation is verified; artifact discovery and retrieval remain blocked pending
+separate path validation and artifact-specific authorization.
 
 ## Task progress inspection
 
