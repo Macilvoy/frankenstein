@@ -337,7 +337,20 @@ worker's inherited user token and environment. They also rely on the selected
 working directory, the harness installation/runtime, and user-level
 configuration. Those dependencies must be measured rather than assumed.
 
-M28.43 begins with an installation/runtime inventory on the target Windows
+The first target machine's command inventory is now known:
+- Hermes resolves as a native application at
+  `%LOCALAPPDATA%\\hermes\\bin\\hermes.exe`. It reports Hermes Agent
+  `1.0.2`, install method `git`, install directory
+  `%LOCALAPPDATA%\\hermes\\hermes-agent`, and Python `3.14.9`.
+- Oh My Pi resolves as a native application at
+  `%LOCALAPPDATA%\\omp\\omp.exe` and reports `omp/19.8.6`.
+
+These are command-resolution observations, not proof that the executable is
+self-contained or that AppContainer can read its runtime/configuration. The
+binary metadata, signatures, ACLs, runtime dependencies, and helper-process
+behavior are still unknown.
+
+M28.43 continues with an installation/runtime inventory on the target Windows
 machine. For each installed harness, record:
 - The resolved command path and command type (native executable, script,
   command shim, or package-manager launcher).
