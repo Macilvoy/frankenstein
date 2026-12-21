@@ -297,14 +297,16 @@ checks reject and disconnect it before any request is dispatched. The
 negative test intentionally does not claim that Windows denies the initial
 same-user pipe open.
 
-The probe reports the low-integrity pipe label as a separate check. It then
-re-arms the pipe and starts a separate client process normally
-under the invoking interactive user. It requires that process to have a
-non-AppContainer token and that its pipe open fail specifically with
-`ERROR_ACCESS_DENIED` (WinError 5). A different error, timeout, missing
-client, unexpected successful connection, or failed cleanup is a failed
-probe—not evidence of isolation. Output is JSON; inspect the individual
-checks as well as `passed: true`.
+The probe reports the low-integrity pipe label as a separate check. It
+then re-arms the pipe and starts a separate client process normally under the
+invoking interactive user. Because the DACL includes that user's SID, this
+second process is expected to connect at the pipe layer. The server obtains
+its PID from the pipe, verifies that its token is not an AppContainer token,
+confirms it has no package SID and is outside the expected Job Object, then
+disconnects it before reading or dispatching any request. The negative test
+therefore verifies server-side peer rejection—not an OS-level denial of the
+initial pipe open. Output is JSON; inspect the individual checks as well as
+`passed: true`.
 
 The script requires Windows PowerShell 5.1 and `icacls.exe`, both normally
 included with supported Windows installations. The only file ACL change is
@@ -313,10 +315,12 @@ pipe, process handles, Job Object, security descriptor, and AppContainer
 profile are cleaned up on exit. Run from a normal, non-elevated session to
 match the intended worker execution context.
 
-A successful run demonstrates that this Windows installation enforces the
-tested named-pipe DACL distinction between the specific AppContainer package
-SID and a separate process running under the same interactive user. It does
-not establish that any actual harness or its helper processes can run in an
+A successful run demonstrates that this Windows installation permits
+the intended AppContainer client to connect and that the diagnostic server
+can distinguish it from and reject a separate same-user non-AppContainer
+process using kernel-reported process identity and Job Object membership.
+The target-machine run passed these checks and cleaned up the temporary
+profile and client files. It does not establish that any actual harness or its helper processes can run in an
 AppContainer, nor does it validate a production pipe protocol, task binding,
 broker operation authorization, or managed credential delivery. The pipe
 server here is only a diagnostic in the invoking process. Do not enable
