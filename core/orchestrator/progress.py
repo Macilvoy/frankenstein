@@ -11,6 +11,7 @@ from core.orchestrator.models import (
     AttemptStatus,
     ExecutionAttempt,
     TaskEvent,
+    TaskExecutionResult,
     TaskRecord,
     TaskStatus,
 )
@@ -29,6 +30,7 @@ class TaskProgress:
     running_attempts: int
     queued_attempts: int
     last_activity_at: datetime
+    results: tuple[TaskExecutionResult, ...] = ()
 
     @property
     def is_terminal(self) -> bool:
@@ -77,6 +79,14 @@ class TaskProgressReporter:
             after_sequence=0,
             limit=event_limit,
         )
+        result_reader = getattr(self.repository, "get_execution_result", None)
+        results = tuple(
+            result
+            for attempt in attempts
+            if callable(result_reader)
+            for result in (result_reader(task_id, attempt.id),)
+            if result is not None
+        )
 
         latest_event = events[-1] if events else None
         latest_activity = task.updated_at
@@ -104,4 +114,5 @@ class TaskProgressReporter:
                 item.status == AttemptStatus.QUEUED for item in attempts
             ),
             last_activity_at=latest_activity,
+            results=results,
         )
