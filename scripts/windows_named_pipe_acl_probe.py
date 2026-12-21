@@ -42,6 +42,8 @@ OPEN_EXISTING = 3
 PIPE_ACCESS_DUPLEX = 0x00000003
 PIPE_NOWAIT = 0x00000001
 ERROR_ACCESS_DENIED = 5
+TOKEN_QUERY = 0x0008
+TOKEN_USER = 1
 ERROR_PIPE_CONNECTED = 535
 ERROR_PIPE_LISTENING = 536
 WAIT_OBJECT_0 = 0
@@ -183,16 +185,44 @@ def _grant_appcontainer_read_execute(directory: str, package_sid: str) -> None:
         )
 
 
+def _current_user_sid(kernel32: Any, advapi32: Any) -> str:
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token),
+    ):
+        raise appcontainer._last_error("OpenProcessToken(current user)")
+    try:
+        returned = wintypes.DWORD()
+        advapi32.GetTokenInformation(
+            token, TOKEN_USER, None, 0, ctypes.byref(returned),
+        )
+        if returned.value < ctypes.sizeof(ctypes.c_void_p):
+            raise appcontainer._last_error("GetTokenInformation(TokenUser size)")
+        buffer = ctypes.create_string_buffer(returned.value)
+        if not advapi32.GetTokenInformation(
+            token, TOKEN_USER, buffer, returned.value, ctypes.byref(returned),
+        ):
+            raise appcontainer._last_error("GetTokenInformation(TokenUser)")
+        sid_pointer = ctypes.cast(
+            buffer, ctypes.POINTER(ctypes.c_void_p),
+        ).contents.value
+        if not sid_pointer:
+            raise RuntimeError("Current process token did not expose a user SID")
+        return appcontainer._sid_to_text(advapi32, kernel32, sid_pointer)
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def _create_pipe(
-    kernel32: Any, advapi32: Any, pipe_name: str, package_sid: str,
+    kernel32: Any, advapi32: Any, pipe_name: str,
+    user_sid: str, package_sid: str,
 ) -> tuple[wintypes.HANDLE, ctypes.c_void_p]:
-    # Protected DACL: no inherited ACEs and one full-access ACE for the
-    # execution-specific AppContainer package SID.
-    # AppContainer clients normally run at low integrity. Label the pipe
-    # low-integrity as well; the protected DACL remains package-SID-only.
-    # NW prevents lower-integrity writers while allowing this low-integrity
-    # client to use the pipe.
-    sddl = f"D:P(A;;GA;;;{package_sid})S:(ML;;NW;;;LW)"
+    # AppContainer access is a dual-principal check: the DACL must allow
+    # both the interactive user SID and this execution-specific package SID.
+    # A normal same-user token satisfies only the first check and is denied.
+    # No inherited ACEs are present; the low-integrity label admits the
+    # AppContainer client's low-integrity token without weakening the DACL.
+    sddl = f"D:P(A;;GA;;;{user_sid})(A;;GA;;;{package_sid})S:(ML;;NW;;;LW)"
     descriptor = ctypes.c_void_p()
     descriptor_size = wintypes.DWORD()
     if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -273,12 +303,18 @@ def run_probe() -> dict[str, Any]:
         checks["temporary_client_compiled"] = True
         checks["appcontainer_client_file_access_granted"] = True
 
-        pipe_name = rf"\\.\pipe\LOCAL\FrankAcl-{uuid.uuid4().hex}"
+        # The trusted server is a full-trust process and the AppContainer
+        # is its isolated client. Use the session's ordinary pipe namespace;
+        # LOCAL\ resolution from the lowbox client did not resolve this
+        # full-trust server's pipe on the target Windows installation.
+        pipe_name = rf"\\.\pipe\FrankAcl-{uuid.uuid4().hex}"
+        user_sid = _current_user_sid(kernel32, advapi32)
+        checks["current_user_sid"] = user_sid
         pipe, security_descriptor = _create_pipe(
-            kernel32, advapi32, pipe_name, package_sid,
+            kernel32, advapi32, pipe_name, user_sid, package_sid,
         )
         checks["protected_pipe_dacl_created"] = True
-        checks["pipe_dacl_package_sid_only"] = True
+        checks["pipe_dacl_user_and_package_sid_only"] = True
         checks["pipe_low_integrity_mandatory_label"] = True
 
         required = ctypes.c_size_t()
@@ -512,7 +548,7 @@ def run_probe() -> dict[str, Any]:
         "temporary_client_compiled",
         "appcontainer_client_file_access_granted",
         "protected_pipe_dacl_created",
-        "pipe_dacl_package_sid_only",
+        "pipe_dacl_user_and_package_sid_only",
         "pipe_low_integrity_mandatory_label",
         "appcontainer_client_created_suspended",
         "appcontainer_client_assigned_to_job",
