@@ -115,6 +115,26 @@ A same-user ACL alone is not sufficient proof of model isolation: any process co
 
 The portable broker API must not depend on Windows-specific pipe types. Future Linux/macOS transports require their own peer-identity and permission verification before being enabled.
 
+
+### 6.4 Trusted invocation composition
+
+`core/credentials/broker_service.py` composes the persisted execution-context
+factory with the immutable dispatcher. Each invocation accepts a validated
+protocol request and task/attempt selectors, obtains one atomic persisted
+execution snapshot, and dispatches with the resulting trusted context. A
+missing, stale, inactive, or ambiguous execution is mapped to the stable
+`execution_context_unavailable` response and the operation handler is not
+called. The service and its dependencies are fixed at construction.
+
+This is an in-process composition boundary, not process authentication. The
+task and attempt selectors are routing selectors only; they do not assert
+requester, project, execution, role, or harness identity. The service does not
+accept those identity fields from the request. Only a future authenticated
+orchestrator-side bridge may call this service. It must authenticate the IPC
+peer first and must prevent model-controlled harness processes from reaching
+the privileged endpoint directly. No listener, Windows pipe, harness tool, or
+managed credential delivery is created by this milestone.
+
 ## 7. Result safety and observability
 
 - Return only operation-specific, schema-validated data.
