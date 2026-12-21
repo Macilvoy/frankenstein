@@ -1093,8 +1093,5 @@ and native execution state safely after an unexpected worker-process exit.
 - **Architecture:** `docs/architecture/TRUSTED_CREDENTIAL_OPERATION_BROKER.md` §6.8.
 - **Current adapter baseline:** `integrations/process_adapter.py` uses ordinary `subprocess.Popen`; Hermes and Oh My Pi adapters are one-shot command wrappers. No AppContainer launch integration is enabled.
 - **Security gate:** No production listener, harness credential channel, or managed credential delivery until the real process tree, filesystem, network, cancellation, and peer-authentication requirements are verified.
-- **Next operator input:** Inspect binary metadata, signatures, and read/execute ACLs before granting any AppContainer access. Use PowerShell:
-  `Get-Item "$env:LOCALAPPDATA\\hermes\\bin\\hermes.exe", "$env:LOCALAPPDATA\\omp\\omp.exe" | Select-Object FullName,Length,VersionInfo`
-  `Get-AuthenticodeSignature "$env:LOCALAPPDATA\\hermes\\bin\\hermes.exe", "$env:LOCALAPPDATA\\omp\\omp.exe" | Format-List Path,Status,SignerCertificate`
-  `icacls "$env:LOCALAPPDATA\\hermes\\bin\\hermes.exe"; icacls "$env:LOCALAPPDATA\\hermes\\hermes-agent"; icacls "$env:LOCALAPPDATA\\omp\\omp.exe"`
+- **Next operator input:** Add and run a read-only AppContainer access diagnostic that evaluates the disposable package SID against the exact harness executable and known runtime paths. Do not change ACLs yet. If access is denied, report the exact path and required access; review the minimum explicit package-SID ACE before applying anything.
 
