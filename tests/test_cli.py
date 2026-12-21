@@ -183,6 +183,10 @@ def test_cli_task_progress_uses_authorized_orchestration_snapshot(capsys):
             calls.append((task_id, event_limit))
             return snapshot
 
+        def get_task_results(self, task_id):
+            assert task_id == task.id
+            return (result,)
+
     args = _build_parser().parse_args([
         "task", "progress", task.id, "--event-limit", "10",
     ])
