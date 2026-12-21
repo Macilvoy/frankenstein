@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Probe Windows AppContainer launch and Job Object primitives.
+r"""Probe Windows AppContainer launch and Job Object primitives.
 
 This is an opt-in diagnostic, not a production process launcher. It creates a
 unique temporary AppContainer profile, starts Windows whoami.exe suspended in
@@ -234,12 +234,27 @@ def _read_appcontainer_identity(
         if not is_container.value:
             return False, ""
 
-        info = TOKEN_APPCONTAINER_INFORMATION()
+        # TokenAppContainerSid returns TOKEN_APPCONTAINER_INFORMATION,
+        # whose pointer refers to SID data owned by the returned buffer.
+        # Query the required size first; a pointer-sized structure alone is
+        # insufficient because Windows validates the complete SID payload.
+        returned.value = 0
+        advapi32.GetTokenInformation(
+            token, TOKEN_APP_CONTAINER_SID, None, 0, ctypes.byref(returned),
+        )
+        required_size = returned.value
+        if required_size < ctypes.sizeof(TOKEN_APPCONTAINER_INFORMATION):
+            raise _last_error("GetTokenInformation(TokenAppContainerSid size)")
+
+        info_buffer = ctypes.create_string_buffer(required_size)
         if not advapi32.GetTokenInformation(
-            token, TOKEN_APP_CONTAINER_SID, ctypes.byref(info),
-            ctypes.sizeof(info), ctypes.byref(returned),
+            token, TOKEN_APP_CONTAINER_SID, info_buffer,
+            required_size, ctypes.byref(returned),
         ):
             raise _last_error("GetTokenInformation(TokenAppContainerSid)")
+        info = ctypes.cast(
+            info_buffer, ctypes.POINTER(TOKEN_APPCONTAINER_INFORMATION),
+        ).contents
         if not info.TokenAppContainer:
             raise RuntimeError("AppContainer token did not expose a package SID")
         return True, _sid_to_text(advapi32, kernel32, info.TokenAppContainer)
