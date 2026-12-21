@@ -51,6 +51,10 @@ def test_artifact_content_must_match_declared_size_and_hash():
         "result.txt", "text/plain", len(content), hashlib.sha256(content).hexdigest()
     )
     assert validate_artifact_content(artifact, content) == content
+    changed = HarnessArtifact.identify(
+        "result.txt", "text/plain", len(content), hashlib.sha256(b"tampered").hexdigest()
+    )
+    assert changed.artifact_id != artifact.artifact_id
     with pytest.raises(ValueError):
         validate_artifact_content(artifact, b"tampered")
 
