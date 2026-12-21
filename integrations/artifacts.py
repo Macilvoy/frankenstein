@@ -151,6 +151,9 @@ def _redact_json_value(value, secret_redactor, *, depth, counter):
     if isinstance(value, dict):
         result = {}
         for key, item in value.items():
+            counter[0] += 1
+            if counter[0] > MAX_JSON_NODES:
+                raise ValueError("JSON artifact exceeds structural complexity limits.")
             redacted_key = secret_redactor.redact_text(key)
             if not isinstance(redacted_key, str):
                 raise TypeError("Secret redactor returned a non-text JSON key.")
