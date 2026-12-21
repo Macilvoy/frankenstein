@@ -271,9 +271,11 @@ def redact_and_validate_artifact(
     """
     validate_artifact_content(artifact, content)
     if secret_redactor is not None:
+        # Media type tokens are case-insensitive under the MIME/RFC contract.
+        media_type = artifact.media_type.lower()
         # Only explicitly supported text formats are parsed and scrubbed.
         # JSON is transformed structurally; no byte-level replacement is used.
-        if artifact.media_type == "text/plain":
+        if media_type == "text/plain":
             try:
                 text_content = content.decode("utf-8", errors="strict")
                 content = secret_redactor.redact_text(text_content).encode("utf-8")
@@ -281,9 +283,9 @@ def redact_and_validate_artifact(
                 raise ValueError(
                     "Credentialed plain-text artifact is not valid UTF-8."
                 ) from None
-        elif artifact.media_type == "application/json" or artifact.media_type.endswith("+json"):
+        elif media_type == "application/json" or media_type.endswith("+json"):
             content = _redact_json_artifact(content, secret_redactor)
-        elif artifact.media_type in {"application/xml", "text/xml"} or artifact.media_type.endswith("+xml"):
+        elif media_type in {"application/xml", "text/xml"} or media_type.endswith("+xml"):
             content = _redact_xml_artifact(content, secret_redactor)
         else:
             raise ValueError(
