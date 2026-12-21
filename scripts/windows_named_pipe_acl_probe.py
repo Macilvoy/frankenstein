@@ -188,7 +188,11 @@ def _create_pipe(
 ) -> tuple[wintypes.HANDLE, ctypes.c_void_p]:
     # Protected DACL: no inherited ACEs and one full-access ACE for the
     # execution-specific AppContainer package SID.
-    # AppContainer clients normally run at low integrity. Label the pipe\n    # low-integrity as well; the protected DACL remains package-SID-only.\n    # NW prevents lower-integrity writers while allowing this low-integrity\n    # client to use the pipe.\n    sddl = f"D:P(A;;GA;;;{package_sid})S:(ML;;NW;;;LW)"
+    # AppContainer clients normally run at low integrity. Label the pipe
+    # low-integrity as well; the protected DACL remains package-SID-only.
+    # NW prevents lower-integrity writers while allowing this low-integrity
+    # client to use the pipe.
+    sddl = f"D:P(A;;GA;;;{package_sid})S:(ML;;NW;;;LW)"
     descriptor = ctypes.c_void_p()
     descriptor_size = wintypes.DWORD()
     if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -274,7 +278,9 @@ def run_probe() -> dict[str, Any]:
             kernel32, advapi32, pipe_name, package_sid,
         )
         checks["protected_pipe_dacl_created"] = True
-        checks["pipe_dacl_package_sid_only"] = True\n        checks["pipe_low_integrity_mandatory_label"] = True
+        "pipe_dacl_package_sid_only",
+        "pipe_low_integrity_mandatory_label",
+        checks["pipe_low_integrity_mandatory_label"] = True
 
         required = ctypes.c_size_t()
         kernel32.InitializeProcThreadAttributeList(
