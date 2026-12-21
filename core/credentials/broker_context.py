@@ -81,9 +81,6 @@ class PersistedBrokerExecutionContextFactory:
             raise BrokerExecutionContextError("task_not_found")
         if getattr(task, "status", None) != TaskStatus.EXECUTING:
             raise BrokerExecutionContextError("task_not_executing")
-        if str(getattr(task, "current_attempt_id", "")) != attempt_id:
-            raise BrokerExecutionContextError("attempt_not_current")
-
         attempts = self._repository.get_attempts(task_id)
         if not isinstance(attempts, (tuple, list)):
             raise BrokerExecutionContextError("attempt_state_unavailable")
@@ -93,6 +90,8 @@ class PersistedBrokerExecutionContextFactory:
         )
         if attempt is None or str(getattr(attempt, "task_id", "")) != task_id:
             raise BrokerExecutionContextError("attempt_not_found")
+        if str(getattr(task, "current_attempt_id", "")) != attempt_id:
+            raise BrokerExecutionContextError("attempt_not_current")
         if getattr(attempt, "status", None) not in {
             AttemptStatus.QUEUED, AttemptStatus.RUNNING,
         }:
