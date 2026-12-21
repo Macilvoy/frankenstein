@@ -233,7 +233,7 @@ The foreground host, `frank worker run`, `frank worker status`, and
 The Windows Task Scheduler adapter adds same-user logon startup and bounded
 restart-on-failure registration. Target-machine installation, start,
 sustained idle operation, graceful stop, and uninstall are verified;
-automatic restart after abnormal exit remains pending M28.24.
+automatic restart after abnormal exit was verified in M28.24 on the target Windows machine.
 No Windows service, daemon, container definition, HTTP control API, or
 dashboard is provided. The CLI now loads an explicit deployment-owned task
 policy; missing, invalid, mismatched, or unclassified policy decisions fail
