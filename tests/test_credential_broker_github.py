@@ -27,7 +27,10 @@ class Deny:
         return False
 
 
-def make_operation(tmp_path, http_get, *, policy=None, secret="ghp-test-token-value"):
+def make_operation(
+    tmp_path, http_get, *, policy=None, secret="ghp-test-token-value",
+    max_response_bytes=64 * 1024,
+):
     registration = GitHubRepositoryRegistration(
         project_id="project-a",
         owner="ExampleOrg",
@@ -68,6 +71,7 @@ def make_operation(tmp_path, http_get, *, policy=None, secret="ghp-test-token-va
         resolver=resolver,
         audit_storage=audit,
         http_get=http_get,
+        max_response_bytes=max_response_bytes,
     )
     context = BrokerExecutionContext(
         execution_id="execution-1",
