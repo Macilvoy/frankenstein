@@ -233,6 +233,12 @@ def test_create_application_wires_project_authorization_to_repository_and_servic
     resolver = object()
     captured = {}
 
+    class TrustedArtifactRedactor:
+        def redact_artifact(self, artifact, content):
+            raise AssertionError("composition test must not execute redaction")
+
+    redactor = TrustedArtifactRedactor()
+
     class StubContext:
         def __init__(self, **kwargs):
             pass
@@ -252,7 +258,7 @@ def test_create_application_wires_project_authorization_to_repository_and_servic
 
     class StubCoordinator:
         def __init__(self, **kwargs):
-            pass
+            captured["artifact_redactor"] = kwargs.get("artifact_redactor")
 
     monkeypatch.setattr("core.application.EnvironmentManager", lambda **kwargs: StubEnvironment())
     monkeypatch.setattr("core.application.ContextEngine", StubContext)
@@ -266,12 +272,14 @@ def test_create_application_wires_project_authorization_to_repository_and_servic
         auto_activate_integrations=False,
         database_runtime=object(),
         project_authorization_resolver=resolver,
+        artifact_redactor=redactor,
     )
     try:
         assert application.project_authorization_resolver is resolver
         assert captured == {
             "repository_resolver": resolver,
             "service_resolver": resolver,
+            "artifact_redactor": redactor,
         }
     finally:
         application.close()
