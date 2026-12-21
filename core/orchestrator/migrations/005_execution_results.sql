@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS {{schema}}.frank_execution_results (
     status TEXT NOT NULL CHECK (
         status IN ('succeeded', 'failed', 'interrupted', 'cancelled')
     ),
-    output TEXT NOT NULL,
+    output TEXT NOT NULL CHECK (char_length(output) <= 1000000),
     created_at TIMESTAMPTZ NOT NULL
 );
 
