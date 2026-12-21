@@ -1,6 +1,6 @@
 # Trusted Credential-Operation Broker
 
-**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition implemented. M28.40 documents the Windows process-isolation requirements and candidate design; Windows IPC and trusted mediation remain unimplemented.  
+**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition implemented. M28.40 documents the Windows process-isolation candidate; M28.41 adds an opt-in AppContainer/Job Object primitive probe. Windows IPC and trusted mediation remain unimplemented.  
 **Scope:** Phase 3 credential foundations integrated with Phase 5 authorization and Phase 6 harness execution  
 **Platform sequence:** Windows first; preserve portable contracts for later platforms
 
@@ -192,6 +192,44 @@ tests. A dedicated low-privilege Windows account/service identity is the
 fallback if AppContainer cannot support a harness without weakening isolation.
 No broker listener, tool registration, or managed-credential delivery is
 enabled by this decision.
+
+
+### 6.6 M28.41 AppContainer and Job Object primitive probe
+
+`scripts/windows_appcontainer_probe.py` is an opt-in, standard-library-only
+Windows diagnostic. Run it from the repository root with:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\windows_appcontainer_probe.py
+```
+
+The probe creates a uniquely named temporary AppContainer profile with no
+capabilities, creates a Job Object configured with
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and no breakaway flags, then launches
+Windows `whoami.exe` suspended using
+`PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`. Before resuming the process,
+it assigns the process to the job, verifies membership with
+`IsProcessInJob`, and inspects the actual process token's
+`TokenIsAppContainer` and `TokenAppContainerSid` values. It then resumes and
+waits for the harmless probe process, closes the job/process handles, and
+deletes the temporary profile. Output is machine-readable JSON; a failed
+primitive or cleanup step produces a nonzero exit.
+
+This probe deliberately does **not** launch a real harness, grant filesystem
+or network capabilities, create a named pipe, test a pipe DACL, test helper
+process behavior, or enable the broker. A successful result establishes only
+that the target Windows installation supports this minimal AppContainer
+launch/token-inspection/Job Object sequence for the system probe executable.
+It does not establish that Codex, Hermes, Oh My Pi, or their helpers can work
+inside the container. It also does not prove that an unrelated same-user
+process cannot connect to a future pipe; that requires a separate negative
+pipe-ACL test using a real AppContainer client and a same-user non-container
+client.
+
+The profile is temporary and uniquely named for each run. The script reports
+profile deletion as a required check; inspect the JSON and confirm
+`profile_deleted: true`. Do not treat a partial success as approval to use
+AppContainer for harness execution.
 
 ## 7. Result safety and observability
 
