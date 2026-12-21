@@ -241,6 +241,23 @@ overdue message as an alert requiring investigation; it does not imply that
 the worker is safe to kill. The threshold is evaluated by the host's polling
 loop and is not a hard real-time bound on signal handling or process exit.
 
+## Persisted execution output
+
+Harness adapters that accept managed credentials redact output at the capture
+boundary before writing their durable output stream. The process and Codex
+adapters use the execution-scoped redactor for streamed output and discard
+captured output if redaction fails. Frankenstein stores the resulting text in
+a dedicated frank_execution_results table, separate from attempt metadata and
+lifecycle events, with a one-megabyte bound per attempt. The result row is
+written only after the attempt reaches a terminal state and is retried on
+subsequent terminal polls if persistence previously failed.
+
+frank task result obtains results through the task-authorized progress service
+and prints only the separately stored output. It never reads native output
+paths or trusts adapter metadata as a result source. Artifacts remain
+unavailable until discovery, path validation, and artifact-specific
+authorization are implemented.
+
 ## On-demand default and persistent opt-in
 
 Ordinary `frank` commands do not start a worker. Task submission and
