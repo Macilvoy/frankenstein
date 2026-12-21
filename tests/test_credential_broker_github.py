@@ -116,8 +116,8 @@ def test_success_uses_fixed_get_and_returns_allowlisted_metadata(tmp_path):
     assert calls[0][1]["Authorization"] == "Bearer ghp-test-token-value"
     assert calls[0][1]["X-GitHub-Api-Version"] == "2022-11-28"
     assert calls[0][2] == 5.0
-    assert audit.read_verified()[-1].event_type == "credential.broker_operation"
-    assert audit.read_verified()[-1].outcome == "success"
+    assert audit.verify()[-1].event_type == "credential.broker_operation"
+    assert audit.verify()[-1].outcome == "success"
     assert "ghp-test-token-value" not in repr(result)
 
 
@@ -155,7 +155,7 @@ def test_authorization_denial_prevents_network_access(tmp_path):
     operation, context, audit = make_operation(tmp_path, forbidden, policy=Deny())
     with pytest.raises(BrokerOperationError, match="credential_denied"):
         operation.execute({}, context=context)
-    events = audit.read_verified()
+    events = audit.verify()
     assert events[0].outcome == "started"
     assert events[-1].outcome == "denied"
 
