@@ -1567,6 +1567,47 @@ class PostgresTaskRepository:
             status=AttemptStatus(row[2]), output=row[3], created_at=row[4],
         )
 
+    def get_broker_execution_snapshot(
+        self, task_id: UUID | str, attempt_id: UUID | str
+    ) -> tuple[TaskRecord | None, ExecutionAttempt | None]:
+        """Read task/current-attempt identity from one database statement.
+
+        The broker context factory must not combine independently-read task and
+        attempt snapshots: a retry or task transition between reads could bind
+        a request to stale execution identity.
+        """
+        tasks = self._table("frank_tasks")
+        attempts = self._table("frank_execution_attempts")
+        with self.database.connect(purpose="broker.context.snapshot") as connection:
+            with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
+                cursor.execute(
+                    f"""
+                    SELECT
+                        t.id, t.request, t.status, t.created_at, t.updated_at,
+                        t.version, t.parent_task_id, t.attempt_count,
+                        t.current_attempt_id,
+                        a.id, a.task_id, a.status, a.role_id, a.harness_id,
+                        a.model_id, a.started_at, a.finished_at,
+                        a.failure_category, a.metadata
+                    FROM {tasks} AS t
+                    LEFT JOIN {attempts} AS a
+                      ON a.id = %s AND a.task_id = t.id
+                    WHERE t.id = %s
+                    """,
+                    (str(attempt_id), str(task_id)),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            return None, None
+        task = _task_from_row(row[:9])
+        attempt = (
+            _attempt_from_row(row[9:19])
+            if row[9] is not None
+            else None
+        )
+        return task, attempt
+
     def get_attempts(
         self, task_id: UUID | str
     ) -> tuple[ExecutionAttempt, ...]:
