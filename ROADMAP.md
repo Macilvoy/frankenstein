@@ -74,12 +74,11 @@ elsewhere in the roadmap.
    - Task inspection (`task show`, `task events`), cancellation, planning
      approval, and execution-authorization approval/rejection/revocation are
      implemented. Read-only `task progress` reports persisted task, attempt,
-     and recent-event state. `task result` now exposes a deliberately
-     service. Terminal output is stored separately from attempt metadata in
-     a bounded result table and retrieved through the task-authorized progress
-     snapshot; adapter capture redacts credential-bearing streams. Native
-     artifact paths and content remain blocked pending validated discovery
-     and artifact-specific authorization.
+     and recent-event state. `task result` retrieves terminal output stored
+     separately from attempt metadata in a bounded result table through the
+     task-authorized progress snapshot; adapter capture redacts
+     credential-bearing streams. Native artifact paths and content remain
+     blocked pending validated discovery and artifact-specific authorization.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
 
