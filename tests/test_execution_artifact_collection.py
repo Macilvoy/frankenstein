@@ -322,3 +322,24 @@ def test_execution_secret_redactor_is_cleared_after_artifact_collection_failure(
     assert secret_redactor.closed is True
     assert secret_redactor.secret == ""
     assert "native-execution" not in coordinator._output_redactors
+
+
+def test_recovered_credentialed_execution_blocks_without_live_secret_redactor():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor()
+    )
+    repository.attempt = __import__("dataclasses").replace(
+        repository.attempt,
+        metadata={
+            **repository.attempt.metadata,
+            "managed_secret_artifact_redaction_required": True,
+        },
+    )
+
+    coordinator.poll(task_id, attempt_id)
+
+    assert repository.saved == []
+    assert repository.attempt.metadata["artifact_collection_state"] == "blocked"
+    assert repository.attempt.metadata["artifact_collection_failure_type"] == (
+        "ManagedSecretRedactorUnavailable"
+    )
