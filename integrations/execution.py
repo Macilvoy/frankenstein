@@ -391,16 +391,17 @@ class HarnessExecutionCoordinator:
 
     def _mark_output_redaction_failed(
         self, attempt: Any, execution_id: str, *, actor: str
-    ) -> None:
+    ) -> Any:
         self._output_redaction_failures.add(execution_id)
         metadata = dict(attempt.metadata or {})
         metadata["output_redaction_state"] = "failed"
         metadata["output_redaction_failed_at"] = datetime.now(
             timezone.utc
         ).isoformat()
+        updated = replace(attempt, metadata=metadata)
         try:
             self._repository.update_attempt(
-                replace(attempt, metadata=metadata),
+                updated,
                 expected_status=attempt.status,
                 actor=actor,
             )
@@ -409,6 +410,7 @@ class HarnessExecutionCoordinator:
                 "Output redaction failed and its failure state could not be persisted; "
                 "result access remains blocked in this worker."
             ) from None
+        return updated
 
     def poll(
         self,
@@ -442,30 +444,34 @@ class HarnessExecutionCoordinator:
             raise HarnessExecutionCoordinatorError(
                 "Execution output redaction previously failed; result persistence is blocked."
             )
-        output_redactor = self._output_redactors.get(execution_id)
-        if output_redactor is not None:
+        output_redactor = (
+            None if redaction_blocked
+            else self._output_redactors.get(execution_id)
+        )
+        if redaction_blocked:
+            result = replace(result, output="")
+        elif output_redactor is not None:
             raw_output = getattr(result, "output", "")
             if not isinstance(raw_output, str) or len(raw_output) > 8_000_000:
                 output_redactor.abort()
                 self._output_redactors.pop(execution_id, None)
-                self._mark_output_redaction_failed(
+                attempt = self._mark_output_redaction_failed(
                     attempt, execution_id, actor=actor
                 )
-                raise HarnessExecutionCoordinatorError(
-                    "Harness output exceeded the safe redaction boundary."
-                )
-            try:
-                safe_output = output_redactor.redact_text(raw_output)
-                result = replace(result, output=safe_output)
-            except Exception:
-                output_redactor.abort()
-                self._output_redactors.pop(execution_id, None)
-                self._mark_output_redaction_failed(
-                    attempt, execution_id, actor=actor
-                )
-                raise HarnessExecutionCoordinatorError(
-                    "Harness output redaction failed; output was discarded."
-                ) from None
+                redaction_blocked = True
+                result = replace(result, output="")
+            else:
+                try:
+                    safe_output = output_redactor.redact_text(raw_output)
+                    result = replace(result, output=safe_output)
+                except Exception:
+                    output_redactor.abort()
+                    self._output_redactors.pop(execution_id, None)
+                    attempt = self._mark_output_redaction_failed(
+                        attempt, execution_id, actor=actor
+                    )
+                    redaction_blocked = True
+                    result = replace(result, output="")
 
         raw_status = getattr(result, "status", None)
         raw_status = getattr(raw_status, "value", raw_status)
@@ -482,6 +488,8 @@ class HarnessExecutionCoordinator:
             )
 
         def persist_terminal_output() -> None:
+            if redaction_blocked:
+                return
             writer = getattr(self._repository, "save_execution_result", None)
             if not callable(writer):
                 return
