@@ -88,6 +88,22 @@ protections are independently verified.
 - Transient supervision failures use bounded exponential backoff. After `max_consecutive_failures`, the service enters `failed`, stops accepting work and exits its loop. It does not release active leases or terminate native processes; those remain subject to durable lease expiry and the existing recovery/reconciliation rules.
 - A failed service is not a successful graceful drain. Inspect its health snapshot and persisted task/attempt state before treating the deployment as healthy.
 
+## Safe task result summary
+
+The result summary is intentionally metadata-only while native output and
+artifact retrieval are being secured:
+
+```powershell
+.\\.venv\\Scripts\\frank.exe task result <task-id>
+```
+
+It authorizes the task through the same orchestration boundary and displays
+persisted task/attempt outcome, harness/model assignment, timestamps, and
+failure category. It never prints attempt metadata, native paths, raw harness
+output, or arbitrary artifact contents. Raw output is not currently persisted
+by the coordinator. Output-sink redaction and validated artifact authorization
+must be implemented and verified before content retrieval is enabled.
+
 ## Task progress inspection
 
 The CLI exposes a read-only progress view backed by the shared
