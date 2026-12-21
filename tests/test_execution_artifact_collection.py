@@ -365,3 +365,25 @@ def test_managed_credential_json_artifact_is_redacted_before_deployment_redactor
     assert b"secret-value" not in safe_content
     assert b"[REDACTED]" in safe_content
     assert secret_redactor.closed is True
+
+
+
+def test_managed_credential_xml_artifact_is_redacted_before_deployment_redactor():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor()
+    )
+    adapter.content = b'<report token="secret-value"><message>secret-value</message></report>'
+    adapter.artifact = HarnessArtifact.identify(
+        "result.xml", "application/xml", len(adapter.content),
+        hashlib.sha256(adapter.content).hexdigest(),
+    )
+    secret_redactor = _ExecutionSecretRedactor("secret-value")
+    coordinator._output_redactors["native-execution"] = secret_redactor
+
+    coordinator.poll(task_id, attempt_id)
+
+    assert repository.attempt.metadata["artifact_collection_state"] == "stored"
+    safe_content = repository.saved[0][2][0][1]
+    assert b"secret-value" not in safe_content
+    assert b"[REDACTED]" in safe_content
+    assert secret_redactor.closed is True
