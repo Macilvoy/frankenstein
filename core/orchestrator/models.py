@@ -127,6 +127,29 @@ class ExecutionAttempt:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskExecutionResult:
+    """Credential-redacted, bounded output captured for one terminal attempt."""
+
+    task_id: str
+    attempt_id: str
+    status: AttemptStatus
+    output: str
+    created_at: datetime = field(default_factory=utc_now)
+
+    def __post_init__(self) -> None:
+        if not self.task_id or not self.attempt_id:
+            raise ValueError("Execution result must reference a task and attempt.")
+        if not isinstance(self.status, AttemptStatus):
+            raise TypeError("Execution result status must be an AttemptStatus.")
+        if not isinstance(self.output, str):
+            raise TypeError("Execution result output must be text.")
+        if len(self.output) > 1_000_000:
+            raise ValueError("Execution result output exceeds the storage limit.")
+        if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
+            raise ValueError("Execution result timestamp must be timezone-aware.")
+
+
+@dataclass(frozen=True, slots=True)
 class TaskEvent:
     """Append-only lifecycle event with a per-task sequence number."""
 
