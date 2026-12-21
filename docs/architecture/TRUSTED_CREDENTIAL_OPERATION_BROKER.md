@@ -265,10 +265,12 @@ Run it from the repository root in a normal, non-elevated PowerShell session:
 The diagnostic creates a unique temporary AppContainer profile and a local
 named pipe with a protected DACL containing one allow ACE for that profile's
 package SID and no inherited ACEs. The pipe object also receives a low-integrity
-mandatory label with no-write-up (`S:(ML;;NW;;;LW)`). This addresses the
-separate mandatory-integrity check that can deny a low-integrity AppContainer
-client even when its package SID is allowed by the DACL; it does not add any
-other DACL principal or grant access to the same-user non-AppContainer client. It compiles a tiny temporary pipe client
+mandatory label with no-write-up (`S:(ML;;NW;;;LW)`). The pipe name must use the
+AppContainer-compatible session-local namespace (`\\.\pipe\LOCAL\...`); a
+bare `\\.\pipe\...` name is rejected for AppContainer clients on supported
+Windows versions with `ERROR_ACCESS_DENIED`, independently of the DACL and
+mandatory label. The probe uses the `LOCAL\` namespace while retaining its
+package-SID-only protected DACL and same-user negative test. It compiles a tiny temporary pipe client
 using Windows PowerShell 5.1, grants that package SID read/execute access only
 to the temporary client directory, and launches the client suspended in the
 AppContainer. The process is assigned to a kill-on-job-close Job Object before
@@ -276,7 +278,11 @@ resume. After the client connects, the pipe server obtains the client PID using
 `GetNamedPipeClientProcessId`, opens that process, and verifies its actual
 AppContainer token and package SID against the SID in the pipe DACL.
 
-If the positive connection does not arrive within ten seconds, the
+The earlier target-machine runs returned WinError 5 even after the low-integrity
+label was added. The cause was the missing `LOCAL\` namespace segment, not a
+failed package-SID ACE or mandatory-integrity check. The probe now uses the
+required session-local pipe namespace. If the positive connection does not
+arrive within ten seconds, the
 diagnostic records the AppContainer client's process exit code (or reports
 that it remained running). This distinguishes a failed pipe open from a
 server-side connection-observation timeout; the exit code is the Win32 error
