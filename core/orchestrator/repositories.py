@@ -1439,17 +1439,22 @@ class PostgresTaskRepository:
                     raise RepositoryError("Artifact status does not match the persisted attempt.")
                 cursor.execute(f"SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM {stored} WHERE attempt_id = %s", (str(attempt_id),))
                 count, size = cursor.fetchone()
-                if count + len(checked) > MAX_ARTIFACTS_PER_EXECUTION or size + total > MAX_ARTIFACT_TOTAL_BYTES:
-                    raise RepositoryError("Execution artifact limits exceeded.")
+                new_items = []
                 for artifact, content in checked:
-                    cursor.execute(f"INSERT INTO {stored} (task_id, attempt_id, artifact_id, name, media_type, size_bytes, sha256, content, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (attempt_id, artifact_id) DO NOTHING", (str(task_id), str(attempt_id), artifact.artifact_id, artifact.name, artifact.media_type, artifact.size_bytes, artifact.sha256, content, now))
-                    if cursor.rowcount == 0:
-                        cursor.execute(f"SELECT task_id,name,media_type,size_bytes,sha256,content FROM {stored} WHERE attempt_id=%s AND artifact_id=%s", (str(attempt_id), artifact.artifact_id))
-                        prior = cursor.fetchone()
-                        expected = (str(task_id), artifact.name, artifact.media_type, artifact.size_bytes, artifact.sha256, content)
-                        actual = (str(prior[0]), prior[1], prior[2], prior[3], prior[4], bytes(prior[5])) if prior else None
-                        if actual != expected:
-                            raise RepositoryError("Artifact ID conflicts with previously stored content.")
+                    cursor.execute(f"SELECT task_id,name,media_type,size_bytes,sha256,content FROM {stored} WHERE attempt_id=%s AND artifact_id=%s", (str(attempt_id), artifact.artifact_id))
+                    prior = cursor.fetchone()
+                    if prior is None:
+                        new_items.append((artifact, content))
+                        continue
+                    expected = (str(task_id), artifact.name, artifact.media_type, artifact.size_bytes, artifact.sha256, content)
+                    actual = (str(prior[0]), prior[1], prior[2], prior[3], prior[4], bytes(prior[5]))
+                    if actual != expected:
+                        raise RepositoryError("Artifact ID conflicts with previously stored content.")
+                new_bytes = sum(item.size_bytes for item, _ in new_items)
+                if count + len(new_items) > MAX_ARTIFACTS_PER_EXECUTION or size + new_bytes > MAX_ARTIFACT_TOTAL_BYTES:
+                    raise RepositoryError("Execution artifact limits exceeded.")
+                for artifact, content in new_items:
+                    cursor.execute(f"INSERT INTO {stored} (task_id, attempt_id, artifact_id, name, media_type, size_bytes, sha256, content, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", (str(task_id), str(attempt_id), artifact.artifact_id, artifact.name, artifact.media_type, artifact.size_bytes, artifact.sha256, content, now))
         return tuple(item[0] for item in checked)
 
     def list_execution_artifacts(self, task_id, attempt_id):
