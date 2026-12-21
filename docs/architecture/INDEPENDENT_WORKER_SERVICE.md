@@ -252,7 +252,7 @@ lifecycle events, with a one-megabyte bound per attempt. The result row is
 written only after the attempt reaches a terminal state and is retried on
 subsequent terminal polls if persistence previously failed.
 
-frank task result obtains results through the task-authorized progress service
+frank task result obtains results through the task-authorized result service
 and prints only the separately stored output. It never reads native output
 paths or trusts adapter metadata as a result source. Artifacts remain
 unavailable until discovery, path validation, and artifact-specific
