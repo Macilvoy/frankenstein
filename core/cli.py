@@ -519,6 +519,9 @@ def _dispatch(
             print(f"Outcome: {task.status.value}")
             if not snapshot.attempts:
                 print("Execution: no persisted attempts.")
+            results_by_attempt = {
+                item.attempt_id: item for item in getattr(snapshot, "results", ())
+            }
             for attempt in snapshot.attempts:
                 print(f"Attempt: {attempt.id}")
                 print(f"  Status: {attempt.status.value}")
@@ -527,7 +530,12 @@ def _dispatch(
                 print(f"  Started: {attempt.started_at.isoformat() if attempt.started_at else '-'}")
                 print(f"  Finished: {attempt.finished_at.isoformat() if attempt.finished_at else '-'}")
                 print(f"  Failure category: {attempt.failure_category or '-'}")
-            print("Output: not available through this safe summary.")
+                result = results_by_attempt.get(str(attempt.id))
+                if result is not None:
+                    print("  Output:")
+                    print(result.output if result.output else "  (empty)")
+            if not results_by_attempt:
+                print("Output: not available; no persisted redacted result exists.")
             print("Artifacts: not exposed until validated, authorized retrieval is implemented.")
             return 0
         if args.task_action == "events":
