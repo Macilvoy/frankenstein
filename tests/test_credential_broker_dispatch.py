@@ -92,6 +92,8 @@ def test_registry_rejects_duplicate_and_untrusted_registrations():
 def test_dispatch_passes_only_arguments_and_separate_trusted_context():
     handler = RecordingHandler({"repository_id": 123})
     dispatcher = BrokerDispatcher(registry_for(handler))
+    with pytest.raises(AttributeError, match="immutable"):
+        dispatcher._registry = BrokerOperationRegistry([])
     trusted_context = context()
     wire_request = request(arguments={"filter": "ignored-by-handler"})
 
