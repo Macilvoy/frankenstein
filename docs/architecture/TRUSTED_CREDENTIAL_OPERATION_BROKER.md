@@ -337,7 +337,7 @@ worker's inherited user token and environment. They also rely on the selected
 working directory, the harness installation/runtime, and user-level
 configuration. Those dependencies must be measured rather than assumed.
 
-The first target machine's command inventory is now known:
+The first target machine's command inventory is known:
 - Hermes resolves as a native application at
   `%LOCALAPPDATA%\\hermes\\bin\\hermes.exe`. It reports Hermes Agent
   `1.0.2`, install method `git`, install directory
@@ -345,33 +345,63 @@ The first target machine's command inventory is now known:
 - Oh My Pi resolves as a native application at
   `%LOCALAPPDATA%\\omp\\omp.exe` and reports `omp/19.8.6`.
 
-These are command-resolution observations, not proof that the executable is
-self-contained or that AppContainer can read its runtime/configuration. The
-binary metadata, signatures, ACLs, runtime dependencies, and helper-process
-behavior are still unknown.
+The target-machine binary and ACL inspection produced these results:
+- Hermes `hermes.exe` is 115,311 bytes and has no Authenticode signature.
+  Its DACL is protected and grants full access only to the file owner,
+  SYSTEM, and Administrators. The parent `hermes\\bin` directory grants
+  inherited read/execute to `BERSERK\\CodexSandboxUsers`, but that inherited
+  ACE does not apply to the protected executable DACL.
+- The Hermes installation directory and its top-level runtime tree grant
+  inherited read/execute to `BERSERK\\CodexSandboxUsers`, alongside full
+  access for the user, SYSTEM, and Administrators. The installation is a
+  Git-based source tree containing Python and Node-related components,
+  including `node_modules`; the exact runtime files required by the launcher
+  have not yet been established.
+- OMP `omp.exe` is 336,769,792 bytes, reports file/product version
+  `19.8.6.0`, and has a valid Authenticode signature from
+  Stencil Labs, Inc. Its DACL grants inherited read/execute to
+  `BERSERK\\CodexSandboxUsers`, with full access for the user, SYSTEM, and
+  Administrators. Its parent directory has the same inherited RX principal.
+- The `CodexSandboxUsers` SID is not the disposable AppContainer package SID.
+  These ACLs therefore do not establish that an AppContainer process can
+  execute either harness. In particular, Hermes' protected executable DACL
+  is an explicit access barrier for a package SID not otherwise granted.
+- Both files are owned by the interactive user. No ACL was changed during
+  this inspection.
 
-M28.43 continues with an installation/runtime inventory on the target Windows
-machine. For each installed harness, record:
-- The resolved command path and command type (native executable, script,
-  command shim, or package-manager launcher).
+These observations are not proof that either executable is self-contained or
+that AppContainer can read its runtime/configuration. The Hermes launcher,
+Python runtime, Node components, configuration, project working directory,
+and helper-process behavior remain to be traced. OMP's large signed binary
+may reduce the visible runtime tree, but its actual file, configuration,
+network, and child-process dependencies also remain to be measured.
+
+M28.43 continues with a read-only installation/runtime and access inventory.
+For each installed harness, record:
 - The actual runtime executable and entrypoint behind any command shim.
 - The exact version and a non-interactive, no-credential smoke command.
-- The installation, runtime, configuration, and project-working-directory
-  paths that the process must read or write.
+- The installation, runtime, configuration, cache, and project-working-
+  directory paths that the process must read or write.
 - Whether startup spawns helper processes, and whether they remain in the
   execution Job Object.
 - Network destinations and Windows AppContainer capabilities required for
   the configured model/provider. Do not grant internet, private-network,
   filesystem, or other capabilities speculatively.
-- Which files/directories need explicit package-SID ACLs. Do not recursively
+- Which exact files/directories need package-SID access. Do not recursively
   change ACLs on a user profile, repository, or package-manager tree as part
-  of a diagnostic.
+  of a diagnostic. Do not treat `CodexSandboxUsers` as equivalent to an
+  AppContainer package SID.
 
 The first compatibility attempt must use a disposable AppContainer profile,
 a kill-on-close Job Object, a suspended launch assigned to the job before
 resume, and a minimal environment that does not inherit arbitrary user
 variables or credentials. Start with the harness's version/diagnostic
-command, not a real task. Inspect the actual process token and every helper
+command, not a real task. Before attempting the launch, perform read-only
+access checks for the actual AppContainer package SID against the executable
+and known runtime paths. Do not modify ACLs merely to make the first launch
+succeed. If access is denied, record the exact path and required access;
+propose only the minimum explicit package-SID ACE needed, and obtain review
+before applying it. Inspect the actual process token and every helper
 process. A helper outside the job, an unbounded child, an unexplained access
 denial, or a required broad capability is a failed compatibility gate.
 
@@ -382,6 +412,7 @@ Keep the production adapters on their existing launch path until a reviewed
 AppContainer launcher can preserve their contracts without weakening approval,
 output redaction, cancellation, or process-tree supervision. Managed credential
 delivery remains disabled throughout this gate.
+
 
 ## 7. Result safety and observability
 
