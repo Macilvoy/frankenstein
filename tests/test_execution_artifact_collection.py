@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -328,7 +329,7 @@ def test_recovered_credentialed_execution_blocks_without_live_secret_redactor():
     task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
         redactor=Redactor()
     )
-    repository.attempt = __import__("dataclasses").replace(
+    repository.attempt = replace(
         repository.attempt,
         metadata={
             **repository.attempt.metadata,
