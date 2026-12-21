@@ -1038,4 +1038,4 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add tests for successful binding, rejected selectors, inactive attempts, immutability, and validated request requirements.
 - [x] Document the service's trust assumptions and explicit non-IPC boundary.
 - **Boundary:** In-process composition only. This service does not authenticate a process, create a Windows pipe, or prove harness isolation. Only a future authenticated orchestrator-side bridge may call it. No harness registration or managed credential delivery is enabled.
-- **Verification:** Awaiting user-run Windows tests.
+- **Verification:** Windows focused broker/service/context/dispatcher/protocol/GitHub/audit/resolver suite: **165 passed, 1 skipped** (user-reported, 2026-12-22).
