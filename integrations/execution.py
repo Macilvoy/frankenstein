@@ -390,11 +390,29 @@ class HarnessExecutionCoordinator:
                 f"Unsupported harness result status: {raw_status}"
             )
 
+        def persist_terminal_output() -> None:
+            writer = getattr(self._repository, "save_execution_result", None)
+            if not callable(writer):
+                return
+            output = getattr(result, "output", "")
+            if not isinstance(output, str):
+                raise HarnessExecutionCoordinatorError(
+                    "Harness returned non-text execution output; result was not persisted."
+                )
+            try:
+                writer(task_id, attempt_id, output, status=next_status)
+            except Exception as exc:
+                raise HarnessExecutionCoordinatorError(
+                    "Redacted execution output could not be persisted; "
+                    "terminal result retrieval remains unavailable."
+                ) from exc
+
         if attempt.status in _TERMINAL:
             if next_status != attempt.status:
                 raise HarnessExecutionCoordinatorError(
                     "Harness result conflicts with the terminal attempt status."
                 )
+            persist_terminal_output()
             return result
 
         # A native execution must not move backwards from running to queued.
@@ -435,7 +453,10 @@ class HarnessExecutionCoordinator:
                 actor=actor,
             )
 
-        # Output is returned to the caller, not persisted in attempt metadata.
+        if next_status in _TERMINAL:
+            persist_terminal_output()
+
+        # Output is stored separately from attempt metadata and remains task-authorized.
         return result
 
     def execution_snapshot(
