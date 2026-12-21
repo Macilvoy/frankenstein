@@ -98,7 +98,7 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**Immediate next work:** implement deployment recovery validation (M28.24). M28.22 cross-process graceful-stop is now verified on
+**M28.24 — deployment recovery validation: complete.** Windows watchdog restart and durable Codex execution reattachment were exercised on the target machine; the full suite passed 1,414 tests with 34 skipped and two expected project-registry recovery warnings. Native Codex process exit-code confirmation remained unavailable after worker restart, while durable turn completion and task finalization were verified. The next operator-workflow slice is task progress inspection, followed by safe result and artifact retrieval. M28.22 cross-process graceful-stop is now verified on
 Windows: the focused worker/CLI suite passed 45 tests with two
 environment-dependent skips, and a separate CLI process accepted a graceful
 stop request while the foreground worker shut down cleanly. A follow-up
