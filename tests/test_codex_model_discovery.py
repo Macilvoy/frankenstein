@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import threading
 
 import pytest
 
@@ -167,6 +168,62 @@ def test_codex_catalog_uses_app_server_provider_and_model_list(monkeypatch):
     assert compatibility.compatible is True
     assert compatibility.provider_id == "openai"
     assert "not been tested" in compatibility.diagnostic
+
+
+def test_codex_catalog_joins_stdout_reader_before_closing_pipe(monkeypatch):
+    output = _rpc_output()
+    release_reader = threading.Event()
+    reader_finished = threading.Event()
+
+    class BlockingStdout:
+        def __init__(self):
+            self._lines = iter(output.splitlines(keepends=True))
+            self.closed = False
+
+        def __iter__(self):
+            try:
+                yield from self._lines
+                # Model a pipe reader that remains blocked until the child
+                # process is terminated during app-server cleanup.
+                release_reader.wait(timeout=2)
+            finally:
+                reader_finished.set()
+
+        def close(self):
+            assert reader_finished.is_set()
+            self.closed = True
+
+    class BlockingProcess(_FakeProcess):
+        def __init__(self):
+            super().__init__(output)
+            self.stdout = BlockingStdout()
+
+        def terminate(self):
+            release_reader.set()
+            super().terminate()
+
+    process = BlockingProcess()
+    monkeypatch.setattr(
+        "integrations.model_discovery.build_subprocess_environment",
+        lambda delivery, *, harness_id: ({"PATH": "safe"}, None),
+    )
+    monkeypatch.setattr(
+        "integrations.model_discovery.subprocess.Popen",
+        lambda command, **kwargs: process,
+    )
+    monkeypatch.setattr(
+        "integrations.model_discovery.subprocess.run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, '{"models":[]}', ""
+        ),
+    )
+
+    provider = CodexModelDiscoveryProvider(executable="codex-test")
+    models = provider.list_models("codex")
+
+    assert len(models) == 1
+    assert reader_finished.is_set()
+    assert process.stdout.closed
 
 
 def test_codex_catalog_enriches_context_window_from_debug_models(monkeypatch):
