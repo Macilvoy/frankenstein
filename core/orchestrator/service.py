@@ -203,6 +203,36 @@ class OrchestrationService:
                 f"Task progress lookup failed: {type(exc).__name__}"
             ) from exc
 
+    def list_task_artifacts(self, task_id: str, attempt_id: str):
+        """List artifact metadata only after task-scope authorization."""
+        self.get_task(task_id)
+        reader = getattr(self._tasks, "list_execution_artifacts", None)
+        if not callable(reader):
+            raise OrchestrationServiceError(
+                "Task repository does not support execution artifacts."
+            )
+        try:
+            return tuple(reader(task_id, attempt_id))
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task artifact listing failed: {type(exc).__name__}"
+            ) from exc
+
+    def get_task_artifact(self, task_id: str, attempt_id: str, artifact_id: str):
+        """Read one artifact only after task-scope authorization."""
+        self.get_task(task_id)
+        reader = getattr(self._tasks, "get_execution_artifact", None)
+        if not callable(reader):
+            raise OrchestrationServiceError(
+                "Task repository does not support execution artifacts."
+            )
+        try:
+            return reader(task_id, attempt_id, artifact_id)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task artifact retrieval failed: {type(exc).__name__}"
+            ) from exc
+
     def get_task_results(self, task_id: str):
         """Return separately persisted results after task-scope authorization."""
         self.get_task(task_id)
