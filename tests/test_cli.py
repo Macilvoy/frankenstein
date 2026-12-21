@@ -195,6 +195,42 @@ def test_cli_task_progress_uses_authorized_orchestration_snapshot(capsys):
     assert "execution.started" in output
 
 
+def test_cli_task_result_shows_only_persisted_safe_metadata(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Inspect completed result"),
+        status=TaskStatus.COMPLETED,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    attempt = SimpleNamespace(
+        id="attempt-result", status=SimpleNamespace(value="succeeded"),
+        harness_id="codex", model_id="qwen",
+        started_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        finished_at=datetime(2026, 12, 20, 0, 5, tzinfo=timezone.utc),
+        failure_category=None,
+        metadata={"native_output_path": "C:\\\\private\\\\secret.txt", "output": "must not leak"},
+    )
+    snapshot = SimpleNamespace(task=task, attempts=(attempt,))
+    calls = []
+
+    class StubOrchestration:
+        def get_task_progress(self, task_id, *, event_limit):
+            calls.append((task_id, event_limit))
+            return snapshot
+
+    args = _build_parser().parse_args(["task", "result", task.id])
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert calls == [(task.id, 1)]
+    assert "Outcome: completed" in output
+    assert "Status: succeeded" in output
+    assert "Harness: codex" in output
+    assert "Output: not available" in output
+    assert "Artifacts: not exposed" in output
+    assert "private" not in output
+    assert "must not leak" not in output
+
+
 def test_cli_task_cancel_uses_versioned_audited_transition(capsys):
     task = TaskRecord(
         request=TaskRequest(request="Cancel stale validation task"),
