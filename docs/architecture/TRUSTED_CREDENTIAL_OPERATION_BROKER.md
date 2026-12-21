@@ -228,8 +228,20 @@ client.
 
 The profile is temporary and uniquely named for each run. The script reports
 profile deletion as a required check; inspect the JSON and confirm
-`profile_deleted: true`. Do not treat a partial success as approval to use
-AppContainer for harness execution.
+`profile_deleted: true`. The token SID query uses the documented
+two-call `GetTokenInformation` buffer-sizing pattern: first obtain the
+required size, then read the complete `TOKEN_APPCONTAINER_INFORMATION`
+payload and its referenced SID. This matters because passing only the
+pointer-sized structure can fail with `ERROR_INSUFFICIENT_BUFFER` even when
+AppContainer process creation and Job Object assignment succeeded.
+
+The first target-machine run exposed exactly that buffer-sizing issue
+(`WinError 122`) after the process had already passed creation, assignment,
+and Job Object membership checks. M28.41 now includes the correction; rerun
+the probe and require `token_is_appcontainer: true`,
+`token_sid_matches_profile: true`, and `passed: true` before proceeding.
+Do not treat the earlier partial result as approval to use AppContainer for
+harness execution.
 
 ## 7. Result safety and observability
 
