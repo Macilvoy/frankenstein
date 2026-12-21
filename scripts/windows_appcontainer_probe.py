@@ -16,13 +16,11 @@ No harness is launched, no pipe is created, and no credentials are accessed.
 import ctypes
 import json
 import os
-import sys
 import uuid
 from ctypes import wintypes
 from typing import Any
 
 
-HRESULT_ALREADY_EXISTS = 0x800700B7
 CREATE_SUSPENDED = 0x00000004
 CREATE_NO_WINDOW = 0x08000000
 EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -34,7 +32,6 @@ TOKEN_IS_APP_CONTAINER = 29
 TOKEN_APP_CONTAINER_SID = 31
 WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
-INFINITE = 0xFFFFFFFF
 
 
 class SECURITY_CAPABILITIES(ctypes.Structure):
