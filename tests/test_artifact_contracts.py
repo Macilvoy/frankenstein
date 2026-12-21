@@ -235,3 +235,141 @@ def test_artifact_redaction_rejects_invalid_redactor_and_oversize_output():
 
     with pytest.raises(ValueError, match="exceeds the allowed size"):
         redact_and_validate_artifact(artifact, original, OversizeRedactor())
+
+
+class _LiteralSecretRedactor:
+    def __init__(self, secrets=("secret-value",)):
+        self.secrets = secrets
+
+    def redact_text(self, value):
+        for secret in self.secrets:
+            value = value.replace(secret, "[REDACTED]")
+        return value
+
+
+def test_credentialed_json_artifact_is_structurally_redacted_and_reidentified():
+    from integrations.artifacts import (
+        ArtifactRedactionResult,
+        redact_and_validate_artifact,
+    )
+
+    original = (
+        b'{"secret-value":"secret-value","nested":[{"message":"prefix secret-value"}],'
+        b'"count":3,"enabled":true,"nothing":null}'
+    )
+    artifact = HarnessArtifact.identify(
+        "report.json", "application/json", len(original),
+        hashlib.sha256(original).hexdigest(),
+    )
+
+    class VerifyingRedactor:
+        def redact_artifact(self, artifact, content):
+            parsed = json.loads(content)
+            assert "secret-value" not in content.decode("utf-8")
+            assert parsed["[REDACTED]"] == "[REDACTED]"
+            return ArtifactRedactionResult(content, verified=True)
+
+    safe_artifact, safe_content = redact_and_validate_artifact(
+        artifact, original, VerifyingRedactor(),
+        secret_redactor=_LiteralSecretRedactor(),
+    )
+
+    assert json.loads(safe_content) == {
+        "[REDACTED]": "[REDACTED]",
+        "nested": [{"message": "prefix [REDACTED]"}],
+        "count": 3,
+        "enabled": True,
+        "nothing": None,
+    }
+    assert safe_artifact.sha256 == hashlib.sha256(safe_content).hexdigest()
+    assert safe_artifact.artifact_id != artifact.artifact_id
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"duplicate":1,"duplicate":2}',
+        b'{"secret-value":1,"[REDACTED]":2}',
+        b'{"number":NaN}',
+        b'{"number":Infinity}',
+        b'{"unterminated":',
+    ],
+)
+def test_credentialed_json_artifact_rejects_ambiguous_or_invalid_json(payload):
+    from integrations.artifacts import (
+        ArtifactRedactionResult,
+        redact_and_validate_artifact,
+    )
+
+    artifact = HarnessArtifact.identify(
+        "report.json", "application/json", len(payload),
+        hashlib.sha256(payload).hexdigest(),
+    )
+
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            return ArtifactRedactionResult(content, verified=True)
+
+    with pytest.raises(ValueError):
+        redact_and_validate_artifact(
+            artifact, payload, Redactor(),
+            secret_redactor=_LiteralSecretRedactor(),
+        )
+
+
+def test_credentialed_json_artifact_enforces_size_and_structural_limits():
+    from integrations.artifacts import (
+        ArtifactRedactionResult,
+        MAX_JSON_ARTIFACT_BYTES,
+        redact_and_validate_artifact,
+    )
+
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            return ArtifactRedactionResult(content, verified=True)
+
+    oversized = b'{"data":"' + b"x" * MAX_JSON_ARTIFACT_BYTES + b'"}'
+    artifact = HarnessArtifact.identify(
+        "large.json", "application/json", len(oversized),
+        hashlib.sha256(oversized).hexdigest(),
+    )
+    with pytest.raises(ValueError, match="size limit"):
+        redact_and_validate_artifact(
+            artifact, oversized, Redactor(),
+            secret_redactor=_LiteralSecretRedactor(),
+        )
+
+    nested = b'[' * 66 + b'0' + b']' * 66
+    artifact = HarnessArtifact.identify(
+        "deep.json", "application/json", len(nested),
+        hashlib.sha256(nested).hexdigest(),
+    )
+    with pytest.raises(ValueError, match="complexity"):
+        redact_and_validate_artifact(
+            artifact, nested, Redactor(),
+            secret_redactor=_LiteralSecretRedactor(),
+        )
+
+
+def test_credentialed_json_suffix_media_type_is_supported():
+    from integrations.artifacts import (
+        ArtifactRedactionResult,
+        redact_and_validate_artifact,
+    )
+
+    content = b'{"value":"secret-value"}'
+    artifact = HarnessArtifact.identify(
+        "report.json", "application/vnd.example+json", len(content),
+        hashlib.sha256(content).hexdigest(),
+    )
+
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            assert b"secret-value" not in content
+            return ArtifactRedactionResult(content, verified=True)
+
+    _, safe = redact_and_validate_artifact(
+        artifact, content, Redactor(),
+        secret_redactor=_LiteralSecretRedactor(),
+    )
+    assert json.loads(safe)["value"] == "[REDACTED]"
