@@ -589,12 +589,16 @@ def _dispatch(
                     after_sequence = page[-1].sequence
                 proposals = [e for e in history if e.event_type == "task_analysis.proposed"]
                 approvals = [e for e in history if e.event_type == "task_analysis.approved"]
-                if not proposals or not approvals or approvals[-1].sequence <= proposals[-1].sequence:
+                if (
+                    len(proposals) != 1
+                    or len(approvals) != 1
+                    or approvals[0].sequence <= proposals[0].sequence
+                ):
                     raise ValueError(
-                        "PLANNING task has no complete durable analysis-and-approval evidence; "
-                        "it cannot be resumed safely."
+                        "PLANNING task must have exactly one ordered durable analysis proposal "
+                        "and approval; ambiguous evidence cannot be resumed safely."
                     )
-                proposal, approval_event = proposals[-1].payload, approvals[-1]
+                proposal, approval_event = proposals[0].payload, approvals[0]
                 approval_payload = approval_event.payload
                 if not isinstance(proposal, dict) or not isinstance(approval_payload, dict):
                     raise ValueError("Persisted task-analysis evidence is malformed.")
@@ -626,6 +630,7 @@ def _dispatch(
                     or approval_payload.get("schema_version") != 1
                     or proposal.get("analysis_fingerprint") != approval.analysis_fingerprint
                     or proposal.get("request_fingerprint") != approval.request_fingerprint
+                    or proposal.get("analyzer_id") != approval.analyzer_id
                 ):
                     raise ValueError("Persisted task-analysis fingerprints or schema versions do not match.")
                 if (
