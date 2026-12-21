@@ -17,9 +17,14 @@ Adapters may implement the optional \`HarnessArtifactSource\` capability:
   text-output `SecretRedactor` is not suitable for arbitrary binary formats.
   For managed-credential executions, the coordinator keeps the execution's
   secret redactor alive through terminal artifact collection and applies it
-  before the deployment redactor to strict UTF-8 `text/plain` artifacts only.
-  Credentialed binary and other structured media types fail closed; they are
-  not passed to a generic byte replacement routine. The execution secret
+  before the deployment redactor for strict UTF-8 `text/plain` and explicitly
+  supported JSON media types (`application/json` and `+json`). Plain text is
+  scrubbed as UTF-8 text. JSON is parsed and scrubbed structurally across all
+  string values and object keys, then serialized and re-identified. JSON
+  rejects duplicate keys, post-redaction key collisions, non-finite numbers,
+  invalid UTF-8, inputs over 5 MiB, nesting beyond 64 levels, and more than
+  250,000 JSON nodes. Credentialed binary, XML, and other unsupported media
+  types fail closed; no generic byte replacement is attempted. The execution secret
   redactor is cleared after collection, including collection failures.
   A trusted implementation must expose `redact_artifact(artifact, content)`
   and return `ArtifactRedactionResult(content, verified=True)`. The shared
@@ -74,10 +79,10 @@ or bytes. A failed collection stages no partial set. Successful and empty
 collection states prevent repeated terminal polls from collecting again.
 Credentialed executions require the trusted artifact redactor. Their
 execution-scoped managed-secret redactor remains available until artifact
-collection completes. Generic credential scrubbing is restricted to strict
-UTF-8 `text/plain`; binary and structured formats remain blocked for
-credentialed executions until a format-aware, credential-capable implementation
-is supplied. The secret redactor is cleared after terminal collection. A
+collection completes. Managed-secret scrubbing supports strict UTF-8 `text/plain` and bounded JSON
+(`application/json` and `+json`) using structural parsing. XML, binary, and
+other unsupported formats remain blocked for credentialed executions until
+a format-aware, credential-capable implementation is supplied. The secret redactor is cleared after terminal collection. A
 durable attempt marker records that managed-secret artifact redaction is
 required. After worker restart, if the in-memory secret redactor cannot be
 reattached, credentialed artifact collection is blocked rather than falling
