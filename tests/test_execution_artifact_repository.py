@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from uuid import UUID
+
+import pytest
+
+from core.orchestrator.models import AttemptStatus
+from core.orchestrator.repositories import PostgresTaskRepository, RepositoryError
+from integrations.artifacts import HarnessArtifact
+
+
+TASK_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+ATTEMPT_ID = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+
+
+class Resolver:
+    def authorize_request(self, request):
+        assert request.project_id == "project-a"
+
+
+class Cursor:
+    def __init__(self, *, existing=()):
+        self.sql = ""
+        self.params = None
+        self.rowcount = -1
+        self.existing = {item[0]: item for item in existing}
+        self.rows = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, sql, params=None):
+        self.sql = " ".join(sql.split())
+        self.params = params
+        self.rowcount = -1
+        if "SELECT request FROM" in self.sql:
+            self.rows = [(json.dumps({"request": "task", "project_id": "project-a"}),)]
+        elif "SELECT status FROM" in self.sql:
+            self.rows = [("succeeded",)]
+        elif "SELECT COUNT(*), COALESCE(SUM(size_bytes)" in self.sql:
+            self.rows = [(len(self.existing), sum(row[3] for row in self.existing.values()))]
+        elif self.sql.startswith("INSERT INTO") and "frank_execution_artifacts" in self.sql:
+            artifact_id = params[2]
+            if artifact_id in self.existing:
+                self.rowcount = 0
+            else:
+                self.rowcount = 1
+                self.existing[artifact_id] = (
+                    params[2], params[3], params[4], params[5], params[6], params[7]
+                )
+        elif "SELECT task_id,name,media_type,size_bytes,sha256,content" in self.sql:
+            item = self.existing.get(params[1])
+            self.rows = [(str(TASK_ID), *item[1:])] if item else []
+        elif "SELECT artifact_id,name,media_type,size_bytes,sha256,content" in self.sql:
+            item = self.existing.get(params[2])
+            self.rows = [item[:5] + (item[5],)] if item else []
+        elif "SELECT artifact_id,name,media_type,size_bytes,sha256 FROM" in self.sql:
+            self.rows = [item[:5] for item in self.existing.values()]
+        else:
+            self.rows = []
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+    def fetchall(self):
+        rows, self.rows = self.rows, []
+        return rows
+
+
+class Connection:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def cursor(self):
+        return self._cursor
+
+
+class Database:
+    def __init__(self, cursor):
+        self.cursor_value = cursor
+
+    def connect(self, *, purpose):
+        return Connection(self.cursor_value)
+
+
+def repository(cursor, *, authorized=True):
+    instance = PostgresTaskRepository.__new__(PostgresTaskRepository)
+    instance.database = Database(cursor)
+    instance._schema = '"public"'
+    instance._project_authorization = Resolver() if authorized else None
+    return instance
+
+
+def artifact(content=b"safe output", name="result.txt"):
+    digest = hashlib.sha256(content).hexdigest()
+    return HarnessArtifact.identify(name, "text/plain", len(content), digest), content
+
+
+def test_artifact_storage_requires_project_authorization_before_database_access():
+    cursor = Cursor()
+    repo = repository(cursor, authorized=False)
+    with pytest.raises(RepositoryError, match="authorization resolver"):
+        repo.save_execution_artifacts(
+            TASK_ID, ATTEMPT_ID, (artifact(),), status=AttemptStatus.SUCCEEDED
+        )
+    assert cursor.sql == ""
+
+
+def test_artifact_storage_validates_terminal_status_and_content_before_writing():
+    cursor = Cursor()
+    repo = repository(cursor)
+    item, content = artifact()
+    with pytest.raises(ValueError, match="terminal"):
+        repo.save_execution_artifacts(
+            TASK_ID, ATTEMPT_ID, ((item, content),), status=AttemptStatus.RUNNING
+        )
+    invalid = (item, b"tampered")
+    with pytest.raises(ValueError, match="size"):
+        repo.save_execution_artifacts(
+            TASK_ID, ATTEMPT_ID, (invalid,), status=AttemptStatus.SUCCEEDED
+        )
+    assert cursor.sql == ""
+
+
+def test_artifact_storage_checks_attempt_status_and_writes_bound_content():
+    cursor = Cursor()
+    repo = repository(cursor)
+    item, content = artifact()
+    result = repo.save_execution_artifacts(
+        TASK_ID, ATTEMPT_ID, ((item, content),), status=AttemptStatus.SUCCEEDED
+    )
+    assert result == (item,)
+    assert "task_id, attempt_id, artifact_id" in cursor.sql
+    assert cursor.params[0] == str(TASK_ID)
+    assert cursor.params[1] == str(ATTEMPT_ID)
+    assert cursor.params[2] == item.artifact_id
+    assert cursor.params[7] == content
+
+
+def test_artifact_list_and_read_are_separately_authorized_and_hash_verified():
+    item, content = artifact()
+    existing = {
+        item.artifact_id: (
+            item.artifact_id, item.name, item.media_type, item.size_bytes,
+            item.sha256, content,
+        )
+    }
+    cursor = Cursor(existing=existing)
+    repo = repository(cursor)
+    listed = repo.list_execution_artifacts(TASK_ID, ATTEMPT_ID)
+    assert listed == (item,)
+    loaded = repo.get_execution_artifact(TASK_ID, ATTEMPT_ID, item.artifact_id)
+    assert loaded == (item, content)
+
+
+def test_artifact_read_detects_persisted_content_tampering():
+    item, _ = artifact()
+    existing = {
+        item.artifact_id: (
+            item.artifact_id, item.name, item.media_type, item.size_bytes,
+            item.sha256, b"tampered content",
+        )
+    }
+    repo = repository(Cursor(existing=existing))
+    with pytest.raises(ValueError, match="size"):
+        repo.get_execution_artifact(TASK_ID, ATTEMPT_ID, item.artifact_id)
