@@ -112,11 +112,7 @@ def _validate_json_value(value: object, depth: int = 0) -> None:
         for item in value:
             _validate_json_value(item, depth + 1)
         return
-    if isinstance(value, tuple):
-        for item in value:
-            _validate_json_value(item, depth + 1)
-        return
-    if isinstance(value, Mapping):
+    if isinstance(value, dict):
         for key, item in value.items():
             if not isinstance(key, str):
                 raise BrokerProtocolError("invalid_json_value")
