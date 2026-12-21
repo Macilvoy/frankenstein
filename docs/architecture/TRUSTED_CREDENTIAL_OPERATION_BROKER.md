@@ -150,3 +150,19 @@ Passing unit tests or declaring adapter capabilities is not sufficient evidence 
 7. Consider additional operations only after the first has passed all enablement gates.
 
 **Current decision:** architecture only. Raw managed-credential delivery remains rejected by active harness adapters.
+
+
+## 12. Selected first operation
+
+The first concrete operation is specified in
+`docs/architecture/broker-operations/GITHUB_REPOSITORY_METADATA.md`:
+`github.repository.read_metadata.v1`. It reads metadata for one repository
+bound by trusted project configuration, using one configured credential
+reference and a fixed GitHub REST API endpoint. The model supplies no
+repository, credential, URL, HTTP method, headers, or body. The response is
+restricted to an allowlisted metadata object.
+
+This selection is not an implementation or enablement decision. The handler
+must first pass its operation-specific tests, and it must remain unavailable
+to model-controlled harnesses until trusted orchestrator mediation and the
+Windows IPC/process-identity boundary are independently verified.
