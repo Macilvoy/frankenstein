@@ -75,6 +75,7 @@ class ApplicationRuntime:
     harness_execution_coordinator: HarnessExecutionCoordinator | None = None
     authorization_evaluator: AuthorizationPolicyEvaluator | None = None
     policy_context_provider: Any = None
+    project_authorization_resolver: Any = None
 
     def start_required_services(
         self,
@@ -351,6 +352,7 @@ class ApplicationRuntime:
             lease_seconds=lease_seconds,
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
+            project_authorization_resolver=project_authorization_resolver,
         )
         self.start_required_services()
         return WorkerService(
@@ -536,6 +538,7 @@ def create_application(
     database_bootstrap_config_root: str | Path | None = None,
     authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
     policy_context_provider: Any = None,
+    project_authorization_resolver: Any = None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
@@ -755,7 +758,10 @@ def create_application(
         if resolved_database_runtime is not None:
             # Construction is lazy: no database connection or migration
             # is performed by create_application().
-            task_repository = PostgresTaskRepository(resolved_database_runtime)
+            task_repository = PostgresTaskRepository(
+                resolved_database_runtime,
+                project_authorization_resolver=project_authorization_resolver,
+            )
             worker_coordinator = WorkerCoordinator(resolved_database_runtime)
             task_control_service = TaskControlService(resolved_database_runtime)
 
@@ -763,6 +769,7 @@ def create_application(
                 task_repository=task_repository,
                 worker_coordinator=worker_coordinator,
                 control_service=task_control_service,
+                project_authorization_resolver=project_authorization_resolver,
             )
 
             harness_execution_coordinator = HarnessExecutionCoordinator(
