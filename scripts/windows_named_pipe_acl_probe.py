@@ -42,7 +42,8 @@ OPEN_EXISTING = 3
 PIPE_ACCESS_DUPLEX = 0x00000003
 PIPE_NOWAIT = 0x00000001
 ERROR_ACCESS_DENIED = 5
-ALL_APPLICATION_PACKAGES_SID = "S-1-15-2-1"
+TOKEN_QUERY = 0x0008
+TOKEN_USER = 1
 ERROR_PIPE_CONNECTED = 535
 ERROR_PIPE_LISTENING = 536
 WAIT_OBJECT_0 = 0
@@ -184,17 +185,46 @@ def _grant_appcontainer_read_execute(directory: str, package_sid: str) -> None:
         )
 
 
+def _current_user_sid(kernel32: Any, advapi32: Any) -> str:
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token),
+    ):
+        raise appcontainer._last_error("OpenProcessToken(current user)")
+    try:
+        returned = wintypes.DWORD()
+        advapi32.GetTokenInformation(
+            token, TOKEN_USER, None, 0, ctypes.byref(returned),
+        )
+        if not returned.value:
+            raise appcontainer._last_error("GetTokenInformation(TokenUser size)")
+        buffer = ctypes.create_string_buffer(returned.value)
+        if not advapi32.GetTokenInformation(
+            token, TOKEN_USER, buffer, returned.value, ctypes.byref(returned),
+        ):
+            raise appcontainer._last_error("GetTokenInformation(TokenUser)")
+        sid_pointer = ctypes.cast(
+            buffer, ctypes.POINTER(ctypes.c_void_p),
+        ).contents.value
+        if not sid_pointer:
+            raise RuntimeError("Current process token did not expose a user SID")
+        return appcontainer._sid_to_text(advapi32, kernel32, sid_pointer)
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def _create_pipe(
-    kernel32: Any, advapi32: Any, pipe_name: str, package_sid: str,
+    kernel32: Any, advapi32: Any, pipe_name: str,
+    user_sid: str, package_sid: str,
 ) -> tuple[wintypes.HANDLE, ctypes.c_void_p]:
-    # The ALL APPLICATION PACKAGES ACE satisfies the normal group check for
-    # AppContainer tokens. The unique package SID ACE is the second, lowbox
-    # identity check. A normal same-user process has neither package identity
-    # and is denied; no user-SID ACE is added.
+    # AppContainer access requires both the normal user SID and the unique
+    # package SID. The user ACE means a same-user process may open the pipe;
+    # the trusted server must reject it after checking the actual token and
+    # Job Object membership, before it parses or dispatches any request.
     # The low-integrity label admits the AppContainer client's low IL.
     sddl = (
-        f"D:P(A;;GA;;;{ALL_APPLICATION_PACKAGES_SID})"
-        f"(A;;GA;;;{package_sid})S:(ML;;NW;;;LW)"
+        f"D:P(A;;GA;;;{user_sid})(A;;GA;;;{package_sid})"
+        f"S:(ML;;NW;;;LW)"
     )
     descriptor = ctypes.c_void_p()
     descriptor_size = wintypes.DWORD()
@@ -281,11 +311,13 @@ def run_probe() -> dict[str, Any]:
         # LOCAL\ resolution from the lowbox client did not resolve this
         # full-trust server's pipe on the target Windows installation.
         pipe_name = rf"\\.\pipe\FrankAcl-{uuid.uuid4().hex}"
+        user_sid = _current_user_sid(kernel32, advapi32)
+        checks["current_user_sid"] = user_sid
         pipe, security_descriptor = _create_pipe(
-            kernel32, advapi32, pipe_name, package_sid,
+            kernel32, advapi32, pipe_name, user_sid, package_sid,
         )
         checks["protected_pipe_dacl_created"] = True
-        checks["pipe_dacl_all_applications_and_package_sid"] = True
+        checks["pipe_dacl_user_and_package_sid"] = True
         checks["pipe_low_integrity_mandatory_label"] = True
 
         required = ctypes.c_size_t()
@@ -424,7 +456,9 @@ def run_probe() -> dict[str, Any]:
             raise appcontainer._last_error("ConnectNamedPipe(negative-test listen)")
         checks["pipe_rearmed_for_negative_test"] = True
 
-        # A distinct process spawned normally by this same user must be denied.
+        # A same-user process can pass the pipe's user-SID access check.
+        # The trusted server must reject it using the kernel-reported process
+        # token and Job Object membership before any request is dispatched.
         same_user_process = subprocess.Popen(
             [client_executable, pipe_name],
             stdin=subprocess.DEVNULL,
@@ -435,36 +469,67 @@ def run_probe() -> dict[str, Any]:
         checks["same_user_client_is_separate_process"] = (
             same_user_process.pid != os.getpid()
         )
+        if not _wait_for_connection(kernel32, pipe, 10.0):
+            raise RuntimeError(
+                "Same-user negative-test client did not reach the pipe for server-side identity rejection"
+            )
+        checks["same_user_non_appcontainer_connected_to_pipe"] = True
+
+        client_pid = wintypes.ULONG()
+        if not kernel32.GetNamedPipeClientProcessId(pipe, ctypes.byref(client_pid)):
+            raise appcontainer._last_error("GetNamedPipeClientProcessId(same-user client)")
+        checks["same_user_client_pid_matches_launched_process"] = (
+            client_pid.value == same_user_process.pid
+        )
+        if client_pid.value != same_user_process.pid:
+            raise RuntimeError("Same-user pipe client PID did not match the launched process")
+
         normal_process_handle = kernel32.OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION, False, same_user_process.pid,
+            PROCESS_QUERY_LIMITED_INFORMATION, False, client_pid.value,
         )
         if not normal_process_handle:
-            raise appcontainer._last_error("OpenProcess(same-user non-AppContainer client)")
+            raise appcontainer._last_error("OpenProcess(same-user pipe client)")
         try:
-            normal_is_container, _ = appcontainer._read_appcontainer_identity(
+            normal_is_container, normal_sid = appcontainer._read_appcontainer_identity(
                 kernel32, advapi32, normal_process_handle,
             )
+            normal_in_job = wintypes.BOOL()
+            if not kernel32.IsProcessInJob(
+                normal_process_handle, job, ctypes.byref(normal_in_job),
+            ):
+                raise appcontainer._last_error("IsProcessInJob(same-user client)")
         finally:
             kernel32.CloseHandle(normal_process_handle)
+
         checks["same_user_client_is_non_appcontainer"] = not normal_is_container
-        if normal_is_container:
-            raise RuntimeError("Negative-test client unexpectedly has an AppContainer token")
+        checks["same_user_client_package_sid"] = normal_sid
+        checks["same_user_client_in_expected_job"] = bool(normal_in_job.value)
+        checks["same_user_non_appcontainer_rejected_by_server"] = (
+            not normal_is_container
+            and normal_sid != package_sid
+            and not normal_in_job.value
+        )
+        if not checks["same_user_non_appcontainer_rejected_by_server"]:
+            raise RuntimeError(
+                "Same-user client did not fail the trusted server's AppContainer/package-SID/Job Object peer checks"
+            )
+
+        # No protocol bytes have been read or dispatched. Closing the server
+        # end after the failed peer checks is the diagnostic's rejection.
+        if not kernel32.DisconnectNamedPipe(pipe):
+            raise appcontainer._last_error("DisconnectNamedPipe(rejected same-user client)")
+        checks["same_user_peer_disconnected_before_dispatch"] = True
 
         try:
             normal_exit = same_user_process.wait(timeout=9.0)
         except subprocess.TimeoutExpired:
             same_user_process.kill()
             same_user_process.wait(timeout=3.0)
-            raise RuntimeError("Same-user non-AppContainer pipe client did not terminate within 9 seconds")
+            raise RuntimeError("Rejected same-user client did not terminate within 9 seconds")
         checks["same_user_non_appcontainer_exit_code"] = normal_exit
-        checks["same_user_non_appcontainer_denied"] = (
-            normal_exit == ERROR_ACCESS_DENIED
-        )
-        if normal_exit != ERROR_ACCESS_DENIED:
-            if normal_exit == 0:
-                raise RuntimeError("Same-user non-AppContainer process unexpectedly connected to the protected pipe")
+        if normal_exit != 0:
             raise RuntimeError(
-                f"Same-user non-AppContainer client failed for an unexpected reason (exit {normal_exit})"
+                f"Same-user client did not exit cleanly after server rejection (exit {normal_exit})"
             )
 
     except Exception as exc:
@@ -519,7 +584,7 @@ def run_probe() -> dict[str, Any]:
         "temporary_client_compiled",
         "appcontainer_client_file_access_granted",
         "protected_pipe_dacl_created",
-        "pipe_dacl_all_applications_and_package_sid",
+        "pipe_dacl_user_and_package_sid",
         "pipe_low_integrity_mandatory_label",
         "appcontainer_client_created_suspended",
         "appcontainer_client_assigned_to_job",
@@ -532,8 +597,11 @@ def run_probe() -> dict[str, Any]:
         "appcontainer_connection_disconnected",
         "pipe_rearmed_for_negative_test",
         "same_user_client_is_separate_process",
+        "same_user_non_appcontainer_connected_to_pipe",
+        "same_user_client_pid_matches_launched_process",
         "same_user_client_is_non_appcontainer",
-        "same_user_non_appcontainer_denied",
+        "same_user_non_appcontainer_rejected_by_server",
+        "same_user_peer_disconnected_before_dispatch",
         "profile_deleted",
         "temporary_client_files_deleted",
     )
