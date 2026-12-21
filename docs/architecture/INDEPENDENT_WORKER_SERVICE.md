@@ -1,19 +1,18 @@
 # Independent Worker Service
 
 **Status:** Worker process service, application-runtime factory, foreground
-signal-aware host, CLI run command, strict JSON task-policy evaluator,
-durable execution-authorization operator controls, and same-user Windows
-Task Scheduler integration are implemented. M28.23 Task Scheduler
-installation, launch, sustained operation, graceful stop, and uninstall were
-verified on the target Windows machine (2026-12-21). The initial abnormal-exit
-exercise disproved the assumption that Task Scheduler `RestartOnFailure`
-restarts an action that successfully launched and subsequently crashed.
-M28.24 replaces that assumption with a repeating one-minute time-trigger
-watchdog and explicit disable-on-graceful-stop / enable-on-start behavior.
-The revised scheduler definition and focused tests are committed, but target
-Windows verification is still required. Deployment-level execution recovery,
-external identity attestation, and adapter-specific recovery coverage remain
-limited. See `ROADMAP.md` for current verification and next steps.
+signal-aware host, CLI controls, strict JSON task-policy evaluator, durable
+execution-authorization operator controls, and opt-in same-user Windows Task
+Scheduler integration are implemented. The CLI worker now defaults to
+on-demand operation: it drains active work and exits after ten idle seconds.
+Use `--idle-timeout SECONDS` to change the grace period or `--persistent` for
+an explicitly long-running worker. Windows Task Scheduler registration is
+optional and its action explicitly selects persistent mode. M28.23/M28.24
+installation, watchdog recovery, graceful stop, and uninstall were verified
+on the target Windows machine (2026-12-21). Deployment-level execution
+recovery, external identity attestation, and adapter-specific recovery
+coverage remain limited. See `ROADMAP.md` for current verification and next
+steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
@@ -52,7 +51,7 @@ protections are independently verified.
 
 1. Start required environment services and construct `ApplicationRuntime`.
 2. Create a worker service with a stable worker ID and a request factory. The runtime factory starts and verifies configured required services (including PostgreSQL when orchestration is enabled) before returning the service.
-3. Run `frank worker run --worker-id <stable-id>` in a dedicated foreground process, or embed `WorkerHost` around the service. The host starts the service, reports readiness, and runs the supervisor loop on a dedicated thread.
+3. Run `frank worker run --worker-id <stable-id>` in a dedicated foreground process, or embed `WorkerHost` around the service. The CLI defaults to on-demand mode and exits after ten seconds with no active execution or newly claimed work; use `--idle-timeout SECONDS` to tune this or `--persistent` to opt into an always-running worker. The host starts the service, reports readiness, and runs the supervisor loop on a dedicated thread.
 4. Ctrl+C / SIGTERM only sets a host stop event; the main thread then calls `request_shutdown()`. The service stops accepting new work and continues polling active sessions until they are terminal.
 5. The host restores prior signal handlers and returns only after the supervisor thread exits. Close `ApplicationRuntime` only after the service reports `state="stopped"` and `can_exit=true`.
 6. `frank worker run` loads a deployment-owned policy from
@@ -175,17 +174,17 @@ with the current user's least-privilege interactive token:
 ```
 
 Installation creates a deterministic root-level Task Scheduler entry for the
-worker identity. It runs at that user's logon and can also be started on
-demand. The task uses `InteractiveToken`, `LeastPrivilege`, ignores duplicate
+worker identity. This is an explicit opt-in to persistent background operation.
+It runs at that user's logon and can also be started on demand. The task uses `InteractiveToken`, `LeastPrivilege`, ignores duplicate
 instances, has no execution time limit, and retries an unexpected nonzero
 worker exit up to three times at one-minute intervals. It does not store a
 password, run under SYSTEM, or run when that user has no interactive logon
 token. A normal logoff/logon cycle is the supported startup boundary.
 
 The scheduled action invokes the installed `frank.exe` (or the active Python
-interpreter with `core.cli` when invoked from a source checkout), with the
-selected deployment authorization-policy path and repository working
-directory. The worker still acquires its normal identity lock, validates the
+interpreter with `core.cli` when invoked from a source checkout) in explicit
+`--persistent` mode, with the selected deployment authorization-policy path
+and repository working directory. The worker still acquires its normal identity lock, validates the
 policy's worker ID, publishes status, and uses the existing graceful drain.
 Task Scheduler's `IgnoreNew` policy and the worker's OS lock both prevent
 duplicate instances.
@@ -225,6 +224,29 @@ reliable recovery (notably for Hermes and OMP). Operators should treat an
 overdue message as an alert requiring investigation; it does not imply that
 the worker is safe to kill. The threshold is evaluated by the host's polling
 loop and is not a hard real-time bound on signal handling or process exit.
+
+## On-demand default and persistent opt-in
+
+Ordinary `frank` commands do not start a worker. Task submission and
+preparation remain durable, explicit operations; they do not dispatch work.
+When an operator runs `frank worker run`, the default ten-second idle timeout
+allows queued READY work and recoverable executions to be processed, then
+closes the claim gate and gracefully exits after the worker has no active
+sessions. Long-running native executions keep the process alive until they
+reach a terminal state. `--idle-timeout SECONDS` changes the idle window;
+`--persistent` disables idle exit. The Task Scheduler adapter uses persistent
+mode because its registration is an explicit request for background operation.
+
+To stop an existing Windows logon/watchdog registration from starting the
+worker automatically, gracefully stop any live worker and uninstall its task:
+
+```powershell
+.\\.venv\\Scripts\\frank.exe worker stop --worker-id worker-main
+.\\.venv\\Scripts\\frank.exe worker uninstall --worker-id worker-main
+```
+
+Uninstalling the scheduled task does not remove Frankenstein or disable
+manual `frank worker run` use.
 
 ## Scope
 
