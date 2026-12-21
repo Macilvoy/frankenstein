@@ -1002,4 +1002,16 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add tests for registry immutability, duplicate registration, unknown operations, trusted context separation, exception sanitization, and invalid results.
 - [x] Update broker architecture and roadmap.
 - **Boundary:** In-process trusted component only. No IPC listener, peer authentication, bridge, application runtime wiring, default GitHub operation registration, or harness exposure. The registry constructor is for trusted application composition only.
+- **Verification:** Windows focused broker/dispatcher/protocol/GitHub/audit/resolver suite: **146 passed, 1 skipped** (user-reported, 2026-12-22).
+
+
+## M28.37 — Persisted broker execution-context binding
+
+- [x] Add a trusted context factory that accepts only task/attempt selectors and a service identity fixed at composition time.
+- [x] Resolve execution ID from the persisted native dispatch record; resolve project, role, harness, and task identity from authoritative task/attempt state.
+- [x] Require the task to be EXECUTING, the selected attempt to remain current and active, and dispatch state to be confirmed as `started`.
+- [x] Reject missing execution IDs, stale attempts, ambiguous/starting dispatches, and incomplete persisted identity.
+- [x] Add regression tests for valid binding, immutable context, stale/missing state, and rejected caller identity overrides.
+- [x] Document the remaining authenticated-peer and operation-authorization requirements.
+- **Boundary:** Context binding only. It does not authenticate a process, authorize broker operations, create an IPC endpoint, or expose the broker to harnesses. The future bridge must authenticate the peer before requesting a context.
 - **Verification:** Awaiting user-run Windows tests.
