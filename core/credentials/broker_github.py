@@ -161,8 +161,8 @@ class GitHubRepositoryMetadataOperation:
     ):
         if not isinstance(registration, GitHubRepositoryRegistration):
             raise ValueError("Invalid trusted operation registration.")
-        if not isinstance(resolver, CredentialResolver):
-            raise ValueError("Invalid trusted credential resolver.")
+        if not isinstance(resolver, CredentialResolver) or resolver.lease_registry is None:
+            raise ValueError("Trusted credential resolver requires a lease registry.")
         if not isinstance(audit_storage, CredentialAuditStorage):
             raise ValueError("Invalid trusted audit storage.")
         if audit_storage.scope != "project" or audit_storage.owner_id != registration.project_id:
@@ -288,7 +288,7 @@ class GitHubRepositoryMetadataOperation:
             try:
                 protected = redactor.redact_structured(result)
             finally:
-                redactor.finish()
+                redactor.abort()
             if protected != result:
                 raise BrokerOperationError("sensitive_result_rejected")
             self._audit(context, "success")
