@@ -8,6 +8,12 @@ from typing import Any, Callable
 from core.orchestrator.models import AttemptStatus
 from core.credentials.redaction import SecretRedactor
 from .contracts import ExecutionRecoveryCapability, HarnessExecutionRequest
+from .artifacts import (
+    HarnessArtifact,
+    MAX_ARTIFACTS_PER_EXECUTION,
+    MAX_ARTIFACT_TOTAL_BYTES,
+    redact_and_validate_artifact,
+)
 
 
 class HarnessExecutionCoordinatorError(RuntimeError):
@@ -54,6 +60,7 @@ class HarnessExecutionCoordinator:
         credential_validator: Callable[
             [str, HarnessExecutionRequest], None
         ] | None = None,
+        artifact_redactor: Any | None = None,
     ) -> None:
         if repository is None or registry is None:
             raise ValueError("repository and registry are required")
@@ -71,6 +78,11 @@ class HarnessExecutionCoordinator:
         self._repository = repository
         self._registry = registry
         self._credential_validator = credential_validator
+        if artifact_redactor is not None and not callable(
+            getattr(artifact_redactor, "redact_artifact", None)
+        ):
+            raise TypeError("artifact_redactor must provide redact_artifact")
+        self._artifact_redactor = artifact_redactor
         self._output_redactors: dict[str, SecretRedactor] = {}
         self._output_redaction_failures: set[str] = set()
 
@@ -329,6 +341,7 @@ class HarnessExecutionCoordinator:
         metadata = dict(attempt.metadata or {})
         metadata["harness_execution_id"] = execution_id
         metadata["dispatch_state"] = "started"
+        metadata["managed_credentials_used"] = delivery is not None
         metadata["dispatch_confirmed_at"] = (
             datetime.now(timezone.utc).isoformat()
         )
@@ -411,6 +424,75 @@ class HarnessExecutionCoordinator:
                 "result access remains blocked in this worker."
             ) from None
         return updated
+
+    def _collect_terminal_artifacts(
+        self, attempt: Any, adapter: Any, execution_id: str, *, actor: str
+    ) -> Any:
+        """Persist a complete, verified, redacted artifact set or none."""
+        metadata = dict(attempt.metadata or {})
+        if metadata.get("artifact_collection_state") in {
+            "stored", "empty", "blocked"
+        }:
+            return attempt
+        list_artifacts = getattr(adapter, "list_artifacts", None)
+        read_artifact = getattr(adapter, "read_artifact", None)
+        if not callable(list_artifacts) or not callable(read_artifact):
+            return attempt
+
+        def record(state: str, failure_type: str | None = None) -> Any:
+            next_metadata = dict(attempt.metadata or {})
+            next_metadata["artifact_collection_state"] = state
+            if failure_type is not None:
+                next_metadata["artifact_collection_failure_type"] = failure_type
+            else:
+                next_metadata.pop("artifact_collection_failure_type", None)
+            updated = replace(attempt, metadata=next_metadata)
+            try:
+                self._repository.update_attempt(
+                    updated, expected_status=attempt.status, actor=actor
+                )
+            except Exception:
+                return attempt
+            return updated
+
+        if self._artifact_redactor is None:
+            return record("blocked", "ArtifactRedactorUnavailable")
+
+        try:
+            listed = list_artifacts(execution_id)
+            if not isinstance(listed, tuple) or len(listed) > MAX_ARTIFACTS_PER_EXECUTION:
+                raise ValueError("Invalid or excessive artifact listing")
+            seen: set[str] = set()
+            declared_total = 0
+            staged = []
+            for artifact in listed:
+                if not isinstance(artifact, HarnessArtifact) or artifact.artifact_id in seen:
+                    raise ValueError("Invalid or duplicate artifact metadata")
+                seen.add(artifact.artifact_id)
+                declared_total += artifact.size_bytes
+                if declared_total > MAX_ARTIFACT_TOTAL_BYTES:
+                    raise ValueError("Artifact set exceeds aggregate size limit")
+            for artifact in listed:
+                raw_content = read_artifact(execution_id, artifact.artifact_id)
+                staged.append(
+                    redact_and_validate_artifact(
+                        artifact, raw_content, self._artifact_redactor
+                    )
+                )
+            safe_total = sum(item.size_bytes for item, _ in staged)
+            if safe_total > MAX_ARTIFACT_TOTAL_BYTES:
+                raise ValueError("Redacted artifact set exceeds aggregate size limit")
+            writer = getattr(self._repository, "save_execution_artifacts", None)
+            if staged and not callable(writer):
+                raise RuntimeError("Artifact repository is unavailable")
+            if staged:
+                writer(
+                    attempt.task_id, attempt.id, tuple(staged), status=attempt.status
+                )
+            return record("stored" if staged else "empty")
+        except Exception as exc:
+            # Never attach adapter paths, metadata, bytes, or exception text to task state.
+            return record("failed", type(exc).__name__)
 
     def poll(
         self,
@@ -517,6 +599,9 @@ class HarnessExecutionCoordinator:
                     "Harness result conflicts with the terminal attempt status."
                 )
             persist_terminal_output()
+            attempt = self._collect_terminal_artifacts(
+                attempt, adapter, execution_id, actor=actor
+            )
             if output_redactor is not None and execution_id in self._output_redactors:
                 output_redactor.abort()
                 self._output_redactors.pop(execution_id, None)
@@ -559,9 +644,13 @@ class HarnessExecutionCoordinator:
                 expected_status=attempt.status,
                 actor=actor,
             )
+            attempt = updated
 
         if next_status in _TERMINAL:
             persist_terminal_output()
+            attempt = self._collect_terminal_artifacts(
+                attempt, adapter, execution_id, actor=actor
+            )
             if output_redactor is not None and execution_id in self._output_redactors:
                 output_redactor.abort()
                 self._output_redactors.pop(execution_id, None)
