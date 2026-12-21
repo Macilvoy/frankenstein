@@ -87,6 +87,15 @@ def _build_parser() -> argparse.ArgumentParser:
     worker_run.add_argument("--max-recoveries-per-cycle", type=int, default=2)
     worker_run.add_argument("--max-consecutive-failures", type=int, default=5)
     worker_run.add_argument("--maximum-backoff", type=float, default=30.0)
+    run_mode = worker_run.add_mutually_exclusive_group()
+    run_mode.add_argument(
+        "--idle-timeout", type=float, default=10.0,
+        help="Exit after this many idle seconds once no execution is active (default: 10).",
+    )
+    run_mode.add_argument(
+        "--persistent", action="store_true",
+        help="Keep the worker running until explicitly stopped.",
+    )
     worker_run.add_argument(
         "--shutdown-timeout", type=float, default=60.0,
         help="Seconds before reporting overdue graceful shutdown; does not kill active executions.",
@@ -339,11 +348,18 @@ def _dispatch(
             max_recoveries_per_cycle=args.max_recoveries_per_cycle,
             max_consecutive_failures=args.max_consecutive_failures,
             maximum_backoff_seconds=args.maximum_backoff,
+            idle_timeout_seconds=(None if args.persistent else args.idle_timeout),
         )
 
         def _ready(snapshot):
             print("Worker ready: " + json.dumps(snapshot, sort_keys=True), flush=True)
-            print("Press Ctrl+C to request graceful shutdown.", flush=True)
+            if args.persistent:
+                print("Persistent mode: press Ctrl+C to request graceful shutdown.", flush=True)
+            else:
+                print(
+                    f"On-demand mode: worker will exit after {args.idle_timeout:g} idle seconds.",
+                    flush=True,
+                )
 
         def _shutdown_overdue(snapshot):
             print(
@@ -769,7 +785,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             return 0
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
-            print("          worker run --worker-id ID [--shutdown-timeout SECONDS]")
+            print("          worker run --worker-id ID [--idle-timeout SECONDS | --persistent]")
             print("          worker status|stop|install|start|scheduled-status|uninstall --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task events TASK_ID | task targets")
