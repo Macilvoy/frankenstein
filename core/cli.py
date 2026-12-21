@@ -20,7 +20,9 @@ from core.orchestrator.models import TaskRequest, TaskStatus
 from core.orchestrator.planning import RoutingPolicy, assign_role, select_route
 from core.orchestrator.capability_routing import build_routing_candidates
 from core.orchestrator.planning_config import load_planning_configuration
-from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
+from core.orchestrator.task_analysis import (
+    ApprovedTaskAnalysis, ExplicitTaskAnalyzer, TaskAnalysis, TaskEvidence,
+)
 from core.policies.authorization import validate_approver_identity
 from integrations.worker_host import WorkerHost, WorkerHostResult
 from core.policies.task_authorization import JsonTaskAuthorizationPolicy
@@ -561,17 +563,6 @@ def _dispatch(
             )
             roles, profiles, context_tokens = load_planning_configuration(config_path)
             task = orchestration.get_task(args.task_id)
-            if task.status.value != "created":
-                raise ValueError(
-                    f"Task must be CREATED before this one-shot preparation command; found {task.status.value}."
-                )
-            inventory = application.discover_capabilities()
-            candidates = build_routing_candidates(inventory, profiles)
-            if not candidates:
-                raise ValueError(
-                    "No configured routing profile matches a currently verified target. "
-                    "Run 'frank task targets' and update the planning configuration."
-                )
             approved_by = validate_approver_identity(args.approved_by)
             if args.task_type is not None and not args.task_type.strip():
                 raise ValueError("--task-type must be non-empty when supplied.")
@@ -583,26 +574,100 @@ def _dispatch(
             acceptance_criteria = tuple(args.acceptance_criteria)
             if any(not value.strip() for value in acceptance_criteria):
                 raise ValueError("--acceptance-criteria values must be non-empty.")
-            role = assign_role(
-                roles,
-                required_capabilities=approved_capabilities,
-                task_type=args.task_type,
-            )
-            if role is None:
+
+            analysis = approval = None
+            if task.status == TaskStatus.PLANNING:
+                history = []
+                after_sequence = 0
+                while True:
+                    page = orchestration.list_task_events(
+                        task.id, after_sequence=after_sequence, limit=1000,
+                    )
+                    history.extend(page)
+                    if len(page) < 1000:
+                        break
+                    after_sequence = page[-1].sequence
+                proposals = [e for e in history if e.event_type == "task_analysis.proposed"]
+                approvals = [e for e in history if e.event_type == "task_analysis.approved"]
+                if not proposals or not approvals or approvals[-1].sequence <= proposals[-1].sequence:
+                    raise ValueError(
+                        "PLANNING task has no complete durable analysis-and-approval evidence; "
+                        "it cannot be resumed safely."
+                    )
+                proposal, approval_event = proposals[-1].payload, approvals[-1]
+                approval_payload = approval_event.payload
+                if not isinstance(proposal, dict) or not isinstance(approval_payload, dict):
+                    raise ValueError("Persisted task-analysis evidence is malformed.")
+                evidence_payload = proposal.get("evidence")
+                if not isinstance(evidence_payload, list):
+                    raise ValueError("Persisted task-analysis evidence excerpts are malformed.")
+                try:
+                    analysis = TaskAnalysis(
+                        suggested_task_type=proposal.get("suggested_task_type"),
+                        suggested_capabilities=tuple(proposal.get("suggested_capabilities", ())),
+                        acceptance_criteria=tuple(proposal.get("acceptance_criteria", ())),
+                        evidence=tuple(TaskEvidence(**item) for item in evidence_payload),
+                        confidence=proposal["confidence"],
+                        analyzer_id=proposal["analyzer_id"],
+                    )
+                    approval = ApprovedTaskAnalysis(
+                        task_type=approval_payload["task_type"],
+                        required_capabilities=tuple(approval_payload["required_capabilities"]),
+                        acceptance_criteria=tuple(approval_payload["acceptance_criteria"]),
+                        approved_by=approval_event.actor,
+                        analyzer_id=approval_payload["analyzer_id"],
+                        request_fingerprint=approval_payload["request_fingerprint"],
+                        analysis_fingerprint=approval_payload["analysis_fingerprint"],
+                    )
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError("Persisted task-analysis approval evidence is invalid.") from exc
+                if (
+                    proposal.get("schema_version") != 1
+                    or approval_payload.get("schema_version") != 1
+                    or proposal.get("analysis_fingerprint") != approval.analysis_fingerprint
+                    or proposal.get("request_fingerprint") != approval.request_fingerprint
+                ):
+                    raise ValueError("Persisted task-analysis fingerprints or schema versions do not match.")
+                if (
+                    (args.task_type is not None and args.task_type != approval.task_type)
+                    or (args.require_capability and approved_capabilities != approval.required_capabilities)
+                    or (args.acceptance_criteria and acceptance_criteria != approval.acceptance_criteria)
+                ):
+                    raise ValueError("Resume options conflict with the persisted human approval.")
+                print("Resuming PLANNING task from its persisted analysis and approval.")
+            elif task.status != TaskStatus.CREATED:
                 raise ValueError(
-                    "No configured role satisfies the explicitly approved task type/capabilities."
+                    "Task preparation requires CREATED or an approved PLANNING task; "
+                    f"found {task.status.value}."
                 )
-            route = select_route(
-                candidates,
-                RoutingPolicy(
-                    required_capabilities=frozenset(approved_capabilities),
-                    required_context_tokens=context_tokens,
-                ),
-            )
-            if route.selected is None:
+            inventory = application.discover_capabilities()
+            candidates = build_routing_candidates(inventory, profiles)
+            if not candidates:
                 raise ValueError(
-                    "No verified target satisfies the approved capabilities and context requirement."
+                    "No configured routing profile matches a currently verified target. "
+                    "Run 'frank task targets' and update the planning configuration."
                 )
+            if task.status == TaskStatus.CREATED:
+                role = assign_role(
+                    roles,
+                    required_capabilities=approved_capabilities,
+                    task_type=args.task_type,
+                )
+                if role is None:
+                    raise ValueError(
+                        "No configured role satisfies the explicitly approved task type/capabilities."
+                    )
+                route = select_route(
+                    candidates,
+                    RoutingPolicy(
+                        required_capabilities=frozenset(approved_capabilities),
+                        required_context_tokens=context_tokens,
+                    ),
+                )
+                if route.selected is None:
+                    raise ValueError(
+                        "No verified target satisfies the approved capabilities and context requirement."
+                    )
 
             coordinator = application.create_task_preparation_coordinator(
                 analyzer=ExplicitTaskAnalyzer(),
@@ -610,24 +675,27 @@ def _dispatch(
                 roles=roles,
                 required_context_tokens=context_tokens,
             )
-            analyzed = coordinator.analyze(
-                task.id, expected_version=task.version, actor=approved_by,
-            )
-            approved = coordinator.approve(
-                task.id,
-                analyzed.analysis,
-                expected_version=analyzed.task.version,
-                approved_by=approved_by,
-                task_type=args.task_type,
-                required_capabilities=approved_capabilities,
-                acceptance_criteria=acceptance_criteria,
-            )
+            if task.status == TaskStatus.CREATED:
+                analyzed = coordinator.analyze(
+                    task.id, expected_version=task.version, actor=approved_by,
+                )
+                approved = coordinator.approve(
+                    task.id,
+                    analyzed.analysis,
+                    expected_version=analyzed.task.version,
+                    approved_by=approved_by,
+                    task_type=args.task_type,
+                    required_capabilities=approved_capabilities,
+                    acceptance_criteria=acceptance_criteria,
+                )
+                analysis = analyzed.analysis
+                approval = approved.approval
+                expected_version = approved.task.version
+            else:
+                expected_version = task.version
             submission = coordinator.prepare(
-                task.id,
-                analyzed.analysis,
-                approved.approval,
-                expected_version=approved.task.version,
-                actor=approved_by,
+                task.id, analysis, approval,
+                expected_version=expected_version, actor=approved_by,
             )
             print(f"Task prepared: {submission.task.id}")
             print(f"Status: {submission.task.status.value}")
