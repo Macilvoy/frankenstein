@@ -343,7 +343,7 @@ def run_probe() -> dict[str, Any]:
         checks["breakaway_not_enabled"] = True
 
         executable = _system_executable(kernel32)
-        command_line = ctypes.create_unicode_buffer(f'"{executable}" /all')
+        command_line = ctypes.create_unicode_buffer(f'"{executable}"')
         startup = STARTUPINFOEXW()
         startup.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
         startup.lpAttributeList = ctypes.cast(attribute_list, ctypes.c_void_p)
