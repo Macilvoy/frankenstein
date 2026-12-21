@@ -70,15 +70,11 @@ enforces its configured project authorization resolver on each operation.
 ## Remaining boundary
 
 The adapter-side source is not itself authorization to disclose an artifact.
-Before any user-facing retrieval is enabled, Frankenstein must:
-
-1. Configure a trusted artifact-specific redactor in the execution
-   coordinator. Until it is configured and verification is explicit,
-   artifact persistence remains blocked.
-2. Add bounded CLI listing and export with explicit destination handling.
-3. Preserve the repository's fail-closed project authorization requirement.
-
-Until those steps are complete, artifacts remain unavailable through the CLI.
+Before any user-facing CLI retrieval is enabled, Frankenstein must add bounded
+listing and export with explicit destination handling. The trusted
+artifact-specific redactor must be supplied by deployment configuration;
+without it, collection remains blocked. Repository-level project
+authorization remains mandatory.
 
 
 ## Durable repository boundary
@@ -89,5 +85,5 @@ authorization resolver, a matching terminal attempt, verified content hashes,
 and the shared per-file, per-attempt count, and aggregate size limits. A
 conflicting artifact ID cannot overwrite existing bytes. Listing returns
 metadata only; content reads revalidate the stored length and SHA-256 digest.
-The repository API is implemented, but the coordinator does not yet call it,
-so artifacts remain unavailable to users until the next integration step.
+The coordinator and service now call this boundary. Artifacts remain
+unavailable through the CLI until bounded listing and export are implemented.
