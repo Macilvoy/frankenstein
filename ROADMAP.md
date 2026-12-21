@@ -938,7 +938,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add regression coverage for mixed-case plain-text, JSON, vendor JSON, XML, and vendor XML media types.
 - [x] Update the artifact security contract.
 - **Boundary:** Media-type parameters remain outside the current artifact metadata grammar; unsupported types continue to fail closed.
-- **Verification:** Windows focused output-sink, credential-redaction, execution-boundary, and artifact suites passed **135 passed, 2 skipped** (user-reported, 2026-12-22).
+- **Verification:** Windows focused media-type and artifact suites passed **109 passed, 2 skipped** (user-reported, 2026-12-22).
 
 
 ## M28.31 — Harness output-sink redaction regression tests
@@ -949,7 +949,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Inject failures after partial output and verify the complete capture is discarded, streams are closed, and redaction state is aborted.
 - [x] Document the distinction between redactor unit tests and persistence-boundary verification.
 - **Boundary:** This verifies capture sinks using injected execution-scoped redactors; it does not enable raw managed-credential delivery to Codex, Hermes, or Oh My Pi.
-- **Verification:** Pending target-Windows test run.
+- **Verification:** Windows focused output-sink, credential-redaction, execution-boundary, and artifact suites passed **135 passed, 2 skipped** (user-reported, 2026-12-22).
 
 
 ## M28.32 — Trusted credential-operation broker architecture
