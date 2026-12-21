@@ -235,17 +235,23 @@ payload and its referenced SID. This matters because passing only the
 pointer-sized structure can fail with `ERROR_INSUFFICIENT_BUFFER` even when
 AppContainer process creation and Job Object assignment succeeded.
 
-The first target-machine run exposed exactly that buffer-sizing issue
-(`WinError 122`) after the process had already passed creation, assignment,
-and Job Object membership checks. After that correction, the next run verified
-the AppContainer token and exact package SID, but `whoami.exe /all` exited
-with code 1. The probe now invokes the simpler `whoami.exe` identity query
-without the extended `/all` report, to avoid requiring unnecessary token
-detail access from the capability-free container. Rerun and require
-`token_is_appcontainer: true`, `token_sid_matches_profile: true`,
-`probe_exit_code: 0`, and `passed: true` before proceeding.
-Do not treat the earlier partial result as approval to use AppContainer for
-harness execution.
+The target-machine probe completed successfully on 2026-12-22.
+The initial run exposed an undersized `TokenAppContainerSid` query buffer
+(`WinError 122`); the two-call sizing correction resolved it. A subsequent
+run verified the token SID but `whoami.exe /all` exited with code 1, so the
+diagnostic was narrowed to the basic `whoami.exe` identity query. The final
+run passed every check: AppContainer process creation, assignment to the
+expected Job Object before resume, Job Object membership, kill-on-close
+configuration, actual AppContainer token state, exact token/profile SID
+equality, successful process exit, and temporary profile deletion. The
+reported result was `passed: true` with no errors.
+
+This establishes that the primitive launch/token/job sequence works on the
+target Windows installation. It does not approve AppContainer for real
+harness execution and does not prove pipe ACL isolation. The next gate is a
+separate named-pipe DACL test with both an AppContainer client bearing the
+execution package SID and an unrelated same-user non-container client; the
+former must connect and the latter must be denied.
 
 ## 7. Result safety and observability
 
