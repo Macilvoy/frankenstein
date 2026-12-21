@@ -1067,11 +1067,13 @@ and native execution state safely after an unexpected worker-process exit.
 
 ## M28.42 — Windows named-pipe AppContainer ACL isolation probe
 
-- [ ] Build an opt-in Windows diagnostic that creates a uniquely named local named pipe with an explicit DACL granting access to one temporary AppContainer package SID only.
-- [ ] Launch a minimal AppContainer client under that exact package SID and verify it can connect to the pipe.
-- [ ] Attempt connection from an unrelated process running under the same interactive user token but outside the AppContainer; verify access is denied.
-- [ ] Verify the server observes the expected client PID and actual AppContainer token/package SID; do not trust client-supplied identity.
-- [ ] Bound connection/read/write waits, close all handles, terminate test processes, and remove the temporary AppContainer profile on every path.
-- [ ] Document the test's limits and update the broker architecture and roadmap.
+- [x] Add an opt-in Windows diagnostic that creates a uniquely named local named pipe with a protected DACL granting access to one temporary AppContainer package SID only.
+- [x] Compile a minimal temporary pipe client and grant that package SID read/execute access only to its temporary directory.
+- [x] Launch the AppContainer client suspended, assign it to a kill-on-job-close Job Object, then resume it and verify a successful pipe connection.
+- [x] Verify the server-observed client PID and inspect the actual process token/package SID; do not trust client-supplied identity.
+- [x] Start a separate same-user non-AppContainer process and require its connection attempt to fail specifically with \`ERROR_ACCESS_DENIED\`.
+- [x] Bound waits, terminate test processes, close handles, and remove the temporary client directory and AppContainer profile on all cleanup paths.
+- [x] Document the diagnostic command, prerequisites, cleanup behavior, scope, and limitations.
+- **Implementation:** \`scripts/windows_named_pipe_acl_probe.py\`. Requires Windows PowerShell 5.1 and \`icacls.exe\`; no third-party Python dependencies.
 - **Boundary:** ACL diagnostic only. No production listener, task binding, operation dispatch, harness compatibility approval, or managed credential delivery.
-- **Verification:** Pending implementation and execution on the target Windows machine. Both positive AppContainer access and negative same-user non-container denial are required; any ambiguous result fails closed.
+- **Verification:** Implementation and documentation committed; target-machine execution is pending. Both positive AppContainer access and negative separate same-user non-AppContainer denial (specifically WinError 5) are required. Any timeout, unexpected error, identity mismatch, or cleanup failure fails closed.
