@@ -298,6 +298,7 @@ class CodexAdapter:
 
     identifier = "codex"
     supports_managed_credentials = False
+    supports_output_redaction = True
 
     @property
     def recovery_capabilities(self) -> frozenset[ExecutionRecoveryCapability]:
