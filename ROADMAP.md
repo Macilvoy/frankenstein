@@ -83,15 +83,13 @@ elsewhere in the roadmap.
      failures persist a blocking attempt marker. The optional harness
      artifact contract and bounded Codex per-execution discovery source are
      implemented. A separate format-aware artifact-redaction contract rejects
-     unverified content and re-identifies transformed bytes; it is not yet
-     wired into execution or persistence. Artifacts remain unavailable through
-     the CLI pending coordinator integration, durable task/attempt registration,
-     mandatory project authorization at retrieval, and bounded export. See
-     `docs/architecture/TASK_ARTIFACTS.md`. Standard application composition
-     now accepts and forwards the same deployment-owned project authorization
-     resolver to the repository and orchestration service; artifact retrieval
-     will require this resolver rather than treating its optional absence as
-     authorization.
+     unverified content and re-identifies transformed bytes. Migration 006 and
+     the repository now persist immutable, bounded artifact bytes separately
+     from execution text; every artifact write/list/read requires the
+     deployment-owned project authorization resolver, validates terminal
+     attempt ownership, and rechecks content hashes. Coordinator integration,
+     service retrieval, and bounded CLI export remain pending. See
+     `docs/architecture/TASK_ARTIFACTS.md`.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
 
