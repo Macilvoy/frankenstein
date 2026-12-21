@@ -394,7 +394,7 @@ The current supervised Codex, Hermes, and Oh My Pi adapters:
 - Retain supervised output capture and redaction infrastructure as defense in depth, not as a substitute for model isolation.
 - Keep the existing file-backed Codex output path for executions without managed credentials so process reattachment remains available.
 
-Managed credential delivery is intentionally disabled in these adapters. The preparation and lease foundations remain available to a future verified integration, but caller-supplied capability declarations cannot override the adapter's fail-closed policy. Real-harness behavior, a demonstrably isolated delivery channel, process-crash termination, platform-specific environment handling, and the complete output-sink test matrix still require verification.
+Managed credential delivery is intentionally disabled in these adapters. The preparation and lease foundations remain available to a future verified integration, but caller-supplied capability declarations cannot override the adapter's fail-closed policy. Real-harness behavior, a demonstrably isolated broker channel, process-crash termination, and platform-specific environment handling still require verification. M28.31 adds persistence-boundary regression tests for the shared one-shot process-adapter sink and Codex JSONL sink, including split-chunk secrets and partial-capture failure. Those tests validate the tested sinks but do not establish end-to-end security for live managed-credential operations.
 
 ### 17.7.1 Output-sink regression coverage
 
@@ -545,9 +545,9 @@ The following requirements remain in scope unless supported by implementation an
   the final selected project, role, model, and harness.
 - Implement and verify harness-specific secure credential delivery.
 - Verify per-execution credential allowlists and process environment isolation.
-- Complete centralized secret redaction across structured, textual, and streaming output.
-- Verify UTF-8 boundary handling, bounded buffers, and redaction across chunk boundaries.
-- Verify that secrets are redacted before persistence, logging, or forwarding.
+- Complete centralized secret redaction across all supported structured, textual, and streaming output paths.
+- Extend UTF-8 boundary, bounded-buffer, and chunk-boundary verification to every production sink.
+- Verify that secrets are redacted before persistence, logging, or forwarding in live brokered operations.
 - Continue long-running, multi-process, filesystem-failure, and
   deployment-scale audit/archive stress verification.
 - Verify revocation behavior for active executions.
