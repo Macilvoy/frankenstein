@@ -304,6 +304,16 @@ passes 1,349 tests (18 skipped, 2 expected registry-recovery warnings).
 This does not make deployment-owned identity, registry, or access-policy
 providers production-ready; those remain explicit operational prerequisites.
 
+Application composition now accepts one deployment-owned
+`project_authorization_resolver` and passes the same resolver to both
+`PostgresTaskRepository` and `OrchestrationService`. This closes the
+previous composition gap where the resolver could be implemented but was not
+available through the standard `create_application()` path. The setting
+remains opt-in for backward compatibility; deployments handling project
+data must explicitly provide a trusted resolver. Artifact retrieval will
+additionally fail closed unless repository-level project authorization is
+configured.
+
 ### Established foundations
 
 - Project configuration and manifest handling.
