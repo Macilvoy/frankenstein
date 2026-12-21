@@ -81,12 +81,18 @@ class BrokerOperationRegistry:
 class BrokerDispatcher:
     """Dispatch validated protocol requests through trusted registrations."""
 
-    __slots__ = ("_registry",)
+    __slots__ = ("_registry", "_sealed")
 
     def __init__(self, registry: BrokerOperationRegistry) -> None:
         if not isinstance(registry, BrokerOperationRegistry):
             raise ValueError("A trusted immutable broker registry is required.")
-        self._registry = registry
+        object.__setattr__(self, "_registry", registry)
+        object.__setattr__(self, "_sealed", True)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if getattr(self, "_sealed", False):
+            raise AttributeError("Broker dispatcher is immutable.")
+        object.__setattr__(self, name, value)
 
     def dispatch(
         self,
