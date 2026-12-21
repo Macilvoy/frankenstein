@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
 
 MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 MAX_JSON_ARTIFACT_BYTES = 5 * 1024 * 1024
@@ -216,7 +217,8 @@ def _redact_xml_artifact(content: bytes, secret_redactor) -> bytes:
             target=ET.TreeBuilder(insert_comments=True, insert_pis=True),
             forbid_dtd=True, forbid_entities=True, forbid_external=True,
         )
-        root = DefusedET.fromstring(source, parser=parser)
+        parser.feed(source)
+        root = parser.close()
         counter = [0]
 
         def visit(element, depth):
@@ -241,6 +243,8 @@ def _redact_xml_artifact(content: bytes, secret_redactor) -> bytes:
 
         visit(root, 1)
         return ET.tostring(root, encoding="utf-8", xml_declaration=True, short_empty_elements=True)
+    except DefusedXmlException:
+        raise ValueError("XML DTDs and entities are forbidden.") from None
     except (UnicodeDecodeError, UnicodeEncodeError, ET.ParseError, RecursionError):
         raise ValueError("XML artifact is not valid supported UTF-8 XML.") from None
 
