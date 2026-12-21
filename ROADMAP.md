@@ -76,8 +76,9 @@ elsewhere in the roadmap.
      implemented. Read-only `task progress` reports persisted task, attempt,
      and recent-event state. `task result` retrieves terminal output stored
      separately from attempt metadata in a bounded result table through the
-     task-authorized result service; adapter capture redacts
-     credential-bearing streams. Native artifact paths and content remain
+     task-authorized result service; adapters redact credential-bearing
+     streams before durable capture and the coordinator applies a second
+     redaction pass before persistence. Native artifact paths and content remain
      blocked pending validated discovery and artifact-specific authorization.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
