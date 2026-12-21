@@ -213,8 +213,15 @@ def _redact_xml_artifact(content: bytes, secret_redactor) -> bytes:
         raise ValueError("XML artifact exceeds the supported size limit.")
     try:
         source = content.decode("utf-8", errors="strict")
+        class _RejectXmlMisc(ET.TreeBuilder):
+            def comment(self, text):
+                raise ValueError("XML comments are unsupported.")
+
+            def pi(self, target, text):
+                raise ValueError("XML processing instructions are unsupported.")
+
         parser = DefusedET.DefusedXMLParser(
-            target=ET.TreeBuilder(insert_comments=True, insert_pis=True),
+            target=_RejectXmlMisc(),
             forbid_dtd=True, forbid_entities=True, forbid_external=True,
         )
         parser.feed(source)
