@@ -876,7 +876,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add CLI parser, service-boundary, byte-integrity handoff, overwrite, and symlink-parent regression tests.
 - [x] Update the artifact architecture contract and roadmap in the same implementation batch.
 - **Boundary:** CLI export does not bypass artifact collection policy. Without a deployment-injected, verified format-aware artifact redactor, collection remains blocked and there are no artifact bytes to retrieve.
-- **Verification pending:** user must run the focused CLI and artifact suites on Windows.
+- **Verification:** Windows focused CLI and artifact suites passed (123 passed, 2 skipped).
 
 
 ## M28.26 — Artifact redactor application composition
@@ -886,4 +886,4 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add a composition regression test proving the exact trusted instance reaches the coordinator without executing it.
 - [x] Document the injection seam and explicitly retain fail-closed behavior when no redactor is supplied.
 - **Not included:** no generic pass-through, text-only, or format-agnostic binary redactor is provided. A real implementation must be selected and validated for supported artifact formats before collection can be enabled.
-- **Verification pending:** focused application-composition and artifact suites must pass on Windows.
+- **Verification:** Windows focused application-composition and artifact suites passed (73 passed, 2 skipped).
