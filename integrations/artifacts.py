@@ -29,12 +29,44 @@ class HarnessArtifact:
         if (
             not isinstance(self.name, str) or not self.name.strip()
             or self.name in {".", ".."} or len(self.name) > 255
+            or any(char in self.name for char in '<>:"/\\\\|?*')
+            or any(ord(char) < 32 for char in self.name)
+            or self.name.endswith((".", " "))
+            or self.name.split(".", 1)[0].upper() in {
+                "CON", "PRN", "AUX", "NUL",
+                *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10)),
+            }
+        ):
+            raise ValueError("Artifact name must be a safe single filename.")
+        if (
+            not isinstance(self.media_type, str)
+            or re.fullmatch(
+                r"[A-Za-z0-9!#        if (
+            not isinstance(self.name, str) or not self.name.strip()
+            or self.name in {".", ".."} or len(self.name) > 255
             or any(char in self.name for char in ("/", "\\", "\0"))
             or any(ord(char) < 32 for char in self.name)
         ):
             raise ValueError("Artifact name must be a safe single filename.")
         if not isinstance(self.media_type, str) or not self.media_type.strip() or len(self.media_type) > 128:
             raise ValueError("Artifact media type is invalid.")
+^_.+-]+/[A-Za-z0-9!#        if (
+            not isinstance(self.name, str) or not self.name.strip()
+            or self.name in {".", ".."} or len(self.name) > 255
+            or any(char in self.name for char in ("/", "\\", "\0"))
+            or any(ord(char) < 32 for char in self.name)
+        ):
+            raise ValueError("Artifact name must be a safe single filename.")
+        if not isinstance(self.media_type, str) or not self.media_type.strip() or len(self.media_type) > 128:
+            raise ValueError("Artifact media type is invalid.")
+^_.+-]+",
+                self.media_type,
+            ) is None
+        ):
+            raise ValueError("Artifact media type is invalid.")
+        if self.artifact_id != hashlib.sha256(self.name.encode("utf-8")).hexdigest():
+            raise ValueError("Artifact ID does not match its safe filename.")
         if (
             isinstance(self.size_bytes, bool) or not isinstance(self.size_bytes, int)
             or not 0 <= self.size_bytes <= MAX_ARTIFACT_BYTES
