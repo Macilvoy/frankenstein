@@ -115,26 +115,31 @@ class BrokerDispatcher:
 
         try:
             result = handler.execute(request.arguments, context=context)
+        except Exception:
+            # Handler failures are distinct from invalid values returned by a
+            # handler. Never serialize exception text, reprs, tracebacks, or
+            # provider data.
+            return BrokerResponse(
+                request_id=request.request_id,
+                outcome="error",
+                error_code="operation_failed",
+            )
+
+        try:
             if not isinstance(result, Mapping) or not all(
                 isinstance(key, str) for key in result
             ):
-                raise ValueError("Invalid trusted operation result.")
+                raise BrokerProtocolError("invalid_operation_result")
             # BrokerResponse performs JSON-shape and finite-number validation.
             return BrokerResponse(
                 request_id=request.request_id,
                 outcome="success",
                 result=result,
             )
-        except BrokerProtocolError:
+        except Exception:
+            # Invalid or unrepresentable handler output must never be returned.
             return BrokerResponse(
                 request_id=request.request_id,
                 outcome="error",
                 error_code="invalid_operation_result",
-            )
-        except Exception:
-            # Never serialize exception text, reprs, tracebacks, or provider data.
-            return BrokerResponse(
-                request_id=request.request_id,
-                outcome="error",
-                error_code="operation_failed",
             )
