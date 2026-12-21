@@ -430,9 +430,10 @@ class HarnessExecutionCoordinator:
     ) -> Any:
         """Persist a complete, verified, redacted artifact set or none."""
         metadata = dict(attempt.metadata or {})
-        if metadata.get("artifact_collection_state") in {
-            "stored", "empty", "blocked"
-        }:
+        collection_state = metadata.get("artifact_collection_state")
+        if collection_state in {"stored", "empty"}:
+            return attempt
+        if collection_state == "blocked" and self._artifact_redactor is None:
             return attempt
         list_artifacts = getattr(adapter, "list_artifacts", None)
         read_artifact = getattr(adapter, "read_artifact", None)
