@@ -27,8 +27,9 @@ execution to 100 artifacts, and aggregate execution artifacts to 200 MiB.
 Artifact names must be single safe filename components. The Codex adapter
 enumerates only direct regular files in its dedicated per-execution
 \`artifacts\` directory; it rejects symbolic links, non-file entries,
-execution-root escapes, non-terminal manifests, and files that change while
-being read. Reads are revalidated against the listed size and digest.
+execution-root escapes, Windows junctions, hard links, non-terminal manifests,
+and files that change while being read. Reads are revalidated against the
+listed size and digest.
 
 Codex receives the per-execution directory through
 \`FRANKENSTEIN_ARTIFACTS_DIR\` and a prompt convention to place final
