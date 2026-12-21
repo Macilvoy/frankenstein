@@ -48,19 +48,19 @@ class WindowsTaskScheduler:
             if invoked.stem.casefold() == "frank":
                 self.executable = invoked.resolve()
                 self.arguments = [
-                    "worker", "run", "--worker-id", worker_id,
+                    "worker", "run", "--worker-id", worker_id, "--persistent",
                     "--authorization-policy", str(self.policy_path),
                 ]
             else:
                 self.executable = Path(sys.executable).resolve()
                 self.arguments = [
-                    "-m", "core.cli", "worker", "run", "--worker-id", worker_id,
+                    "-m", "core.cli", "worker", "run", "--worker-id", worker_id, "--persistent",
                     "--authorization-policy", str(self.policy_path),
                 ]
         else:
             self.executable = Path(executable).resolve()
             self.arguments = [
-                "worker", "run", "--worker-id", worker_id,
+                "worker", "run", "--worker-id", worker_id, "--persistent",
                 "--authorization-policy", str(self.policy_path),
             ]
 
