@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import json
 import ctypes
+import hashlib
+import mimetypes
 import os
 import shutil
+import stat
 import signal
 import subprocess
 import tempfile
@@ -18,6 +21,13 @@ from typing import Any
 
 from .credential_runtime import build_subprocess_environment
 from .identity import validate_execution_id
+from .artifacts import (
+    MAX_ARTIFACT_BYTES,
+    MAX_ARTIFACTS_PER_EXECUTION,
+    MAX_ARTIFACT_TOTAL_BYTES,
+    HarnessArtifact,
+    validate_artifact_content,
+)
 from .contracts import (
     ExecutionRecoveryCapability,
     AvailabilityStatus,
@@ -330,6 +340,131 @@ class CodexAdapter:
         if max_event_chars < 1024:
             raise ValueError("max_event_chars must be at least 1024")
 
+    def _artifact_directory(self, execution_id: str, *, create: bool = False) -> Path:
+        canonical_id = validate_execution_id(execution_id)
+        root = _execution_data_root().resolve()
+        execution_directory = root / canonical_id
+        if execution_directory.is_symlink() or not execution_directory.is_dir():
+            raise HarnessExecutionError("Execution artifact source is unavailable.")
+        resolved_execution = execution_directory.resolve(strict=True)
+        if resolved_execution.parent != root:
+            raise HarnessExecutionError("Execution artifact source escaped its managed root.")
+        artifact_directory = execution_directory / "artifacts"
+        if create:
+            artifact_directory.mkdir(mode=0o700, exist_ok=True)
+        if artifact_directory.is_symlink() or not artifact_directory.is_dir():
+            raise HarnessExecutionError("Execution artifact directory is unavailable.")
+        resolved_artifacts = artifact_directory.resolve(strict=True)
+        if resolved_artifacts.parent != resolved_execution:
+            raise HarnessExecutionError("Artifact directory escaped its execution root.")
+        return resolved_artifacts
+
+    @staticmethod
+    def _read_verified_artifact_file(path: Path, *, max_bytes: int) -> bytes:
+        try:
+            before = path.lstat()
+            if not stat.S_ISREG(before.st_mode) or path.is_symlink():
+                raise HarnessExecutionError("Artifact is not a regular file.")
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(path, flags)
+            try:
+                opened = os.fstat(descriptor)
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino)
+                    or opened.st_size > max_bytes
+                ):
+                    raise HarnessExecutionError("Artifact changed or exceeded its size limit.")
+                chunks = []
+                remaining = max_bytes + 1
+                while remaining:
+                    chunk = os.read(descriptor, min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                content = b"".join(chunks)
+                if len(content) > max_bytes or len(content) != opened.st_size:
+                    raise HarnessExecutionError("Artifact changed or exceeded its size limit.")
+                return content
+            finally:
+                os.close(descriptor)
+        except HarnessExecutionError:
+            raise
+        except OSError:
+            raise HarnessExecutionError("Artifact could not be read safely.") from None
+
+    def list_artifacts(self, execution_id: str) -> tuple[HarnessArtifact, ...]:
+        """List only direct, regular files in this execution's dedicated artifact directory."""
+        try:
+            canonical_id = validate_execution_id(execution_id)
+            execution_directory = _execution_data_root().resolve() / canonical_id
+            manifest_path = execution_directory / "manifest.json"
+            if manifest_path.is_symlink() or not manifest_path.is_file():
+                raise HarnessExecutionError("Execution manifest is unavailable.")
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("schema_version") != 1
+                or manifest.get("execution_id") != canonical_id
+                or manifest.get("harness_id") != self.identifier
+                or manifest.get("state") not in {"succeeded", "failed", "cancelled", "interrupted"}
+            ):
+                raise HarnessExecutionError("Execution is not in a verified terminal state.")
+            directory = self._artifact_directory(canonical_id)
+            entries = sorted(directory.iterdir(), key=lambda item: item.name.casefold())
+            if len(entries) > MAX_ARTIFACTS_PER_EXECUTION:
+                raise HarnessExecutionError("Artifact count exceeds the execution limit.")
+            artifacts = []
+            total = 0
+            for path in entries:
+                if path.is_symlink():
+                    raise HarnessExecutionError("Artifact directory contains a symbolic link.")
+                if not path.is_file():
+                    raise HarnessExecutionError("Artifact directory contains a non-file entry.")
+                resolved = path.resolve(strict=True)
+                if resolved.parent != directory:
+                    raise HarnessExecutionError("Artifact path escaped its managed directory.")
+                content = self._read_verified_artifact_file(
+                    resolved, max_bytes=MAX_ARTIFACT_BYTES
+                )
+                total += len(content)
+                if total > MAX_ARTIFACT_TOTAL_BYTES:
+                    raise HarnessExecutionError("Artifact total size exceeds the execution limit.")
+                media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                artifacts.append(HarnessArtifact.identify(
+                    path.name, media_type, len(content), hashlib.sha256(content).hexdigest()
+                ))
+            return tuple(artifacts)
+        except HarnessExecutionError:
+            raise
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            raise HarnessExecutionError("Execution artifacts could not be enumerated safely.") from None
+
+    def read_artifact(self, execution_id: str, artifact_id: str) -> bytes:
+        """Read one currently-listed artifact and revalidate its size and digest."""
+        if not isinstance(artifact_id, str) or len(artifact_id) != 64:
+            raise HarnessExecutionError("Invalid artifact identifier.")
+        matches = [
+            item for item in self.list_artifacts(execution_id)
+            if item.artifact_id == artifact_id
+        ]
+        if len(matches) != 1:
+            raise HarnessExecutionError("Artifact was not found for this execution.")
+        artifact = matches[0]
+        directory = self._artifact_directory(execution_id)
+        path = directory / artifact.name
+        if path.resolve(strict=True).parent != directory:
+            raise HarnessExecutionError("Artifact path escaped its managed directory.")
+        content = self._read_verified_artifact_file(
+            path, max_bytes=MAX_ARTIFACT_BYTES
+        )
+        try:
+            return validate_artifact_content(artifact, content)
+        except (TypeError, ValueError):
+            raise HarnessExecutionError("Artifact content failed integrity verification.") from None
+
     def inspect(self) -> HarnessInspection:
         version = None
         diagnostic = ""
@@ -581,6 +716,9 @@ class CodexAdapter:
         directory_path = _execution_data_root() / execution_id
         try:
             directory_path.mkdir(parents=True, exist_ok=False)
+            artifact_directory = directory_path / "artifacts"
+            artifact_directory.mkdir(mode=0o700)
+            environment["FRANKENSTEIN_ARTIFACTS_DIR"] = str(artifact_directory)
         except OSError as exc:
             environment.clear()
             if redactor is not None:
@@ -696,7 +834,13 @@ class CodexAdapter:
                 self._executions[execution_id] = record
 
             assert process.stdin is not None
-            process.stdin.write(request.prompt.encode("utf-8"))
+            artifact_note = (
+                "\n\nIf this task creates deliverable files, place the final files "
+                "in the directory specified by the FRANKENSTEIN_ARTIFACTS_DIR "
+                "environment variable. Do not place temporary files there. "
+                "Only files in that directory are exposed as task artifacts.\n"
+            )
+            process.stdin.write((request.prompt + artifact_note).encode("utf-8"))
             process.stdin.close()
 
             timeout = self._metadata(request, "start_timeout_seconds")
