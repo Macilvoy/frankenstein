@@ -87,8 +87,13 @@ elsewhere in the roadmap.
      the repository now persist immutable, bounded artifact bytes separately
      from execution text; every artifact write/list/read requires the
      deployment-owned project authorization resolver, validates terminal
-     attempt ownership, and rechecks content hashes. Coordinator integration,
-     service retrieval, and bounded CLI export remain pending. See
+     attempt ownership, and rechecks content hashes. The coordinator now collects terminal artifacts as one bounded set,
+     requires a trusted artifact-specific redactor, stages and validates all
+     transformed bytes before atomic persistence, and records safe collection
+     failure states without failing the completed task. Repeated terminal
+     polls do not recollect successfully stored/empty sets. The orchestration
+     service exposes task-authorized metadata listing and byte retrieval;
+     bounded CLI listing/export remains pending. See
      `docs/architecture/TASK_ARTIFACTS.md`.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
