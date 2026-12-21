@@ -282,10 +282,17 @@ def test_output_redaction_failure_permanently_blocks_result_persistence():
     )
     coordinator.start(request)
 
-    for _ in range(2):
-        with pytest.raises(HarnessExecutionCoordinatorError, match="redaction"):
-            coordinator.poll(task_id, attempt_id)
+    with pytest.raises(HarnessExecutionCoordinatorError, match="redaction"):
+        coordinator.poll(task_id, attempt_id)
 
+    # A fresh coordinator must honor the durable failure marker after restart.
+    recovered_coordinator = HarnessExecutionCoordinator(
+        repository=repository, registry=MemoryRegistry(adapter),
+    )
+    with pytest.raises(HarnessExecutionCoordinatorError, match="previously failed"):
+        recovered_coordinator.poll(task_id, attempt_id)
+
+    assert repository.attempt.metadata["output_redaction_state"] == "failed"
     assert attempt_id not in repository.results
     assert secret not in repr(repository.results)
 
