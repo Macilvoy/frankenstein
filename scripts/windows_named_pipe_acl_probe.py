@@ -223,88 +223,6 @@ def _wait_for_connection(kernel32: Any, pipe: wintypes.HANDLE, timeout: float) -
     return False
 
 
-def _launch_appcontainer_client(
-    kernel32: Any,
-    profile_sid: int,
-    executable: str,
-    pipe_name: str,
-) -> tuple[Any, Any, Any, Any]:
-    required = ctypes.c_size_t()
-    kernel32.InitializeProcThreadAttributeList(
-        None, 1, 0, ctypes.byref(required),
-    )
-    if not required.value:
-        raise appcontainer._last_error("InitializeProcThreadAttributeList(size)")
-    attribute_buffer = ctypes.create_string_buffer(required.value)
-    if not kernel32.InitializeProcThreadAttributeList(
-        attribute_buffer, 1, 0, ctypes.byref(required),
-    ):
-        raise appcontainer._last_error("InitializeProcThreadAttributeList")
-
-    security = appcontainer.SECURITY_CAPABILITIES(
-        AppContainerSid=profile_sid,
-        Capabilities=None,
-        CapabilityCount=0,
-        Reserved=0,
-    )
-    if not kernel32.UpdateProcThreadAttribute(
-        attribute_buffer, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-        ctypes.byref(security), ctypes.sizeof(security), None, None,
-    ):
-        kernel32.DeleteProcThreadAttributeList(attribute_buffer)
-        raise appcontainer._last_error("UpdateProcThreadAttribute(SecurityCapabilities)")
-
-    job = kernel32.CreateJobObjectW(None, None)
-    if not job:
-        kernel32.DeleteProcThreadAttributeList(attribute_buffer)
-        raise appcontainer._last_error("CreateJobObjectW")
-    limits = appcontainer.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    if not kernel32.SetInformationJobObject(
-        job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-        ctypes.byref(limits), ctypes.sizeof(limits),
-    ):
-        kernel32.CloseHandle(job)
-        kernel32.DeleteProcThreadAttributeList(attribute_buffer)
-        raise appcontainer._last_error("SetInformationJobObject")
-
-    startup = appcontainer.STARTUPINFOEXW()
-    startup.StartupInfo.cb = ctypes.sizeof(appcontainer.STARTUPINFOEXW)
-    startup.lpAttributeList = ctypes.cast(attribute_buffer, ctypes.c_void_p)
-    process_info = appcontainer.PROCESS_INFORMATION()
-    command_line = ctypes.create_unicode_buffer(
-        subprocess.list2cmdline([executable, pipe_name]),
-    )
-    flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT
-    if not kernel32.CreateProcessW(
-        executable, command_line, None, None, False, flags, None, None,
-        ctypes.cast(
-            ctypes.byref(startup),
-            ctypes.POINTER(appcontainer.STARTUPINFOW),
-        ),
-        ctypes.byref(process_info),
-    ):
-        kernel32.CloseHandle(job)
-        kernel32.DeleteProcThreadAttributeList(attribute_buffer)
-        raise appcontainer._last_error("CreateProcessW(AppContainer pipe client)")
-
-    if not kernel32.AssignProcessToJobObject(job, process_info.hProcess):
-        kernel32.TerminateProcess(process_info.hProcess, 1)
-        kernel32.CloseHandle(process_info.hThread)
-        kernel32.CloseHandle(process_info.hProcess)
-        kernel32.CloseHandle(job)
-        kernel32.DeleteProcThreadAttributeList(attribute_buffer)
-        raise appcontainer._last_error("AssignProcessToJobObject(pipe client)")
-    if kernel32.ResumeThread(process_info.hThread) != 1:
-        kernel32.TerminateProcess(process_info.hProcess, 1)
-        kernel32.CloseHandle(process_info.hThread)
-        kernel32.CloseHandle(process_info.hProcess)
-        kernel32.CloseHandle(job)
-        kernel32.DeleteProcThreadAttributeList(attribute_buffer)
-        raise appcontainer._last_error("ResumeThread(pipe client)")
-    return process_info, job, attribute_buffer, None
-
-
 def run_probe() -> dict[str, Any]:
     if os.name != "nt":
         raise RuntimeError("This probe is supported only on Windows")
@@ -459,8 +377,17 @@ def run_probe() -> dict[str, Any]:
             raise appcontainer._last_error("DisconnectNamedPipe(AppContainer client)")
         checks["appcontainer_connection_disconnected"] = True
 
-        # A distinct process with the same interactive user token, but no
-        # AppContainer token, must be denied by the protected package-SID DACL.
+        # Re-arm this pipe instance for the negative test. In nonblocking
+        # mode, ERROR_PIPE_LISTENING confirms that it is ready for a client.
+        ctypes.set_last_error(0)
+        if kernel32.ConnectNamedPipe(pipe, None):
+            raise RuntimeError("Pipe unexpectedly connected before the negative test")
+        listen_error = ctypes.get_last_error()
+        if listen_error != ERROR_PIPE_LISTENING:
+            raise appcontainer._last_error("ConnectNamedPipe(negative-test listen)")
+        checks["pipe_rearmed_for_negative_test"] = True
+
+        # A distinct process spawned normally by this same user must be denied.
         same_user_process = subprocess.Popen(
             [client_executable, pipe_name],
             stdin=subprocess.DEVNULL,
@@ -468,6 +395,24 @@ def run_probe() -> dict[str, Any]:
             stderr=subprocess.DEVNULL,
             close_fds=True,
         )
+        checks["same_user_client_is_separate_process"] = (
+            same_user_process.pid != os.getpid()
+        )
+        normal_process_handle = kernel32.OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION, False, same_user_process.pid,
+        )
+        if not normal_process_handle:
+            raise appcontainer._last_error("OpenProcess(same-user non-AppContainer client)")
+        try:
+            normal_is_container, _ = appcontainer._read_appcontainer_identity(
+                kernel32, advapi32, normal_process_handle,
+            )
+        finally:
+            kernel32.CloseHandle(normal_process_handle)
+        checks["same_user_client_is_non_appcontainer"] = not normal_is_container
+        if normal_is_container:
+            raise RuntimeError("Negative-test client unexpectedly has an AppContainer token")
+
         try:
             normal_exit = same_user_process.wait(timeout=9.0)
         except subprocess.TimeoutExpired:
@@ -547,6 +492,9 @@ def run_probe() -> dict[str, Any]:
         "server_verified_client_is_appcontainer",
         "server_verified_client_sid_matches_pipe_acl",
         "appcontainer_connection_disconnected",
+        "pipe_rearmed_for_negative_test",
+        "same_user_client_is_separate_process",
+        "same_user_client_is_non_appcontainer",
         "same_user_non_appcontainer_denied",
         "profile_deleted",
         "temporary_client_files_deleted",
