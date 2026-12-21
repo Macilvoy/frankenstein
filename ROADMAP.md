@@ -887,3 +887,15 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Document the injection seam and explicitly retain fail-closed behavior when no redactor is supplied.
 - **Not included:** no generic pass-through, text-only, or format-agnostic binary redactor is provided. A real implementation must be selected and validated for supported artifact formats before collection can be enabled.
 - **Verification:** Windows focused application-composition and artifact suites passed (73 passed, 2 skipped).
+
+
+## M28.27 — Execution-scoped managed-secret artifact redaction
+
+- [x] Keep the execution's managed-secret redactor alive until terminal artifact collection finishes; do not clear it immediately after terminal text-output persistence.
+- [x] Apply managed-secret scrubbing before the deployment-owned format-aware artifact redactor for strict UTF-8 `text/plain` artifacts.
+- [x] Re-identify the scrubbed intermediate bytes before format-aware verification and final persistence.
+- [x] Fail closed for credentialed binary, structured, non-UTF-8, or unsupported media types; do not attempt generic binary replacement.
+- [x] Clear the execution-scoped secret redactor after artifact collection, including failed collection and output-persistence failure paths.
+- [x] Add regression coverage for secret removal, terminal cleanup, and binary rejection; update the artifact security contract.
+- **Boundary:** This does not enable generic credentialed PDF/archive/image redaction. Such formats require a deployment implementation that can safely process and verify their format while handling managed secrets.
+- **Verification:** Pending target-Windows test run.
