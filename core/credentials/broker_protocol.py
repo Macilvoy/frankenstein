@@ -80,7 +80,7 @@ class BrokerResponse:
 
 
 def _validate_version(value: object) -> None:
-    if isinstance(value, bool) or value != PROTOCOL_VERSION:
+    if isinstance(value, bool) or not isinstance(value, int) or value != PROTOCOL_VERSION:
         raise BrokerProtocolError("unsupported_version")
 
 
@@ -167,7 +167,7 @@ def _decode(frame: bytes, limit: int) -> dict[str, object]:
         )
     except BrokerProtocolError:
         raise
-    except (UnicodeError, json.JSONDecodeError, ValueError, TypeError):
+    except (UnicodeError, json.JSONDecodeError, ValueError, TypeError, RecursionError):
         raise BrokerProtocolError("invalid_json") from None
     if not isinstance(payload, dict):
         raise BrokerProtocolError("invalid_message")
