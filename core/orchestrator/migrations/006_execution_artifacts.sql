@@ -1,3 +1,6 @@
+CREATE UNIQUE INDEX IF NOT EXISTS frank_execution_attempts_id_task_idx
+    ON {{schema}}.frank_execution_attempts (id, task_id);
+
 CREATE TABLE IF NOT EXISTS {{schema}}.frank_execution_artifacts (
     task_id UUID NOT NULL REFERENCES {{schema}}.frank_tasks(id),
     attempt_id UUID NOT NULL REFERENCES {{schema}}.frank_execution_attempts(id),
@@ -9,6 +12,8 @@ CREATE TABLE IF NOT EXISTS {{schema}}.frank_execution_artifacts (
     content BYTEA NOT NULL CHECK (octet_length(content) <= 52428800),
     created_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (attempt_id, artifact_id),
+    FOREIGN KEY (attempt_id, task_id)
+        REFERENCES {{schema}}.frank_execution_attempts (id, task_id),
     CHECK (octet_length(content) = size_bytes)
 );
 
