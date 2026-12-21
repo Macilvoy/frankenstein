@@ -73,9 +73,11 @@ elsewhere in the roadmap.
      watchdog and persistent graceful-stop disablement.
    - Task inspection (`task show`, `task events`), cancellation, planning
      approval, and execution-authorization approval/rejection/revocation are
-     implemented. Read-only `task progress` now reports persisted task,
-     attempt, and recent-event state through the authorized orchestration
-     service. Remaining: safe result and artifact retrieval.
+     implemented. Read-only `task progress` reports persisted task, attempt,
+     and recent-event state. `task result` now exposes a deliberately
+     metadata-only outcome summary through the authorized orchestration
+     service; raw output and artifact content remain blocked pending output
+     redaction and validated artifact authorization.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
 
@@ -103,7 +105,7 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**M28.24 — deployment recovery validation: complete.** Windows watchdog restart and durable Codex execution reattachment were exercised on the target machine; the full suite subsequently passed 1,415 tests with 34 skipped and two expected project-registry recovery warnings. The worker CLI now defaults to on-demand idle exit, with persistent mode reserved for explicit opt-in. Native Codex process exit-code confirmation remained unavailable after worker restart, while durable turn completion and task finalization were verified. Read-only task progress inspection is now implemented; the next operator-workflow slice is safe result and artifact retrieval. M28.22 cross-process graceful-stop is now verified on
+**M28.24 — deployment recovery validation: complete.** Windows watchdog restart and durable Codex execution reattachment were exercised on the target machine; the full suite subsequently passed 1,415 tests with 34 skipped and two expected project-registry recovery warnings. The worker CLI now defaults to on-demand idle exit, with persistent mode reserved for explicit opt-in. Native Codex process exit-code confirmation remained unavailable after worker restart, while durable turn completion and task finalization were verified. Read-only task progress inspection is now implemented; the next operator-workflow slice is output-sink redaction and validated artifact retrieval; the new `task result` command currently exposes safe persisted metadata only. M28.22 cross-process graceful-stop is now verified on
 Windows: the focused worker/CLI suite passed 45 tests with two
 environment-dependent skips, and a separate CLI process accepted a graceful
 stop request while the foreground worker shut down cleanly. A follow-up
