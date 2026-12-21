@@ -421,10 +421,13 @@ class HarnessExecutionCoordinator:
     ) -> Any:
         attempt = self._attempt(task_id, attempt_id)
         execution_id = self._execution_id(attempt)
-        if (attempt.metadata or {}).get("output_redaction_state") == "failed":
-            raise HarnessExecutionCoordinatorError(
-                "Execution output redaction previously failed; result persistence is blocked."
+        redaction_blocked = (
+            (attempt.metadata or {}).get("output_redaction_state") == "failed"
+            or bool(
+                execution_id
+                and execution_id in self._output_redaction_failures
             )
+        )
 
         if not execution_id or not attempt.harness_id:
             raise HarnessExecutionCoordinatorError(
@@ -440,10 +443,6 @@ class HarnessExecutionCoordinator:
                 f"Harness result lookup failed: {type(exc).__name__}"
             ) from exc
 
-        if execution_id in self._output_redaction_failures:
-            raise HarnessExecutionCoordinatorError(
-                "Execution output redaction previously failed; result persistence is blocked."
-            )
         output_redactor = (
             None if redaction_blocked
             else self._output_redactors.get(execution_id)
