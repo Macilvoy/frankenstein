@@ -59,6 +59,7 @@ class ProcessHarnessAdapter:
     identifier = ""
     display_name = ""
     supports_managed_credentials = False
+    supports_output_redaction = False
     recovery_capabilities: frozenset[ExecutionRecoveryCapability] = frozenset()
     config_directory = ""
 
