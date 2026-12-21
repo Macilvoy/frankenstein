@@ -105,9 +105,11 @@ elsewhere in the roadmap.
      preparation, authorization, dispatch, recovery, and result collection.
    - Complete adapter failure, cancellation, recovery, and compatibility
      checks. Recovery support must remain adapter-specific and fail closed.
-   - Implement and verify trusted, model-isolated brokered credential
-     delivery and real output-sink redaction before enabling managed
-     credentials for harness execution.
+   - Specify and implement a trusted, model-isolated broker for narrowly
+     registered authenticated operations. Keep raw managed-credential
+     delivery disabled. M28.31 now verifies redaction at the shared process
+     and Codex JSONL persistence sinks; real-harness broker isolation and
+     end-to-end operation verification remain outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -936,7 +938,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add regression coverage for mixed-case plain-text, JSON, vendor JSON, XML, and vendor XML media types.
 - [x] Update the artifact security contract.
 - **Boundary:** Media-type parameters remain outside the current artifact metadata grammar; unsupported types continue to fail closed.
-- **Verification:** Pending target-Windows test run.
+- **Verification:** Windows focused output-sink, credential-redaction, execution-boundary, and artifact suites passed **135 passed, 2 skipped** (user-reported, 2026-12-22).
 
 
 ## M28.31 — Harness output-sink redaction regression tests
@@ -948,3 +950,12 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Document the distinction between redactor unit tests and persistence-boundary verification.
 - **Boundary:** This verifies capture sinks using injected execution-scoped redactors; it does not enable raw managed-credential delivery to Codex, Hermes, or Oh My Pi.
 - **Verification:** Pending target-Windows test run.
+
+
+## M28.32 — Trusted credential-operation broker architecture
+
+- [x] Define a model-isolated broker boundary that keeps raw managed credentials out of harness processes, prompts, stdin, environment variables, and files.
+- [x] Specify trusted operation registration, strict argument/result schemas, operation-specific authorization, bounded execution, safe errors, and audit requirements.
+- [x] Define the Windows-first local IPC and process-identity requirements without introducing a network listener or generic credential proxy.
+- [x] Identify the security gates and evidence required before enabling any managed-credential operation.
+- **Boundary:** Architecture only. No broker, operation handler, credential delivery, or harness enablement is implemented by this milestone. A concrete first operation must be selected and reviewed before implementation.
