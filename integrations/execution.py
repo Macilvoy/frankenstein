@@ -340,6 +340,7 @@ class HarnessExecutionCoordinator:
 
         metadata = dict(attempt.metadata or {})
         metadata["harness_execution_id"] = execution_id
+        metadata["managed_secret_artifact_redaction_required"] = delivery is not None
         metadata["dispatch_state"] = "started"
         metadata["dispatch_confirmed_at"] = (
             datetime.now(timezone.utc).isoformat()
@@ -457,6 +458,11 @@ class HarnessExecutionCoordinator:
 
         if self._artifact_redactor is None:
             return record("blocked", "ArtifactRedactorUnavailable")
+        if (
+            metadata.get("managed_secret_artifact_redaction_required") is True
+            and execution_id not in self._output_redactors
+        ):
+            return record("blocked", "ManagedSecretRedactorUnavailable")
 
         try:
             listed = list_artifacts(execution_id)
