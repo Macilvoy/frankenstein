@@ -272,6 +272,12 @@ resume. After the client connects, the pipe server obtains the client PID using
 `GetNamedPipeClientProcessId`, opens that process, and verifies its actual
 AppContainer token and package SID against the SID in the pipe DACL.
 
+If the positive connection does not arrive within ten seconds, the
+diagnostic records the AppContainer client's process exit code (or reports
+that it remained running). This distinguishes a failed pipe open from a
+server-side connection-observation timeout; the exit code is the Win32 error
+returned by the temporary client when CreateFile fails.
+
 The probe then re-arms the pipe and starts a separate client process normally
 under the invoking interactive user. It requires that process to have a
 non-AppContainer token and that its pipe open fail specifically with
