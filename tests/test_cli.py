@@ -183,10 +183,6 @@ def test_cli_task_progress_uses_authorized_orchestration_snapshot(capsys):
             calls.append((task_id, event_limit))
             return snapshot
 
-        def get_task_results(self, task_id):
-            assert task_id == task.id
-            return (result,)
-
     args = _build_parser().parse_args([
         "task", "progress", task.id, "--event-limit", "10",
     ])
@@ -222,6 +218,10 @@ def test_cli_task_result_shows_only_persisted_safe_metadata(capsys):
         def get_task_progress(self, task_id, *, event_limit):
             calls.append((task_id, event_limit))
             return snapshot
+
+        def get_task_results(self, task_id):
+            assert task_id == task.id
+            return (result,)
 
     args = _build_parser().parse_args(["task", "result", task.id])
     assert _dispatch(args, SimpleNamespace(services=StubServices()), StubOrchestration()) == 0
