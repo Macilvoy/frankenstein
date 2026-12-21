@@ -118,6 +118,8 @@ def redact_and_validate_artifact(
     artifact: HarnessArtifact,
     content: bytes,
     redactor: HarnessArtifactRedactor,
+    *,
+    secret_redactor=None,
 ) -> tuple[HarnessArtifact, bytes]:
     """Return newly identified bytes only after explicit artifact redaction.
 
@@ -126,6 +128,27 @@ def redact_and_validate_artifact(
     Missing, failed, or unverified redaction is a hard failure.
     """
     validate_artifact_content(artifact, content)
+    if secret_redactor is not None:
+        # Credential-aware generic scrubbing is deliberately restricted to
+        # strict UTF-8 plain text. Structured/binary formats need a dedicated
+        # format-aware implementation and are rejected for credentialed runs.
+        if artifact.media_type != "text/plain":
+            raise ValueError(
+                "Credentialed artifact is not a supported plain-text format."
+            )
+        try:
+            text_content = content.decode("utf-8", errors="strict")
+            content = secret_redactor.redact_text(text_content).encode("utf-8")
+        except (UnicodeDecodeError, UnicodeEncodeError):
+            raise ValueError(
+                "Credentialed plain-text artifact is not valid UTF-8."
+            ) from None
+        artifact = HarnessArtifact.identify(
+            artifact.name,
+            artifact.media_type,
+            len(content),
+            hashlib.sha256(content).hexdigest(),
+        )
     redact = getattr(redactor, "redact_artifact", None)
     if not callable(redact):
         raise TypeError("Artifact redactor must provide redact_artifact.")
