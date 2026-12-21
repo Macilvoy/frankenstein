@@ -15,6 +15,12 @@ Adapters may implement the optional \`HarnessArtifactSource\` capability:
   content length and digest again before persistence or delivery.
 - Artifact bytes require a separate, format-aware redaction boundary. The
   text-output `SecretRedactor` is not suitable for arbitrary binary formats.
+  For managed-credential executions, the coordinator keeps the execution's
+  secret redactor alive through terminal artifact collection and applies it
+  before the deployment redactor to strict UTF-8 `text/plain` artifacts only.
+  Credentialed binary and other structured media types fail closed; they are
+  not passed to a generic byte replacement routine. The execution secret
+  redactor is cleared after collection, including collection failures.
   A trusted implementation must expose `redact_artifact(artifact, content)`
   and return `ArtifactRedactionResult(content, verified=True)`. The shared
   `redact_and_validate_artifact` helper rejects missing/unverified results,
@@ -66,8 +72,12 @@ failures are isolated from the already-reconciled task result; only a bounded
 failure type is recorded, never adapter exception text, native paths, metadata,
 or bytes. A failed collection stages no partial set. Successful and empty
 collection states prevent repeated terminal polls from collecting again.
-Credentialed executions receive no exception to this rule: without the
-trusted artifact redactor, artifact persistence remains blocked.
+Credentialed executions require the trusted artifact redactor. Their
+execution-scoped managed-secret redactor remains available until artifact
+collection completes. Generic credential scrubbing is restricted to strict
+UTF-8 `text/plain`; binary and structured formats remain blocked for
+credentialed executions until a format-aware, credential-capable implementation
+is supplied. The secret redactor is cleared after terminal collection.
 
 The orchestration service exposes metadata listing and individual byte
 retrieval only after task-scope authorization. The repository independently
