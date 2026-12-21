@@ -273,7 +273,7 @@ def run_probe() -> dict[str, Any]:
         checks["temporary_client_compiled"] = True
         checks["appcontainer_client_file_access_granted"] = True
 
-        pipe_name = rf"\\.\pipe\FrankAcl-{uuid.uuid4().hex}"
+        pipe_name = rf"\\.\pipe\LOCAL\FrankAcl-{uuid.uuid4().hex}"
         pipe, security_descriptor = _create_pipe(
             kernel32, advapi32, pipe_name, package_sid,
         )
