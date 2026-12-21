@@ -25,7 +25,8 @@ class Cursor:
         self.sql = ""
         self.params = None
         self.rowcount = -1
-        self.existing = {item[0]: item for item in existing}
+        rows = existing.values() if isinstance(existing, dict) else existing
+        self.existing = {item[0]: item for item in rows}
         self.attempt_status = attempt_status
         self.rows = []
 
