@@ -389,6 +389,27 @@ class HarnessExecutionCoordinator:
 
         return execution
 
+    def _mark_output_redaction_failed(
+        self, attempt: Any, execution_id: str, *, actor: str
+    ) -> None:
+        self._output_redaction_failures.add(execution_id)
+        metadata = dict(attempt.metadata or {})
+        metadata["output_redaction_state"] = "failed"
+        metadata["output_redaction_failed_at"] = datetime.now(
+            timezone.utc
+        ).isoformat()
+        try:
+            self._repository.update_attempt(
+                replace(attempt, metadata=metadata),
+                expected_status=attempt.status,
+                actor=actor,
+            )
+        except Exception:
+            raise HarnessExecutionCoordinatorError(
+                "Output redaction failed and its failure state could not be persisted; "
+                "result access remains blocked in this worker."
+            ) from None
+
     def poll(
         self,
         task_id: str,
@@ -398,6 +419,10 @@ class HarnessExecutionCoordinator:
     ) -> Any:
         attempt = self._attempt(task_id, attempt_id)
         execution_id = self._execution_id(attempt)
+        if (attempt.metadata or {}).get("output_redaction_state") == "failed":
+            raise HarnessExecutionCoordinatorError(
+                "Execution output redaction previously failed; result persistence is blocked."
+            )
 
         if not execution_id or not attempt.harness_id:
             raise HarnessExecutionCoordinatorError(
@@ -423,7 +448,9 @@ class HarnessExecutionCoordinator:
             if not isinstance(raw_output, str) or len(raw_output) > 8_000_000:
                 output_redactor.abort()
                 self._output_redactors.pop(execution_id, None)
-                self._output_redaction_failures.add(execution_id)
+                self._mark_output_redaction_failed(
+                    attempt, execution_id, actor=actor
+                )
                 raise HarnessExecutionCoordinatorError(
                     "Harness output exceeded the safe redaction boundary."
                 )
@@ -433,7 +460,9 @@ class HarnessExecutionCoordinator:
             except Exception:
                 output_redactor.abort()
                 self._output_redactors.pop(execution_id, None)
-                self._output_redaction_failures.add(execution_id)
+                self._mark_output_redaction_failed(
+                    attempt, execution_id, actor=actor
+                )
                 raise HarnessExecutionCoordinatorError(
                     "Harness output redaction failed; output was discarded."
                 ) from None
