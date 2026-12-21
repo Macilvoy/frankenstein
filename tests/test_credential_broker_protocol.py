@@ -87,11 +87,26 @@ def test_protocol_version_is_exact_and_boolean_is_not_an_integer_version():
         decode_request(json.dumps(payload).encode())
 
 
+def test_protocol_version_rejects_float_equivalents():
+    value = request()
+    payload = json.loads(encode_request(value))
+    payload["version"] = 1.0
+
+    with pytest.raises(BrokerProtocolError, match="unsupported_version"):
+        decode_request(json.dumps(payload).encode())
+
+
 def test_non_finite_numbers_and_non_json_objects_are_rejected():
     with pytest.raises(BrokerProtocolError, match="invalid_json_value"):
         request(arguments={"number": float("nan")})
     with pytest.raises(BrokerProtocolError, match="invalid_json_value"):
         request(arguments={"object": object()})
+
+
+def test_excessive_json_nesting_is_rejected_without_parser_escape():
+    frame = b"[" * 2000 + b"0" + b"]" * 2000
+    with pytest.raises(BrokerProtocolError):
+        decode_request(frame)
 
 
 def test_invalid_utf8_and_non_json_constants_are_rejected():
