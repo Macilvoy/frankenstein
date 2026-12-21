@@ -1015,3 +1015,15 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Document the remaining authenticated-peer and operation-authorization requirements.
 - **Boundary:** Context binding only. It does not authenticate a process, authorize broker operations, create an IPC endpoint, or expose the broker to harnesses. The future bridge must authenticate the peer before requesting a context.
 - **Verification:** Windows focused broker/context/dispatcher/protocol/GitHub/audit/resolver suite: **159 passed, 1 skipped** (user-reported, 2026-12-22).
+
+
+## M28.38 — Atomic broker execution identity snapshot
+
+- [x] Add a repository operation that reads the task and selected attempt in one joined database statement.
+- [x] Require the broker context factory to use that atomic snapshot API rather than independently reading task and attempt collections.
+- [x] Require the selected attempt to be RUNNING, current, and backed by a confirmed native dispatch record.
+- [x] Fail closed on repository snapshot errors and missing/stale task or attempt state.
+- [x] Add factory regression coverage for atomic snapshot use and rejection of queued, terminal, or ambiguous attempts.
+- [x] Update broker architecture and roadmap.
+- **Boundary:** This closes an inconsistent-read gap in execution identity binding. It does not make authorization and dispatch atomic with the later broker operation, authenticate an IPC peer, or replace the bridge's required immediate pre-operation revalidation.
+- **Verification:** Awaiting user-run Windows tests.
