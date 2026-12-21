@@ -142,6 +142,46 @@ def test_cli_task_show_reads_authoritative_task_snapshot(capsys):
     assert "Request: Inspect current task" in output
 
 
+def test_cli_task_progress_uses_authorized_orchestration_snapshot(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Inspect task progress"),
+        status=TaskStatus.EXECUTING,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    attempt = SimpleNamespace(
+        id="attempt-1", status=SimpleNamespace(value="running"),
+        harness_id="codex", model_id="qwen",
+    )
+    event = SimpleNamespace(
+        sequence=4, event_type="execution.started",
+        occurred_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    snapshot = SimpleNamespace(
+        task=task, attempts=(attempt,), recent_events=(event,),
+        succeeded_attempts=0, failed_attempts=0, running_attempts=1,
+        queued_attempts=0, last_activity_at=event.occurred_at,
+        latest_event_sequence=4,
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task_progress(self, task_id, *, event_limit):
+            calls.append((task_id, event_limit))
+            return snapshot
+
+    args = _build_parser().parse_args([
+        "task", "progress", task.id, "--event-limit", "10",
+    ])
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert calls == [(task.id, 10)]
+    assert "Status: executing" in output
+    assert "running=1" in output
+    assert "harness=codex" in output
+    assert "execution.started" in output
+
+
 def test_cli_task_cancel_uses_versioned_audited_transition(capsys):
     task = TaskRecord(
         request=TaskRequest(request="Cancel stale validation task"),
