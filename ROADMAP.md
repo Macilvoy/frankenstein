@@ -107,7 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. Trusted Windows IPC mediation and real-harness end-to-end verification remain outstanding.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents why the current same-user worker/harness topology cannot safely use a user-SID-only pipe ACL and defines a per-execution AppContainer/Job Object candidate. Windows compatibility/security validation, IPC mediation, and real-harness end-to-end verification remain outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -1039,3 +1039,16 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Document the service's trust assumptions and explicit non-IPC boundary.
 - **Boundary:** In-process composition only. This service does not authenticate a process, create a Windows pipe, or prove harness isolation. Only a future authenticated orchestrator-side bridge may call it. No harness registration or managed credential delivery is enabled.
 - **Verification:** Windows focused broker/service/context/dispatcher/protocol/GitHub/audit/resolver suite: **165 passed, 1 skipped** (user-reported, 2026-12-22).
+
+## M28.40 — Windows broker process-isolation design
+
+- [x] Inspect the actual Windows worker launch, Task Scheduler identity, and native harness subprocess topology.
+- [x] Record that the worker and native harnesses currently share the interactive user's token; a user-SID-only named-pipe ACL cannot distinguish them.
+- [x] Explicitly reject pipe-name secrecy, caller-supplied PIDs/identity, process names, command lines, and same-user ACLs as sufficient peer authentication.
+- [x] Define a per-execution AppContainer package identity, worker-owned Job Object, suspended-process assignment, non-breakaway policy, token inspection, and execution-scoped pipe ACL as the preferred Windows design candidate.
+- [x] Define a dedicated low-privilege Windows account/service identity as fallback if AppContainer compatibility is insufficient.
+- [x] Preserve the no-listener/no-harness-registration/no-managed-credential-delivery gate until the Windows security and compatibility spike passes.
+- [x] Update the broker architecture and roadmap with the process-isolation decision and its limitations.
+- **Boundary:** Design only. No Windows token manipulation, Job Object, pipe listener, IPC bridge, harness tool, or credential exposure is implemented. The AppContainer design remains a candidate pending target-machine validation.
+- **Verification:** Documentation and repository-topology review only; no Windows runtime security claim or test result is asserted.
+
