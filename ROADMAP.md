@@ -49,7 +49,9 @@ elsewhere in the roadmap.
    - The default `TaskExecutionRequestFactory` bridges persisted approved
      task state and verified Context Engine output into a harness request.
    - A signal-aware foreground `WorkerHost` and `frank worker run`
-     command now start and supervise the worker in a dedicated process.
+     command start and supervise the worker in a dedicated process. The CLI
+     defaults to on-demand execution with a ten-second idle exit; explicit
+     `--persistent` mode remains available for opt-in service deployments.
    - The CLI now loads a strict deployment-owned JSON task policy and binds
      it to the configured worker ID. Explicit satisfied, approval-required,
      and denied requirement classifications are supported; unclassified
@@ -101,7 +103,7 @@ elsewhere in the roadmap.
    - Resolve security, reliability, compatibility, documentation, and
      operational gaps before making production-readiness claims.
 
-**M28.24 — deployment recovery validation: complete.** Windows watchdog restart and durable Codex execution reattachment were exercised on the target machine; the full suite passed 1,414 tests with 34 skipped and two expected project-registry recovery warnings. Native Codex process exit-code confirmation remained unavailable after worker restart, while durable turn completion and task finalization were verified. Read-only task progress inspection is now implemented; the next operator-workflow slice is safe result and artifact retrieval. M28.22 cross-process graceful-stop is now verified on
+**M28.24 — deployment recovery validation: complete.** Windows watchdog restart and durable Codex execution reattachment were exercised on the target machine; the full suite subsequently passed 1,415 tests with 34 skipped and two expected project-registry recovery warnings. The worker CLI now defaults to on-demand idle exit, with persistent mode reserved for explicit opt-in. Native Codex process exit-code confirmation remained unavailable after worker restart, while durable turn completion and task finalization were verified. Read-only task progress inspection is now implemented; the next operator-workflow slice is safe result and artifact retrieval. M28.22 cross-process graceful-stop is now verified on
 Windows: the focused worker/CLI suite passed 45 tests with two
 environment-dependent skips, and a separate CLI process accepted a graceful
 stop request while the foreground worker shut down cleanly. A follow-up
