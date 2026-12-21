@@ -71,6 +71,7 @@ def test_task_xml_uses_current_interactive_user_and_repeating_watchdog(tmp_path)
     assert action.findtext("t:Command", namespaces=NS) == str(manager.executable)
     arguments = action.findtext("t:Arguments", namespaces=NS)
     assert "--worker-id worker-test" in arguments
+    assert "--persistent" in arguments
     assert "--authorization-policy" in arguments
     assert "password" not in ET.tostring(root, encoding="unicode").casefold()
 
