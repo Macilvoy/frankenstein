@@ -258,6 +258,7 @@ class PostgresTaskRepository:
             "frank_tasks",
             "frank_execution_attempts",
             "frank_task_events",
+            "frank_execution_artifacts",
         }
         if name not in allowed:
             raise ValueError("Unknown repository table.")
@@ -1397,6 +1398,99 @@ class PostgresTaskRepository:
                     raise ConcurrentTaskUpdateError(str(attempt.task_id))
 
         return attempt
+
+    def _require_artifact_authorization(self, cursor, task_id: UUID | str) -> None:
+        if self._project_authorization is None:
+            raise RepositoryError("Artifact access requires a configured project authorization resolver.")
+        self._authorize_task_id(cursor, task_id)
+
+    def save_execution_artifacts(self, task_id, attempt_id, artifacts, *, status):
+        from integrations.artifacts import HarnessArtifact, MAX_ARTIFACTS_PER_EXECUTION, MAX_ARTIFACT_TOTAL_BYTES, validate_artifact_content
+        terminal = {AttemptStatus.SUCCEEDED, AttemptStatus.FAILED, AttemptStatus.INTERRUPTED, AttemptStatus.CANCELLED}
+        if status not in terminal:
+            raise ValueError("Artifacts may be stored only for terminal attempts.")
+        if not isinstance(artifacts, tuple) or len(artifacts) > MAX_ARTIFACTS_PER_EXECUTION:
+            raise ValueError("Invalid or excessive artifact set.")
+        checked = []
+        seen = set()
+        total = 0
+        for artifact, content in artifacts:
+            if not isinstance(artifact, HarnessArtifact) or artifact.artifact_id in seen:
+                raise ValueError("Invalid or duplicate artifact metadata.")
+            validate_artifact_content(artifact, content)
+            seen.add(artifact.artifact_id)
+            total += artifact.size_bytes
+            if total > MAX_ARTIFACT_TOTAL_BYTES:
+                raise ValueError("Execution artifact total size exceeds the allowed limit.")
+            checked.append((artifact, content))
+        if not checked:
+            return ()
+        attempts = self._table("frank_execution_attempts")
+        stored = self._table("frank_execution_artifacts")
+        now = datetime.now(timezone.utc)
+        with self.database.connect(purpose="execution_artifact.save") as connection:
+            with connection.cursor() as cursor:
+                self._require_artifact_authorization(cursor, task_id)
+                cursor.execute(f"SELECT status FROM {attempts} WHERE id = %s AND task_id = %s FOR UPDATE", (str(attempt_id), str(task_id)))
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(attempt_id))
+                if row[0] != status.value:
+                    raise RepositoryError("Artifact status does not match the persisted attempt.")
+                cursor.execute(f"SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM {stored} WHERE attempt_id = %s", (str(attempt_id),))
+                count, size = cursor.fetchone()
+                if count + len(checked) > MAX_ARTIFACTS_PER_EXECUTION or size + total > MAX_ARTIFACT_TOTAL_BYTES:
+                    raise RepositoryError("Execution artifact limits exceeded.")
+                for artifact, content in checked:
+                    cursor.execute(f"INSERT INTO {stored} (task_id, attempt_id, artifact_id, name, media_type, size_bytes, sha256, content, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (attempt_id, artifact_id) DO NOTHING", (str(task_id), str(attempt_id), artifact.artifact_id, artifact.name, artifact.media_type, artifact.size_bytes, artifact.sha256, content, now))
+                    if cursor.rowcount == 0:
+                        cursor.execute(f"SELECT task_id,name,media_type,size_bytes,sha256,content FROM {stored} WHERE attempt_id=%s AND artifact_id=%s", (str(attempt_id), artifact.artifact_id))
+                        prior = cursor.fetchone()
+                        expected = (str(task_id), artifact.name, artifact.media_type, artifact.size_bytes, artifact.sha256, content)
+                        actual = (str(prior[0]), prior[1], prior[2], prior[3], prior[4], bytes(prior[5])) if prior else None
+                        if actual != expected:
+                            raise RepositoryError("Artifact ID conflicts with previously stored content.")
+        return tuple(item[0] for item in checked)
+
+    def list_execution_artifacts(self, task_id, attempt_id):
+        from integrations.artifacts import HarnessArtifact
+        table = self._table("frank_execution_artifacts")
+        attempts = self._table("frank_execution_attempts")
+        terminal = {"succeeded", "failed", "interrupted", "cancelled"}
+        with self.database.connect(purpose="execution_artifact.list") as connection:
+            with connection.cursor() as cursor:
+                self._require_artifact_authorization(cursor, task_id)
+                cursor.execute(f"SELECT status FROM {attempts} WHERE id=%s AND task_id=%s", (str(attempt_id), str(task_id)))
+                row = cursor.fetchone()
+                if row is None:
+                    raise TaskNotFoundError(str(attempt_id))
+                if row[0] not in terminal:
+                    raise RepositoryError("Artifacts are unavailable for nonterminal attempts.")
+                cursor.execute(f"SELECT artifact_id,name,media_type,size_bytes,sha256 FROM {table} WHERE task_id=%s AND attempt_id=%s ORDER BY name,artifact_id", (str(task_id), str(attempt_id)))
+                rows = cursor.fetchall()
+        return tuple(HarnessArtifact(*row) for row in rows)
+
+    def get_execution_artifact(self, task_id, attempt_id, artifact_id):
+        from integrations.artifacts import HarnessArtifact, validate_artifact_content
+        table = self._table("frank_execution_artifacts")
+        attempts = self._table("frank_execution_attempts")
+        with self.database.connect(purpose="execution_artifact.read") as connection:
+            with connection.cursor() as cursor:
+                self._require_artifact_authorization(cursor, task_id)
+                cursor.execute(f"SELECT status FROM {attempts} WHERE id=%s AND task_id=%s", (str(attempt_id), str(task_id)))
+                status_row = cursor.fetchone()
+                if status_row is None:
+                    raise TaskNotFoundError(str(attempt_id))
+                if status_row[0] not in {"succeeded", "failed", "interrupted", "cancelled"}:
+                    raise RepositoryError("Artifacts are unavailable for nonterminal attempts.")
+                cursor.execute(f"SELECT artifact_id,name,media_type,size_bytes,sha256,content FROM {table} WHERE task_id=%s AND attempt_id=%s AND artifact_id=%s", (str(task_id), str(attempt_id), artifact_id))
+                row = cursor.fetchone()
+        if row is None:
+            return None
+        artifact = HarnessArtifact(*row[:5])
+        content = bytes(row[5])
+        validate_artifact_content(artifact, content)
+        return artifact, content
 
     def save_execution_result(
         self, task_id: UUID | str, attempt_id: UUID | str, output: str,
