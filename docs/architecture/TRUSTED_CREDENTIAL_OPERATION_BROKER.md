@@ -1,0 +1,152 @@
+# Trusted Credential-Operation Broker
+
+**Status:** Proposed architecture; not implemented  
+**Scope:** Phase 3 credential foundations integrated with Phase 5 authorization and Phase 6 harness execution  
+**Platform sequence:** Windows first; preserve portable contracts for later platforms
+
+## 1. Purpose
+
+Allow model-driven work to perform narrowly defined authenticated operations without giving a model-controlled harness access to the underlying credential.
+
+The broker is a trusted application service. It receives a typed operation request from Frankenstein's orchestration boundary, resolves and uses the credential inside trusted code, and returns only a bounded, schema-validated result. The model never receives a credential value, authentication header, provider object, or reusable authenticated client.
+
+This is not a general-purpose credential proxy.
+
+## 2. Threat model and trust boundary
+
+Assume the model-controlled harness can:
+- Read its own process arguments, environment, files, stdin, and tool results.
+- Invoke tools repeatedly and submit malicious or oversized arguments.
+- Attempt prompt injection, confused-deputy behavior, replay, and privilege escalation.
+- Cause malformed requests, cancellation, crashes, and partial output.
+
+The broker and its registered handlers are trusted application code, outside the harness process and outside model control. The orchestrator, policy composition, credential providers, and broker IPC endpoint are trusted only to the extent that their process identity and access controls are verified.
+
+The broker must not:
+- Send secret values through harness stdin, environment, command-line arguments, files, or model-visible IPC.
+- Return credentials, authorization headers, raw provider/client objects, unrestricted environment state, or unfiltered provider responses.
+- Accept arbitrary shell commands, scripts, executable paths, dynamic handler names, arbitrary URLs, or caller-supplied code.
+- Expose a generic authenticated HTTP client or a reusable session.
+
+## 3. Request path
+
+1. The model requests a registered operation using its stable operation ID and structured arguments.
+2. The orchestrator binds the request to the current execution, project, task, role, harness, requester, and authorization snapshot. The model cannot supply or override these identities.
+3. The broker resolves the operation registration from trusted application configuration.
+4. The broker validates the request against the operation's strict input schema and limits.
+5. The broker revalidates user, project, task, and operation/recipient authorization. Missing policy layers deny access.
+6. Only after authorization, the broker resolves the exact credential reference required by the registered operation.
+7. The trusted handler performs one bounded operation and checks cancellation, timeout, and credential lifecycle state as applicable.
+8. The broker validates and bounds the result against the operation's output schema, applies secret filtering, records a safe audit outcome, and returns the result.
+9. The caller receives only the validated result or a stable, non-sensitive error code.
+
+No credential lease is created for, or exposed to, the general-purpose harness. Credential material remains within the broker's trusted handler lifetime and is released promptly.
+
+## 4. Operation registry
+
+Each operation is registered by trusted application code/configuration. The registry is immutable for the lifetime of a broker instance; dynamic registration from models, harnesses, projects, or task data is prohibited.
+
+A registration must define:
+- Stable, namespaced operation ID and version.
+- Trusted handler implementation.
+- Exact credential reference or resolver selector; no model-controlled credential ID.
+- Strict input schema with unknown fields rejected.
+- Strict output schema with unknown fields rejected.
+- Maximum request and response sizes.
+- Execution timeout and cancellation behavior.
+- Required authorization action, project/task scope, and permitted requester/recipient kinds.
+- Rate/concurrency limits where relevant.
+- Safe error mapping and audit metadata policy.
+- Idempotency/replay policy for operations with side effects.
+
+Input schemas must reject duplicate or ambiguous fields, invalid types, non-finite numbers, unbounded strings/collections, and unsupported encodings. Schemas must not allow arbitrary URLs, headers, filesystem paths, SQL, shell fragments, or code unless a reviewed operation has a narrowly constrained field with an explicit allowlist and validation contract.
+
+## 5. Authorization and identity
+
+Authorization is evaluated for the concrete operation, not merely for the credential in general. The decision is bound to:
+- Authenticated local requester/process identity.
+- Execution ID and attempt.
+- Project and task IDs.
+- Role and harness identity.
+- Operation ID and version.
+- Credential reference identity and scope.
+- Validity interval and, where applicable, a one-time request identifier.
+
+The broker obtains execution and requester identity from trusted orchestration state and the authenticated IPC peer, never from untrusted operation arguments. A model cannot widen a grant by changing request fields.
+
+Every applicable policy layer must explicitly return literal `True`; missing, throwing, stale, or ambiguous policy results deny the operation. Revalidate immediately before credential resolution and handler invocation. Revocation and expiration must block subsequent calls. Active calls need an explicit cancellation/termination strategy and must not claim to erase bytes already read into process memory.
+
+## 6. Windows-first transport
+
+The initial implementation should use local IPC with an authenticated same-user boundary, preferably a Windows named pipe with an explicit user/SID ACL and peer-process identity checks. The broker must not bind a TCP listener or expose a network service by default.
+
+The transport contract must:
+- Authenticate the client process/user before accepting requests.
+- Bind each connection to one execution identity established by trusted orchestration.
+- Use framed, versioned messages with strict maximum frame sizes.
+- Reject unknown protocol versions, fields, operation IDs, and malformed frames.
+- Enforce request deadlines, cancellation, and connection teardown.
+- Prevent cross-user access and avoid inheritable handles or permissive default ACLs.
+- Keep secrets entirely on the broker side of the IPC boundary.
+
+A same-user ACL alone is not sufficient proof of model isolation: any process controlled by the harness under the same user may be able to connect if it can discover or access the endpoint. The design must therefore ensure the model-facing harness cannot invoke the privileged broker endpoint directly. Requests must be mediated by a trusted orchestrator-side tool/IPC bridge that authenticates the caller and constrains operation selection. If this mediation cannot be enforced, the broker must remain unavailable to that harness.
+
+The portable broker API must not depend on Windows-specific pipe types. Future Linux/macOS transports require their own peer-identity and permission verification before being enabled.
+
+## 7. Result safety and observability
+
+- Return only operation-specific, schema-validated data.
+- Bound response bytes, collection lengths, string lengths, and execution time.
+- Do not return raw HTTP/provider responses by default.
+- Reject or redact credential values and known secret-bearing fields before returning results.
+- Map provider exceptions to stable error categories; never serialize exception text or tracebacks directly.
+- Do not persist raw request bodies where they may contain personal or secret data.
+- Audit operation ID/version, safe credential reference identity, execution/task/project IDs, requester, outcome, duration, and safe reason code. Do not audit credential values, headers, raw bodies, or unrestricted arguments.
+- Ensure broker logs and metrics use the same secret-protection boundary as other output sinks.
+
+## 8. Failure and lifecycle behavior
+
+Fail closed on authorization, schema, identity, provider, timeout, cancellation, audit, or redaction failures. A failure after a side effect has begun must return an explicit indeterminate outcome where completion cannot be established; do not retry non-idempotent operations automatically.
+
+The broker must not report success until the handler's completion and required result validation/audit steps have succeeded. Process shutdown must cancel or safely finish active operations within a bounded grace period. Broker crash recovery must not replay side-effecting operations without an explicit idempotency contract.
+
+## 9. First-operation selection gate
+
+No generic operation implementation should be started before a concrete first operation is selected and threat-modeled. The candidate must have:
+- A real project workflow need and a clearly bounded purpose.
+- A small, deterministic input and output schema.
+- A single known credential reference/provider.
+- No arbitrary destination or code execution.
+- A clear authorization policy and safe result contract.
+- A testable side-effect/idempotency model.
+- An end-to-end test plan proving the credential never crosses into harness/model context.
+
+The first operation should be read-only if it provides meaningful value. If no operation can satisfy these constraints, do not build the broker merely to move credentials around.
+
+## 10. Enablement gates
+
+Managed credentials remain disabled in Codex, Hermes, and Oh My Pi until all applicable gates pass:
+
+1. Trusted orchestrator-to-broker mediation is demonstrated; the harness cannot directly invoke a privileged endpoint.
+2. IPC peer identity, ACLs, message framing, and process boundaries are tested on Windows.
+3. Operation registration and schemas are immutable and reject malformed/unknown input.
+4. Authorization is operation-specific, execution-bound, and revalidated before use.
+5. Credentials are resolved only inside trusted handlers and never enter harness process state.
+6. Results, errors, logs, audit events, and persisted output are checked for secret leakage.
+7. Timeout, cancellation, revocation, crash, replay, and indeterminate side-effect behavior are tested.
+8. A real representative harness workflow is exercised end to end with evidence.
+9. The full relevant test suite and security review pass.
+
+Passing unit tests or declaring adapter capabilities is not sufficient evidence to enable delivery.
+
+## 11. Implementation sequence
+
+1. Select and review one concrete operation and its threat model.
+2. Define the broker request/response protocol and operation registration types.
+3. Implement authenticated Windows IPC and trusted orchestration mediation.
+4. Implement one handler using existing credential resolution, authorization, lifecycle, redaction, and audit services.
+5. Add negative, abuse, crash, timeout, replay, and output-leakage tests.
+6. Exercise the operation through a representative harness without exposing the credential.
+7. Consider additional operations only after the first has passed all enablement gates.
+
+**Current decision:** architecture only. Raw managed-credential delivery remains rejected by active harness adapters.
