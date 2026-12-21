@@ -107,9 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 now verifies redaction at the shared process
-     and Codex JSONL persistence sinks; real-harness broker isolation and
-     end-to-end operation verification remain outstanding.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. Trusted Windows IPC mediation, immutable broker registration/dispatch, and real-harness end-to-end verification remain outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -979,4 +977,16 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Enforce fixed HTTPS GET, no redirects, fixed headers, timeout, bounded response, strict UTF-8/JSON, duplicate-key rejection, repository identity validation, and allowlisted output.
 - [x] Reject secret-bearing output and sanitize provider/credential failures.
 - [x] Add focused tests for authorization denial, audit barrier, argument injection, project binding, response validation, size limits, and secret leakage.
-- **Boundary:** Internal handler only. No harness tool registration, broker IPC, or model-callable endpoint. Target-Windows test verification pending.
+- **Boundary:** Internal handler only. No harness tool registration, broker IPC, or model-callable endpoint.
+- **Verification:** Windows focused broker/audit/resolver suite: **118 passed, 1 skipped** (user-reported, 2026-12-22).
+
+
+## M28.35 — Versioned credential broker protocol framing
+
+- [x] Define transport-independent version-1 request and response envelopes with exact field sets.
+- [x] Bind each request to a canonical request ID and namespaced operation ID; keep execution, task, project, requester, harness, and credential identity out of the wire envelope.
+- [x] Enforce strict UTF-8 JSON, duplicate-key rejection, finite JSON values, exact protocol version, unknown-field rejection, and bounded frame sizes (16 KiB request / 64 KiB response).
+- [x] Add round-trip and malformed-frame tests for duplicate fields, unknown fields, invalid identities, invalid encodings, non-finite values, response-shape errors, and size limits.
+- [x] Update the broker architecture and roadmap with the protocol contract and explicit trust limitations.
+- **Boundary:** Framing only. No peer authentication, Windows named pipe, trusted orchestrator bridge, operation registry/dispatcher, listener, or harness tool is implemented. The transport must derive identity from authenticated trusted state, never from message arguments. Managed credential delivery remains disabled.
+- **Verification:** Awaiting user-run Windows tests.
