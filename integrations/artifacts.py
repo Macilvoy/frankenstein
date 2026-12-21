@@ -67,6 +67,20 @@ class HarnessArtifact:
         return cls(artifact_id, name, media_type, size_bytes, sha256)
 
 
+@dataclass(frozen=True, slots=True)
+class ArtifactRedactionResult:
+    """Bytes returned by a trusted artifact redactor with explicit verification."""
+
+    content: bytes
+    verified: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.content, bytes):
+            raise TypeError("Redacted artifact content must be bytes.")
+        if not isinstance(self.verified, bool):
+            raise TypeError("Artifact redaction verification must be a boolean.")
+
+
 class HarnessArtifactSource(Protocol):
     """Optional adapter capability for listing and reading verified artifacts."""
 
@@ -74,6 +88,15 @@ class HarnessArtifactSource(Protocol):
         ...
 
     def read_artifact(self, execution_id: str, artifact_id: str) -> bytes:
+        ...
+
+
+class HarnessArtifactRedactor(Protocol):
+    """Trusted adapter capability that removes managed secrets from artifact bytes."""
+
+    def redact_artifact(
+        self, artifact: HarnessArtifact, content: bytes
+    ) -> ArtifactRedactionResult:
         ...
 
 
@@ -88,3 +111,34 @@ def validate_artifact_content(artifact: HarnessArtifact, content: bytes) -> byte
     if hashlib.sha256(content).hexdigest() != artifact.sha256:
         raise ValueError("Artifact content hash does not match its declaration.")
     return content
+
+
+def redact_and_validate_artifact(
+    artifact: HarnessArtifact,
+    content: bytes,
+    redactor: HarnessArtifactRedactor,
+) -> tuple[HarnessArtifact, bytes]:
+    """Return newly identified bytes only after explicit artifact redaction.
+
+    Text-output redactors are intentionally not accepted here. Binary formats
+    require a format-aware implementation that can verify the resulting bytes.
+    Missing, failed, or unverified redaction is a hard failure.
+    """
+    validate_artifact_content(artifact, content)
+    redact = getattr(redactor, "redact_artifact", None)
+    if not callable(redact):
+        raise TypeError("Artifact redactor must provide redact_artifact.")
+    result = redact(artifact, content)
+    if not isinstance(result, ArtifactRedactionResult) or result.verified is not True:
+        raise ValueError("Artifact redaction was not explicitly verified.")
+    if len(result.content) > MAX_ARTIFACT_BYTES:
+        raise ValueError("Redacted artifact exceeds the allowed size.")
+    safe_content = result.content
+    safe_artifact = HarnessArtifact.identify(
+        artifact.name,
+        artifact.media_type,
+        len(safe_content),
+        hashlib.sha256(safe_content).hexdigest(),
+    )
+    validate_artifact_content(safe_artifact, safe_content)
+    return safe_artifact, safe_content
