@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from typing import Protocol
 
 MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
+MAX_JSON_ARTIFACT_BYTES = 5 * 1024 * 1024
+MAX_JSON_DEPTH = 64
+MAX_JSON_NODES = 250_000
 MAX_ARTIFACTS_PER_EXECUTION = 100
 MAX_ARTIFACT_TOTAL_BYTES = 200 * 1024 * 1024
 _ARTIFACT_ID = re.compile(r"[a-f0-9]{64}\Z")
@@ -114,6 +118,75 @@ def validate_artifact_content(artifact: HarnessArtifact, content: bytes) -> byte
     return content
 
 
+
+def _reject_duplicate_json_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("JSON artifact contains duplicate object keys.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value):
+    raise ValueError("JSON artifact contains a non-finite number.")
+
+
+def _redact_json_value(value, secret_redactor, *, depth, counter):
+    counter[0] += 1
+    if counter[0] > MAX_JSON_NODES or depth > MAX_JSON_DEPTH:
+        raise ValueError("JSON artifact exceeds structural complexity limits.")
+    if isinstance(value, str):
+        redacted = secret_redactor.redact_text(value)
+        if not isinstance(redacted, str):
+            raise TypeError("Secret redactor returned a non-text JSON value.")
+        return redacted
+    if isinstance(value, list):
+        return [
+            _redact_json_value(
+                item, secret_redactor, depth=depth + 1, counter=counter
+            )
+            for item in value
+        ]
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            redacted_key = secret_redactor.redact_text(key)
+            if not isinstance(redacted_key, str):
+                raise TypeError("Secret redactor returned a non-text JSON key.")
+            if redacted_key in result:
+                raise ValueError("JSON key collision occurred during redaction.")
+            result[redacted_key] = _redact_json_value(
+                item, secret_redactor, depth=depth + 1, counter=counter
+            )
+        return result
+    return value
+
+
+def _redact_json_artifact(content: bytes, secret_redactor) -> bytes:
+    if len(content) > MAX_JSON_ARTIFACT_BYTES:
+        raise ValueError("JSON artifact exceeds the supported size limit.")
+    try:
+        source = content.decode("utf-8", errors="strict")
+        value = json.loads(
+            source,
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_json_constant,
+        )
+        safe_value = _redact_json_value(
+            value, secret_redactor, depth=0, counter=[0]
+        )
+        encoded = json.dumps(
+            safe_value,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8", errors="strict")
+    except (UnicodeDecodeError, UnicodeEncodeError, json.JSONDecodeError, RecursionError):
+        raise ValueError("JSON artifact is not valid supported UTF-8 JSON.") from None
+    return encoded
+
+
 def redact_and_validate_artifact(
     artifact: HarnessArtifact,
     content: bytes,
@@ -129,20 +202,22 @@ def redact_and_validate_artifact(
     """
     validate_artifact_content(artifact, content)
     if secret_redactor is not None:
-        # Credential-aware generic scrubbing is deliberately restricted to
-        # strict UTF-8 plain text. Structured/binary formats need a dedicated
-        # format-aware implementation and are rejected for credentialed runs.
-        if artifact.media_type != "text/plain":
+        # Only explicitly supported text formats are parsed and scrubbed.
+        # JSON is transformed structurally; no byte-level replacement is used.
+        if artifact.media_type == "text/plain":
+            try:
+                text_content = content.decode("utf-8", errors="strict")
+                content = secret_redactor.redact_text(text_content).encode("utf-8")
+            except (UnicodeDecodeError, UnicodeEncodeError):
+                raise ValueError(
+                    "Credentialed plain-text artifact is not valid UTF-8."
+                ) from None
+        elif artifact.media_type == "application/json" or artifact.media_type.endswith("+json"):
+            content = _redact_json_artifact(content, secret_redactor)
+        else:
             raise ValueError(
-                "Credentialed artifact is not a supported plain-text format."
+                "Credentialed artifact is not a supported text format."
             )
-        try:
-            text_content = content.decode("utf-8", errors="strict")
-            content = secret_redactor.redact_text(text_content).encode("utf-8")
-        except (UnicodeDecodeError, UnicodeEncodeError):
-            raise ValueError(
-                "Credentialed plain-text artifact is not valid UTF-8."
-            ) from None
         artifact = HarnessArtifact.identify(
             artifact.name,
             artifact.media_type,
