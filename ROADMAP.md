@@ -926,4 +926,14 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add regression coverage for text/attribute redaction, DTD/entity/external-resource rejection, malformed input, comments/PIs, name redaction, size/depth limits, and `+xml` media types.
 - [x] Update the artifact architecture contract.
 - **Boundary:** XML formatting, namespace prefixes, and declaration details may change. Comments and processing instructions are rejected. Binary, PDF, archive, and image formats remain blocked for managed-secret executions.
+- **Verification:** Windows focused artifact/execution/context suites passed **104 passed, 2 skipped** (user-reported, 2026-12-22).
+
+
+## M28.30 — Case-insensitive artifact media-type dispatch
+
+- [x] Normalize validated artifact media types for credential-aware format dispatch; MIME media type tokens are case-insensitive.
+- [x] Preserve the originally declared media type in artifact metadata while applying normalized matching only at the redaction boundary.
+- [x] Add regression coverage for mixed-case plain-text, JSON, vendor JSON, XML, and vendor XML media types.
+- [x] Update the artifact security contract.
+- **Boundary:** Media-type parameters remain outside the current artifact metadata grammar; unsupported types continue to fail closed.
 - **Verification:** Pending target-Windows test run.
