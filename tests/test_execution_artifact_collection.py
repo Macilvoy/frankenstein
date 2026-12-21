@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -91,6 +92,7 @@ def make_coordinator(*, redactor=None, fail_read=False):
         task_id=task_id,
         id=attempt_id,
         status=AttemptStatus.RUNNING,
+        started_at=datetime.now(timezone.utc),
         role_id="implementation",
         harness_id="codex",
         model_id="test-model",
