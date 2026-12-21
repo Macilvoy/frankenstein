@@ -476,7 +476,10 @@ class HarnessExecutionCoordinator:
                 raw_content = read_artifact(execution_id, artifact.artifact_id)
                 staged.append(
                     redact_and_validate_artifact(
-                        artifact, raw_content, self._artifact_redactor
+                        artifact,
+                        raw_content,
+                        self._artifact_redactor,
+                        secret_redactor=self._output_redactors.get(execution_id),
                     )
                 )
             safe_total = sum(item.size_bytes for item, _ in staged)
@@ -584,10 +587,10 @@ class HarnessExecutionCoordinator:
                 output = marker + output[-(1_000_000 - len(marker)):]
             try:
                 writer(task_id, attempt_id, output, status=next_status)
+            except Exception as exc:
                 if output_redactor is not None:
                     output_redactor.abort()
                     self._output_redactors.pop(execution_id, None)
-            except Exception as exc:
                 raise HarnessExecutionCoordinatorError(
                     "Redacted execution output could not be persisted; "
                     "terminal result retrieval remains unavailable."
