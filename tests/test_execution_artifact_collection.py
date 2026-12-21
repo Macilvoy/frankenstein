@@ -307,3 +307,18 @@ def test_managed_secret_redactor_rejects_binary_artifacts_fail_closed():
     assert repository.attempt.metadata["artifact_collection_state"] == "failed"
     assert repository.attempt.metadata["artifact_collection_failure_type"] == "ValueError"
     assert secret_redactor.closed is True
+
+
+def test_execution_secret_redactor_is_cleared_after_artifact_collection_failure():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor(), fail_read=True
+    )
+    secret_redactor = _ExecutionSecretRedactor("secret-value")
+    coordinator._output_redactors["native-execution"] = secret_redactor
+
+    coordinator.poll(task_id, attempt_id)
+
+    assert repository.attempt.metadata["artifact_collection_state"] == "failed"
+    assert secret_redactor.closed is True
+    assert secret_redactor.secret == ""
+    assert "native-execution" not in coordinator._output_redactors
