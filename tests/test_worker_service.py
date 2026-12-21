@@ -217,6 +217,32 @@ def test_transient_recovery_error_clears_after_successful_reattachment():
     assert worker.polled == [recovered]
 
 
+def test_clean_recovery_scan_clears_stale_deferred_error():
+    class RecoveryThenNoWorkWorker(FakeWorker):
+        def __init__(self):
+            super().__init__()
+            self.recovery_calls = 0
+
+        def recover_next_execution(self):
+            self.recovery_calls += 1
+            if self.recovery_calls == 1:
+                raise HarnessWorkerError("temporary reconciliation failure")
+            return None
+
+    worker = RecoveryThenNoWorkWorker()
+    service = WorkerService(worker)
+    service.start()
+
+    deferred = service.run_once()
+    assert deferred["last_recovery_error"] == "HarnessWorkerError"
+    assert deferred["deferred_recoveries"] == 1
+
+    clean_scan = service.run_once()
+    assert clean_scan["recovery_deferred"] is False
+    assert clean_scan["last_recovery_error"] is None
+    assert clean_scan["deferred_recoveries"] == 1
+
+
 def test_task_scoped_recovery_error_is_deferred_without_stopping_dispatch():
     class DeferredRecoveryWorker(FakeWorker):
         def recover_next_execution(self):
