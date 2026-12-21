@@ -258,3 +258,52 @@ def test_late_artifact_read_failure_prevents_partial_set_persistence():
     assert repository.saved == []
     assert repository.attempt.metadata["artifact_collection_state"] == "failed"
     assert repository.attempt.metadata["artifact_collection_failure_type"] == "OSError"
+
+
+class _ExecutionSecretRedactor:
+    def __init__(self, secret):
+        self.secret = secret
+        self.closed = False
+
+    def redact_text(self, value):
+        assert not self.closed
+        return value.replace(self.secret, "[REDACTED]")
+
+    def abort(self):
+        self.closed = True
+        self.secret = ""
+
+
+def test_managed_secret_redactor_remains_live_through_text_artifact_collection():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor()
+    )
+    secret_redactor = _ExecutionSecretRedactor("secret-value")
+    coordinator._output_redactors["native-execution"] = secret_redactor
+
+    coordinator.poll(task_id, attempt_id)
+
+    assert repository.attempt.metadata["artifact_collection_state"] == "stored"
+    assert b"secret-value" not in repository.saved[0][2][0][1]
+    assert b"[REDACTED]" in repository.saved[0][2][0][1]
+    assert secret_redactor.closed is True
+    assert "native-execution" not in coordinator._output_redactors
+
+
+def test_managed_secret_redactor_rejects_binary_artifacts_fail_closed():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor()
+    )
+    secret_redactor = _ExecutionSecretRedactor("secret-value")
+    coordinator._output_redactors["native-execution"] = secret_redactor
+    adapter.artifact = HarnessArtifact.identify(
+        "result.pdf", "application/pdf", len(adapter.content),
+        hashlib.sha256(adapter.content).hexdigest()
+    )
+
+    coordinator.poll(task_id, attempt_id)
+
+    assert repository.saved == []
+    assert repository.attempt.metadata["artifact_collection_state"] == "failed"
+    assert repository.attempt.metadata["artifact_collection_failure_type"] == "ValueError"
+    assert secret_redactor.closed is True
