@@ -912,7 +912,7 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add contract tests for nested values/keys, malformed and ambiguous JSON, key collisions, media-type suffixes, size/depth limits, and coordinator integration.
 - [x] Update the artifact security contract.
 - **Boundary:** JSON/XML formatting and insignificant whitespace may change because content is parsed and serialized. XML comments and processing instructions are unsupported; secret-bearing XML names fail closed. PDF, archive, image, and generic binary redaction remain disabled.
-- **Verification:** Windows focused artifact and execution suites pending user run.
+- **Verification:** Windows focused artifact/execution/context suites passed **91 passed, 2 skipped** (user-reported, 2026-12-22).
 
 
 ## M28.29 — Bounded credential-aware XML artifact redaction
