@@ -158,6 +158,10 @@ class WorkerService:
                         self._last_recovery_error = type(exc).__name__
                     break
                 if session is None:
+                    # A clean recovery scan can also mean the prior item was
+                    # reconciled to a terminal state without a live session.
+                    with self._lock:
+                        self._last_recovery_error = None
                     break
                 with self._lock:
                     self._sessions[(session.task_id, session.attempt_id)] = session
