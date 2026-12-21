@@ -223,3 +223,55 @@ def test_application_automatically_starts_postgresql_when_orchestration_is_confi
         assert service_manager.started == ["postgresql"]
     finally:
         application.close()
+
+
+def test_create_application_wires_project_authorization_to_repository_and_service(
+    monkeypatch,
+):
+    from core.application import create_application
+
+    resolver = object()
+    captured = {}
+
+    class StubContext:
+        def __init__(self, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    class StubRepository:
+        def __init__(self, database, *, project_authorization_resolver=None):
+            captured["repository_resolver"] = project_authorization_resolver
+
+    class StubOrchestration:
+        def __init__(self, **kwargs):
+            captured["service_resolver"] = kwargs.get(
+                "project_authorization_resolver"
+            )
+
+    class StubCoordinator:
+        def __init__(self, **kwargs):
+            pass
+
+    monkeypatch.setattr("core.application.EnvironmentManager", lambda **kwargs: StubEnvironment())
+    monkeypatch.setattr("core.application.ContextEngine", StubContext)
+    monkeypatch.setattr("core.application.PostgresTaskRepository", StubRepository)
+    monkeypatch.setattr("core.application.WorkerCoordinator", lambda database: object())
+    monkeypatch.setattr("core.application.TaskControlService", lambda database: object())
+    monkeypatch.setattr("core.application.OrchestrationService", StubOrchestration)
+    monkeypatch.setattr("core.application.HarnessExecutionCoordinator", StubCoordinator)
+
+    application = create_application(
+        auto_activate_integrations=False,
+        database_runtime=object(),
+        project_authorization_resolver=resolver,
+    )
+    try:
+        assert application.project_authorization_resolver is resolver
+        assert captured == {
+            "repository_resolver": resolver,
+            "service_resolver": resolver,
+        }
+    finally:
+        application.close()
