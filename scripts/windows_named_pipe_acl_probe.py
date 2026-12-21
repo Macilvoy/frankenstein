@@ -446,8 +446,9 @@ def run_probe() -> dict[str, Any]:
             raise appcontainer._last_error("DisconnectNamedPipe(AppContainer client)")
         checks["appcontainer_connection_disconnected"] = True
 
-        # Re-arm this pipe instance for the negative test. In nonblocking
-        # mode, ERROR_PIPE_LISTENING confirms that it is ready for a client.
+        # Re-arm this pipe instance for the same-user peer test. In
+        # nonblocking mode, the first call after disconnect may return true
+        # to mark the instance ready; later calls report ERROR_PIPE_LISTENING.
         ctypes.set_last_error(0)
         if kernel32.ConnectNamedPipe(pipe, None):
             # In PIPE_NOWAIT mode, the first successful call after
