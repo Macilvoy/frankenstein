@@ -937,3 +937,14 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Update the artifact security contract.
 - **Boundary:** Media-type parameters remain outside the current artifact metadata grammar; unsupported types continue to fail closed.
 - **Verification:** Pending target-Windows test run.
+
+
+## M28.31 — Harness output-sink redaction regression tests
+
+- [x] Exercise the shared one-shot process-adapter output sink with managed secrets split across independent byte reads.
+- [x] Exercise the Codex JSONL event sink with managed secrets split across independent byte reads.
+- [x] Verify only redacted bytes reach durable output files and the redactor is finalized.
+- [x] Inject failures after partial output and verify the complete capture is discarded, streams are closed, and redaction state is aborted.
+- [x] Document the distinction between redactor unit tests and persistence-boundary verification.
+- **Boundary:** This verifies capture sinks using injected execution-scoped redactors; it does not enable raw managed-credential delivery to Codex, Hermes, or Oh My Pi.
+- **Verification:** Pending target-Windows test run.
