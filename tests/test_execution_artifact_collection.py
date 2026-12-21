@@ -87,7 +87,7 @@ class Redactor:
         return ArtifactRedactionResult(safe, self.verified)
 
 
-def make_coordinator(*, redactor=None, fail_read=False):
+def make_coordinator(*, redactor=None, fail_read=False, managed_credentials=False):
     task_id, attempt_id = str(uuid4()), str(uuid4())
     attempt = ExecutionAttempt(
         task_id=task_id,
@@ -96,7 +96,10 @@ def make_coordinator(*, redactor=None, fail_read=False):
         role_id="implementation",
         harness_id="codex",
         model_id="test-model",
-        metadata={"harness_execution_id": "native-execution"},
+        metadata={
+            "harness_execution_id": "native-execution",
+            "managed_credentials_used": managed_credentials,
+        },
     )
     repository = ArtifactRepository(attempt)
     adapter = ArtifactAdapter(fail_read=fail_read)
@@ -129,7 +132,9 @@ def test_terminal_poll_persists_only_verified_redacted_artifact_bytes():
 
 
 def test_missing_artifact_redactor_blocks_persistence_without_failing_execution():
-    task_id, attempt_id, repository, adapter, coordinator = make_coordinator()
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        managed_credentials=True
+    )
 
     result = coordinator.poll(task_id, attempt_id)
 
@@ -214,3 +219,47 @@ def test_service_artifact_methods_authorize_task_before_repository_access():
         ("list", task_id, "attempt-a"),
         ("read", task_id, "attempt-a", "artifact-a"),
     ]
+
+
+def test_artifact_listing_failure_is_isolated_from_terminal_result():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor()
+    )
+
+    def fail_listing(execution_id):
+        raise OSError("native directory path must not be recorded")
+
+    adapter.list_artifacts = fail_listing
+    result = coordinator.poll(task_id, attempt_id)
+
+    assert result.status == "succeeded"
+    assert repository.saved == []
+    assert repository.attempt.metadata["artifact_collection_state"] == "failed"
+    assert repository.attempt.metadata["artifact_collection_failure_type"] == "OSError"
+    assert "native directory path" not in repr(repository.attempt.metadata)
+
+
+def test_late_artifact_read_failure_prevents_partial_set_persistence():
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
+        redactor=Redactor()
+    )
+    second_content = b"second deliverable"
+    second_digest = hashlib.sha256(second_content).hexdigest()
+    second = HarnessArtifact.identify(
+        "second.txt", "text/plain", len(second_content), second_digest
+    )
+    adapter.list_artifacts = lambda execution_id: (adapter.artifact, second)
+    original_read = adapter.read_artifact
+
+    def read_with_late_failure(execution_id, artifact_id):
+        if artifact_id == second.artifact_id:
+            raise OSError("second read failed")
+        return original_read(execution_id, artifact_id)
+
+    adapter.read_artifact = read_with_late_failure
+    result = coordinator.poll(task_id, attempt_id)
+
+    assert result.status == "succeeded"
+    assert repository.saved == []
+    assert repository.attempt.metadata["artifact_collection_state"] == "failed"
+    assert repository.attempt.metadata["artifact_collection_failure_type"] == "OSError"
