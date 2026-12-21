@@ -161,3 +161,77 @@ def test_codex_artifact_discovery_rejects_hard_link_files(
     adapter = CodexAdapter(executable="codex")
     with pytest.raises(HarnessExecutionError):
         adapter.list_artifacts("execution-test")
+
+
+def test_artifact_redaction_requires_explicit_verification_and_reidentifies_bytes():
+    from integrations.artifacts import (
+        ArtifactRedactionResult,
+        redact_and_validate_artifact,
+    )
+
+    original = b"report contains secret-value"
+    artifact = HarnessArtifact.identify(
+        "report.bin", "application/octet-stream", len(original),
+        hashlib.sha256(original).hexdigest(),
+    )
+
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            assert content == original
+            return ArtifactRedactionResult(
+                content.replace(b"secret-value", b"[REDACTED]"),
+                verified=True,
+            )
+
+    safe_artifact, safe_content = redact_and_validate_artifact(
+        artifact, original, Redactor()
+    )
+    assert b"secret-value" not in safe_content
+    assert safe_artifact.sha256 == hashlib.sha256(safe_content).hexdigest()
+    assert safe_artifact.artifact_id != artifact.artifact_id
+    assert validate_artifact_content(safe_artifact, safe_content) == safe_content
+
+
+def test_artifact_redaction_fails_closed_without_verified_result():
+    from integrations.artifacts import (
+        ArtifactRedactionResult,
+        redact_and_validate_artifact,
+    )
+
+    original = b"opaque binary"
+    artifact = HarnessArtifact.identify(
+        "payload.bin", "application/octet-stream", len(original),
+        hashlib.sha256(original).hexdigest(),
+    )
+
+    class UnverifiedRedactor:
+        def redact_artifact(self, artifact, content):
+            return ArtifactRedactionResult(content, verified=False)
+
+    with pytest.raises(ValueError, match="not explicitly verified"):
+        redact_and_validate_artifact(artifact, original, UnverifiedRedactor())
+
+
+def test_artifact_redaction_rejects_invalid_redactor_and_oversize_output():
+    from integrations.artifacts import (
+        ArtifactRedactionResult,
+        MAX_ARTIFACT_BYTES,
+        redact_and_validate_artifact,
+    )
+
+    original = b"x"
+    artifact = HarnessArtifact.identify(
+        "payload.bin", "application/octet-stream", 1,
+        hashlib.sha256(original).hexdigest(),
+    )
+    with pytest.raises(TypeError, match="redact_artifact"):
+        redact_and_validate_artifact(artifact, original, object())
+
+    class OversizeRedactor:
+        def redact_artifact(self, artifact, content):
+            return ArtifactRedactionResult(
+                b"x" * (MAX_ARTIFACT_BYTES + 1), verified=True
+            )
+
+    with pytest.raises(ValueError, match="exceeds the allowed size"):
+        redact_and_validate_artifact(artifact, original, OversizeRedactor())
