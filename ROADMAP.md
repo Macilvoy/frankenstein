@@ -107,7 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents why the current same-user worker/harness topology cannot safely use a user-SID-only pipe ACL and defines a per-execution AppContainer/Job Object candidate. Windows compatibility/security validation, IPC mediation, and real-harness end-to-end verification remain outstanding.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents why the current same-user worker/harness topology cannot safely use a user-SID-only pipe ACL and defines a per-execution AppContainer/Job Object candidate. M28.41 adds an opt-in Windows primitive probe; target-machine execution, real-harness compatibility, pipe-ACL isolation, IPC mediation, and end-to-end verification remain outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -1051,4 +1051,15 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Update the broker architecture and roadmap with the process-isolation decision and its limitations.
 - **Boundary:** Design only. No Windows token manipulation, Job Object, pipe listener, IPC bridge, harness tool, or credential exposure is implemented. The AppContainer design remains a candidate pending target-machine validation.
 - **Verification:** Documentation and repository-topology review only; no Windows runtime security claim or test result is asserted.
+
+## M28.41 — Windows AppContainer and Job Object compatibility probe
+
+- [x] Add an opt-in, standard-library-only Windows diagnostic that creates a unique temporary AppContainer profile with no capabilities.
+- [x] Launch only the harmless Windows `whoami.exe` probe process suspended with `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`.
+- [x] Configure a Job Object with kill-on-job-close and no breakaway flags; assign the process before resuming it.
+- [x] Inspect the actual process token and verify AppContainer state and exact package-SID equality with the profile created for this run.
+- [x] Verify Job Object membership, process completion, exit status, and temporary-profile cleanup; emit structured JSON and fail nonzero on any failed check.
+- [x] Document the diagnostic command, scope, cleanup requirements, and explicit limits; update the broker architecture and roadmap.
+- **Boundary:** Diagnostic only. It does not launch a harness, grant capabilities, test helper processes or named-pipe ACLs, create a broker listener, register harness tools, or enable managed credential delivery.
+- **Verification:** Awaiting execution on the target Windows machine. A successful primitive probe is necessary but insufficient evidence for AppContainer harness isolation.
 
