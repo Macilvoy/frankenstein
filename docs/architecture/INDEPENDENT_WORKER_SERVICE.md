@@ -89,6 +89,24 @@ protections are independently verified.
 - Transient supervision failures use bounded exponential backoff. After `max_consecutive_failures`, the service enters `failed`, stops accepting work and exits its loop. It does not release active leases or terminate native processes; those remain subject to durable lease expiry and the existing recovery/reconciliation rules.
 - A failed service is not a successful graceful drain. Inspect its health snapshot and persisted task/attempt state before treating the deployment as healthy.
 
+## Task progress inspection
+
+The CLI exposes a read-only progress view backed by the shared
+`OrchestrationService` boundary:
+
+```powershell
+.\.venv\Scripts\frank.exe task progress <task-id>
+.\.venv\Scripts\frank.exe task progress <task-id> --event-limit 50
+```
+
+The service authorizes the task (including registered project/checkout
+scope) before reading its persisted attempt and append-only event records.
+The view reports task state, attempt-state counts, assigned harness/model,
+last activity, and a bounded recent event window. It does not poll or mutate
+a native harness, expose execution output, or claim a percentage complete.
+The event count shown is the number of events in the requested recent window,
+not a lifetime total.
+
 ## Cross-process worker health and status
 
 The worker publishes an atomic JSON status record under the per-user state
