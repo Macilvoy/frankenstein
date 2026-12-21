@@ -75,9 +75,11 @@ elsewhere in the roadmap.
      approval, and execution-authorization approval/rejection/revocation are
      implemented. Read-only `task progress` reports persisted task, attempt,
      and recent-event state. `task result` now exposes a deliberately
-     metadata-only outcome summary through the authorized orchestration
-     service; raw output and artifact content remain blocked pending output
-     redaction and validated artifact authorization.
+     service. Terminal output is stored separately from attempt metadata in
+     a bounded result table and retrieved through the task-authorized progress
+     snapshot; adapter capture redacts credential-bearing streams. Native
+     artifact paths and content remain blocked pending validated discovery
+     and artifact-specific authorization.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
 
