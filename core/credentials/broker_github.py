@@ -1,0 +1,315 @@
+"""Trusted, fixed-purpose GitHub repository metadata broker operation.
+
+This module is an internal handler only. It is not registered as a harness tool
+and must only be called by a trusted orchestrator-side broker.
+"""
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
+
+from core.credentials.audit_storage import CredentialAuditStorage
+from core.credentials.authorization import CredentialAuthorizationRequest
+from core.credentials.leases import CredentialLease
+from core.credentials.providers import CredentialValue
+from core.credentials.redaction import SecretRedactor
+from core.credentials.resolver import CredentialResolutionError, CredentialResolver
+
+
+_OPERATION = "github.repository.read_metadata.v1"
+_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
+_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+_CREDENTIAL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_MAX_RESPONSE = 64 * 1024
+_TIMEOUT_SECONDS = 5.0
+_API_VERSION = "2022-11-28"
+
+
+class BrokerOperationError(RuntimeError):
+    """Stable, non-sensitive broker operation failure."""
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubRepositoryRegistration:
+    project_id: str
+    owner: str
+    repository: str
+    credential_id: str
+
+    def __post_init__(self):
+        if not isinstance(self.project_id, str) or not self.project_id.strip():
+            raise ValueError("Invalid trusted project binding.")
+        if not isinstance(self.owner, str) or not _OWNER_RE.fullmatch(self.owner):
+            raise ValueError("Invalid trusted repository owner.")
+        if (
+            not isinstance(self.repository, str)
+            or not _REPO_RE.fullmatch(self.repository)
+            or self.repository in {".", ".."}
+        ):
+            raise ValueError("Invalid trusted repository name.")
+        if (
+            not isinstance(self.credential_id, str)
+            or not _CREDENTIAL_RE.fullmatch(self.credential_id)
+        ):
+            raise ValueError("Invalid trusted credential reference.")
+        object.__setattr__(self, "owner", self.owner.lower())
+        object.__setattr__(self, "repository", self.repository.lower())
+
+
+@dataclass(frozen=True, slots=True)
+class BrokerExecutionContext:
+    """Identity copied from trusted orchestration state, never model arguments."""
+
+    execution_id: str
+    task_id: str
+    role: str
+    harness: str
+    requester_id: str
+    requester_kind: str
+    project_id: str
+
+    def __post_init__(self):
+        for field in (
+            "execution_id", "task_id", "role", "harness",
+            "requester_id", "project_id",
+        ):
+            value = getattr(self, field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Invalid trusted execution context.")
+        if self.requester_kind not in {"human", "agent", "system"}:
+            raise ValueError("Invalid trusted requester kind.")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _default_http_get(url: str, headers: Mapping[str, str], timeout: float):
+    opener = urllib.request.build_opener(_NoRedirect)
+    request = urllib.request.Request(url, headers=dict(headers), method="GET")
+    try:
+        response = opener.open(request, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        # HTTPError is also a response; return only status/headers/body to the
+        # strict validator. Never propagate its text or body in exceptions.
+        return exc.code, exc.headers, exc.read(_MAX_RESPONSE + 1)
+    return response.status, response.headers, response.read(_MAX_RESPONSE + 1)
+
+
+def _reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field.")
+        result[key] = value
+    return result
+
+
+def _safe_result(payload: object, *, owner: str, repository: str) -> dict:
+    if not isinstance(payload, dict):
+        raise BrokerOperationError("invalid_provider_response")
+    expected_full_name = f"{owner}/{repository}"
+    full_name = payload.get("full_name")
+    if not isinstance(full_name, str) or full_name.lower() != expected_full_name:
+        raise BrokerOperationError("repository_identity_mismatch")
+    repository_id = payload.get("id")
+    if isinstance(repository_id, bool) or not isinstance(repository_id, int) or repository_id <= 0:
+        raise BrokerOperationError("invalid_provider_response")
+    private = payload.get("private")
+    archived = payload.get("archived")
+    default_branch = payload.get("default_branch")
+    visibility = payload.get("visibility")
+    if not isinstance(private, bool) or not isinstance(archived, bool):
+        raise BrokerOperationError("invalid_provider_response")
+    if (
+        not isinstance(default_branch, str)
+        or not default_branch
+        or len(default_branch) > 255
+        or any(ord(ch) < 32 for ch in default_branch)
+    ):
+        raise BrokerOperationError("invalid_provider_response")
+    if visibility not in {"public", "private", "internal"}:
+        raise BrokerOperationError("invalid_provider_response")
+    return {
+        "repository_id": repository_id,
+        "full_name": expected_full_name,
+        "private": private,
+        "default_branch": default_branch,
+        "archived": archived,
+        "visibility": visibility,
+    }
+
+
+class GitHubRepositoryMetadataOperation:
+    """Execute one configured GET without exposing its credential to a harness."""
+
+    def __init__(
+        self,
+        *,
+        registration: GitHubRepositoryRegistration,
+        resolver: CredentialResolver,
+        audit_storage: CredentialAuditStorage,
+        http_get=None,
+        timeout: float = _TIMEOUT_SECONDS,
+        max_response_bytes: int = _MAX_RESPONSE,
+    ):
+        if not isinstance(registration, GitHubRepositoryRegistration):
+            raise ValueError("Invalid trusted operation registration.")
+        if not isinstance(resolver, CredentialResolver):
+            raise ValueError("Invalid trusted credential resolver.")
+        if not isinstance(audit_storage, CredentialAuditStorage):
+            raise ValueError("Invalid trusted audit storage.")
+        if audit_storage.scope != "project" or audit_storage.owner_id != registration.project_id:
+            raise ValueError("Audit storage must match the trusted project.")
+        if (
+            isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or timeout <= 0 or timeout > 15
+        ):
+            raise ValueError("Invalid operation timeout.")
+        if (
+            isinstance(max_response_bytes, bool)
+            or not isinstance(max_response_bytes, int)
+            or not 1024 <= max_response_bytes <= _MAX_RESPONSE
+        ):
+            raise ValueError("Invalid response size limit.")
+        self.registration = registration
+        self.resolver = resolver
+        self.audit_storage = audit_storage
+        self.http_get = http_get or _default_http_get
+        self.timeout = float(timeout)
+        self.max_response_bytes = max_response_bytes
+
+    def _audit(self, context, outcome: str):
+        self.audit_storage.append(
+            event_type="credential.broker_operation",
+            credential_id=self.registration.credential_id,
+            actor_type=context.requester_kind,
+            actor_id=context.requester_id,
+            owner_id=self.registration.project_id,
+            execution_id=context.execution_id,
+            harness_id=context.harness,
+            outcome=outcome,
+            reason_code=_OPERATION,
+        )
+
+    def execute(self, arguments: Mapping[str, object], *, context: BrokerExecutionContext) -> Mapping[str, object]:
+        if not isinstance(context, BrokerExecutionContext):
+            raise BrokerOperationError("invalid_execution_context")
+        if context.project_id != self.registration.project_id:
+            raise BrokerOperationError("project_binding_mismatch")
+        if not isinstance(arguments, Mapping) or dict(arguments):
+            raise BrokerOperationError("invalid_arguments")
+
+        try:
+            # Durable start record is a barrier before credential resolution or
+            # network access. Audit failure prevents the operation entirely.
+            self._audit(context, "started")
+        except Exception:
+            raise BrokerOperationError("audit_unavailable") from None
+
+        lease = CredentialLease(
+            execution_id=context.execution_id,
+            harness_id=context.harness,
+            credentials={},
+            allowed_credential_ids=frozenset({self.registration.credential_id}),
+        )
+        try:
+            request = CredentialAuthorizationRequest(
+                credential_id=self.registration.credential_id,
+                execution_id=context.execution_id,
+                role=context.role,
+                harness=context.harness,
+                operation=_OPERATION,
+                requester_id=context.requester_id,
+                requester_kind=context.requester_kind,
+                project_id=context.project_id,
+                task_id=context.task_id,
+            )
+            credential = self.resolver.resolve(
+                request,
+                allowed_scopes=("project",),
+                lease=lease,
+            )
+            if not isinstance(credential, CredentialValue):
+                raise BrokerOperationError("credential_unavailable")
+            url = (
+                "https://api.github.com/repos/"
+                f"{self.registration.owner}/{self.registration.repository}"
+            )
+            headers = {
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {credential.reveal()}",
+                "X-GitHub-Api-Version": _API_VERSION,
+                "User-Agent": "Frankenstein-Orchestrator",
+            }
+            try:
+                status, response_headers, raw = self.http_get(
+                    url, MappingProxyType(headers), self.timeout
+                )
+            except Exception:
+                raise BrokerOperationError("provider_unavailable") from None
+            finally:
+                headers.pop("Authorization", None)
+
+            if status != 200:
+                raise BrokerOperationError("provider_rejected_request")
+            content_type = ""
+            try:
+                content_type = response_headers.get("Content-Type", "")
+            except Exception:
+                pass
+            if not isinstance(content_type, str) or content_type.split(";", 1)[0].strip().lower() != "application/json":
+                raise BrokerOperationError("invalid_provider_response")
+            if not isinstance(raw, bytes) or len(raw) > self.max_response_bytes:
+                raise BrokerOperationError("provider_response_too_large")
+            try:
+                decoded = raw.decode("utf-8", errors="strict")
+                payload = json.loads(
+                    decoded,
+                    object_pairs_hook=_reject_duplicate_keys,
+                    parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()),
+                )
+            except Exception:
+                raise BrokerOperationError("invalid_provider_response") from None
+
+            result = _safe_result(
+                payload,
+                owner=self.registration.owner,
+                repository=self.registration.repository,
+            )
+            redactor = SecretRedactor()
+            redactor.register(credential)
+            try:
+                protected = redactor.redact_structured(result)
+            finally:
+                redactor.finish()
+            if protected != result:
+                raise BrokerOperationError("sensitive_result_rejected")
+            self._audit(context, "success")
+            return MappingProxyType(protected)
+        except BrokerOperationError as exc:
+            try:
+                self._audit(context, "failure")
+            except Exception:
+                raise BrokerOperationError("audit_unavailable") from None
+            raise exc
+        except CredentialResolutionError:
+            try:
+                self._audit(context, "denied")
+            except Exception:
+                raise BrokerOperationError("audit_unavailable") from None
+            raise BrokerOperationError("credential_denied") from None
+        except Exception:
+            try:
+                self._audit(context, "failure")
+            except Exception:
+                raise BrokerOperationError("audit_unavailable") from None
+            raise BrokerOperationError("operation_failed") from None
+        finally:
+            lease.close()
