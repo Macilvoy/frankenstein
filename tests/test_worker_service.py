@@ -152,11 +152,49 @@ def test_run_once_requires_started_service():
         {"max_recoveries_per_cycle": 0},
         {"max_consecutive_failures": 0},
         {"maximum_backoff_seconds": 0.1},
+        {"idle_timeout_seconds": 0},
     ],
 )
 def test_configuration_is_validated(kwargs):
     with pytest.raises(ValueError):
         WorkerService(FakeWorker(), **kwargs)
+
+
+def test_run_forever_exits_after_idle_timeout():
+    worker = FakeWorker()
+    service = WorkerService(
+        worker,
+        poll_interval_seconds=0.001,
+        maximum_backoff_seconds=0.001,
+        idle_timeout_seconds=0.01,
+    )
+
+    snapshot = service.run_forever()
+
+    assert snapshot["state"] == "stopped"
+    assert snapshot["can_exit"] is True
+    assert snapshot["idle_timeout_seconds"] == 0.01
+    assert worker.shutdown_requested is True
+
+
+def test_run_forever_resets_idle_period_while_execution_is_active():
+    worker = FakeWorker(
+        dispatch=[Session("task-1", "attempt-1")],
+        poll_status="completed",
+    )
+    service = WorkerService(
+        worker,
+        poll_interval_seconds=0.001,
+        maximum_backoff_seconds=0.001,
+        idle_timeout_seconds=0.01,
+    )
+
+    snapshot = service.run_forever()
+
+    assert snapshot["state"] == "stopped"
+    assert snapshot["dispatched"] == 1
+    assert snapshot["completed"] == 1
+    assert snapshot["can_exit"] is True
 
 
 def test_run_forever_stops_after_bounded_consecutive_failures():
