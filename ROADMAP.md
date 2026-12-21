@@ -87,7 +87,11 @@ elsewhere in the roadmap.
      wired into execution or persistence. Artifacts remain unavailable through
      the CLI pending coordinator integration, durable task/attempt registration,
      mandatory project authorization at retrieval, and bounded export. See
-     `docs/architecture/TASK_ARTIFACTS.md`.
+     `docs/architecture/TASK_ARTIFACTS.md`. Standard application composition
+     now accepts and forwards the same deployment-owned project authorization
+     resolver to the repository and orchestration service; artifact retrieval
+     will require this resolver rather than treating its optional absence as
+     authorization.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
 
