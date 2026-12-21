@@ -42,7 +42,12 @@ class GitHubRepositoryRegistration:
     credential_id: str
 
     def __post_init__(self):
-        if not isinstance(self.project_id, str) or not self.project_id.strip():
+        if (
+            not isinstance(self.project_id, str)
+            or not self.project_id.strip()
+            or len(self.project_id) > 256
+            or any(ord(ch) < 32 for ch in self.project_id)
+        ):
             raise ValueError("Invalid trusted project binding.")
         if not isinstance(self.owner, str) or not _OWNER_RE.fullmatch(self.owner):
             raise ValueError("Invalid trusted repository owner.")
@@ -79,7 +84,13 @@ class BrokerExecutionContext:
             "requester_id", "project_id",
         ):
             value = getattr(self, field)
-            if not isinstance(value, str) or not value.strip():
+            limit = 256 if field in {"execution_id", "task_id", "requester_id", "project_id"} else 128
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or len(value) > limit
+                or any(ord(ch) < 32 for ch in value)
+            ):
                 raise ValueError("Invalid trusted execution context.")
         if self.requester_kind not in {"human", "agent", "system"}:
             raise ValueError("Invalid trusted requester kind.")
@@ -94,12 +105,15 @@ def _default_http_get(url: str, headers: Mapping[str, str], timeout: float):
     opener = urllib.request.build_opener(_NoRedirect)
     request = urllib.request.Request(url, headers=dict(headers), method="GET")
     try:
-        response = opener.open(request, timeout=timeout)
+        with opener.open(request, timeout=timeout) as response:
+            return response.status, response.headers, response.read(_MAX_RESPONSE + 1)
     except urllib.error.HTTPError as exc:
         # HTTPError is also a response; return only status/headers/body to the
         # strict validator. Never propagate its text or body in exceptions.
-        return exc.code, exc.headers, exc.read(_MAX_RESPONSE + 1)
-    return response.status, response.headers, response.read(_MAX_RESPONSE + 1)
+        try:
+            return exc.code, exc.headers, exc.read(_MAX_RESPONSE + 1)
+        finally:
+            exc.close()
 
 
 def _reject_duplicate_keys(pairs):
