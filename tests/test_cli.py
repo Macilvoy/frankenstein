@@ -210,7 +210,8 @@ def test_cli_task_result_shows_only_persisted_safe_metadata(capsys):
         failure_category=None,
         metadata={"native_output_path": "C:\\\\private\\\\secret.txt", "output": "must not leak"},
     )
-    snapshot = SimpleNamespace(task=task, attempts=(attempt,))
+    result = SimpleNamespace(attempt_id="attempt-result", output="safe redacted output")
+    snapshot = SimpleNamespace(task=task, attempts=(attempt,), results=(result,))
     calls = []
 
     class StubOrchestration:
@@ -225,7 +226,7 @@ def test_cli_task_result_shows_only_persisted_safe_metadata(capsys):
     assert "Outcome: completed" in output
     assert "Status: succeeded" in output
     assert "Harness: codex" in output
-    assert "Output: not available" in output
+    assert "safe redacted output" in output
     assert "Artifacts: not exposed" in output
     assert "private" not in output
     assert "must not leak" not in output
