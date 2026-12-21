@@ -85,7 +85,7 @@ class Redactor:
         return ArtifactRedactionResult(safe, self.verified)
 
 
-def make_coordinator(*, redactor=None, fail_read=False, managed_credentials=False):
+def make_coordinator(*, redactor=None, fail_read=False):
     task_id, attempt_id = str(uuid4()), str(uuid4())
     attempt = ExecutionAttempt(
         task_id=task_id,
@@ -94,10 +94,7 @@ def make_coordinator(*, redactor=None, fail_read=False, managed_credentials=Fals
         role_id="implementation",
         harness_id="codex",
         model_id="test-model",
-        metadata={
-            "harness_execution_id": "native-execution",
-            "managed_credentials_used": managed_credentials,
-        },
+        metadata={"harness_execution_id": "native-execution"},
     )
     repository = ArtifactRepository(attempt)
     adapter = ArtifactAdapter(fail_read=fail_read)
@@ -130,9 +127,7 @@ def test_terminal_poll_persists_only_verified_redacted_artifact_bytes():
 
 
 def test_missing_artifact_redactor_blocks_persistence_without_failing_execution():
-    task_id, attempt_id, repository, adapter, coordinator = make_coordinator(
-        managed_credentials=True
-    )
+    task_id, attempt_id, repository, adapter, coordinator = make_coordinator()
 
     result = coordinator.poll(task_id, attempt_id)
 
