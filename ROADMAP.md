@@ -1079,3 +1079,22 @@ and native execution state safely after an unexpected worker-process exit.
 - **Boundary:** Peer-identity diagnostic only. No production listener, task binding, operation dispatch, harness compatibility approval, or managed credential delivery.
 - **Target-machine verification:** Passed. AppContainer client connected; server-observed PID matched the launched process; actual token was AppContainer; token package SID exactly matched the temporary profile/pipe ACL; process belonged to the expected Job Object. A separate same-user process connected at the pipe layer, was verified as non-AppContainer with no package SID and outside the expected Job Object, then was disconnected before request dispatch. Both clients exited cleanly; temporary profile and client files were removed. User-provided probe output reported `passed: true` with no errors.
 - **Historical diagnosis:** Package-SID-only DACL returned WinError 5. The `LOCAL\\` namespace experiment returned WinError 2 in this full-trust-server-to-AppContainer-client topology. The working probe uses the ordinary local pipe path and the dual-principal user-SID/package-SID DACL; peer authentication is performed by server-side token and Job Object checks, not by assuming the DACL rejects all same-user processes.
+
+## M28.43 — Real-harness AppContainer compatibility gate
+
+- [x] Record M28.42 target-machine evidence and distinguish the verified IPC peer-identity primitive from production broker IPC.
+- [x] Inventory the existing Hermes, Oh My Pi, and shared process-adapter launch contracts and identify the unverified dependencies: command shim/runtime, user configuration, project working directory, environment, network, and helper processes.
+- [x] Define a fail-closed compatibility sequence that starts with a no-credential version/diagnostic command in a disposable AppContainer and kill-on-close Job Object.
+- [ ] Identify the exact installed Windows command paths, command types, underlying runtime executables, and versions for Hermes and Oh My Pi.
+- [ ] Run the first real-harness AppContainer diagnostic with a minimal non-secret environment; record launch result, token identity, exit status, and cleanup.
+- [ ] Determine filesystem ACL and network capability requirements without broad recursive ACL changes or speculative AppContainer capabilities.
+- [ ] Verify helper-process creation and Job Object containment, including behavior when the parent exits or is cancelled.
+- [ ] Decide whether AppContainer can support each harness or whether a separate low-privilege service/account boundary is required.
+- **Architecture:** `docs/architecture/TRUSTED_CREDENTIAL_OPERATION_BROKER.md` §6.8.
+- **Current adapter baseline:** `integrations/process_adapter.py` uses ordinary `subprocess.Popen`; Hermes and Oh My Pi adapters are one-shot command wrappers. No AppContainer launch integration is enabled.
+- **Security gate:** No production listener, harness credential channel, or managed credential delivery until the real process tree, filesystem, network, cancellation, and peer-authentication requirements are verified.
+- **Next operator input:** Exact command resolution is required before a safe harness-specific launcher can be tested. Use PowerShell:
+  `Get-Command hermes,omp -All | Format-List Name,CommandType,Source,Definition`
+  and:
+  `hermes --version; omp --version`
+
