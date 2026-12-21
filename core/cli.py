@@ -138,6 +138,11 @@ def _build_parser() -> argparse.ArgumentParser:
     cancel.add_argument("task_id", help="Task identifier.")
     cancel.add_argument("--cancelled-by", required=True, help="Human operator identity.")
     cancel.add_argument("--reason", required=True, help="Audited cancellation reason.")
+    progress = task_actions.add_parser(
+        "progress", help="Show persisted task and execution-attempt progress."
+    )
+    progress.add_argument("task_id", help="Task identifier.")
+    progress.add_argument("--event-limit", type=int, default=20)
     events = task_actions.add_parser("events", help="Show append-only task event history.")
     events.add_argument("task_id", help="Task identifier.")
     events.add_argument("--after-sequence", type=int, default=0)
@@ -453,6 +458,38 @@ def _dispatch(
                 actor=args.cancelled_by,
             )
             print(f"Task {updated.id}: {updated.status.value}")
+            return 0
+        if args.task_action == "progress":
+            snapshot = orchestration.get_task_progress(
+                args.task_id, event_limit=args.event_limit,
+            )
+            task = snapshot.task
+            print(f"Task: {task.id}")
+            print(f"Status: {task.status.value}")
+            print(f"Attempts: {len(snapshot.attempts)}")
+            print(
+                "Attempt states: "
+                f"succeeded={snapshot.succeeded_attempts} "
+                f"failed={snapshot.failed_attempts} "
+                f"running={snapshot.running_attempts} "
+                f"queued={snapshot.queued_attempts}"
+            )
+            print(f"Last activity: {snapshot.last_activity_at.isoformat()}")
+            print(
+                f"Recent events: {len(snapshot.recent_events)} "
+                f"(latest sequence {snapshot.latest_event_sequence})"
+            )
+            for attempt in snapshot.attempts:
+                print(
+                    f"  Attempt {attempt.id}: {attempt.status.value} "
+                    f"harness={attempt.harness_id or '-'} "
+                    f"model={attempt.model_id or '-'}"
+                )
+            for event in snapshot.recent_events:
+                print(
+                    f"  Event {event.sequence}: {event.event_type} "
+                    f"[{event.occurred_at.isoformat()}]"
+                )
             return 0
         if args.task_action == "events":
             for event in orchestration.list_task_events(
