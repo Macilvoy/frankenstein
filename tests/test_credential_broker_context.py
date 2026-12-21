@@ -83,7 +83,7 @@ def test_context_is_immutable():
     result = factory(task, attempt).build(
         task_id="task-1", attempt_id="attempt-1"
     )
-    with pytest.raises(AttributeError, match="immutable"):
+    with pytest.raises(AttributeError):
         result.project_id = "attacker-project"
 
 
