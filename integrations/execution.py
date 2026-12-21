@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.orchestrator.models import AttemptStatus
+from core.credentials.redaction import SecretRedactionError, SecretRedactor
 from .contracts import ExecutionRecoveryCapability, HarnessExecutionRequest
 
 
@@ -70,6 +71,7 @@ class HarnessExecutionCoordinator:
         self._repository = repository
         self._registry = registry
         self._credential_validator = credential_validator
+        self._output_redactors: dict[str, SecretRedactor] = {}
 
     def recovery_capabilities(
         self, harness_id: str
@@ -133,6 +135,7 @@ class HarnessExecutionCoordinator:
         if not isinstance(request, HarnessExecutionRequest):
             raise TypeError("request must be a HarnessExecutionRequest")
 
+        output_redactor = None
         try:
             attempt = self._attempt(request.task_id, request.attempt_id)
             if (attempt.metadata or {}).get("dispatch_state") in {
@@ -180,8 +183,23 @@ class HarnessExecutionCoordinator:
     
             if self._credential_validator is not None:
                 self._credential_validator(harness_id, request)
+            if delivery is not None:
+                output_redactor = SecretRedactor(max_buffer_chars=8_000_000, max_chunk_chars=8_000_000)
+                try:
+                    output_redactor.register_many(
+                        delivery.get_credential(item)
+                        for item in sorted(delivery.credential_ids)
+                    )
+                except Exception:
+                    output_redactor.abort()
+                    output_redactor = None
+                    raise HarnessExecutionCoordinatorError(
+                        "Execution output redaction could not be initialized."
+                    ) from None
     
         except Exception:
+            if output_redactor is not None:
+                output_redactor.abort()
             if request.prepared_credentials is not None:
                 request.prepared_credentials.close()
             raise
@@ -204,6 +222,8 @@ class HarnessExecutionCoordinator:
                 actor=actor,
             )
         except Exception as exc:
+            if output_redactor is not None:
+                output_redactor.abort()
             if request.prepared_credentials is not None:
                 request.prepared_credentials.close()
             raise HarnessExecutionCoordinatorError(
@@ -213,6 +233,8 @@ class HarnessExecutionCoordinator:
         try:
             execution = adapter.start(request)
         except Exception as exc:
+            if output_redactor is not None:
+                output_redactor.abort()
             if request.prepared_credentials is not None:
                 request.prepared_credentials.close()
             # A start exception does not prove that native execution
@@ -250,6 +272,8 @@ class HarnessExecutionCoordinator:
             and execution_id != request.execution_id
         )
         if not isinstance(execution_id, str) or not execution_id or identity_mismatch:
+            if output_redactor is not None:
+                output_redactor.abort()
             if request.prepared_credentials is not None:
                 request.prepared_credentials.close()
             if identity_mismatch and isinstance(execution_id, str) and execution_id:
@@ -337,6 +361,8 @@ class HarnessExecutionCoordinator:
                 actor=actor,
             )
         except Exception as exc:
+            if output_redactor is not None:
+                output_redactor.abort()
             # The native execution may already exist. Best-effort cancellation
             # prevents an untracked execution from continuing indefinitely.
             try:
@@ -349,6 +375,9 @@ class HarnessExecutionCoordinator:
                 "Native execution started but persistence failed; "
                 "cancellation was attempted."
             ) from exc
+
+        if output_redactor is not None:
+            self._output_redactors[execution_id] = output_redactor
 
         return execution
 
@@ -375,6 +404,25 @@ class HarnessExecutionCoordinator:
             raise HarnessExecutionCoordinatorError(
                 f"Harness result lookup failed: {type(exc).__name__}"
             ) from exc
+
+        output_redactor = self._output_redactors.get(execution_id)
+        if output_redactor is not None:
+            raw_output = getattr(result, "output", "")
+            if not isinstance(raw_output, str) or len(raw_output) > 8_000_000:
+                output_redactor.abort()
+                self._output_redactors.pop(execution_id, None)
+                raise HarnessExecutionCoordinatorError(
+                    "Harness output exceeded the safe redaction boundary."
+                )
+            try:
+                safe_output = output_redactor.redact_text(raw_output)
+                result = replace(result, output=safe_output)
+            except Exception:
+                output_redactor.abort()
+                self._output_redactors.pop(execution_id, None)
+                raise HarnessExecutionCoordinatorError(
+                    "Harness output redaction failed; output was discarded."
+                ) from None
 
         raw_status = getattr(result, "status", None)
         raw_status = getattr(raw_status, "value", raw_status)
@@ -404,6 +452,9 @@ class HarnessExecutionCoordinator:
                 output = marker + output[-(1_000_000 - len(marker)):]
             try:
                 writer(task_id, attempt_id, output, status=next_status)
+                if output_redactor is not None:
+                    output_redactor.abort()
+                    self._output_redactors.pop(execution_id, None)
             except Exception as exc:
                 raise HarnessExecutionCoordinatorError(
                     "Redacted execution output could not be persisted; "
@@ -416,6 +467,9 @@ class HarnessExecutionCoordinator:
                     "Harness result conflicts with the terminal attempt status."
                 )
             persist_terminal_output()
+            if output_redactor is not None and execution_id in self._output_redactors:
+                output_redactor.abort()
+                self._output_redactors.pop(execution_id, None)
             return result
 
         # A native execution must not move backwards from running to queued.
@@ -458,6 +512,9 @@ class HarnessExecutionCoordinator:
 
         if next_status in _TERMINAL:
             persist_terminal_output()
+            if output_redactor is not None and execution_id in self._output_redactors:
+                output_redactor.abort()
+                self._output_redactors.pop(execution_id, None)
 
         # Output is stored separately from attempt metadata and remains task-authorized.
         return result
