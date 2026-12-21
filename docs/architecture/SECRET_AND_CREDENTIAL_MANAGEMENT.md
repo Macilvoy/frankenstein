@@ -174,7 +174,7 @@ It provides:
 - Streaming-aware redaction across output chunks.
 - Sanitization of exceptions, tracebacks, stdout, stderr, and agent-generated output before persistence or forwarding.
 
-If redaction fails, sensitive output must not be persisted or externally forwarded.
+If redaction fails, sensitive output must not be persisted or externally forwarded. The execution coordinator performs a second redaction pass on adapter results before persistence and forwarding; adapter capture remains responsible for redacting durable output streams so the protection survives worker restart.
 
 Redaction is defense in depth, not permission to expose secrets to models or arbitrary processes. It cannot guarantee detection of every transformed or partially disclosed secret.
 
