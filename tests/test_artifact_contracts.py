@@ -450,3 +450,36 @@ def test_credentialed_xml_suffix_media_type_is_supported():
             return ArtifactRedactionResult(content, verified=True)
     _, safe = redact_and_validate_artifact(artifact, content, Redactor(), secret_redactor=_LiteralSecretRedactor())
     assert ET.fromstring(safe).attrib["value"] == "[REDACTED]"
+
+
+
+@pytest.mark.parametrize(
+    ("media_type", "payload", "expected"),
+    [
+        ("TEXT/PLAIN", b"secret-value", b"[REDACTED]"),
+        ("APPLICATION/JSON", b'{"value":"secret-value"}', b'{"value":"[REDACTED]"}'),
+        ("Application/Vnd.Example+Json", b'{"value":"secret-value"}', b'{"value":"[REDACTED]"}'),
+        ("APPLICATION/XML", b'<report>secret-value</report>', None),
+        ("Application/Vnd.Example+Xml", b'<report>secret-value</report>', None),
+    ],
+)
+def test_credentialed_artifact_redaction_matches_media_types_case_insensitively(
+    media_type, payload, expected
+):
+    from integrations.artifacts import ArtifactRedactionResult, redact_and_validate_artifact
+    artifact = HarnessArtifact.identify(
+        "result.txt", media_type, len(payload), hashlib.sha256(payload).hexdigest()
+    )
+
+    class Redactor:
+        def redact_artifact(self, artifact, content):
+            assert b"secret-value" not in content
+            return ArtifactRedactionResult(content, verified=True)
+
+    _, safe = redact_and_validate_artifact(
+        artifact, payload, Redactor(), secret_redactor=_LiteralSecretRedactor()
+    )
+    if expected is not None:
+        assert safe == expected
+    else:
+        assert b"[REDACTED]" in safe
