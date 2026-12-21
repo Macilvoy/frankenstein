@@ -107,7 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. Trusted Windows IPC mediation, immutable broker registration/dispatch, and real-harness end-to-end verification remain outstanding.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. Trusted Windows IPC mediation and real-harness end-to-end verification remain outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -989,4 +989,17 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add round-trip and malformed-frame tests for duplicate fields, unknown fields, invalid identities, invalid encodings, non-finite values, response-shape errors, and size limits.
 - [x] Update the broker architecture and roadmap with the protocol contract and explicit trust limitations.
 - **Boundary:** Framing only. No peer authentication, Windows named pipe, trusted orchestrator bridge, operation registry/dispatcher, listener, or harness tool is implemented. The transport must derive identity from authenticated trusted state, never from message arguments. Managed credential delivery remains disabled.
+- **Verification:** Windows focused broker/protocol/audit/resolver suite: **134 passed, 1 skipped** (user-reported, 2026-12-22).
+
+
+## M28.36 — Immutable trusted broker registry and dispatcher
+
+- [x] Add an application-composed registry that snapshots explicit trusted operation registrations and rejects duplicate/invalid IDs or handlers without the required execution interface.
+- [x] Make the registry immutable after construction; expose exact-ID lookup and a read-only sorted ID view only.
+- [x] Add a transport-independent dispatcher that accepts a protocol request and a separate trusted execution context.
+- [x] Ensure execution/project/task/requester/role/harness identity is never sourced from request arguments; unknown operations fail without invoking a handler.
+- [x] Map handler failures to stable non-sensitive errors and reject malformed/non-JSON results.
+- [x] Add tests for registry immutability, duplicate registration, unknown operations, trusted context separation, exception sanitization, and invalid results.
+- [x] Update broker architecture and roadmap.
+- **Boundary:** In-process trusted component only. No IPC listener, peer authentication, bridge, application runtime wiring, default GitHub operation registration, or harness exposure. The registry constructor is for trusted application composition only.
 - **Verification:** Awaiting user-run Windows tests.
