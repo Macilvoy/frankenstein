@@ -352,7 +352,6 @@ class ApplicationRuntime:
             lease_seconds=lease_seconds,
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
-            project_authorization_resolver=project_authorization_resolver,
         )
         self.start_required_services()
         return WorkerService(
@@ -799,6 +798,7 @@ def create_application(
             harness_execution_coordinator=harness_execution_coordinator,
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
+            project_authorization_resolver=project_authorization_resolver,
         )
 
     except Exception:
