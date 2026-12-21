@@ -11,7 +11,7 @@ Adapters may implement the optional \`HarnessArtifactSource\` capability:
 
 - \`list_artifacts(execution_id)\` returns immutable \`HarnessArtifact\` metadata.
 - \`read_artifact(execution_id, artifact_id)\` returns bytes for one listed item.
-- Metadata contains only an opaque SHA-256 identifier, safe basename, media
+- Metadata contains only an opaque SHA-256 identifier bound to both the safe basename and content digest, safe basename, media
   type, byte length, and SHA-256 content digest. It never contains a native
   path.
 - Frankenstein must validate every returned metadata object and verify the
