@@ -105,6 +105,12 @@ This protocol is framing and validation only. It does not authenticate a peer, e
 
 This is not yet a process boundary. The dispatcher is an in-process trusted component and must only be called by the future authenticated orchestrator bridge. Its constructor is not a plugin or model-facing registration surface. The current GitHub handler remains unregistered by default; deployment composition must explicitly construct a registration from trusted project configuration.
 
+### 6.3 Persisted execution-context binding
+
+`PersistedBrokerExecutionContextFactory` resolves broker identity from the authoritative task repository. Its caller supplies only task and attempt selectors plus a service identity fixed during trusted composition. The factory requires the task to be EXECUTING and the selected attempt to remain the task's current attempt; it requires an active queued/running attempt with persisted `dispatch_state=started` and a non-empty `harness_execution_id`. Project, role, and harness are copied from the persisted task request and attempt assignment. Caller-supplied identity overrides are not accepted.
+
+The factory fails closed for missing, stale, ambiguous, or inconsistent state. In particular, a dispatch intent in `starting` or `ambiguous` state is insufficient to establish a native execution identity. This binding prevents a future bridge from trusting model-supplied execution/project/task/role/harness claims, but it does not authenticate the IPC peer, authorize the operation, or prove that the requesting process belongs to the intended harness. The authenticated bridge must still establish requester/process identity and call the factory only after its own peer checks.
+
 A same-user ACL alone is not sufficient proof of model isolation: any process controlled by the harness under the same user may be able to connect if it can discover or access the endpoint. The design must therefore ensure the model-facing harness cannot invoke the privileged broker endpoint directly. Requests must be mediated by a trusted orchestrator-side tool/IPC bridge that authenticates the caller and constrains operation selection. If this mediation cannot be enforced, the broker must remain unavailable to that harness.
 
 The portable broker API must not depend on Windows-specific pipe types. Future Linux/macOS transports require their own peer-identity and permission verification before being enabled.
