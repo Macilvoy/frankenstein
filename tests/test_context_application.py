@@ -225,7 +225,7 @@ def test_application_automatically_starts_postgresql_when_orchestration_is_confi
         application.close()
 
 
-def test_create_application_wires_project_authorization_to_repository_and_service(
+def test_create_application_wires_project_authorization_and_artifact_redactor(
     monkeypatch,
 ):
     from core.application import create_application
