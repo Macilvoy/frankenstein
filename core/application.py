@@ -333,6 +333,7 @@ class ApplicationRuntime:
         max_recoveries_per_cycle: int = 2,
         max_consecutive_failures: int = 5,
         maximum_backoff_seconds: float = 30.0,
+        idle_timeout_seconds: float | None = None,
         authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
         policy_context_provider: Any = None,
     ) -> WorkerService:
@@ -359,6 +360,7 @@ class ApplicationRuntime:
             max_recoveries_per_cycle=max_recoveries_per_cycle,
             max_consecutive_failures=max_consecutive_failures,
             maximum_backoff_seconds=maximum_backoff_seconds,
+            idle_timeout_seconds=idle_timeout_seconds,
         )
 
     def close(self) -> None:
