@@ -612,10 +612,13 @@ def run_probe() -> dict[str, Any]:
         "errors": errors,
         "passed": not errors and all(checks.get(key) is True for key in required_checks),
         "scope": (
-            "Named-pipe DACL diagnostic only. Verifies one AppContainer package "
-            "SID can connect and a separate same-user non-AppContainer process "
-            "is denied. Does not test harness compatibility, production broker "
-            "protocol, helper-process policy, or managed credential delivery."
+            "Named-pipe peer-identity diagnostic only. Verifies the AppContainer "
+            "package SID can connect and the server rejects a same-user non-"
+            "AppContainer peer using the kernel-reported PID, actual token, and "
+            "Job Object membership before request dispatch. The same-user process "
+            "may pass the initial user-SID pipe ACL. Does not test harness "
+            "compatibility, production broker protocol, helper-process policy, "
+            "or managed credential delivery."
         ),
     }
 
