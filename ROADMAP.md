@@ -1014,4 +1014,4 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add regression tests for valid binding, immutable context, stale/missing state, and rejected caller identity overrides.
 - [x] Document the remaining authenticated-peer and operation-authorization requirements.
 - **Boundary:** Context binding only. It does not authenticate a process, authorize broker operations, create an IPC endpoint, or expose the broker to harnesses. The future bridge must authenticate the peer before requesting a context.
-- **Verification:** Awaiting user-run Windows tests.
+- **Verification:** Windows focused broker/context/dispatcher/protocol/GitHub/audit/resolver suite: **159 passed, 1 skipped** (user-reported, 2026-12-22).
