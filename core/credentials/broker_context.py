@@ -52,10 +52,10 @@ class PersistedBrokerExecutionContextFactory:
         self, *, repository: Any, requester_id: str,
         requester_kind: str = "system",
     ) -> None:
-        if not callable(getattr(repository, "get_task", None)):
-            raise TypeError("repository must provide get_task().")
-        if not callable(getattr(repository, "get_attempts", None)):
-            raise TypeError("repository must provide get_attempts().")
+        if not callable(getattr(repository, "get_broker_execution_snapshot", None)):
+            raise TypeError(
+                "repository must provide get_broker_execution_snapshot()."
+            )
         BrokerExecutionContext(
             execution_id="composition-validation",
             task_id="composition-validation",
@@ -76,25 +76,23 @@ class PersistedBrokerExecutionContextFactory:
         ):
             raise BrokerExecutionContextError("invalid_execution_selector")
 
-        task = self._repository.get_task(task_id)
+        try:
+            task, attempt = self._repository.get_broker_execution_snapshot(
+                task_id, attempt_id
+            )
+        except Exception:
+            raise BrokerExecutionContextError(
+                "execution_state_unavailable"
+            ) from None
         if task is None or str(getattr(task, "id", "")) != task_id:
             raise BrokerExecutionContextError("task_not_found")
         if getattr(task, "status", None) != TaskStatus.EXECUTING:
             raise BrokerExecutionContextError("task_not_executing")
-        attempts = self._repository.get_attempts(task_id)
-        if not isinstance(attempts, (tuple, list)):
-            raise BrokerExecutionContextError("attempt_state_unavailable")
-        attempt = next(
-            (item for item in attempts if str(getattr(item, "id", "")) == attempt_id),
-            None,
-        )
         if attempt is None or str(getattr(attempt, "task_id", "")) != task_id:
             raise BrokerExecutionContextError("attempt_not_found")
         if str(getattr(task, "current_attempt_id", "")) != attempt_id:
             raise BrokerExecutionContextError("attempt_not_current")
-        if getattr(attempt, "status", None) not in {
-            AttemptStatus.QUEUED, AttemptStatus.RUNNING,
-        }:
+        if getattr(attempt, "status", None) != AttemptStatus.RUNNING:
             raise BrokerExecutionContextError("attempt_not_active")
 
         metadata = getattr(attempt, "metadata", None)
