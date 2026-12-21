@@ -237,9 +237,13 @@ AppContainer process creation and Job Object assignment succeeded.
 
 The first target-machine run exposed exactly that buffer-sizing issue
 (`WinError 122`) after the process had already passed creation, assignment,
-and Job Object membership checks. M28.41 now includes the correction; rerun
-the probe and require `token_is_appcontainer: true`,
-`token_sid_matches_profile: true`, and `passed: true` before proceeding.
+and Job Object membership checks. After that correction, the next run verified
+the AppContainer token and exact package SID, but `whoami.exe /all` exited
+with code 1. The probe now invokes the simpler `whoami.exe` identity query
+without the extended `/all` report, to avoid requiring unnecessary token
+detail access from the capability-free container. Rerun and require
+`token_is_appcontainer: true`, `token_sid_matches_profile: true`,
+`probe_exit_code: 0`, and `passed: true` before proceeding.
 Do not treat the earlier partial result as approval to use AppContainer for
 harness execution.
 
