@@ -1,10 +1,11 @@
 from __future__ import annotations
 from pathlib import Path
+import hashlib
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from core.cli import _build_parser, _dispatch, main
+from core.cli import _build_parser, _dispatch, _write_artifact_export, main
 from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
 from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecutionTarget
 from core.orchestrator.service import TaskSubmission
@@ -982,3 +983,105 @@ def test_worker_install_uses_scheduler_without_starting_application(monkeypatch,
     assert calls[0][0:2] == ("init", "worker-a")
     assert calls[-1] == ("install",)
     assert "no password is stored" in capsys.readouterr().out.casefold()
+
+
+
+def test_cli_lists_task_artifacts_through_authorized_service(capsys):
+    from integrations.artifacts import HarnessArtifact
+
+    content = b"verified deliverable"
+    artifact = HarnessArtifact.identify(
+        "report.txt", "text/plain", len(content),
+        hashlib.sha256(content).hexdigest(),
+    )
+    calls = []
+
+    class Orchestration:
+        def list_task_artifacts(self, task_id, attempt_id):
+            calls.append((task_id, attempt_id))
+            return (artifact,)
+
+    args = _build_parser().parse_args([
+        "task", "artifacts", "task-a", "attempt-a",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), Orchestration(),
+    ) == 0
+    output = capsys.readouterr().out
+    assert calls == [("task-a", "attempt-a")]
+    assert artifact.artifact_id in output
+    assert "report.txt" in output
+    assert "text/plain" in output
+    assert "native" not in output.lower()
+
+
+def test_cli_exports_task_artifact_to_explicit_new_destination(tmp_path, capsys):
+    from integrations.artifacts import HarnessArtifact
+
+    content = b"verified deliverable"
+    artifact = HarnessArtifact.identify(
+        "report.txt", "text/plain", len(content),
+        hashlib.sha256(content).hexdigest(),
+    )
+    destination = tmp_path / "exported-report.txt"
+    calls = []
+
+    class Orchestration:
+        def get_task_artifact(self, task_id, attempt_id, artifact_id):
+            calls.append((task_id, attempt_id, artifact_id))
+            return artifact, content
+
+    args = _build_parser().parse_args([
+        "task", "artifact", "task-a", "attempt-a", artifact.artifact_id,
+        "--output", str(destination),
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), Orchestration(),
+    ) == 0
+    assert calls == [("task-a", "attempt-a", artifact.artifact_id)]
+    assert destination.read_bytes() == content
+    assert "Exported report.txt" in capsys.readouterr().out
+
+
+def test_artifact_export_refuses_to_overwrite_existing_file(tmp_path):
+    destination = tmp_path / "existing.txt"
+    destination.write_bytes(b"keep me")
+    try:
+        _write_artifact_export(destination, b"replacement")
+    except ValueError as exc:
+        assert "already exists" in str(exc)
+    else:
+        raise AssertionError("artifact export must not overwrite an existing file")
+    assert destination.read_bytes() == b"keep me"
+
+
+def test_artifact_export_rejects_symlinked_parent_directory(tmp_path):
+    real_parent = tmp_path / "real"
+    real_parent.mkdir()
+    linked_parent = tmp_path / "linked"
+    try:
+        linked_parent.symlink_to(real_parent, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        return
+    try:
+        _write_artifact_export(linked_parent / "artifact.txt", b"data")
+    except ValueError as exc:
+        assert "symlinked" in str(exc)
+    else:
+        raise AssertionError("artifact export must reject a symlinked parent")
+    assert not (real_parent / "artifact.txt").exists()
+
+
+def test_cli_parses_task_artifact_commands():
+    listing = _build_parser().parse_args([
+        "task", "artifacts", "task-a", "attempt-a",
+    ])
+    export = _build_parser().parse_args([
+        "task", "artifact", "task-a", "attempt-a", "artifact-a",
+        "--output", "D:/exports/report.txt",
+    ])
+    assert (listing.task_action, listing.task_id, listing.attempt_id) == (
+        "artifacts", "task-a", "attempt-a",
+    )
+    assert (export.task_action, export.artifact_id) == ("artifact", "artifact-a")
+    assert export.output == Path("D:/exports/report.txt")
