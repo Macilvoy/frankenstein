@@ -400,7 +400,7 @@ class HarnessExecutionCoordinator:
                     "Harness returned non-text execution output; result was not persisted."
                 )
             if len(output) > 1_000_000:
-                marker = "[Earlier output truncated]\\n"
+                marker = "[Earlier output truncated]\n"
                 output = marker + output[-(1_000_000 - len(marker)):]
             try:
                 writer(task_id, attempt_id, output, status=next_status)
