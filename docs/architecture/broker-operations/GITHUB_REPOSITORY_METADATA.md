@@ -1,6 +1,6 @@
 # Broker Operation: GitHub Repository Metadata
 
-**Status:** Selected first broker operation; implementation pending  
+**Status:** Internal trusted handler implemented; Windows local tests pending; not exposed to harnesses  
 **Operation ID:** `github.repository.read_metadata.v1`  
 **Effect:** Read-only  
 **Credential:** One trusted project-configured GitHub token reference  
@@ -84,3 +84,23 @@ Audit records use the existing append-only credential audit storage and record t
 ## 8. Enablement boundary
 
 Selecting and implementing this operation does not authorize exposing it to Codex, Hermes, or Oh My Pi. It remains an internal trusted handler until the orchestrator-side mediation, authenticated IPC, and process-identity controls in the broker architecture are implemented and verified on Windows. If a harness can directly reach the broker endpoint, this operation must remain disabled.
+
+
+## 9. Current implementation boundary
+
+The internal handler is implemented in `core/credentials/broker_github.py`.
+It composes the existing four-layer credential authorizer/resolver, a
+short-lived execution lease, project-scoped append-only audit storage, a
+fixed HTTPS GET, strict bounded JSON parsing, repository identity validation,
+an allowlisted result, and secret-result rejection.
+
+The handler requires a resolver configured with a lease registry and a
+project audit store matching the registration. It is not registered in any
+harness adapter, tool catalog, or model-callable interface. Its trusted
+execution context must be constructed by orchestration code; callers must
+not map model-provided identity fields into it.
+
+The operation currently uses the existing project-scoped credential
+reference and resolver lifecycle checks. It does not establish the separate
+trusted IPC/process-identity boundary. Do not expose it to Codex, Hermes, or
+Oh My Pi until that boundary is implemented and verified.
