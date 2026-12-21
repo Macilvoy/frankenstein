@@ -5,7 +5,9 @@ lifetime of submitted tasks. Native harness execution remains inside adapters.
 """
 from __future__ import annotations
 
+import math
 import threading
+import time
 from typing import Any
 
 from .worker import HarnessWorkerError
@@ -33,6 +35,7 @@ class WorkerService:
         max_recoveries_per_cycle: int = 2,
         max_consecutive_failures: int = 5,
         maximum_backoff_seconds: float = 30.0,
+        idle_timeout_seconds: float | None = None,
     ) -> None:
         if worker is None:
             raise ValueError("worker is required")
@@ -64,8 +67,21 @@ class WorkerService:
                 "maximum_backoff_seconds must be >= poll_interval_seconds"
             )
 
+        if idle_timeout_seconds is not None and (
+            isinstance(idle_timeout_seconds, bool)
+            or not isinstance(idle_timeout_seconds, (int, float))
+            or not math.isfinite(idle_timeout_seconds)
+            or idle_timeout_seconds <= 0
+        ):
+            raise ValueError("idle_timeout_seconds must be positive when supplied")
+
         self._worker = worker
         self._poll_interval = float(poll_interval_seconds)
+        self._idle_timeout = (
+            float(idle_timeout_seconds)
+            if idle_timeout_seconds is not None else None
+        )
+        self._last_activity_at = time.monotonic()
         self._max_active = max_active_executions
         self._max_recoveries = max_recoveries_per_cycle
         self._max_failures = max_consecutive_failures
@@ -97,6 +113,7 @@ class WorkerService:
                 )
             self._state = "running"
             self._ready = True
+            self._last_activity_at = time.monotonic()
             return self.snapshot()
 
     def request_shutdown(self) -> dict[str, object]:
@@ -214,6 +231,8 @@ class WorkerService:
             self._consecutive_failures = 0
             self._last_error = None
             self._recovery_deferred_this_cycle = recovery_deferred
+            if recovered or dispatched or completed or self._sessions:
+                self._last_activity_at = time.monotonic()
             if self._state == "stopping" and not self._sessions:
                 self._state = "stopped"
             return self.snapshot()
@@ -224,7 +243,7 @@ class WorkerService:
             self.start()
         while self._state in {"running", "stopping"}:
             try:
-                self.run_once()
+                snapshot = self.run_once()
             except Exception as exc:
                 with self._lock:
                     self._consecutive_failures += 1
@@ -241,6 +260,18 @@ class WorkerService:
                 self._stop_event.wait(delay)
                 self._stop_event.clear()
                 continue
+
+            if (
+                self._idle_timeout is not None
+                and snapshot.get("active_execution_count") == 0
+            ):
+                with self._lock:
+                    idle_elapsed = max(0.0, time.monotonic() - self._last_activity_at)
+                if idle_elapsed >= self._idle_timeout:
+                    # Use the same serialized shutdown barrier as an operator
+                    # stop. A final cycle closes the claim gate before exit.
+                    self.request_shutdown()
+                    continue
 
             if self._state == "stopped":
                 break
@@ -268,6 +299,8 @@ class WorkerService:
                 "last_recovery_error": self._last_recovery_error,
                 "consecutive_failures": self._consecutive_failures,
                 "last_error": self._last_error,
+                "idle_timeout_seconds": self._idle_timeout,
+                "idle_seconds": round(max(0.0, time.monotonic() - self._last_activity_at), 3),
                 "can_exit": self._state in {"stopped", "failed"}
                 and not self._sessions,
             }
