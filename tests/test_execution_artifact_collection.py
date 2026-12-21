@@ -4,9 +4,7 @@ import hashlib
 from types import SimpleNamespace
 from uuid import uuid4
 
-import pytest
-
-from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskStatus
+from core.orchestrator.models import AttemptStatus, ExecutionAttempt
 from core.orchestrator.service import OrchestrationService
 from integrations.artifacts import (
     ArtifactRedactionResult,
