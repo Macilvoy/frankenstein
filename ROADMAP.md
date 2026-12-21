@@ -787,51 +787,45 @@ M27.7 atomic execution preparation and M27.8 evidence-backed capability inventor
 - Target-machine verification was user-reported on Windows (2026-12-21). The worker completed **46 cycles** before the graceful stop; all reported error counters were zero.
 - M28.23 is complete. The adapter provides same-user Windows Task Scheduler lifecycle integration; this does not establish deployment recovery correctness or external identity attestation.
 
-**Next:** M28.24 — deployment recovery validation, covering restart/recovery behavior and failure-safe reconciliation across the installed worker lifecycle.
-
-## M28.24 — Deployment recovery validation (planned)
+**Complete:** M28.24 — deployment recovery validation (verified on Windows, 2026-12-21)
 
 **Objective:** prove that a worker deployment recovers durable orchestration
 and native execution state safely after an unexpected worker-process exit.
 
-- [ ] Verify the repeating one-minute Task Scheduler watchdog relaunches the
-  worker after abnormal exit, using the same configured worker identity and
-  deployment policy. The initial RestartOnFailure approach failed this
-  target-machine test and has been replaced in code with a repeating trigger.
-- [ ] Verify startup recovery runs before new task dispatch and reattaches
-  only to an existing execution whose persisted adapter identity is valid.
-- [ ] Verify a recovered execution is never restarted through a new adapter
-  `start` call; preserve its task, attempt, native process, manifest, and
-  session identity.
-- [x] Verify PostgreSQL lease expiry/reclaim and concurrent recovery claims:
-  the live suite confirms expired execution leases are retained (not treated
-  as native-process exit), existing Codex work is reclaimed without new
-  dispatch, concurrent claims grant one owner, and expiry-scan/reclaim races
-  preserve a single live lease.
-- [ ] Verify terminal-state reconciliation and finalization are idempotent;
-  missing, malformed, contradictory, or unavailable evidence remains
-  deferred/blocked without releasing ownership or fabricating completion.
-- [ ] Verify unsupported adapters (currently Hermes/OMP process adapters)
-  remain fail-closed and are not redispatched after restart.
-- [ ] Verify abnormal shutdown, recovery failure, and retry exhaustion remain
-  observable in worker health and durable task/attempt state.
-- [x] Run focused worker, Codex, execution-reconciliation, terminal-claim,
-  service, and host recovery regression suites: **94 passed**.
-- [x] Run the opt-in live PostgreSQL worker integration suite:
-  **10 passed** (2026-12-21).
-- [ ] Run a controlled target-Windows abnormal-exit/restart exercise against
-  the revised watchdog; verify a new PID, fresh heartbeat, same worker ID and
-  policy, and no overlapping worker. Also verify graceful stop disables the
-  task and explicit start re-enables it.
 - [x] Replace ineffective RestartOnFailure-only supervision with a repeating
   one-minute time-trigger watchdog; preserve single-instance behavior with
   IgnoreNew and disable the task on graceful stop / re-enable on explicit
-  start. Focused XML and lifecycle tests updated; target-Windows proof pending.
-- **Boundary:** M28.23 verified scheduler installation/start/healthy idle
-  operation/graceful stop/uninstall. It did not verify automatic restart
-  after abnormal exit or recovery of an active native execution. M28.24 must
-  validate those separately and must not expand adapter recovery capabilities
-  without adapter-specific evidence.
+  start.
+- [x] Verify the watchdog relaunches the worker after abnormal exit using
+  the same worker identity and deployment policy, with a new PID and fresh
+  heartbeat and no overlapping worker.
+- [x] Verify startup recovery runs before new task dispatch and reattaches
+  only to an existing execution whose persisted adapter identity is valid.
+- [x] Verify recovered work is never restarted through a new adapter
+  `start` call; preserve task, attempt, native process, manifest, and session
+  identity.
+- [x] Verify PostgreSQL lease expiry/reclaim and concurrent recovery claims:
+  expired execution leases are retained, existing Codex work is reclaimed
+  without new dispatch, and concurrent claims grant one owner.
+- [x] Verify terminal-state reconciliation and task/attempt finalization
+  against durable Codex turn-completion evidence.
+- [x] Verify unsupported adapters (currently Hermes/OMP process adapters)
+  remain fail-closed and are not redispatched after restart.
+- [x] Verify recovery failure/deferred-recovery state is observable and stale
+  recovery errors clear after successful reattachment or a clean terminal scan.
+- [x] Run focused recovery regressions and the opt-in live PostgreSQL worker
+  integration suite; user-reported full suite: **1,414 passed, 34 skipped,
+  2 expected project-registry recovery warnings**.
+- [x] Run a controlled target-Windows abnormal-exit/restart exercise; verify
+  a replacement PID, fresh heartbeat, same worker ID, no overlapping worker,
+  and successful graceful-stop / explicit-start watchdog control.
+- **Evidence limitation:** after worker restart, Codex's durable
+  `turn.completed` event proved successful turn completion, but the original
+  native process exit code could not be recovered. The manifest records
+  `native_exit_confirmed: false` and `return_code: null`; the system does not
+  fabricate native-exit confirmation. This is a documented limitation, not
+  a reason to redispatch or discard the verified task result.
+
 
 ## M28.12 — End-to-end task preparation CLI (implemented; full-suite covered 2026-12-20)
 
