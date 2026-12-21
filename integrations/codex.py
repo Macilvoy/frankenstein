@@ -344,7 +344,11 @@ class CodexAdapter:
         canonical_id = validate_execution_id(execution_id)
         root = _execution_data_root().resolve()
         execution_directory = root / canonical_id
-        if execution_directory.is_symlink() or not execution_directory.is_dir():
+        if (
+            execution_directory.is_symlink()
+            or execution_directory.is_junction()
+            or not execution_directory.is_dir()
+        ):
             raise HarnessExecutionError("Execution artifact source is unavailable.")
         resolved_execution = execution_directory.resolve(strict=True)
         if resolved_execution.parent != root:
@@ -352,7 +356,11 @@ class CodexAdapter:
         artifact_directory = execution_directory / "artifacts"
         if create:
             artifact_directory.mkdir(mode=0o700, exist_ok=True)
-        if artifact_directory.is_symlink() or not artifact_directory.is_dir():
+        if (
+            artifact_directory.is_symlink()
+            or artifact_directory.is_junction()
+            or not artifact_directory.is_dir()
+        ):
             raise HarnessExecutionError("Execution artifact directory is unavailable.")
         resolved_artifacts = artifact_directory.resolve(strict=True)
         if resolved_artifacts.parent != resolved_execution:
@@ -372,6 +380,7 @@ class CodexAdapter:
                 opened = os.fstat(descriptor)
                 if (
                     not stat.S_ISREG(opened.st_mode)
+                    or opened.st_nlink != 1
                     or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino)
                     or opened.st_size > max_bytes
                 ):
@@ -402,7 +411,11 @@ class CodexAdapter:
             directory = self._artifact_directory(canonical_id)
             execution_directory = directory.parent
             manifest_path = execution_directory / "manifest.json"
-            if manifest_path.is_symlink() or not manifest_path.is_file():
+            if (
+                manifest_path.is_symlink()
+                or manifest_path.is_junction()
+                or not manifest_path.is_file()
+            ):
                 raise HarnessExecutionError("Execution manifest is unavailable.")
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if (
@@ -419,7 +432,7 @@ class CodexAdapter:
             artifacts = []
             total = 0
             for path in entries:
-                if path.is_symlink():
+                if path.is_symlink() or path.is_junction():
                     raise HarnessExecutionError("Artifact directory contains a symbolic link.")
                 if not path.is_file():
                     raise HarnessExecutionError("Artifact directory contains a non-file entry.")
