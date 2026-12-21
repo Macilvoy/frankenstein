@@ -341,7 +341,6 @@ class HarnessExecutionCoordinator:
         metadata = dict(attempt.metadata or {})
         metadata["harness_execution_id"] = execution_id
         metadata["dispatch_state"] = "started"
-        metadata["managed_credentials_used"] = delivery is not None
         metadata["dispatch_confirmed_at"] = (
             datetime.now(timezone.utc).isoformat()
         )
