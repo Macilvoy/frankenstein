@@ -80,9 +80,11 @@ elsewhere in the roadmap.
      redaction pass before persistence, while managed-delivery adapters must
      redact durable capture. Codex has the capture hook; managed credential
      delivery remains disabled pending isolation verification. Redaction
-     failures persist a blocking attempt marker. Native artifact paths and content
-     remain blocked pending validated discovery and artifact-specific
-     authorization.
+     failures persist a blocking attempt marker. The optional harness
+     artifact contract and bounded Codex per-execution discovery source are
+     implemented; artifacts remain unavailable through the CLI pending durable
+     task/attempt registration, artifact-specific authorization, and bounded
+     retrieval. See `docs/architecture/TASK_ARTIFACTS.md`.
    - Keep task and execution ownership in shared application services,
      independent of CLI/dashboard lifetime.
 
