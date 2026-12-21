@@ -103,10 +103,11 @@ their values with an execution-scoped redactor before dispatch and applies a
 second redaction pass to every returned output before persistence or return to
 the worker. Redaction failure or oversized output fails closed and persists a failure
 marker on the attempt, so a restarted coordinator cannot fall back to raw
-output. Native adapters must still redact their durable output streams so
-protection survives worker restart. Managed credential delivery remains disabled until adapter
-isolation is verified; artifact discovery and retrieval remain blocked pending
-separate path validation and artifact-specific authorization.
+output. Any adapter that enables managed credential delivery must also redact
+its durable output stream before writing it. Codex has this capture hook, but
+managed credential delivery remains disabled until its isolation is verified.
+Artifact discovery and retrieval remain blocked pending separate path
+validation and artifact-specific authorization.
 
 ## Task progress inspection
 
