@@ -19,7 +19,7 @@ Adapters may implement the optional \`HarnessArtifactSource\` capability:
   secret redactor alive through terminal artifact collection and applies it
   before the deployment redactor for strict UTF-8 `text/plain`, bounded JSON
   (`application/json` and `+json`), and bounded XML (`application/xml`, `text/xml`,
-  and `+xml`). Plain text is scrubbed as UTF-8 text. JSON is parsed and scrubbed
+  and `+xml`). Media-type matching is case-insensitive. Plain text is scrubbed as UTF-8 text. JSON is parsed and scrubbed
   structurally across all string values and object keys, then serialized and
   re-identified. JSON rejects duplicate keys, post-redaction key collisions,
   non-finite numbers, invalid UTF-8, inputs over 5 MiB, nesting beyond 64 levels,
