@@ -1026,4 +1026,4 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add factory regression coverage for atomic snapshot use and rejection of queued, terminal, or ambiguous attempts.
 - [x] Update broker architecture and roadmap.
 - **Boundary:** This closes an inconsistent-read gap in execution identity binding. It does not make authorization and dispatch atomic with the later broker operation, authenticate an IPC peer, or replace the bridge's required immediate pre-operation revalidation.
-- **Verification:** Awaiting user-run Windows tests.
+- **Verification:** Windows focused broker/context/dispatcher/protocol/GitHub/audit/resolver suite: **160 passed, 1 skipped** (user-reported, 2026-12-22).
