@@ -16,6 +16,15 @@ Adapters may implement the optional \`HarnessArtifactSource\` capability:
   path.
 - Frankenstein must validate every returned metadata object and verify the
   content length and digest again before persistence or delivery.
+- Artifact bytes require a separate, format-aware redaction boundary. The
+  text-output `SecretRedactor` is not suitable for arbitrary binary formats.
+  A trusted implementation must expose `redact_artifact(artifact, content)`
+  and return `ArtifactRedactionResult(content, verified=True)`. The shared
+  `redact_and_validate_artifact` helper rejects missing/unverified results,
+  rechecks the transformed size, and derives a new content hash and opaque ID.
+  A redactor must preserve the declared media format; Frankenstein does not
+  assume that arbitrary byte replacement leaves a valid PDF, archive, image,
+  or other structured file.
 - An adapter without this capability has no artifact support. Missing or
   invalid capability evidence fails closed; consumers must not infer artifacts
   from arbitrary adapter metadata, output text, process logs, or native paths.
@@ -43,11 +52,18 @@ filesystem permissions; the adapter does not silently weaken the sandbox.
 The adapter-side source is not itself authorization to disclose an artifact.
 Before any user-facing retrieval is enabled, Frankenstein must:
 
-1. Persist validated metadata and content under the owning task and attempt.
-2. Revalidate task/project authorization on every list and read operation.
-3. Enforce artifact-specific ownership, status, size, and content-hash checks.
-4. Expose only opaque artifact IDs and safe metadata; never return native paths.
-5. Add task-scoped CLI listing and bounded content export, with tests for
+1. Integrate the artifact-specific redaction contract into the execution
+   coordinator. Until a trusted redactor is configured and verification is
+   explicit, artifact persistence must remain disabled.
+2. Persist validated, redacted metadata and content under the owning task and
+   attempt.
+3. Revalidate task/project authorization on every list and read operation.
+   Retrieval must fail closed if the deployment-owned project authorization
+   resolver is not configured; the repository's optional resolver must not be
+   mistaken for an always-on default.
+4. Enforce artifact-specific ownership, status, size, and content-hash checks.
+5. Expose only opaque artifact IDs and safe metadata; never return native paths.
+6. Add task-scoped CLI listing and bounded content export, with tests for
    cross-task access, symlink/path attacks, tampering, and size limits.
 
 Until those steps are complete, artifacts remain unavailable through the CLI.
