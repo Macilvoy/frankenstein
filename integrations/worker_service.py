@@ -1,7 +1,9 @@
-"""Long-lived, independently hosted worker lifecycle.
+"""Independently hosted worker lifecycle with optional idle auto-shutdown.
 
 A CLI, service manager or container can own this loop without owning the
 lifetime of submitted tasks. Native harness execution remains inside adapters.
+An idle timeout supports on-demand CLI use; omitting it preserves persistent
+service-manager operation.
 """
 from __future__ import annotations
 
