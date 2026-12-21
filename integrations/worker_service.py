@@ -161,6 +161,10 @@ class WorkerService:
                     break
                 with self._lock:
                     self._sessions[(session.task_id, session.attempt_id)] = session
+                    # A successful reattachment supersedes the previous
+                    # transient recovery error; the deferred counter remains
+                    # cumulative for operational history.
+                    self._last_recovery_error = None
                 recovered += 1
 
         # On poll failure retain the session; never release a live native task.
