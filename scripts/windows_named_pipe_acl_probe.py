@@ -450,11 +450,15 @@ def run_probe() -> dict[str, Any]:
         # mode, ERROR_PIPE_LISTENING confirms that it is ready for a client.
         ctypes.set_last_error(0)
         if kernel32.ConnectNamedPipe(pipe, None):
-            raise RuntimeError("Pipe unexpectedly connected before the negative test")
-        listen_error = ctypes.get_last_error()
-        if listen_error != ERROR_PIPE_LISTENING:
-            raise appcontainer._last_error("ConnectNamedPipe(negative-test listen)")
-        checks["pipe_rearmed_for_negative_test"] = True
+            # In PIPE_NOWAIT mode, the first successful call after
+            # DisconnectNamedPipe rearms the instance; it does not mean a
+            # client has connected.
+            checks["pipe_rearmed_for_negative_test"] = True
+        else:
+            listen_error = ctypes.get_last_error()
+            if listen_error != ERROR_PIPE_LISTENING:
+                raise appcontainer._last_error("ConnectNamedPipe(negative-test rearm)")
+            checks["pipe_rearmed_for_negative_test"] = True
 
         # A same-user process can pass the pipe's user-SID access check.
         # The trusted server must reject it using the kernel-reported process
