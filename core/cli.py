@@ -234,6 +234,8 @@ def _print_task(task) -> None:
 def _write_artifact_export(destination: Path, content: bytes) -> Path:
     """Create an explicit artifact destination without following links or overwriting."""
     destination = Path(destination)
+    if not isinstance(content, bytes):
+        raise ValueError("Artifact export requires verified byte content.")
     parent = destination.parent
     try:
         resolved_parent = parent.resolve(strict=True)
