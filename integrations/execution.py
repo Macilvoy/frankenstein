@@ -72,6 +72,7 @@ class HarnessExecutionCoordinator:
         self._registry = registry
         self._credential_validator = credential_validator
         self._output_redactors: dict[str, SecretRedactor] = {}
+        self._output_redaction_failures: set[str] = set()
 
     def recovery_capabilities(
         self, harness_id: str
@@ -179,6 +180,10 @@ class HarnessExecutionCoordinator:
                     raise HarnessExecutionCoordinatorError(
                         "Assigned harness does not support a verified model-isolated "
                         "managed credential delivery channel."
+                    )
+                if getattr(adapter, "supports_output_redaction", False) is not True:
+                    raise HarnessExecutionCoordinatorError(
+                        "Assigned harness has no verified durable output-redaction boundary."
                     )
     
             if self._credential_validator is not None:
@@ -408,12 +413,17 @@ class HarnessExecutionCoordinator:
                 f"Harness result lookup failed: {type(exc).__name__}"
             ) from exc
 
+        if execution_id in self._output_redaction_failures:
+            raise HarnessExecutionCoordinatorError(
+                "Execution output redaction previously failed; result persistence is blocked."
+            )
         output_redactor = self._output_redactors.get(execution_id)
         if output_redactor is not None:
             raw_output = getattr(result, "output", "")
             if not isinstance(raw_output, str) or len(raw_output) > 8_000_000:
                 output_redactor.abort()
                 self._output_redactors.pop(execution_id, None)
+                self._output_redaction_failures.add(execution_id)
                 raise HarnessExecutionCoordinatorError(
                     "Harness output exceeded the safe redaction boundary."
                 )
@@ -423,6 +433,7 @@ class HarnessExecutionCoordinator:
             except Exception:
                 output_redactor.abort()
                 self._output_redactors.pop(execution_id, None)
+                self._output_redaction_failures.add(execution_id)
                 raise HarnessExecutionCoordinatorError(
                     "Harness output redaction failed; output was discarded."
                 ) from None
@@ -431,18 +442,12 @@ class HarnessExecutionCoordinator:
         raw_status = getattr(raw_status, "value", raw_status)
 
         if not isinstance(raw_status, str):
-            if output_redactor is not None:
-                output_redactor.abort()
-                self._output_redactors.pop(execution_id, None)
             raise HarnessExecutionCoordinatorError(
                 "Harness returned an invalid result status."
             )
 
         next_status = _STATUS_MAP.get(raw_status.lower())
         if next_status is None:
-            if output_redactor is not None:
-                output_redactor.abort()
-                self._output_redactors.pop(execution_id, None)
             raise HarnessExecutionCoordinatorError(
                 f"Unsupported harness result status: {raw_status}"
             )
