@@ -263,30 +263,35 @@ Run it from the repository root in a normal, non-elevated PowerShell session:
 ```
 
 The diagnostic creates a unique temporary AppContainer profile and a local
-named pipe with a protected DACL containing one allow ACE for that profile's
-package SID and no inherited ACEs. The pipe object also receives a low-integrity
-mandatory label with no-write-up (`S:(ML;;NW;;;LW)`). The pipe name must use the
-AppContainer-compatible session-local namespace (`\\.\pipe\LOCAL\...`); a
-bare `\\.\pipe\...` name is rejected for AppContainer clients on supported
-Windows versions with `ERROR_ACCESS_DENIED`, independently of the DACL and
-mandatory label. The probe uses the `LOCAL\` namespace while retaining its
-package-SID-only protected DACL and same-user negative test. It compiles a tiny temporary pipe client
-using Windows PowerShell 5.1, grants that package SID read/execute access only
-to the temporary client directory, and launches the client suspended in the
-AppContainer. The process is assigned to a kill-on-job-close Job Object before
-resume. After the client connects, the pipe server obtains the client PID using
+named pipe with a protected DACL containing exactly two allow ACEs: the
+interactive user's SID and the execution-specific AppContainer package SID.
+Both entries are required by the AppContainer dual-principal access check:
+Windows requires the normal user/group check and the AppContainer package-SID
+check to succeed. A package-SID-only DACL fails the normal check; a user-SID-
+only DACL fails the AppContainer check. A normal same-user process satisfies
+only the user-SID check and is therefore denied. The pipe object also receives
+a low-integrity mandatory label with no-write-up
+(`S:(ML;;NW;;;LW)`) so the low-integrity client can access the object without
+weakening its DACL.
+
+The server is the ordinary full-trust worker process; only the client is
+launched in the AppContainer. The pipe therefore uses the ordinary local
+named-pipe path (`\\\\.\\pipe\\FrankAcl-...`). The earlier experiment using
+`LOCAL\\` returned `ERROR_FILE_NOT_FOUND` from the AppContainer client,
+whereas the ordinary path resolved to the server pipe and returned
+`ERROR_ACCESS_DENIED`. The `LOCAL\\` requirement documented for pipes
+created/used within AppContainer or packaged-app namespace scenarios must not
+be applied blindly to this full-trust-server-to-AppContainer-client topology.
+The target-machine result is the reason this diagnostic keeps the ordinary
+path; the ACL, not namespace secrecy, enforces the client distinction.
+
+The probe compiles a tiny temporary pipe client using Windows PowerShell 5.1,
+grants that package SID read/execute access only to the temporary client
+directory, and launches the client suspended in the AppContainer. The process
+is assigned to a kill-on-job-close Job Object before resume. After the client
+connects, the pipe server obtains the client PID using
 `GetNamedPipeClientProcessId`, opens that process, and verifies its actual
 AppContainer token and package SID against the SID in the pipe DACL.
-
-The earlier target-machine runs returned WinError 5 even after the low-integrity
-label was added. The cause was the missing `LOCAL\` namespace segment, not a
-failed package-SID ACE or mandatory-integrity check. The probe now uses the
-required session-local pipe namespace. If the positive connection does not
-arrive within ten seconds, the
-diagnostic records the AppContainer client's process exit code (or reports
-that it remained running). This distinguishes a failed pipe open from a
-server-side connection-observation timeout; the exit code is the Win32 error
-returned by the temporary client when CreateFile fails.
 
 The probe reports the low-integrity pipe label as a separate check. It then
 re-arms the pipe and starts a separate client process normally
