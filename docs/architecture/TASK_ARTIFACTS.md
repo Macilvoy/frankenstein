@@ -46,6 +46,12 @@ filesystem permissions; the adapter does not silently weaken the sandbox.
 
 ## Coordinator collection and service retrieval
 
+`create_application(artifact_redactor=...)` passes a deployment-owned
+implementation into the shared execution coordinator. The composition layer
+validates that it exposes `redact_artifact`; the format-aware implementation
+and its verification policy remain deployment responsibilities. No default
+identity or text-only redactor is installed.
+
 The execution coordinator accepts an optional, deployment-injected
 artifact-specific redactor. On terminal result polling, adapters that expose
 both listing and read methods are collected as one bounded set. Frankenstein
