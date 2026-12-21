@@ -43,6 +43,7 @@ class HarnessArtifact:
             raise ValueError("Artifact name must be a safe single filename.")
         if (
             not isinstance(self.media_type, str)
+            or len(self.media_type) > 127
             or not _MEDIA_TYPE.fullmatch(self.media_type)
         ):
             raise ValueError("Artifact media type is invalid.")
