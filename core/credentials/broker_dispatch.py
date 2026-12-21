@@ -11,7 +11,7 @@ import re
 from types import MappingProxyType
 from typing import Iterable, Mapping, Protocol
 
-from core.credentials.broker_github import BrokerExecutionContext
+from core.credentials.broker_context import BrokerExecutionContext
 from core.credentials.broker_protocol import (
     BrokerRequest,
     BrokerResponse,
