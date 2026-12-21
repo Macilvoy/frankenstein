@@ -396,6 +396,17 @@ The current supervised Codex, Hermes, and Oh My Pi adapters:
 
 Managed credential delivery is intentionally disabled in these adapters. The preparation and lease foundations remain available to a future verified integration, but caller-supplied capability declarations cannot override the adapter's fail-closed policy. Real-harness behavior, a demonstrably isolated delivery channel, process-crash termination, platform-specific environment handling, and the complete output-sink test matrix still require verification.
 
+### 17.7.1 Output-sink regression coverage
+
+The Codex JSONL event sink and shared one-shot process-adapter output sink
+must be tested at the persistence boundary, not only through unit tests of
+the redactor. Tests feed managed secrets across arbitrary read-chunk
+boundaries and assert that persisted bytes contain only redacted output.
+Injected stream failures after partial capture must discard the entire
+output file, close the stream, and abort the redactor. These tests do not
+enable managed credential delivery; they validate the sinks that a future
+trusted delivery path would depend on.
+
 ### 17.8 Brokered authenticated operations — proposed boundary
 
 Raw managed credentials must not be delivered to a model-driven harness, including
