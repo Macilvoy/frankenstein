@@ -37,6 +37,14 @@ def test_artifact_contract_rejects_unsafe_names_and_invalid_sizes():
         HarnessArtifact(artifact_id, "result.txt", "text/plain", -1, digest)
 
 
+def test_artifact_contract_rejects_reserved_names_and_mismatched_ids():
+    digest = hashlib.sha256(b"x").hexdigest()
+    with pytest.raises(ValueError):
+        HarnessArtifact.identify("CON.txt", "text/plain", 1, digest)
+    with pytest.raises(ValueError):
+        HarnessArtifact("0" * 64, "result.txt", "text/plain", 1, digest)
+
+
 def test_artifact_content_must_match_declared_size_and_hash():
     content = b"verified artifact"
     artifact = HarnessArtifact.identify(
@@ -112,3 +120,40 @@ def test_codex_artifact_discovery_rejects_tampered_content(
 
     with pytest.raises(HarnessExecutionError):
         adapter.read_artifact("execution-test", artifact.artifact_id)
+
+
+
+def test_codex_artifact_discovery_rejects_symbolic_link_files(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(codex_module, "_execution_data_root", lambda: tmp_path)
+    directory = _execution(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    link = directory / "artifacts" / "linked.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("File symlink creation is unavailable.")
+
+    adapter = CodexAdapter(executable="codex")
+    with pytest.raises(HarnessExecutionError):
+        adapter.list_artifacts("execution-test")
+
+
+def test_codex_artifact_discovery_rejects_hard_link_files(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(codex_module, "_execution_data_root", lambda: tmp_path)
+    directory = _execution(tmp_path)
+    original = tmp_path / "outside.txt"
+    original.write_text("outside", encoding="utf-8")
+    linked = directory / "artifacts" / "linked.txt"
+    try:
+        linked.hardlink_to(original)
+    except OSError:
+        pytest.skip("Hard-link creation is unavailable.")
+
+    adapter = CodexAdapter(executable="codex")
+    with pytest.raises(HarnessExecutionError):
+        adapter.list_artifacts("execution-test")
