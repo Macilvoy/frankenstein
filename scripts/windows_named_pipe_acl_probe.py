@@ -278,8 +278,7 @@ def run_probe() -> dict[str, Any]:
             kernel32, advapi32, pipe_name, package_sid,
         )
         checks["protected_pipe_dacl_created"] = True
-        "pipe_dacl_package_sid_only",
-        "pipe_low_integrity_mandatory_label",
+        checks["pipe_dacl_package_sid_only"] = True
         checks["pipe_low_integrity_mandatory_label"] = True
 
         required = ctypes.c_size_t()
@@ -513,7 +512,8 @@ def run_probe() -> dict[str, Any]:
         "temporary_client_compiled",
         "appcontainer_client_file_access_granted",
         "protected_pipe_dacl_created",
-        "pipe_dacl_package_sid_only",\n        "pipe_low_integrity_mandatory_label",
+        "pipe_dacl_package_sid_only",
+        "pipe_low_integrity_mandatory_label",
         "appcontainer_client_created_suspended",
         "appcontainer_client_assigned_to_job",
         "appcontainer_client_in_expected_job",
