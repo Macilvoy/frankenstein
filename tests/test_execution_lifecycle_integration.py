@@ -136,6 +136,8 @@ class MemoryAdapter:
 
     def start(self, request):
         self.started.append(request)
+        if request.prepared_credentials is not None:
+            request.prepared_credentials.close()
         return HarnessExecution(
             execution_id=request.execution_id or "integration-execution",
             harness_id=self.identifier,
