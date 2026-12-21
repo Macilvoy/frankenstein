@@ -194,6 +194,7 @@ def test_response_limit_is_enforced(tmp_path):
     operation, context, _ = make_operation(
         tmp_path,
         lambda *_: (200, {"Content-Type": "application/json"}, b"x" * 2048),
+        max_response_bytes=1024,
     )
     with pytest.raises(BrokerOperationError, match="provider_response_too_large"):
         operation.execute({}, context=context)
