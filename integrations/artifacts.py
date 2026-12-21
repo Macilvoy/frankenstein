@@ -4,13 +4,19 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Protocol
+
+from defusedxml import ElementTree as DefusedET
 
 MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 MAX_JSON_ARTIFACT_BYTES = 5 * 1024 * 1024
 MAX_JSON_DEPTH = 64
 MAX_JSON_NODES = 250_000
+MAX_XML_ARTIFACT_BYTES = 5 * 1024 * 1024
+MAX_XML_DEPTH = 64
+MAX_XML_NODES = 250_000
 MAX_ARTIFACTS_PER_EXECUTION = 100
 MAX_ARTIFACT_TOTAL_BYTES = 200 * 1024 * 1024
 _ARTIFACT_ID = re.compile(r"[a-f0-9]{64}\Z")
@@ -190,6 +196,55 @@ def _redact_json_artifact(content: bytes, secret_redactor) -> bytes:
     return encoded
 
 
+
+def _redact_xml_text(value, secret_redactor):
+    if value is None:
+        return None
+    redacted = secret_redactor.redact_text(value)
+    if not isinstance(redacted, str):
+        raise TypeError("Secret redactor returned a non-text XML value.")
+    return redacted
+
+
+def _redact_xml_artifact(content: bytes, secret_redactor) -> bytes:
+    """Parse XML securely and redact all supported data-bearing text."""
+    if len(content) > MAX_XML_ARTIFACT_BYTES:
+        raise ValueError("XML artifact exceeds the supported size limit.")
+    try:
+        source = content.decode("utf-8", errors="strict")
+        parser = DefusedET.DefusedXMLParser(
+            target=ET.TreeBuilder(insert_comments=True, insert_pis=True),
+            forbid_dtd=True, forbid_entities=True, forbid_external=True,
+        )
+        root = DefusedET.fromstring(source, parser=parser)
+        counter = [0]
+
+        def visit(element, depth):
+            counter[0] += 1
+            if counter[0] > MAX_XML_NODES or depth > MAX_XML_DEPTH:
+                raise ValueError("XML artifact exceeds structural complexity limits.")
+            if not isinstance(element.tag, str):
+                raise ValueError("XML comments and processing instructions are unsupported.")
+            if _redact_xml_text(element.tag, secret_redactor) != element.tag:
+                raise ValueError("XML element names cannot be safely redacted.")
+            element.text = _redact_xml_text(element.text, secret_redactor)
+            element.tail = _redact_xml_text(element.tail, secret_redactor)
+            for name, value in list(element.attrib.items()):
+                counter[0] += 1
+                if counter[0] > MAX_XML_NODES:
+                    raise ValueError("XML artifact exceeds structural complexity limits.")
+                if _redact_xml_text(name, secret_redactor) != name:
+                    raise ValueError("XML attribute names cannot be safely redacted.")
+                element.set(name, _redact_xml_text(value, secret_redactor))
+            for child in element:
+                visit(child, depth + 1)
+
+        visit(root, 1)
+        return ET.tostring(root, encoding="utf-8", xml_declaration=True, short_empty_elements=True)
+    except (UnicodeDecodeError, UnicodeEncodeError, ET.ParseError, RecursionError):
+        raise ValueError("XML artifact is not valid supported UTF-8 XML.") from None
+
+
 def redact_and_validate_artifact(
     artifact: HarnessArtifact,
     content: bytes,
@@ -217,6 +272,8 @@ def redact_and_validate_artifact(
                 ) from None
         elif artifact.media_type == "application/json" or artifact.media_type.endswith("+json"):
             content = _redact_json_artifact(content, secret_redactor)
+        elif artifact.media_type in {"application/xml", "text/xml"} or artifact.media_type.endswith("+xml"):
+            content = _redact_xml_artifact(content, secret_redactor)
         else:
             raise ValueError(
                 "Credentialed artifact is not a supported text format."
