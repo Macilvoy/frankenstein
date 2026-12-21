@@ -266,9 +266,11 @@ terminal polls if persistence previously failed.
 
 frank task result obtains results through the task-authorized result service
 and prints only the separately stored output. It never reads native output
-paths or trusts adapter metadata as a result source. Artifacts remain
-unavailable until discovery, path validation, and artifact-specific
-authorization are implemented.
+paths or trusts adapter metadata as a result source. An optional bounded
+artifact contract and Codex per-execution source now exist; artifacts remain
+unavailable through the CLI until durable task/attempt registration,
+artifact-specific authorization, and bounded retrieval are implemented.
+See `TASK_ARTIFACTS.md`.
 
 ## On-demand default and persistent opt-in
 
