@@ -1,6 +1,6 @@
 # Trusted Credential-Operation Broker
 
-**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition implemented. M28.40 documents the Windows process-isolation candidate; M28.41 adds an opt-in AppContainer/Job Object primitive probe. Windows IPC and trusted mediation remain unimplemented.  
+**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition implemented. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies AppContainer named-pipe peer identification and same-user non-AppContainer rejection on the target Windows machine. Real-harness compatibility, production Windows IPC, and trusted mediation remain unimplemented.  
 **Scope:** Phase 3 credential foundations integrated with Phase 5 authorization and Phase 6 harness execution  
 **Platform sequence:** Windows first; preserve portable contracts for later platforms
 
@@ -325,6 +325,50 @@ AppContainer, nor does it validate a production pipe protocol, task binding,
 broker operation authorization, or managed credential delivery. The pipe
 server here is only a diagnostic in the invoking process. Do not enable
 production broker IPC or credential delivery based on this probe alone.
+
+
+## 6.8 M28.43 real-harness compatibility gate
+
+M28.42 verifies the Windows primitives using a purpose-built client. It does
+not prove that Hermes Agent or Oh My Pi can run inside an AppContainer. The
+existing `HermesAdapter`, `OmpAdapter`, and shared
+`ProcessHarnessAdapter` currently use ordinary `subprocess.Popen` with the
+worker's inherited user token and environment. They also rely on the selected
+working directory, the harness installation/runtime, and user-level
+configuration. Those dependencies must be measured rather than assumed.
+
+M28.43 begins with an installation/runtime inventory on the target Windows
+machine. For each installed harness, record:
+- The resolved command path and command type (native executable, script,
+  command shim, or package-manager launcher).
+- The actual runtime executable and entrypoint behind any command shim.
+- The exact version and a non-interactive, no-credential smoke command.
+- The installation, runtime, configuration, and project-working-directory
+  paths that the process must read or write.
+- Whether startup spawns helper processes, and whether they remain in the
+  execution Job Object.
+- Network destinations and Windows AppContainer capabilities required for
+  the configured model/provider. Do not grant internet, private-network,
+  filesystem, or other capabilities speculatively.
+- Which files/directories need explicit package-SID ACLs. Do not recursively
+  change ACLs on a user profile, repository, or package-manager tree as part
+  of a diagnostic.
+
+The first compatibility attempt must use a disposable AppContainer profile,
+a kill-on-close Job Object, a suspended launch assigned to the job before
+resume, and a minimal environment that does not inherit arbitrary user
+variables or credentials. Start with the harness's version/diagnostic
+command, not a real task. Inspect the actual process token and every helper
+process. A helper outside the job, an unbounded child, an unexplained access
+denial, or a required broad capability is a failed compatibility gate.
+
+Do not treat a successful version command as proof that normal task execution,
+filesystem access, model networking, MCP/tool use, or broker IPC works.
+Record each capability as independently verified, blocked, or unknown.
+Keep the production adapters on their existing launch path until a reviewed
+AppContainer launcher can preserve their contracts without weakening approval,
+output redaction, cancellation, or process-tree supervision. Managed credential
+delivery remains disabled throughout this gate.
 
 ## 7. Result safety and observability
 
