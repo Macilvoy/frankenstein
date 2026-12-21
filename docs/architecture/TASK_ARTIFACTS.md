@@ -77,7 +77,11 @@ execution-scoped managed-secret redactor remains available until artifact
 collection completes. Generic credential scrubbing is restricted to strict
 UTF-8 `text/plain`; binary and structured formats remain blocked for
 credentialed executions until a format-aware, credential-capable implementation
-is supplied. The secret redactor is cleared after terminal collection.
+is supplied. The secret redactor is cleared after terminal collection. A
+durable attempt marker records that managed-secret artifact redaction is
+required. After worker restart, if the in-memory secret redactor cannot be
+reattached, credentialed artifact collection is blocked rather than falling
+back to the deployment redactor alone.
 
 The orchestration service exposes metadata listing and individual byte
 retrieval only after task-scope authorization. The repository independently
