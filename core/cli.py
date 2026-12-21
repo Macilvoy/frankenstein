@@ -159,6 +159,18 @@ def _build_parser() -> argparse.ArgumentParser:
     events.add_argument("task_id", help="Task identifier.")
     events.add_argument("--after-sequence", type=int, default=0)
     events.add_argument("--limit", type=int, default=100)
+    artifacts = task_actions.add_parser(
+        "artifacts", help="List verified artifact metadata for a terminal attempt."
+    )
+    artifacts.add_argument("task_id", help="Task identifier.")
+    artifacts.add_argument("attempt_id", help="Execution attempt identifier.")
+    artifact = task_actions.add_parser(
+        "artifact", help="Export one verified artifact to an explicit new file."
+    )
+    artifact.add_argument("task_id", help="Task identifier.")
+    artifact.add_argument("attempt_id", help="Execution attempt identifier.")
+    artifact.add_argument("artifact_id", help="Opaque artifact identifier.")
+    artifact.add_argument("--output", required=True, type=Path, help="New destination file path; existing files are never overwritten.")
 
     authorization = task_actions.add_parser(
         "authorize", help="Approve, reject, or revoke execution authorization."
@@ -217,6 +229,42 @@ def _print_task(task) -> None:
     print(f"Version: {task.version}")
     print(f"Created: {task.created_at.isoformat()}")
     print(f"Request: {task.request.request}")
+
+
+def _write_artifact_export(destination: Path, content: bytes) -> Path:
+    """Create an explicit artifact destination without following links or overwriting."""
+    destination = Path(destination)
+    parent = destination.parent
+    try:
+        resolved_parent = parent.resolve(strict=True)
+        absolute_parent = Path(os.path.abspath(parent))
+        if os.path.normcase(str(absolute_parent)) != os.path.normcase(str(resolved_parent)):
+            raise ValueError("Artifact export refuses a symlinked or redirected parent directory.")
+        if not resolved_parent.is_dir():
+            raise ValueError("Artifact export parent must be an existing directory.")
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("Artifact export destination already exists.")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        descriptor = os.open(str(destination), flags, 0o600)
+    except FileExistsError:
+        raise ValueError("Artifact export destination already exists.") from None
+    except ValueError:
+        raise
+    except OSError:
+        raise ValueError("Artifact export destination is unavailable or unsafe.") from None
+
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError:
+        try:
+            destination.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise ValueError("Artifact export could not be completed.") from None
+    return destination
 
 
 def _dispatch(
@@ -537,7 +585,30 @@ def _dispatch(
                     print(result.output if result.output else "  (empty)")
             if not results_by_attempt:
                 print("Output: not available; no persisted redacted result exists.")
-            print("Artifacts: not exposed until validated, authorized retrieval is implemented.")
+            print("Artifacts: use task artifacts TASK_ID ATTEMPT_ID to list verified deliverables.")
+            return 0
+        if args.task_action == "artifacts":
+            artifacts = orchestration.list_task_artifacts(
+                args.task_id, args.attempt_id,
+            )
+            if not artifacts:
+                print("No artifacts are available for this attempt.")
+                return 0
+            for item in artifacts:
+                print(
+                    f"{item.artifact_id}  {item.name}  "
+                    f"{item.media_type}  {item.size_bytes} bytes  sha256={item.sha256}"
+                )
+            return 0
+        if args.task_action == "artifact":
+            stored = orchestration.get_task_artifact(
+                args.task_id, args.attempt_id, args.artifact_id,
+            )
+            if stored is None:
+                raise ValueError("Artifact not found for this task and attempt.")
+            artifact, content = stored
+            destination = _write_artifact_export(args.output, content)
+            print(f"Exported {artifact.name} ({artifact.size_bytes} bytes) to {destination}")
             return 0
         if args.task_action == "events":
             for event in orchestration.list_task_events(
