@@ -148,6 +148,16 @@ def test_handler_exception_is_sanitized_and_does_not_leak_message():
     assert "super-secret-token" not in repr(response)
 
 
+def test_handler_protocol_exception_is_still_a_handler_failure():
+    handler = RecordingHandler(error=BrokerProtocolError("invalid_json"))
+    dispatcher = BrokerDispatcher(registry_for(handler))
+
+    response = dispatcher.dispatch(request(), context=context())
+
+    assert response.outcome == "error"
+    assert response.error_code == "operation_failed"
+
+
 @pytest.mark.parametrize("result", [
     None,
     ["not", "an", "object"],
