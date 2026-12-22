@@ -1,0 +1,207 @@
+# Windows durable native-process supervision
+
+## Status
+
+M31 design and implementation boundary. This document defines the safety
+contract before Hermes or Oh My Pi can advertise live-process reattachment.
+The current ProcessHarnessAdapter remains the supported in-memory adapter
+and continues to declare no LIVE_PROCESS_REATTACHMENT capability.
+
+The target is Windows-first. This design adds no boot-start worker, Windows
+service, always-on daemon, or Linux implementation. A supervisor runtime is
+created only when a native execution is dispatched and remains alive only
+while it owns active executions or a bounded cleanup window.
+
+## Problem
+
+The current adapter starts a native CLI with stdout connected to a pipe read
+by a Python thread owned by the worker process. Its process handle, reader,
+redactor state, and cancellation path are all in memory. If the worker exits,
+the replacement worker cannot safely reconstruct those objects. A PID alone
+is not a process identity, and reopening a process by PID can target an
+unrelated process after PID reuse.
+
+Redirecting native output straight to a durable file is not an acceptable
+shortcut. It would bypass the existing streaming redaction boundary and could
+persist credential-bearing output before the coordinator can redact it.
+Persisting command lines or environment snapshots can also disclose prompts,
+credentials, or other sensitive execution context.
+
+## Proposed boundary
+
+Introduce a small, same-user Windows supervisor host as a separate process.
+It is launched on demand by the worker for an execution and is not a general
+purpose worker. The supervisor owns the native child process, its OS process
+handle, stdout/stderr pipe, bounded output capture, redaction state, and
+cancellation operation. The worker communicates with it over a local named
+pipe using a versioned, length-bounded message protocol.
+
+The supervisor must not be placed in a Job Object whose close semantics kill
+it when the worker exits. The child and supervisor lifetime relationship must
+be explicit and tested. The supervisor owns the child for the duration of the
+native execution; the worker is a reconnecting client, not the process parent
+that owns the only usable process handle.
+
+The supervisor is started only when dispatch requires it. It exits after
+terminal state has been durably acknowledged and a short bounded disconnect
+grace period expires. A crashed worker therefore does not require a permanent
+background service, while a crashed supervisor results in fail-closed
+reconciliation rather than guessed process ownership.
+
+## Identity and durable record
+
+Every supervised execution receives a cryptographically random supervisor
+instance ID and a separate reconnect capability. The durable record contains
+only the minimum non-secret fields required to find and verify the supervisor:
+
+- protocol version and execution ID;
+- supervisor instance ID and endpoint identifier;
+- supervisor PID plus process creation time;
+- native child PID plus process creation time;
+- normalized executable path and executable file identity where available;
+- a digest of the exact argument vector, working directory identity, and
+  non-secret launch policy (never the raw prompt or environment);
+- output spool relative path, byte limit, and monotonically increasing
+  capture sequence;
+- task, attempt, harness, worker owner, and lifecycle timestamps;
+- terminal exit status and capture-complete marker when known.
+
+The record must not contain raw command arguments, prompts, environment
+values, credential values, reconnect capabilities, or unredacted output.
+Reconnect capabilities are protected separately using current-user Windows
+DPAPI protection and restrictive directory/file DACLs. The record is
+integrity-protected and atomically replaced; incomplete writes are rejected.
+All paths remain under the configured supervision root and symlinks/reparse
+points are rejected.
+
+PID verification is never sufficient. Before any attach, poll, or terminate
+operation, the supervisor verifies process creation time and executable
+identity against the record using OS process handles. If any value cannot be
+read or differs, the operation is refused. The supervisor itself also
+verifies its own instance ID and creation time before serving a reconnect.
+
+## IPC and authorization
+
+The named pipe is local-only and has an explicit protected DACL for the
+current user SID and supervisor identity. It rejects remote clients,
+unexpected message sizes, unknown protocol versions, duplicate JSON keys,
+invalid execution IDs, and unknown message types. The server obtains the
+client PID from the pipe and verifies the client's process identity and user
+token before accepting state-changing operations.
+
+The reconnect capability is bound to one execution and one supervisor
+instance. It is never logged or placed in ordinary task/attempt metadata.
+A reconnect request must prove both authenticated same-user client identity
+and possession of that capability. The capability is one-use per connection
+establishment but can be reissued only through the protected durable record
+after validating the supervisor identity. No request may change the
+executable, arguments, working directory, or execution identity after launch.
+
+The protocol exposes only status, bounded output reads, graceful cancel,
+force-cancel after a policy-defined grace period, and terminal acknowledgement.
+It is not a general shell, process launcher, or arbitrary PID-control API.
+
+## Output and secret handling
+
+The supervisor owns the child stdout/stderr pipe and streams output through
+the bounded redaction contract before writing any durable spool. It never
+writes raw child output to disk, a crash dump, diagnostic log, or IPC error
+response. If redaction cannot be initialized, overflows, or fails, the
+supervisor discards the spool, marks capture failed, and terminates the child
+according to the cancellation policy.
+
+The supervisor must not receive credential values through command arguments,
+environment variables, the manifest, or IPC. If a future harness credential
+channel is enabled, the credential broker must explicitly provision a
+short-lived redaction context to the supervisor through a protected
+same-user channel; until that is implemented and tested, managed credential
+delivery remains disabled for Hermes and OMP. The coordinator retains its
+second redaction pass before result persistence.
+
+Output reads are sequence-numbered and bounded. The worker may resume reading
+from its last acknowledged sequence without duplicating or skipping data.
+The spool has a strict byte cap and retention policy. Terminal output is
+acknowledged only after the execution result and task/attempt terminal state
+are durably persisted. The supervisor must not delete the spool before that
+acknowledgement.
+
+## Lifecycle and failure rules
+
+1. Prepare: persist dispatch intent and a pending supervisor identity before
+   launching the supervisor. A pending record is not evidence that a child
+   exists.
+2. Launch: supervisor creates the native process with a fixed, validated
+   launch request and records process creation identity before reporting
+   started. Ambiguous launch outcomes are quarantined; never redispatched.
+3. Attach: replacement worker verifies record integrity, current-user
+   ownership, supervisor PID creation time, supervisor instance ID, pipe
+   endpoint, reconnect capability, and child process identity before polling.
+4. Poll: status and output sequence are read from the supervisor. A stale
+   heartbeat is not proof of process exit.
+5. Cancel: cancellation is sent to the verified supervisor, which acts
+   through its retained process handle. A worker must never use PID-only
+   taskkill as restart recovery.
+6. Finalize: coordinator persists terminal result and task/attempt state;
+   only then does it send terminal acknowledgement and allow spool cleanup.
+7. Uncertain: missing supervisor, identity mismatch, corrupt record,
+   redaction failure, sequence gap, or ambiguous child state leaves the
+   execution and native-session affinity quarantined for explicit
+   reconciliation. No new task may reuse that session.
+
+A supervisor restart is not initially supported. If the supervisor exits
+unexpectedly, the system may inspect process evidence read-only, but it must
+not claim it can resume output capture or safely cancel a child unless a
+separately verified OS handle/containment design proves that operation.
+The first production implementation prefers an uncertain execution over an
+unsafe recovery attempt.
+
+## Implementation slices and acceptance gates
+
+### M31.1 — Protocol and identity primitives
+
+- Define strict versioned manifest and IPC message contracts.
+- Implement DPAPI-protected reconnect capability storage and protected
+  supervision-root validation.
+- Implement Windows process identity inspection using process handles,
+  creation time, image path, and executable file identity.
+- Unit-test malformed records, PID reuse, changed image, path traversal,
+  reparse points, duplicate JSON keys, capability mismatch, and message limits.
+- No Hermes/OMP adapter capability change in this slice.
+
+### M31.2 — On-demand supervisor host
+
+- Add a minimal supervisor executable/module launched detached from the
+  worker, with explicit same-user identity and no boot trigger.
+- Add named-pipe DACL, client-token/PID verification, protocol versioning,
+  bounded requests, and reconnect tests.
+- Prove worker exit does not terminate the supervisor or its child; prove
+  supervisor exit is reported as uncertain.
+- Prove there is no raw-output spool and redaction failure discards output
+  and terminates the child.
+
+### M31.3 — Adapter integration
+
+- Move process ownership and output capture behind the supervisor protocol.
+- Keep Hermes and OMP command construction native and unchanged in semantics.
+- Implement status, incremental output, cancellation, and terminal
+  acknowledgement through the supervisor.
+- Advertise LIVE_PROCESS_REATTACHMENT only after all identity, IPC,
+  output-security, and lifecycle gates pass.
+
+### M31.4 — Target-Windows crash/restart acceptance
+
+- Start a real Hermes execution and terminate only the worker process.
+- Start a replacement worker with the same configured worker identity.
+- Verify it reattaches to the exact supervisor and native child, reads
+  non-duplicated output, and finalizes the original attempt.
+- Repeat for OMP.
+- Exercise cancellation after worker replacement.
+- Negative tests prove PID reuse, wrong user, altered manifest, wrong
+  executable, missing supervisor, and supervisor crash all fail closed.
+- Verify normal frank commands do not start the supervisor and no
+  supervisor remains after all executions are acknowledged.
+
+Until M31.4 passes on the target Windows machine, Hermes and OMP continue to
+declare no live-process-reattachment capability. Durable native-session
+affinity remains separate from process supervision and is never itself
+evidence that a process can be reattached.
