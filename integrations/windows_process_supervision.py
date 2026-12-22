@@ -798,9 +798,9 @@ class WindowsSupervisorJournalStore:
 
     Sequence numbers and predecessor digests form a hash chain. Each record is
     a separate create-new file, so a crash cannot overwrite a prior transition.
-    Recovery is deliberately caller-bounded: verify_through() checks every
-    sequence up to a durable expected high-water mark. Directory enumeration
-    and discovery of uncommitted trailing records are not implemented here.
+    verify_through() checks a caller-supplied durable high-water mark; discover()
+    enumerates the trusted root handle and verifies all execution-scoped records.
+    Callers must still reconcile the discovered tail against durable task state.
     """
 
     _GENERIC_READ = 0x80000000
