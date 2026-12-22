@@ -737,3 +737,275 @@ class WindowsSupervisorManifestStore:
         finally:
             handle.close()
         return self._decode_authenticated_payload(payload, execution_id, capability)
+
+
+@dataclass(frozen=True, slots=True)
+class SupervisorJournalRecord:
+    """One immutable, authenticated lifecycle transition."""
+
+    execution_id: str
+    sequence: int
+    previous_sha256: str
+    state: str
+    version: int = 1
+
+    def __post_init__(self) -> None:
+        _identifier(self.execution_id, "execution_id")
+        if type(self.sequence) is not int or self.sequence <= 0:
+            raise SupervisorManifestError("Journal sequence must be a positive integer.")
+        if not isinstance(self.previous_sha256, str) or not _SHA256_RE.fullmatch(self.previous_sha256):
+            raise SupervisorManifestError("Journal previous_sha256 must be a lowercase SHA-256 digest.")
+        if self.state not in _STATES:
+            raise SupervisorManifestError("Journal state is invalid.")
+        if type(self.version) is not int or self.version != 1:
+            raise SupervisorManifestError("Unsupported supervisor journal version.")
+
+    def to_json(self) -> bytes:
+        return json.dumps(
+            {
+                "version": self.version,
+                "execution_id": self.execution_id,
+                "sequence": self.sequence,
+                "previous_sha256": self.previous_sha256,
+                "state": self.state,
+            },
+            sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+
+    @classmethod
+    def from_json(cls, raw: bytes) -> "SupervisorJournalRecord":
+        if not isinstance(raw, bytes) or not raw or len(raw) > 4096:
+            raise SupervisorManifestError("Journal record is empty, invalid, or oversized.")
+        def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise SupervisorManifestError("Journal record contains duplicate fields.")
+                result[key] = value
+            return result
+        try:
+            value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise SupervisorManifestError("Journal record is malformed.") from exc
+        expected = {"version", "execution_id", "sequence", "previous_sha256", "state"}
+        if not isinstance(value, dict) or set(value) != expected:
+            raise SupervisorManifestError("Journal record has missing or unknown fields.")
+        return cls(**value)
+
+
+class WindowsSupervisorJournalStore:
+    """Append-only per-transition journal, anchored to a verified root handle.
+
+    Sequence numbers and predecessor digests form a hash chain. Each record is
+    a separate create-new file, so a crash cannot overwrite a prior transition.
+    Recovery is deliberately caller-bounded: verify_through() checks every
+    sequence up to a durable expected high-water mark. Directory enumeration
+    and discovery of uncommitted trailing records are not implemented here.
+    """
+
+    _GENERIC_READ = 0x80000000
+    _GENERIC_WRITE = 0x40000000
+    _READ_CONTROL = 0x00020000
+    _FILE_READ_ATTRIBUTES = 0x00000080
+    _SYNCHRONIZE = 0x00100000
+    _GENESIS = "0" * 64
+    _TRANSITIONS = {
+        "starting": frozenset({"running", "uncertain", "terminal"}),
+        "running": frozenset({"uncertain", "terminal"}),
+        "uncertain": frozenset({"terminal"}),
+        "terminal": frozenset(),
+    }
+
+    def __init__(
+        self, adapter: Any, directory_handle: Any, *,
+        expected_directory_identity: Any,
+        expected_directory_dacl_sddl: str,
+        expected_file_dacl_sddl: str,
+    ) -> None:
+        if not expected_directory_dacl_sddl or not expected_file_dacl_sddl:
+            raise SupervisorManifestError("Journal root and file DACL policies are required.")
+        self._adapter = adapter
+        self._directory = directory_handle
+        self._directory_identity = expected_directory_identity
+        self._directory_dacl = expected_directory_dacl_sddl
+        self._file_dacl = expected_file_dacl_sddl
+        self._verify_directory()
+
+    def _verify_directory(self) -> None:
+        if not self._adapter.handle_is_directory(self._directory):
+            raise SupervisorManifestError("Journal root is not a directory.")
+        if self._adapter.handle_is_reparse_point(self._directory):
+            raise SupervisorManifestError("Journal root is a reparse point.")
+        if self._adapter.handle_identity(self._directory) != self._directory_identity:
+            raise SupervisorManifestError("Journal root identity changed.")
+        if self._adapter.read_handle_dacl_sddl(self._directory) != self._directory_dacl:
+            raise SupervisorManifestError("Journal root DACL changed.")
+
+    @staticmethod
+    def _filename(execution_id: str, sequence: int) -> str:
+        _identifier(execution_id, "execution_id")
+        if type(sequence) is not int or sequence <= 0:
+            raise SupervisorManifestError("Journal sequence must be positive.")
+        scope = hashlib.sha256(execution_id.encode("ascii")).hexdigest()
+        return f"journal-{scope}-{sequence:020d}.json"
+
+    @staticmethod
+    def _envelope(record: SupervisorJournalRecord, capability: bytes) -> bytes:
+        if not isinstance(capability, bytes) or len(capability) != 32:
+            raise SupervisorManifestError("Journal authentication requires a 32-byte execution capability.")
+        payload = record.to_json()
+        mac = hmac.new(
+            capability,
+            b"frankenstein-supervisor-journal-v1\x00"
+            + record.execution_id.encode("ascii") + b"\x00" + payload,
+            hashlib.sha256,
+        ).hexdigest()
+        encoded = json.dumps(
+            {"version": 1, "record": payload.decode("utf-8"), "hmac_sha256": mac},
+            sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        if len(encoded) > 8192:
+            raise SupervisorManifestError("Authenticated journal record is oversized.")
+        return encoded
+
+    @staticmethod
+    def _decode(envelope: bytes, execution_id: str, capability: bytes) -> SupervisorJournalRecord:
+        if not isinstance(capability, bytes) or len(capability) != 32:
+            raise SupervisorManifestError("Journal authentication requires a 32-byte execution capability.")
+        if not isinstance(envelope, bytes) or not envelope or len(envelope) > 8192:
+            raise SupervisorManifestError("Authenticated journal envelope is empty or oversized.")
+        def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise SupervisorManifestError("Journal envelope contains duplicate fields.")
+                result[key] = value
+            return result
+        try:
+            value = json.loads(envelope.decode("utf-8"), object_pairs_hook=unique_object)
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise SupervisorManifestError("Journal envelope is malformed.") from exc
+        if (not isinstance(value, dict) or set(value) != {"version", "record", "hmac_sha256"}
+                or type(value["version"]) is not int or value["version"] != 1
+                or not isinstance(value["record"], str)
+                or not isinstance(value["hmac_sha256"], str)):
+            raise SupervisorManifestError("Journal envelope fields are invalid.")
+        payload = value["record"].encode("utf-8")
+        expected = hmac.new(
+            capability,
+            b"frankenstein-supervisor-journal-v1\x00"
+            + execution_id.encode("ascii") + b"\x00" + payload,
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(value["hmac_sha256"], expected):
+            raise SupervisorManifestError("Journal authentication failed.")
+        record = SupervisorJournalRecord.from_json(payload)
+        if record.execution_id != execution_id:
+            raise SupervisorManifestError("Journal execution identity mismatch.")
+        return record
+
+    def _read(self, execution_id: str, sequence: int, capability: bytes) -> tuple[SupervisorJournalRecord, bytes]:
+        self._verify_directory()
+        name = self._filename(execution_id, sequence)
+        handle = self._adapter.open_file_child(
+            self._directory, name,
+            desired_access=self._GENERIC_READ | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE,
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(handle) or not self._adapter.file_handle_is_regular(handle):
+                raise SupervisorManifestError("Journal record is not a regular non-reparse file.")
+            if self._adapter.read_file_handle_dacl_sddl(handle) != self._file_dacl:
+                raise SupervisorManifestError("Journal record DACL does not match policy.")
+            fd = self._adapter.file_handle_open_fd(handle, os.O_RDONLY)
+            try:
+                chunks = []
+                remaining = 8193
+                while remaining:
+                    chunk = os.read(fd, min(remaining, 4096))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                envelope = b"".join(chunks)
+            finally:
+                os.close(fd)
+        finally:
+            handle.close()
+        record = self._decode(envelope, execution_id, capability)
+        if record.sequence != sequence:
+            raise SupervisorManifestError("Journal filename and sequence disagree.")
+        return record, envelope
+
+    def append(
+        self, execution_id: str, *, sequence: int, state: str,
+        capability: bytes,
+    ) -> str:
+        """Create exactly the next authenticated transition; never overwrite."""
+        if type(sequence) is not int or sequence <= 0:
+            raise SupervisorManifestError("Journal sequence must be positive.")
+        if sequence == 1:
+            previous_digest = self._GENESIS
+            previous_state = None
+            if state != "starting":
+                raise SupervisorManifestError("The first journal transition must be starting.")
+        else:
+            previous, previous_envelope = self._read(execution_id, sequence - 1, capability)
+            previous_digest = hashlib.sha256(previous_envelope).hexdigest()
+            previous_state = previous.state
+            if state not in self._TRANSITIONS[previous_state]:
+                raise SupervisorManifestError("Journal lifecycle transition is not permitted.")
+        record = SupervisorJournalRecord(
+            execution_id=execution_id, sequence=sequence,
+            previous_sha256=previous_digest, state=state,
+        )
+        envelope = self._envelope(record, capability)
+        self._verify_directory()
+        name = self._filename(execution_id, sequence)
+        access = (
+            self._GENERIC_READ | self._GENERIC_WRITE | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE
+        )
+        created = self._adapter.create_file_child(
+            self._directory, name, desired_access=access
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(created) or not self._adapter.file_handle_is_regular(created):
+                raise SupervisorManifestError("Created journal target is not a regular non-reparse file.")
+            if self._adapter.read_file_handle_dacl_sddl(created) != self._file_dacl:
+                raise SupervisorManifestError("Created journal record DACL does not match policy.")
+            identity = self._adapter.file_handle_identity(created)
+            fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
+            try:
+                WindowsSupervisorManifestStore._write_all(fd, envelope)
+            finally:
+                os.close(fd)
+        finally:
+            created.close()
+        verified, actual = self._read(execution_id, sequence, capability)
+        if actual != envelope or verified != record:
+            raise SupervisorManifestError("Journal record durable read-back verification failed.")
+        return name
+
+    def verify_through(
+        self, execution_id: str, *, sequence: int, capability: bytes,
+    ) -> tuple[SupervisorJournalRecord, ...]:
+        """Verify a contiguous chain through a caller-supplied durable high-water mark."""
+        if type(sequence) is not int or sequence < 0:
+            raise SupervisorManifestError("Journal recovery high-water mark must be non-negative.")
+        records = []
+        previous_digest = self._GENESIS
+        previous_state = None
+        for current in range(1, sequence + 1):
+            record, envelope = self._read(execution_id, current, capability)
+            if record.previous_sha256 != previous_digest:
+                raise SupervisorManifestError("Journal hash chain has a gap or predecessor mismatch.")
+            if current == 1:
+                if record.state != "starting":
+                    raise SupervisorManifestError("Journal does not begin in starting state.")
+            elif record.state not in self._TRANSITIONS[previous_state]:
+                raise SupervisorManifestError("Journal contains an invalid lifecycle transition.")
+            records.append(record)
+            previous_digest = hashlib.sha256(envelope).hexdigest()
+            previous_state = record.state
+        return tuple(records)
