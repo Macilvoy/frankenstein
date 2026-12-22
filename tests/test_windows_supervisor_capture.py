@@ -10,7 +10,7 @@ from integrations.windows_supervisor_capture import (
 )
 
 
-def stream(initial=b""):
+def make_stream(initial=b""):
     value = tempfile.TemporaryFile(mode="w+b")
     if initial:
         value.write(initial)
@@ -30,7 +30,7 @@ def redactor(secret="capture-secret-value"):
 
 
 def test_spool_redacts_before_durable_write_and_sequences_output():
-    stream = stream()
+    stream = make_stream()
     spool = RedactedOutputSpool(
         stream, redactor(), max_output_bytes=4096, record_chunk_bytes=8
     )
@@ -74,7 +74,7 @@ def test_spool_reads_bounded_whole_records_and_resumes_by_sequence():
 
 
 def test_spool_rejects_nonempty_file_instead_of_reusing_ambiguous_state():
-    stream = stream(b"old output")
+    stream = make_stream(b"old output")
     with pytest.raises(SupervisorCaptureError, match="newly created"):
         RedactedOutputSpool(stream, SecretRedactor())
 
