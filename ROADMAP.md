@@ -1472,13 +1472,14 @@ Worker recovery requires the same stable worker ID that owns the reservation.
 The store now includes an explicit administrative reconciliation API.
 An operator must compare against the observed session ID, choose reuse only
 after independently verifying the native session, or discard it, and supply
-an identity and reason. Migration 009 persists this audit evidence. Live
-PostgreSQL tests cover reconciliation and sequential cross-task session
-injection through the worker. Actual multi-turn Hermes/OMP continuity and
-worker-process restart recovery remain runtime verification items. Tasks
+an identity and reason. Migration 009 persists this audit evidence. Live PostgreSQL tests cover reconciliation, sequential cross-task session
+injection, and restart-safe affinity ownership. Actual multi-turn Hermes/OMP
+continuity has now passed on the Windows target for both harnesses. Native
+process reattachment after a worker-process restart remains unsupported by
+the current subprocess adapters and is a separate implementation gap. Tasks
 without an explicit affinity key retain the existing one-shot behavior.
 
-### M30 real multi-task continuity test (runtime verification pending)
+### M30 real multi-task continuity test (verified on Windows, 2026-12-22)
 
 Added a separate opt-in target-Windows integration test that submits two
 independent PostgreSQL-backed tasks through one WorkerService instance with
@@ -1495,9 +1496,14 @@ This is a real two-turn conversation test, unlike the existing fast
 PostgreSQL-backed worker test that simulates the first session ID. It is
 separately gated by `FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION=1`
 so ordinary single-task verification does not unexpectedly double its
-runtime. It is committed but **not yet target-machine verified**. A pass
-will establish actual sequential cross-task session reuse for the selected
-harness; it will not establish process-restart recovery.
+runtime. It passed on the Windows target for both harnesses:
+- Hermes: 1 passed in 487.90 seconds.
+- OMP: 1 passed in 32.34 seconds.
+
+Both runs verified the persisted native session ID was injected into the
+second task and that the second turn recalled the random token. This proves
+sequential cross-task conversation continuity, not worker-process restart
+reattachment.
 
 Run one harness at a time on the Windows target after pulling:
 
@@ -1516,3 +1522,28 @@ Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_MODEL
 The per-turn timeout uses the existing
 `FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS` setting (420 seconds for Hermes,
 660 for OMP by default); the test allows two turns plus cleanup headroom.
+
+### Worker-process restart boundary
+
+The durable affinity store now has a live PostgreSQL test that models a
+replacement worker object and repository after process restart. The same
+stable worker ID and same task/attempt can idempotently reacquire its own
+reservation and persisted native session ID. A different task is rejected
+while that reservation remains active, even under the same worker ID. This
+guards against accidental concurrent reuse and confirms that the reservation
+is database-owned rather than held only in worker memory.
+
+This is **not** native process reattachment. `ProcessHarnessAdapter`
+intentionally declares no `LIVE_PROCESS_REATTACHMENT` capability because
+its process handle and output reader are in-memory. Hermes and OMP currently
+use this adapter, so a replacement worker must fail closed rather than claim
+it can safely poll or reattach to a process it cannot identify and supervise.
+The reservation remains held for explicit reconciliation; it is not silently
+released or assigned to another task.
+
+Next implementation work is a durable Windows native-process supervision
+protocol: verifiable process identity across worker restarts, output capture
+that survives parent-process exit, safe cancellation, and adapter-specific
+reattachment evidence. Only after that protocol exists should Hermes/OMP
+declare live process reattachment or undergo a real worker-kill/restart
+acceptance test.
