@@ -22,10 +22,10 @@ _REQUIRED_CONFIG_KEYS = frozenset({
     "config_root",
     "authorization_policy",
     "project_registry_dir",
+    "global_resource_root",
 })
 _OPTIONAL_CONFIG_KEYS = frozenset({
     "runtime_root",
-    "global_resource_root",
     "poll_interval_seconds",
     "max_active_executions",
     "max_recoveries_per_cycle",
@@ -115,9 +115,12 @@ class WindowsScmWorkerConfig:
         registry = _absolute_path(raw["project_registry_dir"], "project_registry_dir")
         runtime_root = _absolute_path(raw.get("runtime_root"), "runtime_root", required=False)
         global_root = _absolute_path(
-            raw.get("global_resource_root"), "global_resource_root", required=False
+            raw["global_resource_root"], "global_resource_root"
         )
-        assert config_root is not None and policy is not None and registry is not None
+        assert (
+            config_root is not None and policy is not None
+            and registry is not None and global_root is not None
+        )
         if config_root.is_symlink() or not config_root.is_dir():
             raise ValueError("config_root must be an existing real directory.")
         if registry.is_symlink() or not registry.is_dir():
@@ -136,8 +139,8 @@ class WindowsScmWorkerConfig:
             raise ValueError("authorization_policy must be an existing regular file.")
         if runtime_root is not None and (runtime_root.is_symlink() or not runtime_root.is_dir()):
             raise ValueError("runtime_root must be an existing directory when supplied.")
-        if global_root is not None and (global_root.is_symlink() or not global_root.is_dir()):
-            raise ValueError("global_resource_root must be an existing directory when supplied.")
+        if global_root.is_symlink() or not global_root.is_dir():
+            raise ValueError("global_resource_root must be an existing real directory.")
 
         poll_interval = positive_number("poll_interval_seconds", 1.0)
         maximum_backoff = positive_number("maximum_backoff_seconds", 30.0)

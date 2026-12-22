@@ -19,6 +19,8 @@ def _valid_config(tmp_path: Path) -> Path:
         (config_root / name).write_text("{}", encoding="utf-8")
     registry = tmp_path / "registry"
     registry.mkdir()
+    global_root = tmp_path / "global-resources"
+    global_root.mkdir()
     policy = tmp_path / "task-policy.json"
     policy.write_text("{}", encoding="utf-8")
     payload = {
@@ -27,6 +29,7 @@ def _valid_config(tmp_path: Path) -> Path:
         "config_root": str(config_root),
         "authorization_policy": str(policy),
         "project_registry_dir": str(registry),
+        "global_resource_root": str(global_root),
     }
     path = tmp_path / "service.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
@@ -39,6 +42,7 @@ def test_scm_config_loads_explicit_service_owned_paths(tmp_path):
     assert config.worker_id == "frankenstein-worker-01"
     assert config.config_root == tmp_path / "config"
     assert config.project_registry_dir == tmp_path / "registry"
+    assert config.global_resource_root == tmp_path / "global-resources"
     assert config.poll_interval_seconds == 1.0
 
 
