@@ -1189,3 +1189,6 @@ Focused tests: \`tests/test_windows_provisioning_journal.py\` covers hash-chain 
 
 
 **M28.54 target-Windows correction:** The opt-in trusted-parent traversal test exposed an access-denied failure when opening `C:\\Users`: the native opener requested READ_CONTROL and WRITE_DAC on every ancestor. Intermediate components now receive only FILE_READ_ATTRIBUTES, FILE_TRAVERSE, and SYNCHRONIZE; the final directory retains the DACL access required by the handle ACL backend. Added regression coverage for the exact intermediate access mask and single-backslash component rejection. Re-run the opt-in Windows suite before treating traversal as verified.
+
+
+**M28.54 API compatibility correction:** The least-privilege traversal change initially made the new `final` keyword mandatory on direct adapter calls, breaking existing callers/tests. The concrete adapter now defaults direct child opens to final-target access; the anchored walker explicitly marks intermediate components as traversal-only. Added a regression test for the default. This preserves existing direct-call behavior while retaining least-privilege ancestor traversal.
