@@ -223,6 +223,24 @@ reconnect capabilities, or output contents.
 path traversal, invalid executable paths, duplicate/unknown/missing fields,
 invalid process identity values, invalid states, and size limits.
 
+A second M31.1 slice now defines SupervisorRequest, a strict worker-to-
+supervisor IPC request envelope. It accepts only status, bounded incremental
+output reads, cancellation, and terminal acknowledgement; arbitrary process
+launch or PID-control operations are not part of the protocol. Requests carry
+a 256-bit URL-safe execution capability, a lowercase UUID request identifier,
+the execution identifier, and an explicit protocol version. Output reads
+require a non-negative sequence cursor and a byte limit capped at 256 KiB.
+The complete JSON message is capped at 1 MiB, rejects duplicate/unknown/
+missing fields, and rejects output-read fields on other operations. The
+capability is carried only in the IPC request and remains excluded from the
+durable manifest.
+
+The focused suite now covers valid operation round-trips, capability
+separation, invalid request fields, duplicate/unknown fields, output bounds,
+and message-size limits. This remains a serialization contract: it does not
+authenticate the capability, open a named pipe, or implement response
+messages or DPAPI storage.
+
 This is only the serialization/validation contract. It does not yet provide
 atomic protected storage, DPAPI, manifest integrity authentication, native
 process identity inspection, named-pipe IPC, a supervisor host, output
