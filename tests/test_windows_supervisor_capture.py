@@ -55,7 +55,7 @@ def test_spool_redacts_before_durable_write_and_sequences_output():
 
 
 def test_spool_reads_bounded_whole_records_and_resumes_by_sequence():
-    stream = io.BytesIO()
+    stream = make_stream()
     spool = RedactedOutputSpool(
         stream, SecretRedactor(), max_output_bytes=4096, record_chunk_bytes=4
     )
@@ -80,7 +80,7 @@ def test_spool_rejects_nonempty_file_instead_of_reusing_ambiguous_state():
 
 
 def test_spool_fails_closed_on_invalid_utf8_and_becomes_unreadable():
-    stream = io.BytesIO()
+    stream = make_stream()
     spool = RedactedOutputSpool(stream, SecretRedactor())
     with pytest.raises(Exception):
         spool.feed(b"valid-prefix\xff")
@@ -90,7 +90,7 @@ def test_spool_fails_closed_on_invalid_utf8_and_becomes_unreadable():
 
 
 def test_spool_enforces_output_limit_and_aborts_redactor():
-    stream = io.BytesIO()
+    stream = make_stream()
     active_redactor = SecretRedactor()
     spool = RedactedOutputSpool(
         stream, active_redactor, max_output_bytes=5, record_chunk_bytes=4
@@ -102,7 +102,7 @@ def test_spool_enforces_output_limit_and_aborts_redactor():
 
 
 def test_spool_rejects_invalid_reads_and_feed_after_terminal():
-    stream = io.BytesIO()
+    stream = make_stream()
     spool = RedactedOutputSpool(stream, SecretRedactor())
     spool.feed(b"done")
     spool.finish()
