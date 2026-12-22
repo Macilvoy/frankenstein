@@ -35,8 +35,11 @@ class WindowsSupervisorBootstrapChannel:
             raise ValueError("read_handle must be a valid native handle")
         if type(write_handle) is not int or write_handle <= 0:
             raise ValueError("write_handle must be a valid native handle")
+        if role not in {"parent", "supervisor"}:
+            raise ValueError("role must be parent or supervisor")
         if api is None:
             raise TypeError("a bootstrap pipe API is required")
+        self._role = role
         self._read_handle = read_handle
         self._write_handle = write_handle
         self._api = api
@@ -53,8 +56,8 @@ class WindowsSupervisorBootstrapChannel:
         native = api or _WindowsBootstrapPipeApi()
         request_read, request_write, ready_read, ready_write = native.create_pair()
         try:
-            parent = cls(read_handle=ready_read, write_handle=request_write, api=native)
-            child = cls(read_handle=request_read, write_handle=ready_write, api=native)
+            parent = cls(read_handle=ready_read, write_handle=request_write, role="parent", api=native)
+            child = cls(read_handle=request_read, write_handle=ready_write, role="supervisor", api=native)
             return parent, child
         except BaseException:
             for handle in (request_read, request_write, ready_read, ready_write):
@@ -105,6 +108,8 @@ class WindowsSupervisorBootstrapChannel:
         return b"".join(chunks)
 
     def send_request(self, request: SupervisorBootstrapRequest) -> None:
+        if self._role != "parent":
+            raise SupervisorBootstrapTransportError("Only the parent endpoint may send a bootstrap request.")
         if not isinstance(request, SupervisorBootstrapRequest):
             raise TypeError("request must be a SupervisorBootstrapRequest")
         with self._lock:
@@ -118,6 +123,8 @@ class WindowsSupervisorBootstrapChannel:
             self._sent = True
 
     def receive_request(self) -> SupervisorBootstrapRequest:
+        if self._role != "supervisor":
+            raise SupervisorBootstrapTransportError("Only the supervisor endpoint may receive a bootstrap request.")
         with self._lock:
             self._ensure_open()
             if self._received:
@@ -128,6 +135,8 @@ class WindowsSupervisorBootstrapChannel:
             return request
 
     def send_ready(self, ready: SupervisorBootstrapReady) -> None:
+        if self._role != "supervisor":
+            raise SupervisorBootstrapTransportError("Only the supervisor endpoint may send readiness.")
         if not isinstance(ready, SupervisorBootstrapReady):
             raise TypeError("ready must be a SupervisorBootstrapReady")
         with self._lock:
@@ -138,6 +147,8 @@ class WindowsSupervisorBootstrapChannel:
             self._sent = True
 
     def receive_ready(self, *, expected_nonce: str) -> SupervisorBootstrapReady:
+        if self._role != "parent":
+            raise SupervisorBootstrapTransportError("Only the parent endpoint may receive readiness.")
         with self._lock:
             self._ensure_open()
             if self._received:
