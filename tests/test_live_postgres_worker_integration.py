@@ -219,16 +219,30 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
 
     candidate = coordinator.peek_recoverable_task()
     if candidate is None:
+        schema = live_database.settings.schema
         with live_database.connect(purpose="worker.recovery.diagnostic") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"""
-                    SELECT t.status, a.status, a.harness_id, a.metadata,
-                           a.metadata->>'dispatch_state' = 'started' AS dispatch_started,
-                           NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL AS has_execution,
-                           a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor' AS detached_mode,
-                           NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL AS has_root,
-                           a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}
+                    "SELECT t.status, a.status, a.harness_id, a.metadata, "
+                    "a.metadata->>'dispatch_state' = 'started', "
+                    "NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL, "
+                    "a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor', "
+                    "NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL, "
+                    "a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{32}$', "
+                    "a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{0,9}$', "
+                    "(a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL), "
+                    "EXISTS (SELECT 1 FROM \"" + schema + "\".frank_worker_leases l "
+                    "WHERE l.task_id=t.id AND l.expires_at>clock_timestamp()), "
+                    "EXISTS (SELECT 1 FROM \"" + schema + "\".frank_task_controls c "
+                    "WHERE c.task_id=t.id) "
+                    "FROM \"" + schema + "\".frank_tasks t "
+                    "JOIN \"" + schema + "\".frank_execution_attempts a "
+                    "ON a.id=t.current_attempt_id AND a.task_id=t.id WHERE t.id=%s",
+                    (str(task_id),),
+                )
+                diagnostic = cursor.fetchone()
+        assert candidate is not None, f"Detached recovery candidate rejected; row diagnostics: {diagnostic!r}"
+    assert str(candidate.id) == str(task_id)
     cleaned = coordinator.recover_expired_leases()
     assert task_id not in cleaned
 
