@@ -1785,3 +1785,5 @@ M31 IPC hardening now permits a worker to reconnect after disconnecting before i
 
 
 M31 adds create-once durable manifest storage relative to the verified supervision-root handle, with DACL, file identity, bounded content, schema and execution-key read-back checks. Lifecycle journaling, enumeration/recovery scanning, spool recovery and detached bootstrap remain outstanding.
+
+Manifest snapshots are now authenticated with HMAC-SHA256 using the execution-scoped reconnect capability; load verifies authentication before parsing. This is integrity detection, not same-user process isolation. Transition journal and restart recovery remain outstanding.
