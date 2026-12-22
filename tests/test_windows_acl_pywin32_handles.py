@@ -391,20 +391,47 @@ def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path
     directory = tmp_path / "verified-store"
     directory.mkdir()
     expected = b"handle-bound-journal-read"
+    (directory / "provisioning.lock").write_bytes(b"")
     (directory / "provisioning.jsonl").write_bytes(expected)
     adapter = PyWin32WindowsHandleAclAdapter()
     parent = open_directory_anchored(directory, adapter)
-    child = adapter.open_file_child(
-        parent,
-        "provisioning.jsonl",
-        desired_access=0x00020000 | 0x80 | 0x00100000 | 0x1,
+    lock_handle = adapter.open_file_child(
+        parent, "provisioning.lock",
+        desired_access=0x00020000 | 0x80 | 0x00100000 | 0x1 | 0x2,
     )
-    descriptor = None
+    journal_handle = adapter.open_file_child(
+        parent, "provisioning.jsonl",
+        desired_access=0x00020000 | 0x80 | 0x00100000 | 0x1 | 0x4,
+    )
+    lock_fd = read_fd = append_fd = None
     try:
-        descriptor = adapter.file_handle_open_fd(child, os.O_RDONLY)
-        assert os.read(descriptor, len(expected)) == expected
+        import msvcrt
+
+        lock_fd = adapter.file_handle_open_fd(lock_handle, os.O_RDWR)
+        if os.fstat(lock_fd).st_size == 0:
+            os.write(lock_fd, b"\\0")
+            os.fsync(lock_fd)
+        os.lseek(lock_fd, 0, os.SEEK_SET)
+        msvcrt.locking(lock_fd, msvcrt.LK_LOCK, 1)
+        os.lseek(lock_fd, 0, os.SEEK_SET)
+        msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+
+        read_fd = adapter.file_handle_open_fd(journal_handle, os.O_RDONLY)
+        assert os.read(read_fd, len(expected)) == expected
+        append_fd = adapter.file_handle_open_fd(
+            journal_handle, os.O_WRONLY | os.O_APPEND
+        )
+        assert os.write(append_fd, b"\\nnext-event") == len(b"\\nnext-event")
+        os.fsync(append_fd)
+        os.lseek(read_fd, 0, os.SEEK_SET)
+        actual = b""
+        while chunk := os.read(read_fd, 4096):
+            actual += chunk
+        assert actual == expected + b"\\nnext-event"
     finally:
-        if descriptor is not None:
-            os.close(descriptor)
-        child.close()
+        for descriptor in (append_fd, read_fd, lock_fd):
+            if descriptor is not None:
+                os.close(descriptor)
+        journal_handle.close()
+        lock_handle.close()
         parent.close()
