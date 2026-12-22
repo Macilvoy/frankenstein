@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from integrations.windows_provisioning_journal import (
+    WindowsProvisioningJournal,
+    WindowsProvisioningJournalError,
+)
+
+
+def journal(tmp_path):
+    directory = tmp_path / "journal"
+    directory.mkdir()
+    return WindowsProvisioningJournal(directory, "tx-001")
+
+
+def test_journal_records_hash_chained_intent_and_verified_commit(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+    log.append("resource_applied", resource_id="config")
+    log.append("resource_verified", resource_id="config", observed_value="new")
+    log.append("committed")
+
+    records = log.read()
+    assert [item["event"] for item in records] == [
+        "started", "resource_intent", "resource_applied", "resource_verified", "committed"
+    ]
+    assert records[-1]["sequence"] == 5
+    assert records[-1]["previous_hash"] == records[-2]["event_hash"]
+
+
+def test_commit_rejected_until_every_resource_is_verified(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+    with pytest.raises(WindowsProvisioningJournalError, match="unverified"):
+        log.append("committed")
+
+
+@pytest.mark.parametrize(
+    ("observed", "expected"),
+    [
+        ("new", "restore_previous_value"),
+        ("old", "already_at_previous_value"),
+        ("other", "unexpected_state_manual_reconciliation"),
+    ],
+)
+def test_recovery_plan_compares_live_state_before_proposing_restore(tmp_path, observed, expected):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+    log.append("resource_applied", resource_id="config")
+    plan = log.recovery_plan({"config": observed})
+    assert len(plan) == 1
+    assert plan[0].action == expected
+    assert plan[0].previous_value == "old"
+    assert log.read()[-1]["event"] == "resource_applied"
+
+
+def test_recovery_plan_requires_manual_reconciliation_for_missing_observation(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+    assert log.recovery_plan({})[0].action == "manual_reconciliation_required"
+
+
+def test_journal_rejects_corrupt_hash_chain_and_incomplete_tail(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    raw = log.path.read_bytes()
+    item = json.loads(raw)
+    item["event"] = "committed"
+    log.path.write_text(json.dumps(item) + "\n", encoding="utf-8")
+    with pytest.raises(WindowsProvisioningJournalError, match="integrity"):
+        log.read()
+
+    log.path.write_bytes(b'{"incomplete":')
+    with pytest.raises(WindowsProvisioningJournalError, match="incomplete"):
+        log.read()
+
+
+def test_journal_rejects_symlinked_directory(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation unavailable.")
+    log = WindowsProvisioningJournal(link, "tx-001")
+    with pytest.raises(WindowsProvisioningJournalError, match="symlink"):
+        log.read()
+
+
+def test_terminal_transaction_rejects_further_events(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append("aborted")
+    with pytest.raises(WindowsProvisioningJournalError, match="terminal"):
+        log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
