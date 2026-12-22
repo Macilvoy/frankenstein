@@ -146,9 +146,9 @@ class DetachedSupervisorAdapterBridge:
         launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch],
         command_builder: Callable[[HarnessExecutionRequest], tuple[str, ...]],
         persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
-        terminal_commit: Callable[[HarnessExecutionRequest, HarnessExecutionResult], bool],
+        terminal_commit: Callable[[HarnessExecutionRequest, HarnessExecutionResult], bool] | None = None,
     ) -> None:
-        if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory) or not callable(terminal_commit):
+        if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory) or (terminal_commit is not None and not callable(terminal_commit)):
             raise TypeError("harness_id and all bridge providers are required")
         self.identifier = harness_id
         self._launch = launch
@@ -257,7 +257,7 @@ class DetachedSupervisorAdapterBridge:
                 **session_metadata,
             },
         )
-        if self._terminal_commit(record.request, terminal_result) is not True:
+        if self._terminal_commit is None or self._terminal_commit(record.request, terminal_result) is not True:
             raise DetachedSupervisorAdapterError(
                 "Worker did not confirm atomic terminal task/attempt persistence; supervisor acknowledgement withheld."
             )
