@@ -178,9 +178,14 @@ class WindowsSupervisorLaunch:
             if "error" in outcome:
                 raise outcome["error"]
             ready = outcome.get("ready")
-            if ready is None or ready.supervisor_pid != self.pid:
+            if ready is None:
                 raise WindowsSupervisorLaunchError(
-                    "Ready acknowledgement PID does not match the launched process."
+                    f"Ready acknowledgement is missing (launched_pid={self.pid})."
+                )
+            if ready.supervisor_pid != self.pid:
+                raise WindowsSupervisorLaunchError(
+                    "Ready acknowledgement PID does not match the launched process "
+                    f"(launched_pid={self.pid}, ready_pid={ready.supervisor_pid})."
                 )
         except BaseException:
             try:
