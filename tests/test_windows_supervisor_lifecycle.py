@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from integrations.windows_process_supervision import SupervisorJournalRecord, SupervisorRequest
+from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_supervisor_capture import RedactedOutputSpool
 from integrations.windows_supervisor_lifecycle import (
     WindowsSupervisorExecutionLifecycle,
@@ -152,7 +153,7 @@ def make_lifecycle(tmp_path, *, manifest_fails=False):
     spec = WindowsSupervisorExecutionSpec(
         command=("fake-harness", "--task"),
         working_directory=tmp_path,
-        working_directory_identity=object(),
+        working_directory_identity=WindowsDirectoryIdentity(volume_serial=1, file_index=2),
         environment={"PATH": "C:\\Windows"},
         task_id=TASK,
         attempt_id=ATTEMPT,
