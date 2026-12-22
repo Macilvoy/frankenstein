@@ -577,7 +577,7 @@ class WorkerCoordinator:
         leases = self._table("frank_worker_leases")
         controls = self._table("frank_task_controls")
         target = UUID(str(task_id)) if task_id is not None else None
-        with self.database.connect(purpose="worker.recovery.peek") as connection:
+        with self.database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
                 if self._project_authorization is not None:
                     self._authorize_task_id(cursor, task_id)
