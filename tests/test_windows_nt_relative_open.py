@@ -138,3 +138,39 @@ def test_open_child_rejects_embedded_null():
         opener.open_child(0x9876, "bad\x00name")
 
     assert nt.calls == []
+
+
+
+def test_open_file_child_uses_parent_handle_and_non_directory_no_follow_options():
+    opener, nt = make_opener()
+    access = 0x00000001 | 0x00000002 | opener.FILE_READ_ATTRIBUTES | opener.SYNCHRONIZE
+
+    result = opener.open_file_child(0x9876, "provisioning.lock", desired_access=access)
+
+    assert result == ("handle", 0x123456)
+    call = nt.calls[0]
+    assert call["root"] == 0x9876
+    assert call["name"] == "provisioning.lock"
+    assert call["desired"] == access
+    assert call["disposition"] == opener.FILE_OPEN
+    assert call["options"] == (
+        opener.FILE_NON_DIRECTORY_FILE
+        | opener.FILE_OPEN_REPARSE_POINT
+        | opener.FILE_SYNCHRONOUS_IO_NONALERT
+    )
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\\b", "C:", "bad.", "bad "])
+def test_open_file_child_rejects_unsafe_components(name):
+    opener, nt = make_opener()
+    with pytest.raises(ValueError, match="single safe file component"):
+        opener.open_file_child(0x9876, name, desired_access=1)
+    assert nt.calls == []
+
+
+def test_open_file_child_requires_explicit_positive_access_mask():
+    opener, nt = make_opener()
+    for access in (0, -1, True, None):
+        with pytest.raises(ValueError, match="explicit positive"):
+            opener.open_file_child(0x9876, "journal", desired_access=access)
+    assert nt.calls == []
