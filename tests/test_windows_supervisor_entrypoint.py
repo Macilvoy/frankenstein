@@ -175,3 +175,17 @@ def test_entrypoint_requires_lifecycle_to_publish_readiness():
             pipe_api=pipes,
         )
     assert sorted(pipes.closed) == [1, 4]
+
+
+def test_entrypoint_closes_a_valid_handle_when_the_other_environment_value_is_missing():
+    pipes = FakePipeApi()
+    env = {"FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_READ_HANDLE": "7"}
+    with pytest.raises(WindowsSupervisorEntrypointError, match="WRITE_HANDLE"):
+        run_supervisor_bootstrap(
+            lifecycle_factory=lambda _request: None,
+            environ=env,
+            process_api=FakeProcessApi(os.getpid()),
+            pipe_api=pipes,
+        )
+    assert pipes.closed == [7]
+    assert env == {}
