@@ -253,3 +253,21 @@ def test_verified_store_factory_closes_lease_if_journal_construction_fails(tmp_p
             policy=SimpleNamespace(path=directory),
         )
     assert lease.closed
+
+
+def test_recovery_snapshot_returns_events_and_actions_from_one_read(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append(
+        "resource_intent", resource_id="config",
+        previous_value="old", desired_value="new",
+    )
+    log.append("resource_applied", resource_id="config")
+
+    records, actions = log.recovery_snapshot({"config": "new"})
+
+    assert len(records) == 3
+    assert records[-1]["event"] == "resource_applied"
+    assert len(actions) == 1
+    assert actions[0].resource_id == "config"
+    assert actions[0].action == "restore_previous_value"
