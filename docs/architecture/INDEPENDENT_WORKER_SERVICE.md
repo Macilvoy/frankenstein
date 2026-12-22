@@ -401,14 +401,12 @@ integration test. Do not treat either check as a substitute for the other.
 
 ## Native harness session continuity
 
-M29 currently verifies one-shot native execution for Hermes and OMP. The
-shared process adapter starts a fresh CLI process for each attempt; Hermes
-uses `hermes -z` and OMP uses `omp --mode=text --print`. Neither adapter
-currently resumes a prior native conversation, so a sequence of tasks can
-repeat CLI initialization and may lose harness-level conversation continuity.
+M29 verified one-shot native execution for Hermes and OMP. M30 changes
+each adapter invocation to one native CLI turn while preserving conversation
+identity through the harness's saved-session API. It does not keep an
+interactive CLI process alive and does not claim process restart recovery.
 
-The next session-continuity milestone must use native session APIs rather than
-keeping an undocumented interactive shell alive:
+The adapter-level session protocol is:
 
 - Hermes supports `hermes chat -q PROMPT --format stream-json` for a
   newline-delimited event stream. The `system` initialization event and
@@ -426,9 +424,14 @@ keeping an undocumented interactive shell alive:
   harness, model, and role. Never use a global `latest` session selector.
 - A session must not be shared by concurrent executions. The worker must
   serialize work per affinity key or allocate separate native sessions.
-- Persist native session identity and lifecycle metadata durably; validate
-  identifiers before passing them to a CLI. Do not infer a session ID from
-  human-readable output.
+- OMP now creates or validates a lowercase UUID and passes it through
+  `--session-id`; the returned execution exposes that ID immediately.
+- Hermes now invokes query mode with `--format stream-json`, extracts the
+  session ID only from structured `system` / `result` events, and exposes it
+  in terminal result metadata. A subsequent invocation can pass that ID via
+  `--resume`; human-readable output is not scraped.
+- Durable affinity records, cross-task lookup, exclusive ownership, and
+  restart/ambiguous-dispatch lifecycle handling are still to be implemented.
 - Keep one-shot execution as a fallback when the installed harness version
   does not expose the required session interface. Do not silently claim reuse.
 - Verify two sequential tasks with the same affinity reuse the same native
@@ -436,13 +439,14 @@ keeping an undocumented interactive shell alive:
   Also verify worker restart behavior and ensure a failed/ambiguous dispatch
   cannot attach a later task to an uncertain session.
 
-Current M29 verification does not cover any of these session-continuity
-properties. The target machine's installed help output has confirmed the
-required Hermes `--format stream-json` / `--resume` options and OMP
-`--session-id` / `--print` options. The documented Hermes stream contract
-uses JSONL records with `system.session_id` and `result.session_id`;
-the adapter must validate and persist the ID from the structured event, not
-scrape terminal text. Official references: Hermes CLI commands
+The adapter-level CLI contract is implemented but has not yet been
+verified against the installed harnesses. The target machine's installed help
+output confirmed the required Hermes `--format stream-json` / `--resume`
+options and OMP `--session-id` / `--print` options. The documented Hermes
+stream contract uses JSONL records with `system.session_id` and
+`result.session_id`; the adapter captures the ID from the structured event.
+The remaining M30 work is durable affinity and concurrency-safe lifecycle
+management, followed by sequential-task and restart verification. Official references: Hermes CLI commands
 (https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
 and Oh My Pi CLI reference
 (https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md).
