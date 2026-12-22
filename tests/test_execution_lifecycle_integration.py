@@ -607,7 +607,7 @@ def test_unsupported_harness_recovery_requires_reconciliation_without_redispatch
         "native_manifest_path": "C:/integration/hermes-manifest.json",
         "native_session_id": "hermes-session",
     }
-    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id, status=TaskStatus.EXECUTING)
     attempt = ExecutionAttempt(
         task_id=task_id,
         id=attempt_id,
@@ -650,7 +650,7 @@ def test_execution_coordinator_acknowledges_only_persisted_terminal_attempt():
     task_id = str(uuid4())
     attempt_id = str(uuid4())
     execution_id = "detached-terminal-execution"
-    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id, status=TaskStatus.COMPLETED)
     attempt = ExecutionAttempt(
         task_id=task_id,
         id=attempt_id,
