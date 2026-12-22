@@ -63,9 +63,9 @@ def main() -> int:
         arguments=["--version"],
         temporary_read_execute_path=runtime,
         temporary_traverse_paths=(
-            os.path.dirname(os.path.dirname(os.path.dirname(local_app_data))),
             os.path.dirname(os.path.dirname(local_app_data)),
             os.path.dirname(local_app_data),
+            local_app_data,
             os.path.join(local_app_data, "hermes"),
             os.path.join(local_app_data, "hermes", "tools"),
         ),
@@ -86,7 +86,7 @@ def main() -> int:
             "Diagnostic only. Each run uses a fresh zero-capability AppContainer "
             "and kill-on-close Job Object. Grants read/execute only to the exact "
             "temporary package SID on the bundled Python runtime directory, then "
-            "removes those grants. Ancestor grants are non-inheriting. Does not grant "
+            "removes those grants. Ancestor grants are non-inheriting traverse-only grants. Does not grant "
         "access to the Hermes checkout, "
             "project files, network, MCP/tools, or credentials."
         ),
