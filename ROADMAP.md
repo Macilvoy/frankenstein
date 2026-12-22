@@ -1477,3 +1477,42 @@ PostgreSQL tests cover reconciliation and sequential cross-task session
 injection through the worker. Actual multi-turn Hermes/OMP continuity and
 worker-process restart recovery remain runtime verification items. Tasks
 without an explicit affinity key retain the existing one-shot behavior.
+
+### M30 real multi-task continuity test (runtime verification pending)
+
+Added a separate opt-in target-Windows integration test that submits two
+independent PostgreSQL-backed tasks through one WorkerService instance with
+the same explicit native-session affinity key, harness, model, and role. The
+first turn asks the native conversation to retain a random token; the second
+task asks the same conversation to recall it. The test checks both persisted
+attempts/results, verifies that the second dispatch received the first
+attempt's native session ID, and requires the second result to contain the
+token. It supports Hermes and OMP and defaults the model selector to
+`Qwen4`; set `FRANKENSTEIN_REAL_HARNESS_MODEL` when the installed harness
+uses a different model identifier.
+
+This is a real two-turn conversation test, unlike the existing fast
+PostgreSQL-backed worker test that simulates the first session ID. It is
+separately gated by `FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION=1`
+so ordinary single-task verification does not unexpectedly double its
+runtime. It is committed but **not yet target-machine verified**. A pass
+will establish actual sequential cross-task session reuse for the selected
+harness; it will not establish process-restart recovery.
+
+Run one harness at a time on the Windows target after pulling:
+
+```powershell
+$env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"
+$env:FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION = "1"
+$env:FRANKENSTEIN_REAL_HARNESS = "hermes" # run again with "omp"
+$env:FRANKENSTEIN_REAL_HARNESS_MODEL = "Qwen4"
+..venv\Scripts\python.exe -m pytest -q tests\test_live_postgres_worker_integration.py -k real_harness_session
+Remove-Item Env:FRANKENSTEIN_POSTGRES_INTEGRATION
+Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION
+Remove-Item Env:FRANKENSTEIN_REAL_HARNESS
+Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_MODEL
+```
+
+The per-turn timeout uses the existing
+`FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS` setting (420 seconds for Hermes,
+660 for OMP by default); the test allows two turns plus cleanup headroom.
