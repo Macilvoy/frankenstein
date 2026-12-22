@@ -1364,4 +1364,4 @@ that control construction can still supply an adapter to the collector, and
 the expected identity inventory remains separately reviewed input. The native
 entry point rejects lookalike source objects and requires the concrete
 collector type. No automatic recovery, ACL/filesystem mutation, credential
-operation, or SCM change is introduced. Target-Windows verification pending.
+operation, or SCM change is introduced. Target-Windows verification (user-reported, 2026-12-22): **133 passed, 3 skipped in 1.91s**. The focused provisioning-store, journal, recovery coordinator, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with the opt-in real-handle read test enabled. This verifies the coordinator-owned native directory observation path and associated read-only recovery behavior; it does not authorize automatic rollback or live ACL/SCM mutation.
