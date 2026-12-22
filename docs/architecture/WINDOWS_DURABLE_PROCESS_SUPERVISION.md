@@ -594,3 +594,22 @@ Authentication failures, malformed requests, handler failures, and response
 delivery failures remain fatal and require quarantine because their state may
 be ambiguous. This does not claim recovery after a request was dispatched or
 after the supervisor process itself exits.
+
+
+### Immutable durable manifest storage
+
+Added `WindowsSupervisorManifestStore`. It creates one execution-keyed
+manifest file relative to the already-open supervision-root handle using
+create-new semantics, checks regular-file and exact inherited-DACL properties,
+flushes the bytes, reopens through the same parent handle, verifies file
+identity, and parses/compares the complete read-back. Loads repeat root, file,
+DACL, size, schema, and execution-key validation. Existing files are never
+overwritten; incomplete or malformed records fail closed.
+
+The manifest is intentionally immutable in this slice. Lifecycle changes
+must be represented by separately versioned durable records rather than
+in-place JSON mutation. This store does not yet provide an authenticated
+transition journal, directory enumeration/recovery scan, spool index recovery,
+or a detached supervisor bootstrap. The file's DACL protects it from other
+principals; this is not a claim of tamper resistance against a malicious
+process running as the same Windows user.
