@@ -248,6 +248,10 @@ class WindowsServiceProvisioningTransaction:
         """Return the journal's non-mutating compare-before-restore assessment."""
         return self._journal.recovery_plan(observed_values)
 
+    def recovery_snapshot(self, observed_values):
+        """Return events and assessments from one locked journal snapshot."""
+        return self._journal.recovery_snapshot(observed_values)
+
     def close(self) -> None:
         self._journal.close()
 
