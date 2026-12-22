@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -187,7 +186,7 @@ class WindowsProvisioningJournal:
                         raise WindowsProvisioningJournalError("Restored value differs from previous value.")
                     state["restored"] = True
             elif event == "committed":
-                if not resources or any(not state["verified"] for state in resources.values()):
+                if not resources or any(not state["verified"] or state["restored"] for state in resources.values()):
                     raise WindowsProvisioningJournalError("Cannot commit unverified resources.")
                 terminal = True
             elif event == "rolled_back":
@@ -252,8 +251,11 @@ class WindowsProvisioningJournal:
 
     def recovery_plan(self, observed_values: Mapping[str, str]) -> tuple[ProvisioningRecoveryAction, ...]:
         """Return compare-before-restore actions; never mutates resources."""
-        if not isinstance(observed_values, Mapping):
-            raise WindowsProvisioningJournalError("Observed resource values must be a mapping.")
+        if not isinstance(observed_values, Mapping) or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in observed_values.items()
+        ):
+            raise WindowsProvisioningJournalError("Observed resource values must map string IDs to strings.")
         with self._locked():
             records = self._read_unlocked()
         if not records:
