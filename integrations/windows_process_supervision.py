@@ -189,3 +189,97 @@ def sha256_identity(value: bytes) -> str:
     if not isinstance(value, bytes):
         raise TypeError("value must be bytes")
     return hashlib.sha256(value).hexdigest()
+
+
+# The reconnect capability is carried only inside authenticated IPC requests.
+# It is deliberately absent from SupervisorManifest and task/attempt metadata.
+_CAPABILITY_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+_REQUEST_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_OPERATIONS = frozenset({"status", "read_output", "cancel", "ack_terminal"})
+MAX_IPC_MESSAGE_BYTES = 1024 * 1024
+MAX_OUTPUT_READ_BYTES = 256 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class SupervisorRequest:
+    """Strict worker-to-supervisor request; capability is execution-scoped."""
+
+    request_id: str
+    execution_id: str
+    capability: str
+    operation: str
+    after_sequence: int | None = None
+    max_bytes: int | None = None
+    version: int = MANIFEST_VERSION
+
+    def __post_init__(self) -> None:
+        if type(self.version) is not int or self.version != MANIFEST_VERSION:
+            raise SupervisorManifestError("Unsupported IPC protocol version.")
+        if not isinstance(self.request_id, str) or not _REQUEST_ID_RE.fullmatch(self.request_id):
+            raise SupervisorManifestError("request_id must be a lowercase UUID hex string.")
+        _identifier(self.execution_id, "execution_id")
+        if not isinstance(self.capability, str) or not _CAPABILITY_RE.fullmatch(self.capability):
+            raise SupervisorManifestError("capability must be a 256-bit URL-safe token.")
+        if self.operation not in _OPERATIONS:
+            raise SupervisorManifestError("IPC operation is invalid.")
+        if self.operation == "read_output":
+            if type(self.after_sequence) is not int or self.after_sequence < 0:
+                raise SupervisorManifestError("after_sequence must be a non-negative integer.")
+            if type(self.max_bytes) is not int or not 1 <= self.max_bytes <= MAX_OUTPUT_READ_BYTES:
+                raise SupervisorManifestError("max_bytes is outside the permitted output-read bound.")
+        elif self.after_sequence is not None or self.max_bytes is not None:
+            raise SupervisorManifestError("Output-read fields are valid only for read_output.")
+
+    def to_json(self) -> bytes:
+        payload = {
+            "version": self.version,
+            "request_id": self.request_id,
+            "execution_id": self.execution_id,
+            "capability": self.capability,
+            "operation": self.operation,
+            "after_sequence": self.after_sequence,
+            "max_bytes": self.max_bytes,
+        }
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > MAX_IPC_MESSAGE_BYTES:
+            raise SupervisorManifestError("IPC request exceeds the message-size limit.")
+        return encoded
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> "SupervisorRequest":
+        if isinstance(raw, str):
+            try:
+                encoded = raw.encode("utf-8")
+            except UnicodeError as exc:
+                raise SupervisorManifestError("IPC request is not valid UTF-8.") from exc
+        elif isinstance(raw, bytes):
+            encoded = raw
+        else:
+            raise SupervisorManifestError("IPC request must be bytes or text.")
+        if len(encoded) > MAX_IPC_MESSAGE_BYTES:
+            raise SupervisorManifestError("IPC request exceeds the message-size limit.")
+
+        def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise SupervisorManifestError("IPC request contains duplicate fields.")
+                result[key] = value
+            return result
+
+        try:
+            value = json.loads(encoded.decode("utf-8"), object_pairs_hook=unique_object)
+        except SupervisorManifestError:
+            raise
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise SupervisorManifestError("IPC request is not valid UTF-8 JSON.") from exc
+        expected = {
+            "version", "request_id", "execution_id", "capability",
+            "operation", "after_sequence", "max_bytes",
+        }
+        if not isinstance(value, dict) or set(value) != expected:
+            raise SupervisorManifestError("IPC request has missing or unknown fields.")
+        try:
+            return cls(**value)
+        except TypeError as exc:
+            raise SupervisorManifestError("IPC request fields have invalid types.") from exc
