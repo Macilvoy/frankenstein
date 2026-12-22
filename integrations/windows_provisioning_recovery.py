@@ -6,6 +6,16 @@ from typing import Mapping
 
 
 @dataclass(frozen=True, slots=True)
+class ProvisioningResourceObservation:
+    """Caller-supplied value tied to a stable identity and evidence source."""
+
+    resource_id: str
+    resource_identity: str
+    value: str
+    evidence_source: str
+
+
+@dataclass(frozen=True, slots=True)
 class ProvisioningResourceAssessment:
     resource_id: str
     status: str
@@ -15,6 +25,10 @@ class ProvisioningResourceAssessment:
     apply_recorded: bool
     verification_recorded: bool
     restoration_recorded: bool
+    expected_identity: str | None
+    observed_identity: str | None
+    evidence_source: str | None
+    identity_matched: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,13 +44,43 @@ class ProvisioningRecoveryReport:
 class WindowsProvisioningRecoveryCoordinator:
     """Build an operator report; it has no resource mutation capabilities."""
 
-    def __init__(self, transaction_session) -> None:
+    def __init__(self, transaction_session, *, expected_identities: Mapping[str, str]) -> None:
         if not callable(getattr(transaction_session, "recovery_snapshot", None)):
             raise ValueError("A verified read-only provisioning transaction session is required.")
+        if not isinstance(expected_identities, Mapping) or not expected_identities:
+            raise ValueError("Reviewed expected resource identities are required.")
+        if any(
+            not isinstance(key, str) or not key.strip()
+            or not isinstance(value, str) or not value.strip()
+            for key, value in expected_identities.items()
+        ):
+            raise ValueError("Expected resource identities must be non-empty strings.")
         self._session = transaction_session
+        self._expected_identities = dict(expected_identities)
 
-    def assess(self, observed_values: Mapping[str, str]) -> ProvisioningRecoveryReport:
-        records, actions = self._session.recovery_snapshot(observed_values)
+    def assess(
+        self, observations: Mapping[str, ProvisioningResourceObservation]
+    ) -> ProvisioningRecoveryReport:
+        if not isinstance(observations, Mapping):
+            raise ValueError("Resource observations must be supplied as a mapping.")
+        for key, observation in observations.items():
+            if (
+                not isinstance(key, str)
+                or not isinstance(observation, ProvisioningResourceObservation)
+                or observation.resource_id != key
+                or not observation.resource_identity.strip()
+                or not observation.value
+                or not observation.evidence_source.strip()
+            ):
+                raise ValueError("Each observation requires matching resource ID, identity, value, and evidence source.")
+
+        # Only identity-matched observations may influence a restore assessment.
+        trusted_values = {
+            key: observation.value
+            for key, observation in observations.items()
+            if self._expected_identities.get(key) == observation.resource_identity
+        }
+        records, actions = self._session.recovery_snapshot(trusted_values)
         if not records:
             transaction_status = "empty"
         elif records[-1]["event"] == "committed":
@@ -69,9 +113,19 @@ class WindowsProvisioningRecoveryCoordinator:
 
         resources = []
         for resource_id, item in state.items():
+            observation = observations.get(resource_id)
+            expected_identity = self._expected_identities.get(resource_id)
+            observed_identity = observation.resource_identity if observation else None
+            identity_matched = (
+                observation is not None
+                and expected_identity is not None
+                and observed_identity == expected_identity
+            )
             action = action_by_id.get(resource_id)
             status = (
                 "already_restored" if item["restored"]
+                else "identity_mismatch_manual_reconciliation" if observation is not None and not identity_matched
+                else "missing_identity_binding_manual_reconciliation" if expected_identity is None
                 else action.action if action is not None
                 else "manual_reconciliation_required"
             )
@@ -80,10 +134,14 @@ class WindowsProvisioningRecoveryCoordinator:
                 status=status,
                 previous_value=item["previous"],
                 desired_value=item["desired"],
-                observed_value=observed_values.get(resource_id),
+                observed_value=observation.value if identity_matched else None,
                 apply_recorded=item["applied"],
                 verification_recorded=item["verified"],
                 restoration_recorded=item["restored"],
+                expected_identity=expected_identity,
+                observed_identity=observed_identity,
+                evidence_source=observation.evidence_source if observation else None,
+                identity_matched=identity_matched,
             ))
         return ProvisioningRecoveryReport(
             transaction_id=self._session.transaction_id,
