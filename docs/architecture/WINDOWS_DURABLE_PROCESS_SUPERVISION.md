@@ -307,3 +307,11 @@ DPAPI store/load round-trip plus rejection under a different execution ID.
 This validates the handle-backed storage path and observed inheritance on the
 test directory; it does not itself provision or certify the production root's
 restrictive DACL.
+
+The native capability-store verification now passes on the target Windows
+machine: real current-user DPAPI protection/unprotection, handle-relative
+create/open, and equality of the created file DACL with the DACL observed on a
+probe file inherited from the same verified directory. The focused suite
+reported 124 passed and 4 skipped (user-reported, 2026-12-22). This does not
+close M31.1: native process identity inspection and protected supervision-root
+provisioning remain outstanding.
