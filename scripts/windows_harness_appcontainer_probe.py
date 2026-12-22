@@ -131,6 +131,10 @@ def _run_one(
     advapi32: Any,
     system_directory: str,
     arguments: list[str] | None = None,
+    *,
+    use_environment: bool = True,
+    use_working_directory: bool = True,
+    create_no_window: bool = False,
 ) -> dict[str, Any]:
     arguments = ["--version"] if arguments is None else arguments
     result: dict[str, Any] = {
@@ -212,8 +216,15 @@ def _run_one(
         # Deliberately do not copy the worker's environment. In particular,
         # USERPROFILE, APPDATA, provider variables, tokens, and API keys are
         # absent. The harness receives only Windows runtime discovery values.
-        environment, environment_keys = _build_environment_block(system_directory)
+        if use_environment:
+            environment, environment_keys = _build_environment_block(system_directory)
+            environment_pointer = ctypes.cast(environment, ctypes.c_void_p)
+        else:
+            environment_pointer = None
+            environment_keys = []
         result["environment_keys"] = environment_keys
+        result["uses_explicit_environment"] = use_environment
+        result["uses_explicit_working_directory"] = use_working_directory
 
         command_line = ctypes.create_unicode_buffer(
             subprocess.list2cmdline([executable, *arguments]),
@@ -221,14 +232,15 @@ def _run_one(
         startup = primitive.STARTUPINFOEXW()
         startup.StartupInfo.cb = ctypes.sizeof(primitive.STARTUPINFOEXW)
         startup.lpAttributeList = ctypes.cast(attribute_list, ctypes.c_void_p)
-        flags = (
-            CREATE_SUSPENDED
-            | EXTENDED_STARTUPINFO_PRESENT
-            | CREATE_UNICODE_ENVIRONMENT
-        )
+        flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT
+        if use_environment:
+            flags |= CREATE_UNICODE_ENVIRONMENT
+        if create_no_window:
+            flags |= CREATE_NO_WINDOW
+        working_directory = system_directory if use_working_directory else None
         if not kernel32.CreateProcessW(
             executable, command_line, None, None, False, flags,
-            ctypes.cast(environment, ctypes.c_void_p), system_directory,
+            environment_pointer, working_directory,
             ctypes.cast(
                 ctypes.byref(startup),
                 ctypes.POINTER(primitive.STARTUPINFOW),
@@ -368,9 +380,24 @@ def run_probe() -> dict[str, Any]:
     # a subsequent failure to the harness executable/runtime rather than the
     # shared CreateProcessW/environment setup.
     system_executable = os.path.join(system_directory, "whoami.exe")
+    # First reproduce the already-passing primitive probe's CreateProcessW
+    # inputs exactly: inherited environment, null working directory, and
+    # CREATE_NO_WINDOW. Then add the explicit environment, followed by the
+    # explicit working directory. This isolates ERROR_ENVVAR_NOT_FOUND to one
+    # changed input instead of assuming the environment block is responsible.
+    control_baseline = _run_one(
+        system_executable, "windows_control_baseline", kernel32, userenv,
+        advapi32, system_directory, arguments=[], use_environment=False,
+        use_working_directory=False, create_no_window=True,
+    )
+    control_environment = _run_one(
+        system_executable, "windows_control_environment", kernel32, userenv,
+        advapi32, system_directory, arguments=[], use_environment=True,
+        use_working_directory=False, create_no_window=True,
+    )
     control = _run_one(
-        system_executable, "windows_control", kernel32, userenv, advapi32,
-        system_directory, arguments=[],
+        system_executable, "windows_control_full", kernel32, userenv,
+        advapi32, system_directory, arguments=[],
     )
     targets = [
         (
@@ -382,15 +409,25 @@ def run_probe() -> dict[str, Any]:
             os.path.join(local_app_data, "omp", "omp.exe"),
         ),
     ]
-    results = [
-        _run_one(path, label, kernel32, userenv, advapi32, system_directory)
-        for label, path in targets
-    ]
+    results = (
+        [
+            _run_one(path, label, kernel32, userenv, advapi32, system_directory)
+            for label, path in targets
+        ]
+        if control["passed"] else []
+    )
     return {
         "probe": "windows_harness_appcontainer_compatibility",
+        "control_baseline": control_baseline,
+        "control_environment": control_environment,
         "control": control,
         "results": results,
-        "passed": control["passed"] and all(item["passed"] for item in results),
+        "passed": (
+            control_baseline["passed"]
+            and control_environment["passed"]
+            and control["passed"]
+            and all(item["passed"] for item in results)
+        ),
         "scope": (
             "Version-command launch diagnostic only. Uses fresh zero-capability "
             "AppContainers, minimal explicit environment, suspended launch, and "
