@@ -119,6 +119,7 @@ def test_entrypoint_consumes_inherited_request_and_publishes_ready_from_lifecycl
     assert ready.supervisor_pid == os.getpid()
     assert ready.execution_id == created[0].execution_id
     assert ready.endpoint_id == created[0].manifest.endpoint_id
+    assert ready.capability == created[0].bootstrap_capability
 
 
 def test_entrypoint_rejects_missing_handle_and_removes_bootstrap_environment():
