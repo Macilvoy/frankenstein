@@ -8,6 +8,7 @@ must not treat this lease as authorization for privileged recovery.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
 from integrations.windows_acl import (
@@ -107,6 +108,13 @@ class WindowsProvisioningStoreLease:
         """Duplicate a verified file handle into a short-lived CRT descriptor."""
         if self._closed or name not in self._file_handles:
             raise WindowsAclError("Provisioning store file is not open in this lease.")
+        allowed = (
+            {os.O_RDWR}
+            if name == "provisioning.lock"
+            else {os.O_RDONLY, os.O_WRONLY | os.O_APPEND}
+        )
+        if flags not in allowed:
+            raise WindowsAclError("Descriptor access is not allowed for this provisioning file.")
         try:
             return self._adapter.file_handle_open_fd(self._file_handles[name], flags)
         except Exception as exc:
