@@ -1365,3 +1365,26 @@ the expected identity inventory remains separately reviewed input. The native
 entry point rejects lookalike source objects and requires the concrete
 collector type. No automatic recovery, ACL/filesystem mutation, credential
 operation, or SCM change is introduced. Target-Windows verification (user-reported, 2026-12-22): **133 passed, 3 skipped in 1.91s**. The focused provisioning-store, journal, recovery coordinator, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with the opt-in real-handle read test enabled. This verifies the coordinator-owned native directory observation path and associated read-only recovery behavior; it does not authorize automatic rollback or live ACL/SCM mutation.
+
+
+## M28.65 — Journal-bound native directory resource definitions
+
+Provisioning intent records now optionally carry an absolute resource-definition
+path. The definition is included in the event hash, validated when the journal
+is read, and exposed through the read-only transaction facade. Legacy schema-v1
+records without this optional field remain readable and are treated as having
+no recorded definition; they cannot be used by the native directory assessment
+entry point.
+
+The coordinator's native directory assessment no longer accepts a caller path
+mapping. It resolves resource IDs and absolute paths from validated journal
+intent records, collects each DACL through the native handle observer, and
+checks that the journal event sequence remains unchanged across observation.
+This removes assessment-time path substitution. The definition is still an
+intent recorded by the transaction, not proof that a privileged installer
+created or owns that directory; expected handle identities remain independently
+reviewed. Recovery remains read-only and requires manual reconciliation where
+no definition or matching identity exists. No ACL, filesystem, credential, or
+SCM mutation and no automatic rollback are enabled.
+
+Target-Windows verification: pending user run.
