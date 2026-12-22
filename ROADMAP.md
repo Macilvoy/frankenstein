@@ -1634,3 +1634,8 @@ compilation remain caller responsibilities; interrupted files are retained
 and block overwrite. Portable tests do not replace target-Windows DPAPI and
 native ACL inheritance verification. Live-process reattachment remains
 disabled.
+
+
+A native integration review corrected the pywin32 `CryptProtectData` call
+signature and tightened the fake backend so it cannot mask argument-order
+errors. Native Windows DPAPI round-trip verification remains outstanding.
