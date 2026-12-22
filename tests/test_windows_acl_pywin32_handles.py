@@ -222,12 +222,20 @@ def test_relative_root_and_child_opens_use_injected_native_opener():
     adapter, fake = make_adapter()
     opener = adapter._test_relative_opener
 
-    root = adapter.open_directory_root("C:\\\\")
+    root = adapter.open_directory_root("C:\\")
     child = adapter.open_directory_child(root, "ProgramData")
 
-    assert opener.root_calls == ["C:\\\\"]
+    assert opener.root_calls == []
     assert opener.child_calls == [(fake.handle, "ProgramData")]
-    assert fake.open_calls == []
+    assert len(fake.open_calls) == 1
+    root_open = fake.open_calls[0]
+    assert root_open[0] == "C:\\"
+    assert root_open[1] == fake.con.READ_CONTROL | fake.con.WRITE_DAC | 0x80
+    assert root_open[4] == fake.file.OPEN_EXISTING
+    assert root_open[5] == (
+        fake.file.FILE_FLAG_BACKUP_SEMANTICS
+        | fake.file.FILE_FLAG_OPEN_REPARSE_POINT
+    )
     child.close()
     root.close()
 
@@ -241,7 +249,7 @@ def test_native_relative_child_open_rejects_invalid_parent_handle():
 
 def test_native_relative_child_open_wraps_and_owns_returned_handle():
     adapter, _fake = make_adapter()
-    root = adapter.open_directory_root("C:\\\\")
+    root = adapter.open_directory_root("C:\\")
     child = adapter.open_directory_child(root, "child")
     raw = child.raw_handle
 
