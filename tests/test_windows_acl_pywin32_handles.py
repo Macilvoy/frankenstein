@@ -244,3 +244,23 @@ def test_native_relative_child_open_wraps_and_owns_returned_handle():
 
     assert raw.close_calls == 1
     root.close()
+
+
+@pytest.mark.skipif(
+    os.name != "nt" or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1",
+    reason="opt-in, read-only Windows parent-relative traversal verification",
+)
+def test_opt_in_windows_trusted_parent_walk_reads_final_directory_dacl(tmp_path):
+    from integrations.windows_acl_handles import open_directory_anchored
+
+    directory = tmp_path / "trusted-parent" / "nested"
+    directory.mkdir(parents=True)
+    adapter = PyWin32WindowsHandleAclAdapter()
+    handle = open_directory_anchored(directory, adapter)
+    try:
+        assert adapter.handle_is_directory(handle)
+        assert not adapter.handle_is_reparse_point(handle)
+        assert adapter.handle_identity(handle).file_index > 0
+        assert adapter.read_handle_dacl_sddl(handle).startswith("D:")
+    finally:
+        handle.close()
