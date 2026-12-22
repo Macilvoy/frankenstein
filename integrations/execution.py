@@ -105,6 +105,10 @@ class HarnessExecutionCoordinator:
             )
         return frozenset(declared)
 
+    def supports_adapter_restoration(self, harness_id: str) -> bool:
+        """Whether this adapter requires explicit in-memory restoration before polling."""
+        return callable(getattr(self._adapter(harness_id), "restore_existing", None))
+
     def restore_existing(self, request: HarnessExecutionRequest, *, actor: str = "recovery") -> Any:
         """Restore adapter-local state around an authenticated existing execution."""
         if not isinstance(request, HarnessExecutionRequest):
