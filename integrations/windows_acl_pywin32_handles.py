@@ -206,6 +206,32 @@ class PyWin32WindowsHandleAclAdapter(
         """Read a file DACL through its open handle, never by pathname."""
         return self.read_handle_dacl_sddl(handle)
 
+    def file_handle_open_fd(self, handle: WindowsDirectoryHandle, flags: int) -> int:
+        """Return a short-lived CRT descriptor backed by a duplicate of this handle.
+
+        The lease retains the original verified handle. The duplicate refers to
+        the same file object and is closed by os.close after each operation.
+        """
+        if not isinstance(flags, int) or isinstance(flags, bool):
+            raise WindowsAclError("A valid descriptor access mode is required.")
+        try:
+            import msvcrt
+            import win32api
+            raw = self._raw(handle)
+            process = win32api.GetCurrentProcess()
+            duplicate = win32api.DuplicateHandle(
+                process, raw, process, 0, False,
+                self._constants.DUPLICATE_SAME_ACCESS,
+            )
+            return msvcrt.open_osfhandle(
+                int(duplicate), flags | getattr(os, "O_BINARY", 0)
+            )
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not create a descriptor from the verified file handle."
+            ) from exc
+
+
     def handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity:
         info = self._handle_information(handle)
         # pywin32 tuple: attributes, three FILETIMEs, volume serial, size high/low,
