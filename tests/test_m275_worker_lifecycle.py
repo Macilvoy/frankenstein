@@ -207,6 +207,7 @@ def make_worker(
     worker._lease_seconds = 60
     worker._request_factory = lambda task, attempt: make_request()
     worker._accepting_work = True
+    worker._terminal_ack_pending = set()
 
     # Session registry mechanics are outside this lifecycle test batch.
     worker._validate_session = lambda session: None
