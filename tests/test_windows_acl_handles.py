@@ -30,6 +30,9 @@ class Adapter:
         self.reparse = False
         self.mismatch = False
         self.mismatch_after_write = False
+        self.child_names = []
+        self.opened_handles = [self.handle]
+        self.reparse_component = None
     def resolve_sid(self, principal):
         return {"SYSTEM": "S-1-5-18", "BUILTIN\\Administrators": "S-1-5-32-544"}[principal]
     def is_directory(self, path): return True
@@ -37,9 +40,18 @@ class Adapter:
     def read_dacl_sddl(self, path): return self.current
     def write_dacl_sddl(self, path, sddl): self.current = sddl; self.writes.append(sddl)
     def open_directory(self, path): return self.handle
+    def open_directory_root(self, root): return self.handle
+    def open_directory_child(self, parent, name):
+        assert not parent.closed
+        self.child_names.append(name)
+        child = Handle()
+        child.reparse = name == self.reparse_component
+        self.opened_handles.append(child)
+        return child
     def handle_identity(self, handle): return self.identity
     def handle_is_directory(self, handle): return self.directory
-    def handle_is_reparse_point(self, handle): return self.reparse
+    def handle_is_reparse_point(self, handle):
+        return self.reparse or getattr(handle, "reparse", False)
     def read_handle_dacl_sddl(self, handle):
         if self.mismatch:
             self.mismatch = False
@@ -74,7 +86,7 @@ def test_handle_backend_requires_transaction_receipt_and_closes_handle(tmp_path)
 
     assert result.startswith("D:P")
     assert adapter.writes == [result]
-    assert adapter.handle.closed
+    assert all(handle.closed for handle in adapter.opened_handles)
 
 
 def test_handle_backend_rejects_forged_or_other_transaction_receipt(tmp_path):
@@ -90,7 +102,7 @@ def test_handle_backend_rejects_forged_or_other_transaction_receipt(tmp_path):
             make_policy(path), receipt=receipt, transaction=other
         )
     assert adapter.writes == []
-    assert adapter.handle.closed
+    assert all(handle.closed for handle in adapter.opened_handles)
 
 
 def test_handle_backend_rejects_changed_directory_identity(tmp_path):
@@ -154,3 +166,49 @@ def test_handle_backend_restores_previous_dacl_after_verification_failure(tmp_pa
     assert adapter.current == previous
     assert adapter.writes[-1] == previous
     assert adapter.handle.closed
+
+
+
+def test_handle_backend_walks_each_component_from_open_parent_handle(tmp_path):
+    path = tmp_path / "private" / "nested"
+    path.mkdir(parents=True)
+    adapter = Adapter()
+    authority = ProvisioningTransactionAuthority("txn-walk")
+    receipt = record(adapter, authority, path)
+
+    WindowsHandleDirectoryAclBackend(adapter).apply(
+        make_policy(path), receipt=receipt, transaction=authority
+    )
+
+    assert adapter.child_names == list(path.parts[1:])
+    assert all(handle.closed for handle in adapter.opened_handles)
+
+
+def test_handle_backend_rejects_reparse_component_and_closes_all_handles(tmp_path):
+    path = tmp_path / "private" / "nested"
+    path.mkdir(parents=True)
+    adapter = Adapter()
+    adapter.reparse_component = "private"
+    authority = ProvisioningTransactionAuthority("txn-reparse")
+    receipt = record(adapter, authority, path)
+
+    with pytest.raises(WindowsAclError, match="reparse"):
+        WindowsHandleDirectoryAclBackend(adapter).apply(
+            make_policy(path), receipt=receipt, transaction=authority
+        )
+
+    assert adapter.writes == []
+    assert all(handle.closed for handle in adapter.opened_handles)
+
+
+def test_handle_backend_rejects_relative_path_before_opening(tmp_path):
+    adapter = Adapter()
+    authority = ProvisioningTransactionAuthority("txn-relative")
+    with pytest.raises(WindowsAclError, match="absolute"):
+        WindowsHandleDirectoryAclBackend(adapter).apply(
+            make_policy(Path("relative/private")),
+            receipt=None,
+            transaction=authority,
+        )
+    assert adapter.opened_handles == [adapter.handle]
+    assert not adapter.handle.closed
