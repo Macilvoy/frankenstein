@@ -1090,9 +1090,11 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Run the initial diagnostic on the target Windows machine and record the result: both Hermes and OMP failed at `CreateProcessW` with WinError 203 before process creation; both disposable profiles were deleted. This was traced to a malformed diagnostic environment block (embedded-NUL truncation in `ctypes.create_unicode_buffer(initial_string)`), not a harness access-denied result.
 - [x] Correct environment-block construction using sorted explicit UTF-16 code units and add a regression test for all three variables plus the double-NUL terminator.
 - [x] Re-run the corrected diagnostic at commit `7246958`: both harnesses still failed at `CreateProcessW` with WinError 203; profiles were deleted. The corrected UTF-16 environment block is present locally, so the cause remains unresolved.
-- [x] Add a Windows-owned `System32\\whoami.exe` control launch using the same explicit environment, AppContainer attribute, working directory, and Job Object policy to isolate shared launch setup from harness-specific behavior.
-- [ ] Run the control-enabled diagnostic on the target Windows machine; inspect its separate `control` result before drawing conclusions about Hermes or OMP.
-- [ ] Re-run the diagnostic and record each harness's launch error or exit result, token identity, observed process tree, and cleanup.
+- [x] Add a Windows-owned `System32\\whoami.exe` control launch using the same AppContainer attribute and Job Object policy.
+- [x] Record that the full control also fails with WinError 203, proving the failure is shared and occurs before process creation.
+- [x] Add staged controls that reproduce the passing primitive launch inputs, then add the explicit environment block, then the explicit working directory; skip harness launches unless the full control succeeds.
+- [ ] Run the staged-control diagnostic on the target Windows machine; compare `control_baseline`, `control_environment`, and `control` to identify which changed `CreateProcessW` input triggers failure.
+- [ ] Re-run the harness diagnostic and record each harness's launch error or exit result, token identity, observed process tree, and cleanup.
 - [ ] Determine filesystem ACL and network capability requirements without broad recursive ACL changes or speculative AppContainer capabilities.
 - [ ] Analyze sampled helper-process IDs/images and verify Job Object containment, including behavior when the parent exits or is cancelled; the diagnostic samples Job membership while the command runss and is not a complete long-running process-tree monitor.
 - [ ] Decide whether AppContainer can support each harness or whether a separate low-privilege service/account boundary is required.
