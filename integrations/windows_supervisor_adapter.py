@@ -174,37 +174,8 @@ class DetachedSupervisorAdapterBridge:
             launch = self._launch(request, command, cwd)
             if not isinstance(launch, DetachedSupervisorLaunch):
                 raise TypeError("launch provider returned an invalid detached launch")
-            output = bytearray()
-            persist_batch = self._persistence_factory(launch.execution_id)
-            if not callable(persist_batch):
-                raise TypeError("persistence factory must return a callable")
-
-            def persist(payload: bytes, sequence: int) -> bool:
-                accepted = persist_batch(payload, sequence)
-                if accepted is True:
-                    output.extend(payload)
-                    return True
-                return False
-
-            handoff = WindowsSupervisorOutputHandoff(
-                launch.client, persist_batch=persist,
-            )
-            record = _DetachedRecord(request, launch, handoff, output)
-            self._records[launch.execution_id] = record
-            return HarnessExecution(
-                execution_id=launch.execution_id,
-                harness_id=self.identifier,
-                task_id=request.task_id,
-                attempt_id=request.attempt_id,
-                status="running",
-                native_session_id=request.metadata.get("native_session_id"),
-                metadata={
-                    "dispatch_mode": "detached_windows_supervisor",
-                    "supervisor_pid": str(launch.supervisor_pid),
-                    "endpoint_id": launch.endpoint_id,
-                    "root_id": launch.root_id,
-                },
-            )
+            persistence = self._persistence_factory(launch.execution_id)
+            return self._register_record(request, launch, persistence)
         except DetachedSupervisorAdapterError:
             _abort_detached_launch(launch)
             raise
@@ -213,6 +184,87 @@ class DetachedSupervisorAdapterBridge:
             raise DetachedSupervisorAdapterError(
                 f"Detached {self.identifier} launch failed: {type(exc).__name__}"
             ) from exc
+
+    def _register_record(
+        self,
+        request: HarnessExecutionRequest,
+        launch: DetachedSupervisorLaunch,
+        persistence: Any,
+    ) -> HarnessExecution:
+        if not callable(persistence):
+            raise TypeError("persistence factory must return a callable")
+        # Durable stores may expose their committed cursor and bytes. Restore
+        # both before reading the remote stream so a replacement worker neither
+        # skips output nor returns an incomplete result.
+        next_sequence = getattr(persistence, "next_sequence", 0)
+        if callable(next_sequence):
+            next_sequence = next_sequence()
+        if type(next_sequence) is not int or next_sequence < 0:
+            raise TypeError("durable output store returned an invalid cursor")
+        output_bytes = getattr(persistence, "output_bytes", None)
+        output = bytearray(output_bytes() if callable(output_bytes) else b"")
+        if len(output) > 64 * 1024 * 1024:
+            raise DetachedSupervisorAdapterError("Recovered output exceeds the adapter bound.")
+
+        def persist(payload: bytes, sequence: int) -> bool:
+            accepted = persistence(payload, sequence)
+            if accepted is True:
+                output.extend(payload)
+                return True
+            return False
+
+        handoff = WindowsSupervisorOutputHandoff(
+            launch.client, persist_batch=persist, after_sequence=next_sequence,
+        )
+        self._records[launch.execution_id] = _DetachedRecord(
+            request, launch, handoff, output,
+        )
+        return HarnessExecution(
+            execution_id=launch.execution_id,
+            harness_id=self.identifier,
+            task_id=request.task_id,
+            attempt_id=request.attempt_id,
+            status="running",
+            native_session_id=request.metadata.get("native_session_id"),
+            metadata={
+                "dispatch_mode": "detached_windows_supervisor",
+                "supervisor_pid": str(launch.supervisor_pid),
+                "endpoint_id": launch.endpoint_id,
+                "root_id": launch.root_id,
+                "capture_sequence": str(next_sequence),
+            },
+        )
+
+    def restore(
+        self,
+        request: HarnessExecutionRequest,
+        reconnected: Any,
+    ) -> HarnessExecution:
+        """Rebuild an in-memory adapter record around an authenticated live client."""
+        identity = getattr(reconnected, "identity", None)
+        client = getattr(reconnected, "client", None)
+        if (
+            identity is None or client is None
+            or identity.task_id != request.task_id
+            or identity.attempt_id != request.attempt_id
+            or identity.harness_id != self.identifier
+        ):
+            raise DetachedSupervisorAdapterError(
+                "Reconnected supervisor does not match the requested task attempt."
+            )
+        launch = DetachedSupervisorLaunch(
+            client=client,
+            endpoint_id=identity.endpoint_id,
+            execution_id=identity.execution_id,
+            supervisor_pid=identity.supervisor_pid,
+            root_id=identity.root_id,
+        )
+        persistence = self._persistence_factory(identity.execution_id)
+        try:
+            return self._register_record(request, launch, persistence)
+        except Exception:
+            self._records.pop(identity.execution_id, None)
+            raise
 
     def get_result(self, execution_id: str) -> HarnessExecutionResult:
         record = self._records.get(execution_id)
