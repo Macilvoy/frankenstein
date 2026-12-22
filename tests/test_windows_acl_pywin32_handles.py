@@ -192,3 +192,15 @@ def test_opt_in_windows_handle_open_identity_and_dacl_read(tmp_path):
         assert adapter.read_handle_dacl_sddl(handle).startswith("D:")
     finally:
         handle.close()
+
+
+def test_native_relative_traversal_fails_closed_without_full_path_fallback():
+    adapter, fake = make_adapter()
+
+    with pytest.raises(WindowsAclError, match="relative opens are not implemented"):
+        adapter.open_directory_root("C:\\\\")
+
+    with pytest.raises(WindowsAclError, match="relative opens are not implemented"):
+        adapter.open_directory_child(object(), "private")
+
+    assert fake.open_calls == []
