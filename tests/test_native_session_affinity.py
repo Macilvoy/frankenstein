@@ -93,6 +93,9 @@ def test_live_native_session_affinity_reserve_record_finish(live_database):
     assert repository.reserve(
         **scope, worker_id=worker_id, task_id=task_id, attempt_id=attempt_id
     ) is None
+    assert repository.reserve(
+        **scope, worker_id=worker_id, task_id=task_id, attempt_id=attempt_id
+    ) is None
     with pytest.raises(NativeSessionAffinityConflict):
         repository.reserve(
             **scope, worker_id="other-worker", task_id=str(uuid4()),
