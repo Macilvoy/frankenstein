@@ -436,3 +436,32 @@ worker exit. A future host must also define bounded connection/read deadlines
 and integrate the authenticated handler with durable lifecycle state. M31.2
 remains in progress, and Hermes/OMP continue to advertise no live-process
 reattachment capability.
+
+
+## M31.2 — Redaction-first durable output spool
+
+`integrations/windows_supervisor_capture.py` adds a platform-neutral bounded
+output-spool primitive for the future Windows supervisor host. The caller
+must create a new spool file through the verified supervision-root directory
+handle and provide a preconfigured streaming `SecretRedactor`. Raw process
+bytes are passed to the redactor first; only emitted redacted UTF-8 bytes are
+framed and appended. Each record carries a monotonically increasing sequence
+and bounded payload length. Every record is flushed and fsynced before its
+sequence is exposed. Reads return complete records after a caller-supplied
+sequence and enforce a per-response byte ceiling, allowing the worker to
+resume reads without mutating the spool.
+
+The total redacted payload is bounded. Invalid UTF-8, redactor errors, partial
+writes, read inconsistencies, or quota exhaustion permanently invalidate the
+capture object; callers must discard the spool through the trusted file handle
+and cancel the child. The object never returns data after capture failure.
+The stream remains caller-owned.
+
+This first slice intentionally accepts only a newly created empty file. It
+does not reconstruct its sequence index after supervisor-process restart,
+persist acknowledgements, or prove that the caller's redaction context
+contains every secret. The host must provision all secrets into the redactor
+before reading child output, and managed credential delivery remains disabled
+until that provisioning boundary is implemented. No raw prompts, argv, or
+environment are serialized in spool records. The spool primitive does not
+launch or own a child process and does not enable reattachment.
