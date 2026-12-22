@@ -79,7 +79,7 @@ def test_manifest_factory_rejects_invalid_command():
     with pytest.raises(SupervisorManifestBuildError, match="Command"):
         build_supervisor_manifest(
             inspector=Inspector(), supervisor_pid=1, child_pid=2,
-            command=["app", "\\x00"], working_directory=Path(r"C:\\work"),
+            command=["app", "\x00"], working_directory=Path(r"C:\\work"),
             working_directory_identity=WindowsDirectoryIdentity(1, 1),
             execution_id="exec", supervisor_instance_id="sup",
             endpoint_id="a" * 32, output_relative_path="out.bin",
