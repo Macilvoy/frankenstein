@@ -2,15 +2,40 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from typing import Callable
 
-from .contracts import HarnessExecutionError, HarnessExecutionRequest
+from .contracts import HarnessExecution, HarnessExecutionError, HarnessExecutionRequest, HarnessExecutionResult
 from .process_adapter import ProcessHarnessAdapter
+from .windows_supervisor_adapter import DetachedSupervisorAdapterBridge, DetachedSupervisorLaunch
 
 
 class HermesAdapter(ProcessHarnessAdapter):
     identifier = "hermes"
     display_name = "Hermes Agent"
     config_directory = ".hermes"
+
+    def __init__(
+        self,
+        executable: str | None = None,
+        *,
+        data_dir=None,
+        max_output_chars: int = 1_000_000,
+        detached_launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch] | None = None,
+        detached_persistence_factory: Callable[[str], Callable[[bytes, int], bool]] | None = None,
+    ) -> None:
+        super().__init__(executable, data_dir=data_dir, max_output_chars=max_output_chars)
+        if (detached_launch is None) != (detached_persistence_factory is None):
+            raise ValueError("detached_launch and detached_persistence_factory must be configured together")
+        self._detached_bridge = (
+            DetachedSupervisorAdapterBridge(
+                harness_id=self.identifier,
+                launch=detached_launch,
+                command_builder=lambda request: tuple(self._build_command(request)),
+                persistence_factory=detached_persistence_factory,
+            )
+            if detached_launch is not None else None
+        )
 
     @property
     def command_name(self) -> str:
@@ -29,6 +54,25 @@ class HermesAdapter(ProcessHarnessAdapter):
         if model:
             command.extend(["-m", model])
         return command
+
+    def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
+        if self._detached_bridge is None:
+            return super().start(request)
+        prepared = self._prepare_request(request)
+        cwd = self._working_directory(prepared)
+        prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
+        return self._detached_bridge.start(prepared)
+
+    def get_result(self, execution_id: str) -> HarnessExecutionResult:
+        if self._detached_bridge is not None:
+            return self._detached_bridge.get_result(execution_id)
+        return super().get_result(execution_id)
+
+    def cancel(self, execution_id: str) -> None:
+        if self._detached_bridge is not None:
+            self._detached_bridge.cancel(execution_id)
+            return
+        super().cancel(execution_id)
 
     def _native_session_id_from_output(self, output: str) -> str | None:
         session_id = None
