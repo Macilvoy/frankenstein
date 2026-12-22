@@ -5,6 +5,8 @@ import ctypes
 import os
 import re
 import subprocess
+import threading
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -129,18 +131,63 @@ class WindowsSupervisorLaunch:
         self.channel.send_request(self.request)
         self._request_sent = True
 
-    def receive_ready(self):
+    def receive_ready(self, *, timeout_seconds: float = 30.0):
         if self._closed or not self._request_sent or self._ready:
             raise WindowsSupervisorLaunchError("Supervisor readiness is not currently expected.")
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or timeout_seconds <= 0
+            or timeout_seconds > 300
+        ):
+            raise ValueError("timeout_seconds must be between 0 and 300")
+        wait_process = getattr(self._backend, "wait_process", None)
+        if not callable(wait_process):
+            raise WindowsSupervisorLaunchError("Process backend cannot enforce a bounded readiness wait.")
+
+        completed = threading.Event()
+        outcome: dict[str, Any] = {}
+
+        def read_ready() -> None:
+            try:
+                outcome["ready"] = self.channel.receive_ready(expected_nonce=self.request.nonce)
+            except BaseException as exc:
+                outcome["error"] = exc
+            finally:
+                completed.set()
+
+        reader = threading.Thread(
+            target=read_ready, name="frank-supervisor-bootstrap-ready", daemon=True,
+        )
+        reader.start()
+        deadline = time.monotonic() + float(timeout_seconds)
         try:
-            ready = self.channel.receive_ready(expected_nonce=self.request.nonce)
-            if ready.supervisor_pid != self.pid:
-                raise WindowsSupervisorLaunchError("Ready acknowledgement PID does not match the launched process.")
+            while not completed.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise WindowsSupervisorLaunchError("Supervisor readiness acknowledgement timed out.")
+                if completed.wait(min(0.05, remaining)):
+                    break
+                if wait_process(self._process_handle, 0):
+                    if not completed.wait(0.1):
+                        raise WindowsSupervisorLaunchError(
+                            "Supervisor process exited before readiness acknowledgement."
+                        )
+            if "error" in outcome:
+                raise outcome["error"]
+            ready = outcome.get("ready")
+            if ready is None or ready.supervisor_pid != self.pid:
+                raise WindowsSupervisorLaunchError(
+                    "Ready acknowledgement PID does not match the launched process."
+                )
         except BaseException:
             try:
                 self.terminate()
             except Exception:
                 pass
+            # Terminating the process closes its inherited pipe writer and
+            # releases the reader from its bounded ReadFile operation.
+            completed.wait(5.0)
             raise
         self._ready = True
         return ready
@@ -224,6 +271,7 @@ class _WindowsSupervisorProcessBackend:
         self._bind(self._k, "CloseHandle", [ctypes.c_void_p], ctypes.c_int)
         self._bind(self._k, "DeleteProcThreadAttributeList", [ctypes.c_void_p], None)
         self._bind(self._k, "TerminateProcess", [ctypes.c_void_p, ctypes.c_uint], ctypes.c_int)
+        self._bind(self._k, "WaitForSingleObject", [ctypes.c_void_p, ctypes.c_ulong], ctypes.c_ulong)
         self._bind(self._nt, "NtQueryInformationProcess",
                    [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong,
                     ctypes.POINTER(ctypes.c_ulong)], ctypes.c_long)
@@ -297,6 +345,14 @@ class _WindowsSupervisorProcessBackend:
         if status < 0:
             raise WindowsSupervisorLaunchError("Could not query launched supervisor parent identity.")
         return int(info.InheritedFromUniqueProcessId)
+
+    def wait_process(self, process_handle: int, timeout_ms: int) -> bool:
+        result = self._k.WaitForSingleObject(process_handle, timeout_ms)
+        if result == 0:
+            return True
+        if result == 0x00000102:
+            return False
+        self._raise("WaitForSingleObject(supervisor)")
 
     def terminate(self, process_handle: int) -> None:
         if not self._k.TerminateProcess(process_handle, 1):
