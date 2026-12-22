@@ -45,6 +45,9 @@ class WindowsHandleAclAdapter(WindowsAclAdapter, Protocol):
     def open_directory_child(
         self, parent: WindowsDirectoryHandle, name: str, *, final: bool
     ) -> WindowsDirectoryHandle: ...
+    def open_directory_child_readonly(
+        self, parent: WindowsDirectoryHandle, name: str
+    ) -> WindowsDirectoryHandle: ...
     def handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity: ...
     def handle_is_directory(self, handle: WindowsDirectoryHandle) -> bool: ...
     def handle_is_reparse_point(self, handle: WindowsDirectoryHandle) -> bool: ...
@@ -61,7 +64,7 @@ class WindowsHandleAclAdapter(WindowsAclAdapter, Protocol):
 
 
 def open_directory_anchored(
-    path: Path, adapter: WindowsHandleAclAdapter
+    path: Path, adapter: WindowsHandleAclAdapter, *, read_only: bool = False
 ) -> WindowsDirectoryHandle:
     """Walk an absolute path one component at a time from an open filesystem root.
 
@@ -83,9 +86,12 @@ def open_directory_anchored(
             raise WindowsAclError("Filesystem root handle cannot be a reparse point.")
         components = parts[1:]
         for index, component in enumerate(components):
-            child = adapter.open_directory_child(
-                current, component, final=index == len(components) - 1
-            )
+            if read_only and index == len(components) - 1:
+                child = adapter.open_directory_child_readonly(current, component)
+            else:
+                child = adapter.open_directory_child(
+                    current, component, final=index == len(components) - 1
+                )
             try:
                 if not adapter.handle_is_directory(child):
                     raise WindowsAclError("A traversed path component is not a directory.")
