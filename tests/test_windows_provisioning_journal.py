@@ -161,7 +161,7 @@ def test_windows_journal_fails_closed_without_verified_store_lease(tmp_path, mon
     directory.mkdir()
     (directory / "provisioning.lock").touch()
     (directory / "provisioning.jsonl").touch()
-    monkeypatch.setattr(journal_module.os, "name", "nt")
     log = WindowsProvisioningJournal(directory, "tx-001")
+    monkeypatch.setattr(journal_module.os, "name", "nt")
     with pytest.raises(WindowsProvisioningJournalError, match="verified provisioning-store lease"):
         log.read()
