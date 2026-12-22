@@ -279,3 +279,37 @@ def create_installed_supervisor_ack_recovery(
         api_factory=api_factory,
         process_inspector=process_inspector,
     )
+
+
+def create_installed_supervisor_live_reconnect_provider(
+    *,
+    deployment: WindowsSupervisorDeploymentConfig,
+    database_config_root: str | Path | None = None,
+    adapter_factory=None,
+    api_factory=None,
+    process_inspector=None,
+):
+    """Build the authenticated no-launch provider used by detached adapters.
+
+    Supply the returned provider to the Hermes and/or OMP registry composition
+    as the matching reconnect_provider. It only reconnects to a currently
+    running, identity-verified supervisor and never starts a replacement.
+    """
+    if not isinstance(deployment, WindowsSupervisorDeploymentConfig):
+        raise TypeError("deployment must be a verified WindowsSupervisorDeploymentConfig")
+    from core.orchestrator.bootstrap import create_local_database_runtime
+    from integrations.windows_supervisor_ack_recovery import (
+        WindowsSupervisorLiveReconnectProvider,
+    )
+
+    db_root = Path(database_config_root) if database_config_root is not None else deployment.config_root
+    if not db_root.is_absolute():
+        raise WindowsSupervisorDeploymentError("Database config root must be absolute.")
+    database = create_local_database_runtime(config_root=db_root)
+    return WindowsSupervisorLiveReconnectProvider(
+        database=database,
+        deployment=deployment,
+        adapter_factory=adapter_factory,
+        api_factory=api_factory,
+        process_inspector=process_inspector,
+    )
