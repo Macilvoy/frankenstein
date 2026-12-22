@@ -1,4 +1,4 @@
-"""Shared supervised subprocess transport for one-shot harness adapters."""
+"""Shared supervised subprocess transport for native-session harness adapters."""
 from __future__ import annotations
 
 import os
