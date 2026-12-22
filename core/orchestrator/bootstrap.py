@@ -56,6 +56,11 @@ _ALLOWED_OPERATIONS = frozenset({
     "task.control.poll",
     "task.control.acknowledge",
     "task.resume",
+    "execution_artifact.list",
+    "execution_artifact.read",
+    "execution_artifact.save",
+    "execution_result.read",
+    "execution_result.save",
 })
 
 _REQUESTER_ID = "frankenstein-local"
