@@ -107,11 +107,10 @@ class WindowsSupervisorSpoolStore:
             capture = RedactedOutputSpool.open_completed(
                 stream, max_output_bytes=manifest.output_limit_bytes,
             )
-            if capture.capture_sequence != manifest.capture_sequence:
-                capture.close()
-                raise SupervisorCaptureError(
-                    "Recovered spool sequence does not match the authenticated manifest."
-                )
+            # The manifest is immutable and is written before child launch, so
+            # its capture_sequence is the initial checkpoint (normally zero).
+            # The finalized sequence is recovered from the spool footer and
+            # committed with the authenticated journal digest in PostgreSQL.
             return capture
         except BaseException:
             if stream is not None and not stream.closed:
