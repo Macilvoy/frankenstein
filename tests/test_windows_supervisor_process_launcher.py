@@ -243,14 +243,23 @@ def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_retu
             encoding="utf-8",
         )
         launcher = WindowsSupervisorProcessLauncher()
+        # A Windows venv's python.exe is a redirector that may start the base
+        # interpreter as a second process. Launch the base executable directly
+        # and explicitly expose this venv's packages so readiness PID is the
+        # process created by CreateProcessW without losing test dependencies.
+        base_executable = getattr(sys, "_base_executable", sys.executable)
+        venv_root = Path(sys.executable).resolve().parent.parent
+        site_packages = venv_root / "Lib" / "site-packages"
+        child_environment = dict(os.environ)
+        existing_pythonpath = child_environment.get("PYTHONPATH", "")
+        child_environment["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(site_packages), repo_root, existing_pythonpath) if part
+        )
         launched = launcher.launch(
             request,
-            # sys.executable can be the Windows Store execution-alias
-            # launcher, which spawns a second interpreter process. The
-            # supervisor must be the process created directly by CreateProcessW.
-            supervisor_command=(getattr(sys, "_base_executable", sys.executable), str(script_path)),
+            supervisor_command=(base_executable, str(script_path)),
             working_directory=repo_root,
-            environment=dict(os.environ),
+            environment=child_environment,
         )
         try:
             launched.send_request()
