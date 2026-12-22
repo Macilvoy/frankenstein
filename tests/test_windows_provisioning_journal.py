@@ -64,7 +64,7 @@ def test_recovery_plan_requires_manual_reconciliation_for_missing_observation(tm
     log = journal(tmp_path)
     log.append("started")
     log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
-    assert log.recovery_plan({})[0].action == "manual_reconciliation_required"
+    assert log.recovery_plan({})[0].action == "intent_without_apply_record_manual_reconciliation"
 
 
 def test_journal_rejects_corrupt_hash_chain_and_incomplete_tail(tmp_path):
@@ -109,3 +109,14 @@ def test_recovery_requires_manual_reconciliation_if_apply_event_was_not_durable(
     log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
     plan = log.recovery_plan({"config": "new"})
     assert plan[0].action == "intent_without_apply_record_manual_reconciliation"
+
+
+def test_commit_rejected_after_resource_has_been_restored(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+    log.append("resource_applied", resource_id="config")
+    log.append("resource_verified", resource_id="config", observed_value="new")
+    log.append("resource_restored", resource_id="config", observed_value="old")
+    with pytest.raises(WindowsProvisioningJournalError, match="unverified"):
+        log.append("committed")
