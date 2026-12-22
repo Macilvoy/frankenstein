@@ -8,6 +8,7 @@ from integrations.windows_process_supervision import (
     MAX_MANIFEST_BYTES,
     SupervisorManifest,
     SupervisorManifestError,
+    WindowsReconnectCapabilityStore,
 )
 
 DIGEST = "a" * 64
