@@ -204,3 +204,22 @@ privileged mutation. The next implementation must open the lock and journal
 relative to lease.directory_handle, reject reparse points, verify stable
 file identities and protected file DACLs, and keep all reads/appends/locking
 on those handles. No machine changes are made.
+
+
+## M28.56 — Native parent-relative file-open primitive
+
+The native opener and concrete pywin32 handle adapter now support opening an
+existing file relative to a retained, verified directory handle. The native
+request uses FILE_OPEN (never create), FILE_NON_DIRECTORY_FILE,
+FILE_OPEN_REPARSE_POINT, and synchronous I/O. The caller must provide an
+explicit positive access mask. The adapter returns an owned handle wrapper
+and exposes volume/file identity, regular-file/reparse metadata, and DACL
+reads through that exact handle. There is no pathname fallback.
+
+**Not yet a journal-store implementation:** provisioning.jsonl and
+provisioning.lock continue to use path-based Python file opens. This slice
+only establishes the native file-handle primitive and inspection methods.
+Before journal use, a store layer must validate both file handles against
+the reviewed protected DACL, enforce stable identity, and implement
+inter-process locking plus durable append/read operations on those handles.
+No ACL or SCM mutation is enabled.
