@@ -11,9 +11,10 @@ are supplied.
 Run from PowerShell:
     .\.venv\Scripts\python.exe scripts\windows_harness_appcontainer_probe.py
 
-The probe intentionally does not grant access to installation paths. A launch
-failure (including access denied) is evidence to record, not a reason to change
-ACLs automatically. Only the --version command is invoked.
+The normal probe intentionally does not grant access to installation paths.
+An opt-in internal diagnostic parameter can temporarily grant one fresh package
+SID read/execute access to one selected directory and removes that grant during
+cleanup. Only narrowly scoped compatibility commands are invoked.
 """
 
 import ctypes
@@ -397,6 +398,10 @@ def _run_one(
     except Exception as exc:
         result["errors"].append(f"{type(exc).__name__}: {exc}")
     finally:
+        if process_created and process_info.hProcess:
+            if kernel32.WaitForSingleObject(process_info.hProcess, 0) == WAIT_TIMEOUT:
+                kernel32.TerminateProcess(process_info.hProcess, 1)
+                kernel32.WaitForSingleObject(process_info.hProcess, 5_000)
         if temporary_acl_granted:
             revoke = subprocess.run(
                 [
@@ -410,10 +415,6 @@ def _run_one(
                     "Temporary package-SID ACL removal failed: "
                     + (revoke.stderr.strip() or revoke.stdout.strip())
                 )
-        if process_created and process_info.hProcess:
-            if kernel32.WaitForSingleObject(process_info.hProcess, 0) == WAIT_TIMEOUT:
-                kernel32.TerminateProcess(process_info.hProcess, 1)
-                kernel32.WaitForSingleObject(process_info.hProcess, 5_000)
         if process_info.hThread:
             kernel32.CloseHandle(process_info.hThread)
         if process_info.hProcess:
