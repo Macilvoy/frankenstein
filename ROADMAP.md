@@ -1643,5 +1643,8 @@ errors. Native Windows DPAPI round-trip verification remains outstanding.
 
 M31.1 native verification now covers the real DPAPI round-trip and the
 concrete handle-backed capability-store path, including observed inherited
-file-DACL equality. Production supervision-root provisioning and its
-restrictive DACL policy remain a separate gate.
+file-DACL equality. The focused target-Windows suite passed with **124 passed,
+4 skipped** (user-reported, 2026-12-22). Production supervision-root
+provisioning and its restrictive DACL policy remain a separate gate. Handle-
+derived process identity primitives are still outstanding before M31.1 can
+close.
