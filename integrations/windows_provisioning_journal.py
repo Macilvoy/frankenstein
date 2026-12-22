@@ -40,9 +40,61 @@ class WindowsProvisioningJournal:
         self.lock_path = self.directory / "provisioning.lock"
         self.transaction_id = transaction_id
         self.store_lease = store_lease
+        self._owns_store_lease = False
+        self._closed = False
+
+    @classmethod
+    def open_verified_store(
+        cls, directory: str | Path, transaction_id: str, *, guard, policy
+    ) -> "WindowsProvisioningJournal":
+        """Open a journal session that owns a lease returned by the store guard.
+
+        The policy path, requested directory, and attested path must identify
+        the same location. The lease is closed if journal construction fails
+        and remains owned by the returned journal until close/context exit.
+        """
+        requested = os.path.normcase(os.path.abspath(os.fspath(directory)))
+        policy_path = os.path.normcase(os.path.abspath(os.fspath(policy.path)))
+        if requested != policy_path:
+            raise WindowsProvisioningJournalError(
+                "Journal directory must match the reviewed provisioning-store policy."
+            )
+        lease = guard.open_verified(policy)
+        try:
+            attested = os.path.normcase(
+                os.path.abspath(os.fspath(lease.attestation.path))
+            )
+            if attested != requested:
+                raise WindowsProvisioningJournalError(
+                    "Verified provisioning-store lease attests a different directory."
+                )
+            journal = cls(directory, transaction_id, store_lease=lease)
+            journal._owns_store_lease = True
+            return journal
+        except Exception:
+            lease.close()
+            raise
+
+    def close(self) -> None:
+        """Close a lease acquired by open_verified_store; safe to call repeatedly."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._owns_store_lease and self.store_lease is not None:
+            self.store_lease.close()
+
+    def __enter__(self) -> "WindowsProvisioningJournal":
+        if self._closed:
+            raise WindowsProvisioningJournalError("Journal session is closed.")
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
+        if self._closed:
+            raise WindowsProvisioningJournalError("Journal session is closed.")
         try:
             if os.name == "nt":
                 if self.store_lease is None:
