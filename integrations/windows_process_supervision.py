@@ -283,3 +283,69 @@ class SupervisorRequest:
             return cls(**value)
         except TypeError as exc:
             raise SupervisorManifestError("IPC request fields have invalid types.") from exc
+
+
+
+_DPAPI_ENTROPY_PREFIX = b"frankenstein/windows-supervisor/reconnect/v1\x00"
+
+
+def _dpapi_entropy(execution_id: str) -> bytes:
+    _identifier(execution_id, "execution_id")
+    return hashlib.sha256(_DPAPI_ENTROPY_PREFIX + execution_id.encode("ascii")).digest()
+
+
+def protect_reconnect_capability(
+    capability: bytes, *, execution_id: str, win32crypt: Any | None = None
+) -> bytes:
+    """Protect one 256-bit reconnect capability with current-user Windows DPAPI.
+
+    Optional entropy binds ciphertext to the execution ID. DPAPI uses the
+    current Windows user's profile; callers must separately protect the
+    containing directory and file with restrictive DACLs.
+    """
+    if not isinstance(capability, bytes) or len(capability) != 32:
+        raise SupervisorManifestError("Reconnect capability must contain exactly 32 bytes.")
+    if win32crypt is None:
+        import os
+        if os.name != "nt":
+            raise OSError("DPAPI reconnect protection is available only on Windows.")
+        try:
+            import win32crypt as _win32crypt
+        except ImportError as exc:
+            raise RuntimeError("Install the optional Windows pywin32 dependencies for DPAPI.") from exc
+        win32crypt = _win32crypt
+    try:
+        protected = win32crypt.CryptProtectData(
+            capability, _dpapi_entropy(execution_id), None, None, 0x1
+        )
+    except Exception as exc:
+        raise SupervisorManifestError("Windows DPAPI could not protect the reconnect capability.") from exc
+    if not isinstance(protected, bytes) or not protected:
+        raise SupervisorManifestError("Windows DPAPI returned an invalid protected capability.")
+    return protected
+
+
+def unprotect_reconnect_capability(
+    protected: bytes, *, execution_id: str, win32crypt: Any | None = None
+) -> bytes:
+    """Unprotect a capability only for the current user and bound execution."""
+    if not isinstance(protected, bytes) or not protected or len(protected) > 64 * 1024:
+        raise SupervisorManifestError("Protected reconnect capability is invalid.")
+    if win32crypt is None:
+        import os
+        if os.name != "nt":
+            raise OSError("DPAPI reconnect protection is available only on Windows.")
+        try:
+            import win32crypt as _win32crypt
+        except ImportError as exc:
+            raise RuntimeError("Install the optional Windows pywin32 dependencies for DPAPI.") from exc
+        win32crypt = _win32crypt
+    try:
+        _description, capability = win32crypt.CryptUnprotectData(
+            protected, _dpapi_entropy(execution_id), None, None, 0x1
+        )
+    except Exception as exc:
+        raise SupervisorManifestError("Windows DPAPI could not unprotect the reconnect capability.") from exc
+    if not isinstance(capability, bytes) or len(capability) != 32:
+        raise SupervisorManifestError("Unprotected reconnect capability has an invalid length.")
+    return capability
