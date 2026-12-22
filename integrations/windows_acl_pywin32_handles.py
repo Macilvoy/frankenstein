@@ -133,7 +133,7 @@ class PyWin32WindowsHandleAclAdapter(
         try:
             raw = file.CreateFile(
                 root,
-                self._constants.READ_CONTROL | self._constants.WRITE_DAC | 0x00000080,
+                0x00000080 | 0x00000020 | 0x00100000,
                 file.FILE_SHARE_READ | file.FILE_SHARE_WRITE | file.FILE_SHARE_DELETE,
                 None,
                 file.OPEN_EXISTING,
