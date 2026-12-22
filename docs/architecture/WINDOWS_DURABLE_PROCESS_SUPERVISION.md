@@ -290,3 +290,10 @@ replacement is not attempted. The portable tests use a filesystem-backed
 adapter and fake DPAPI, so target-Windows DPAPI and native ACL inheritance
 still require opt-in verification. No process reattachment capability is
 enabled.
+
+
+The pywin32 integration review corrected the `CryptProtectData` call to its
+actual argument contract: description, execution-bound optional entropy,
+reserved value, prompt structure, and flags. The injected test backend now
+requires that exact signature. This correction is necessary but is not a
+substitute for running the DPAPI round-trip against native Windows pywin32.
