@@ -150,6 +150,10 @@ class WindowsSuspendedChildProcess:
                 raise
             raise WindowsSuspendedChildError("Could not terminate the supervised child.") from exc
 
+    def cancel(self) -> int:
+        """Terminate the owned child through its retained process handle."""
+        return self.terminate()
+
     def close(self) -> None:
         """Close the Job Object first (terminating live members), then handles."""
         with self._lock:
