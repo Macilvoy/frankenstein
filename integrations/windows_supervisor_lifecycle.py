@@ -11,15 +11,15 @@ from __future__ import annotations
 import os
 import secrets
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping
 
 from core.orchestrator.database import DatabaseRuntime
 from integrations.windows_process_identity import WindowsProcessIdentityInspector
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_process_supervision import (
-    SupervisorJournalRecord,
     WindowsReconnectCapabilityStore,
     WindowsSupervisorJournalStore,
     WindowsSupervisorManifestStore,
@@ -57,7 +57,8 @@ class WindowsSupervisorExecutionSpec:
     output_limit_bytes: int = 1_000_000
 
     def __post_init__(self) -> None:
-        if not self.command or any(not isinstance(x, str) or not x or "\x00" in x for x in self.command):
+        if (isinstance(self.command, (str, bytes)) or not isinstance(self.command, Sequence)
+                or not self.command or any(not isinstance(x, str) or not x or "\x00" in x for x in self.command)):
             raise ValueError("command must contain non-empty NUL-free arguments")
         if not isinstance(self.working_directory, Path) or not self.working_directory.is_absolute():
             raise ValueError("working_directory must be an absolute Path")
