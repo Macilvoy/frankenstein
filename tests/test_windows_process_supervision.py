@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -171,12 +172,16 @@ class FakeDpapi:
     @staticmethod
     def CryptProtectData(data, entropy, reserved, prompt, flags):
         assert reserved is None and prompt is None and flags == 0x1
-        return bytes(value ^ entropy[index % len(entropy)] for index, value in enumerate(data))
+        mask = bytes(value ^ entropy[index % len(entropy)] for index, value in enumerate(data))
+        return hashlib.sha256(entropy).digest() + mask
 
     @staticmethod
     def CryptUnprotectData(data, entropy, reserved, prompt, flags):
         assert reserved is None and prompt is None and flags == 0x1
-        return "test", bytes(value ^ entropy[index % len(entropy)] for index, value in enumerate(data))
+        if len(data) < 32 or data[:32] != hashlib.sha256(entropy).digest():
+            raise ValueError("execution entropy mismatch")
+        payload = data[32:]
+        return "test", bytes(value ^ entropy[index % len(entropy)] for index, value in enumerate(payload))
 
 
 def test_dpapi_capability_round_trip_is_execution_bound():
