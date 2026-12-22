@@ -1397,33 +1397,36 @@ M28.65 verification: target-Windows focused suite passed — 133 passed, 3 skipp
 
 ## M29 — Worker-to-native-harness end-to-end execution
 
-**Objective:** prove that a real task can travel through the existing worker
-runtime and execute through an installed native harness. This is the next
-priority; do not extend the Windows provisioning/recovery subsystem unless a
-concrete failure blocks this path.
+**In progress — opt-in integration test added; target-machine execution not yet verified.**
 
-- Reuse the existing ApplicationRuntime, HarnessWorker, WorkerService,
-  WorkerHost, authorization policy, execution coordinator, and native
-  Hermes/Oh My Pi adapters. Do not create a parallel worker loop.
-- Add an opt-in integration path that uses an isolated PostgreSQL schema and
-  a real installed harness, with a harmless bounded marker task and no managed
-  credential delivery. Keep the existing deterministic PostgreSQL tests and
-  adapter-only smoke diagnostic as separate lower-level checks.
-- Verify the complete path: persisted task/attempt assignment, authorization,
-  worker claim and lease, native process launch, output capture/redaction,
-  terminal attempt/task state, and retrievable result. Capture a structured
-  diagnostic report with safe metadata only.
-- Exercise bounded timeout/cancellation and cleanup. Never redispatch an
-  ambiguous native execution. Keep the integration opt-in and isolated from
-  the user's configured application schema and real project data.
-- Run the end-to-end check on the target Windows machine through the existing
-  same-user Task Scheduler/foreground deployment. Do not require SCM service
-  installation, AppContainer compatibility, broker IPC, or managed credentials.
+An opt-in test now joins the existing live PostgreSQL worker path to the actual
+Hermes or Oh My Pi process adapter. It reuses ApplicationRuntime,
+HarnessWorker, WorkerService, the durable authorization policy, and
+HarnessExecutionCoordinator; it does not create a second worker loop.
+
+The test provisions a random disposable PostgreSQL schema, inserts a
+harmless bounded marker task, launches the selected installed harness with
+managed credential delivery disabled, polls through WorkerService, and
+requires the completed attempt and marker-bearing result to be retrieved
+from PostgreSQL. Native process logs are directed to the test temporary
+directory. The test is doubly opt-in and does not run in the ordinary suite.
+
+Run on the target Windows machine after pulling:
+
+```powershell
+$env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"
+$env:FRANKENSTEIN_REAL_HARNESS_INTEGRATION = "1"
+$env:FRANKENSTEIN_REAL_HARNESS = "hermes" # or "omp"
+.\.venv\Scripts\python.exe -m pytest -q tests\test_live_postgres_worker_integration.py -k real_harness
+Remove-Item Env:FRANKENSTEIN_POSTGRES_INTEGRATION
+Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_INTEGRATION
+Remove-Item Env:FRANKENSTEIN_REAL_HARNESS
+```
 
 **Exit criterion:** at least one supported installed harness completes a real
 worker-dispatched task and the persisted result is retrieved through the normal
-application boundary. Any unsupported harness/recovery behavior is reported
-explicitly; passing a direct adapter smoke test alone is insufficient.
+application repository boundary. The opt-in test is implemented but remains
+unverified until run on the target machine.
 
 **Deferred:** M28.66 plan-to-journal resource binding and the privileged SCM
 installer. Revisit only if M29 exposes a concrete dependency or before enabling
