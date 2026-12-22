@@ -1790,3 +1790,6 @@ Manifest snapshots are now authenticated with HMAC-SHA256 using the execution-sc
 
 
 **M31.2 authenticated-manifest verification (2026-12-22):** User-reported focused target-Windows suite result: **114 passed, 1 skipped**. The authenticated create-once manifest store is now verified alongside the existing supervision primitives. The HMAC is checked before the manifest is parsed; a wrong execution capability is rejected. This is integrity detection, not same-user process isolation. The next M31.2 gate is an append-only authenticated lifecycle journal and recovery validation; no live-process reattachment capability is enabled.
+
+
+M31.2 implementation now includes an authenticated append-only lifecycle journal. Every transition is a separate create-new record, HMAC-authenticated with the execution capability and linked to its predecessor by digest. The recovery verifier checks a contiguous sequence through a caller-provided durable high-water mark and rejects missing records, tampering, wrong capabilities, and invalid state transitions. Directory enumeration, autonomous discovery of trailing records, and supervisor restart recovery are not yet implemented. Focused tests are committed; user verification is pending.
