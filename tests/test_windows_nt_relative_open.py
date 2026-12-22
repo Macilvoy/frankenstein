@@ -78,6 +78,7 @@ def test_open_root_only_accepts_local_drive_volume_roots():
     assert opener.open_root("C:\\\\") == "root-handle"
     assert len(file.calls) == 1
     assert file.calls[0][0] == "C:\\\\"
+    assert file.calls[0][1] & opener.FILE_TRAVERSE
 
     for unsafe in ("C:", "C:\\\\folder", "\\\\server\\share\\", "\\\\?\\C:\\\\"):
         with pytest.raises(ValueError, match="drive-letter"):
@@ -94,7 +95,7 @@ def test_open_child_uses_parent_handle_and_no_follow_directory_options():
         "root": 0x9876,
         "name": "ProgramData",
         "attributes": opener.OBJ_CASE_INSENSITIVE,
-        "desired": 0x20000 | 0x40000 | 0x80 | opener.SYNCHRONIZE,
+        "desired": 0x20000 | 0x40000 | 0x80 | opener.FILE_TRAVERSE | opener.SYNCHRONIZE,
         "share": opener.FILE_SHARE_ALL,
         "disposition": opener.FILE_OPEN,
         "options": (
@@ -131,3 +132,13 @@ def test_open_child_fails_closed_on_ntcreatefile_error():
 def test_native_structures_use_pointer_sized_handle_fields():
     assert _ObjectAttributes.RootDirectory.offset > _ObjectAttributes.Length.offset
     assert _UnicodeString.Buffer.offset > _UnicodeString.Length.offset
+
+
+
+def test_open_child_rejects_embedded_null():
+    opener, nt, _file = make_opener()
+
+    with pytest.raises(ValueError, match="single safe directory component"):
+        opener.open_child(0x9876, "bad\\x00name")
+
+    assert nt.calls == []
