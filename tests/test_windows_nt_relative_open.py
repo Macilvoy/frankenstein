@@ -139,6 +139,6 @@ def test_open_child_rejects_embedded_null():
     opener, nt, _file = make_opener()
 
     with pytest.raises(ValueError, match="single safe directory component"):
-        opener.open_child(0x9876, "bad\\x00name")
+        opener.open_child(0x9876, "bad\x00name")
 
     assert nt.calls == []
