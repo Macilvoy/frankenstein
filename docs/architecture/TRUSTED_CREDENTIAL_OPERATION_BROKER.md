@@ -470,42 +470,52 @@ An access-denied launch or runtime failure is recorded as a failed compatibility
 attempt. Do not respond by granting broad access. Determine the exact file or
 directory access required and review a minimal package-SID ACE separately.
 
-M28.43 continues with a read-only installation/runtime and access inventory.
-For each installed harness, record:
-- The actual runtime executable and entrypoint behind any command shim.
-- The exact version and a non-interactive, no-credential smoke command.
-- The installation, runtime, configuration, cache, and project-working-
-  directory paths that the process must read or write.
-- Whether startup spawns helper processes, and whether they remain in the
-  execution Job Object.
-- Network destinations and Windows AppContainer capabilities required for
-  the configured model/provider. Do not grant internet, private-network,
-  filesystem, or other capabilities speculatively.
-- Which exact files/directories need package-SID access. Do not recursively
-  change ACLs on a user profile, repository, or package-manager tree as part
-  of a diagnostic. Do not treat `CodexSandboxUsers` as equivalent to an
-  AppContainer package SID.
+### M28.43 target-machine result and decision
 
-The first compatibility attempt must use a disposable AppContainer profile,
-a kill-on-close Job Object, a suspended launch assigned to the job before
-resume, and a minimal environment that does not inherit arbitrary user
-variables or credentials. Start with the harness's version/diagnostic
-command, not a real task. Before attempting the launch, perform read-only
-access checks for the actual AppContainer package SID against the executable
-and known runtime paths. Do not modify ACLs merely to make the first launch
-succeed. If access is denied, record the exact path and required access;
-propose only the minimum explicit package-SID ACE needed, and obtain review
-before applying it. Inspect the actual process token and every helper
-process. A helper outside the job, an unbounded child, an unexplained access
-denial, or a required broad capability is a failed compatibility gate.
+The profile-aware environment controls passed on the target Windows machine.
+OMP Agent 19.8.6 launched in a disposable zero-capability AppContainer,
+reported its version, verified its actual package SID and Job Object
+membership, and exited successfully. This is a narrow version-command
+compatibility result only; it does not establish normal task execution,
+project/filesystem access, provider networking, MCP/tool use, or complete
+helper-process containment.
 
-Do not treat a successful version command as proof that normal task execution,
-filesystem access, model networking, MCP/tool use, or broker IPC works.
-Record each capability as independently verified, blocked, or unknown.
-Keep the production adapters on their existing launch path until a reviewed
-AppContainer launcher can preserve their contracts without weakening approval,
-output redaction, cancellation, or process-tree supervision. Managed credential
-delivery remains disabled throughout this gate.
+Hermes Agent 1.0.2 launched with the expected AppContainer token and Job
+Object membership but exited 1 with
+`Fatal error in launcher: Failed to open executable`. The same installation
+reports its version successfully outside AppContainer. Read-only static
+inspection confirmed that the x64 native launcher, its referenced x64 Python
+3.14.9 interpreter, and the 273-byte Python entry-point script all exist.
+The entry-point script uses a Unix-style `#!/usr/bin/env python3` shebang
+and imports `hermes_cli.main`. These facts do not identify the exact runtime
+failure.
+
+A bounded experiment granting the disposable package SID read/execute access
+to the bundled Python runtime allowed Python itself and a child Python process
+to run, but did not make the Hermes native launcher succeed. A subsequent
+ancestor-directory ACL operation timed out. The experiment was stopped; no
+further ACL changes are authorized by this diagnostic. The user inspected
+`%LOCALAPPDATA%\\hermes` and found no explicit ACE for the temporary package
+SID. Do not repeat package-SID grants, ancestor traversal changes, broad ACL
+experiments, Process Monitor requests, or further Hermes AppContainer
+troubleshooting.
+
+**Compatibility decision:**
+- **OMP:** Conditionally compatible for the verified `--version` command
+  only. All other runtime and security requirements remain unverified.
+- **Hermes:** Not compatible with the tested AppContainer launch boundary on
+  current evidence. Do not launch Hermes inside this boundary.
+- **Fallback:** Evaluate a dedicated low-privilege Windows account/service
+  identity for Hermes. Keep its design and validation separate from the
+  AppContainer implementation; do not weaken AppContainer to accommodate
+  the current Hermes installation.
+
+No production broker listener, authenticated bridge, harness operation
+registration, or managed credential delivery is enabled. The next
+implementation work should progress the broker security architecture using
+only a boundary whose identity and containment properties are verified.
+Unsupported harnesses remain blocked until an independently validated
+boundary and all applicable end-to-end gates pass.
 
 
 ## 7. Result safety and observability
