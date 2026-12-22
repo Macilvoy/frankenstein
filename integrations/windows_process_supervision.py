@@ -314,9 +314,10 @@ def protect_reconnect_capability(
         except ImportError as exc:
             raise RuntimeError("Install the optional Windows pywin32 dependencies for DPAPI.") from exc
         win32crypt = _win32crypt
+    entropy = _dpapi_entropy(execution_id)
     try:
         protected = win32crypt.CryptProtectData(
-            capability, _dpapi_entropy(execution_id), None, None, 0x1
+            capability, entropy, None, None, 0x1
         )
     except Exception as exc:
         raise SupervisorManifestError("Windows DPAPI could not protect the reconnect capability.") from exc
@@ -340,9 +341,10 @@ def unprotect_reconnect_capability(
         except ImportError as exc:
             raise RuntimeError("Install the optional Windows pywin32 dependencies for DPAPI.") from exc
         win32crypt = _win32crypt
+    entropy = _dpapi_entropy(execution_id)
     try:
         _description, capability = win32crypt.CryptUnprotectData(
-            protected, _dpapi_entropy(execution_id), None, None, 0x1
+            protected, entropy, None, None, 0x1
         )
     except Exception as exc:
         raise SupervisorManifestError("Windows DPAPI could not unprotect the reconnect capability.") from exc
