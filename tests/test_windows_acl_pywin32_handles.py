@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from integrations.windows_acl import WindowsAclError
+from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
+
+
+class RawHandle:
+    def __init__(self):
+        self.close_calls = 0
+
+    def Close(self):
+        self.close_calls += 1
+
+
+class FakeWin32:
+    def __init__(self):
+        self.handle = RawHandle()
+        self.open_calls = []
+        self.info = (0x10, None, None, None, 0x1234, 0, 0, 1, 0x2, 0x3)
+        self.security_reads = []
+        self.security_writes = []
+        self.descriptor = SimpleNamespace(GetSecurityDescriptorDacl=lambda: "DACL")
+        self.security = SimpleNamespace(
+            SE_FILE_OBJECT=1,
+            DACL_SECURITY_INFORMATION=0x4,
+            PROTECTED_DACL_SECURITY_INFORMATION=0x80000000,
+            SDDL_REVISION_1=1,
+            GetSecurityInfo=self.get_security_info,
+            ConvertSecurityDescriptorToStringSecurityDescriptor=self.to_sddl,
+            ConvertStringSecurityDescriptorToSecurityDescriptor=self.from_sddl,
+            SetSecurityInfo=self.set_security_info,
+        )
+        self.file = SimpleNamespace(
+            FILE_SHARE_READ=1,
+            FILE_SHARE_WRITE=2,
+            FILE_SHARE_DELETE=4,
+            FILE_FLAG_BACKUP_SEMANTICS=0x02000000,
+            FILE_FLAG_OPEN_REPARSE_POINT=0x00200000,
+            OPEN_EXISTING=3,
+            FILE_ATTRIBUTE_DIRECTORY=0x10,
+            FILE_ATTRIBUTE_REPARSE_POINT=0x400,
+            CreateFile=self.create_file,
+            GetFileInformationByHandle=self.get_info,
+        )
+        self.con = SimpleNamespace(
+            READ_CONTROL=0x00020000,
+            WRITE_DAC=0x00040000,
+            FILE_READ_ATTRIBUTES=0x80,
+        )
+
+    def create_file(self, *args):
+        self.open_calls.append(args)
+        return self.handle
+
+    def get_info(self, handle):
+        assert handle is self.handle
+        return self.info
+
+    def get_security_info(self, handle, object_type, information):
+        self.security_reads.append((handle, object_type, information))
+        return "SECURITY_DESCRIPTOR"
+
+    def to_sddl(self, descriptor, revision, information):
+        assert descriptor == "SECURITY_DESCRIPTOR"
+        assert revision == 1
+        assert information == 0x4
+        return "D:P(A;OICI;FA;;;S-1-5-18)"
+
+    def from_sddl(self, sddl, revision):
+        assert revision == 1
+        return self.descriptor
+
+    def set_security_info(self, *args):
+        self.security_writes.append(args)
+
+
+def make_adapter(*, allow_mutation=False):
+    fake = FakeWin32()
+    adapter = PyWin32WindowsHandleAclAdapter(
+        allow_mutation=allow_mutation,
+        win32security=fake.security,
+        win32file=fake.file,
+        win32con=fake.con,
+    )
+    return adapter, fake
+
+
+def test_open_directory_requests_handle_security_access_and_no_reparse_follow(tmp_path):
+    adapter, fake = make_adapter()
+    path = tmp_path / "private"
+    handle = adapter.open_directory(path)
+
+    assert fake.open_calls == [(
+        str(path),
+        fake.con.READ_CONTROL | fake.con.WRITE_DAC | fake.con.FILE_READ_ATTRIBUTES,
+        fake.file.FILE_SHARE_READ | fake.file.FILE_SHARE_WRITE | fake.file.FILE_SHARE_DELETE,
+        None,
+        fake.file.OPEN_EXISTING,
+        fake.file.FILE_FLAG_BACKUP_SEMANTICS | fake.file.FILE_FLAG_OPEN_REPARSE_POINT,
+        None,
+    )]
+    handle.close()
+    assert fake.handle.close_calls == 1
+
+
+def test_handle_identity_and_type_are_read_from_open_handle():
+    adapter, fake = make_adapter()
+    handle = adapter.open_directory(Path("C:/private"))
+
+    assert adapter.handle_identity(handle).volume_serial == 0x1234
+    assert adapter.handle_identity(handle).file_index == (0x2 << 32) | 0x3
+    assert adapter.handle_is_directory(handle)
+    assert not adapter.handle_is_reparse_point(handle)
+
+    fake.info = (0x10 | 0x400, None, None, None, 0x1234, 0, 0, 1, 0x2, 0x3)
+    assert adapter.handle_is_reparse_point(handle)
+    handle.close()
+
+
+def test_dacl_read_uses_get_security_info_on_same_handle():
+    adapter, fake = make_adapter()
+    handle = adapter.open_directory(Path("C:/private"))
+
+    assert adapter.read_handle_dacl_sddl(handle) == "D:P(A;OICI;FA;;;S-1-5-18)"
+    assert fake.security_reads == [(fake.handle, 1, 0x4)]
+    handle.close()
+
+
+def test_handle_dacl_mutation_is_disabled_by_default():
+    adapter, fake = make_adapter()
+    handle = adapter.open_directory(Path("C:/private"))
+
+    with pytest.raises(WindowsAclError, match="disabled"):
+        adapter.write_handle_dacl_sddl(handle, "D:P(A;;FA;;;S-1-5-18)")
+    assert fake.security_writes == []
+    handle.close()
+
+
+def test_enabled_handle_dacl_mutation_uses_set_security_info_on_same_handle():
+    adapter, fake = make_adapter(allow_mutation=True)
+    handle = adapter.open_directory(Path("C:/private"))
+
+    adapter.write_handle_dacl_sddl(handle, "D:P(A;;FA;;;S-1-5-18)")
+
+    assert fake.security_writes == [(
+        fake.handle, 1, 0x80000004, None, None, "DACL", None
+    )]
+    handle.close()
+
+
+def test_null_dacl_is_rejected_before_security_write():
+    adapter, fake = make_adapter(allow_mutation=True)
+    fake.descriptor.GetSecurityDescriptorDacl = lambda: None
+    handle = adapter.open_directory(Path("C:/private"))
+
+    with pytest.raises(WindowsAclError, match="NULL DACL"):
+        adapter.write_handle_dacl_sddl(handle, "D:P")
+    assert fake.security_writes == []
+    handle.close()
+
+
+def test_closed_handle_cannot_be_reused():
+    adapter, _fake = make_adapter()
+    handle = adapter.open_directory(Path("C:/private"))
+    handle.close()
+
+    with pytest.raises(WindowsAclError, match="closed"):
+        adapter.handle_identity(handle)
