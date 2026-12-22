@@ -376,6 +376,27 @@ and helper-process behavior remain to be traced. OMP's large signed binary
 may reduce the visible runtime tree, but its actual file, configuration,
 network, and child-process dependencies also remain to be measured.
 
+The opt-in target-machine diagnostic is
+`scripts/windows_harness_appcontainer_probe.py`. It invokes only
+`hermes.exe --version` and `omp.exe --version`, each in its own disposable
+zero-capability AppContainer. It supplies only `SYSTEMROOT`, `WINDIR`, and
+`PATH` for Windows runtime discovery; it does not copy the worker's
+environment, user profile variables, provider settings, or credentials. Each
+process is created suspended, assigned to a kill-on-close Job Object before
+resume, and checked for the expected AppContainer package SID. The diagnostic
+records launch errors, exit codes, and sampled Job Object process IDs and image
+paths, then closes the job and deletes the temporary profile. It does not
+capture stdout/stderr, change ACLs, grant capabilities, or test normal task
+execution. A successful version command is only a narrow launch check; sampled
+process information is not a complete long-running process-tree monitor.
+
+Run on the target Windows machine:
+` .\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
+
+An access-denied launch or runtime failure is recorded as a failed compatibility
+attempt. Do not respond by granting broad access. Determine the exact file or
+directory access required and review a minimal package-SID ACE separately.
+
 M28.43 continues with a read-only installation/runtime and access inventory.
 For each installed harness, record:
 - The actual runtime executable and entrypoint behind any command shim.
