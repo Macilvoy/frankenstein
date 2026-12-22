@@ -46,6 +46,28 @@ class DetachedSupervisorLaunch:
             raise ValueError("launch and client execution identities differ")
         if len(self.endpoint_id) != 32 or type(self.supervisor_pid) is not int or self.supervisor_pid <= 0:
             raise ValueError("launch endpoint or supervisor process identity is invalid")
+        if self.native_launch is not None and not callable(getattr(self.native_launch, "close", None)):
+            raise TypeError("native_launch must provide close()")
+
+    @classmethod
+    def from_verified_ready(
+        cls, process_launch: Any, ready: SupervisorBootstrapReady, *, api_factory: Any | None = None,
+    ) -> "DetachedSupervisorLaunch":
+        """Consume the launcher's one-time capability transfer into an IPC client."""
+        if not isinstance(ready, SupervisorBootstrapReady):
+            raise TypeError("ready must be a nonce-verified SupervisorBootstrapReady")
+        if getattr(process_launch, "pid", None) != ready.supervisor_pid:
+            raise DetachedSupervisorAdapterError("Readiness PID does not match the native process handle.")
+        client = process_launch.create_client(api_factory=api_factory)
+        return cls(
+            client=client, endpoint_id=ready.endpoint_id,
+            execution_id=ready.execution_id, supervisor_pid=ready.supervisor_pid,
+            native_launch=process_launch,
+        )
+
+    def close(self) -> None:
+        if self.native_launch is not None:
+            self.native_launch.close()
 
 
 @dataclass(slots=True)
