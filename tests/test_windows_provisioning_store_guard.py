@@ -294,3 +294,14 @@ def test_store_lease_creates_descriptors_only_for_verified_open_files(tmp_path):
     lease.open_file("provisioning.lock")
     assert lease.open_file_descriptor("provisioning.lock", 0) == 123
     lease.close()
+
+
+def test_store_lease_rejects_descriptor_modes_outside_file_role(tmp_path):
+    adapter, lease = make_file_store(tmp_path)
+    lease.open_file("provisioning.lock")
+    lease.open_file("provisioning.jsonl")
+    with pytest.raises(WindowsAclError, match="Descriptor access"):
+        lease.open_file_descriptor("provisioning.lock", 0)
+    with pytest.raises(WindowsAclError, match="Descriptor access"):
+        lease.open_file_descriptor("provisioning.jsonl", 2)
+    lease.close()
