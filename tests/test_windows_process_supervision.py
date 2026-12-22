@@ -479,6 +479,28 @@ def test_journal_store_appends_and_verifies_authenticated_transition_chain():
     assert [record.sequence for record in records] == [1, 2, 3]
 
 
+def test_journal_record_digest_returns_authenticated_envelope_digest():
+    store, _adapter = _journal_store()
+    capability = b"d" * 32
+    store.append("exec-1", sequence=1, state="starting", capability=capability)
+    store.append("exec-1", sequence=2, state="running", capability=capability)
+    record, envelope = store._read("exec-1", 2, capability)
+
+    assert record.sequence == 2
+    assert store.record_digest("exec-1", sequence=2, capability=capability) == hashlib.sha256(envelope).hexdigest()
+
+
+def test_journal_record_digest_rejects_a_broken_authenticated_prefix():
+    store, adapter = _journal_store()
+    capability = b"d" * 32
+    first = store.append("exec-1", sequence=1, state="starting", capability=capability)
+    store.append("exec-1", sequence=2, state="running", capability=capability)
+    os.unlink(adapter.files[first])
+
+    with pytest.raises(FileNotFoundError):
+        store.record_digest("exec-1", sequence=2, capability=capability)
+
+
 def test_journal_store_rejects_invalid_transition_and_sequence_gap():
     store, _adapter = _journal_store()
     capability = b"x" * 32
