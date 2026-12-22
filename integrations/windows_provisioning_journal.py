@@ -277,7 +277,9 @@ class WindowsProvisioningJournal:
         for key, item in state.items():
             if item["restored"]:
                 continue
-            if key not in observed_values:
+            if not item["applied"]:
+                action = "intent_without_apply_record_manual_reconciliation"
+            elif key not in observed_values:
                 action = "manual_reconciliation_required"
             elif observed_values[key] == item["previous"]:
                 action = "already_at_previous_value"
