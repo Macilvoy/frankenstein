@@ -232,6 +232,18 @@ class PyWin32WindowsHandleAclAdapter(
                 "Windows could not create a directory relative to its trusted parent handle."
             ) from exc
 
+
+    def enumerate_child_names(self, directory: WindowsDirectoryHandle) -> tuple[str, ...]:
+        """Enumerate children through the already-open directory handle."""
+        try:
+            return self._relative_opener.enumerate_child_names(self._raw(directory))
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not enumerate children through the trusted directory handle."
+            ) from exc
+
     def create_file_child(
         self, parent: WindowsDirectoryHandle, name: str, *, desired_access: int
     ) -> WindowsDirectoryHandle:
