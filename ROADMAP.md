@@ -1547,3 +1547,46 @@ that survives parent-process exit, safe cancellation, and adapter-specific
 reattachment evidence. Only after that protocol exists should Hermes/OMP
 declare live process reattachment or undergo a real worker-kill/restart
 acceptance test.
+
+
+## M31 — Durable Windows native-process supervision
+
+**Design baseline committed; implementation not yet enabled.**
+
+M30 verified native session continuity across sequential tasks, but the
+Hermes/OMP process handles, output-reader threads, and redactor state remain
+owned by the worker process. A replacement worker cannot safely reconstruct
+them. PID-only attachment or direct durable stdout redirection would create
+process-identity and secret-redaction vulnerabilities.
+
+The M31 architecture is specified in
+`docs/architecture/WINDOWS_DURABLE_PROCESS_SUPERVISION.md`. It proposes an
+on-demand same-user supervisor process per active native execution, connected
+through a protected local named pipe. The supervisor owns the native child,
+OS process handle, bounded streaming redaction, output spool, and cancellation.
+The worker reconnects using a protected execution-scoped capability and
+verifies supervisor and child process creation identities plus executable
+identity. Durable records exclude prompts, raw arguments, environment values,
+credentials, reconnect capabilities, and unredacted output.
+
+This is deliberately not a persistent Frankenstein worker, boot-start
+daemon, or Windows service. The supervisor is launched only for an active
+native execution and exits after terminal acknowledgement and bounded cleanup.
+A missing supervisor, identity mismatch, corrupt record, redaction failure,
+or ambiguous child state remains quarantined for explicit reconciliation.
+Supervisor restart is not assumed to be recoverable.
+
+Implementation gates:
+- **M31.1:** strict manifest/IPC contracts, DPAPI-protected reconnect
+  capability, protected path validation, and handle-derived Windows process
+  identity primitives with negative tests.
+- **M31.2:** on-demand supervisor host, named-pipe authorization, durable
+  redacted output capture, and worker-exit/supervisor-exit lifecycle tests.
+- **M31.3:** route Hermes and OMP process polling, output, and cancellation
+  through the supervisor without changing native session semantics.
+- **M31.4:** target-Windows worker-kill/restart acceptance for both harnesses,
+  including cancellation after replacement and negative identity tests.
+
+Hermes and OMP continue to declare no live-process-reattachment capability
+until M31.4 passes. The current in-memory adapter remains the safe fallback.
+No Linux implementation or test scope is introduced by M31.
