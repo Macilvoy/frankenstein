@@ -286,6 +286,13 @@ class DetachedSupervisorAdapterBridge:
             root_id=identity.root_id,
         )
         persistence = self._persistence_factory(identity.execution_id)
+        if (
+            not hasattr(persistence, "next_sequence")
+            or not callable(getattr(persistence, "output_bytes", None))
+        ):
+            raise DetachedSupervisorAdapterError(
+                "Live restoration requires a durable output store with a committed cursor and byte reader."
+            )
         try:
             return self._register_record(request, launch, persistence)
         except Exception:
