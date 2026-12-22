@@ -43,42 +43,25 @@ class NtCreateFileStub:
         return self.status
 
 
-class Win32FileStub:
-    FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
-    FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
-    FILE_SHARE_READ = 1
-    FILE_SHARE_WRITE = 2
-    FILE_SHARE_DELETE = 4
-    OPEN_EXISTING = 3
-
-    def __init__(self):
-        self.calls = []
-
-    def CreateFile(self, *args):
-        self.calls.append(args)
-        return "root-handle"
-
-
 def make_opener(status=0):
     nt = NtCreateFileStub(status)
-    file = Win32FileStub()
     con = SimpleNamespace(READ_CONTROL=0x20000, WRITE_DAC=0x40000, FILE_READ_ATTRIBUTES=0x80)
     opener = NativeWindowsRelativeDirectoryOpener(
-        win32file=file,
         win32con=con,
         handle_factory=lambda value: ("handle", value),
         ntdll=SimpleNamespace(NtCreateFile=nt),
     )
-    return opener, nt, file
+    return opener, nt
 
 
-def test_open_root_only_accepts_local_drive_volume_roots():
-    opener, _nt, file = make_opener()
+def test_open_root_uses_fully_qualified_native_name_and_accepts_local_drive_only():
+    opener, nt = make_opener()
 
-    assert opener.open_root("C:\\\\") == "root-handle"
-    assert len(file.calls) == 1
-    assert file.calls[0][0] == "C:\\\\"
-    assert file.calls[0][1] & opener.FILE_TRAVERSE
+    assert opener.open_root("C:\\\\") == ("handle", 0x123456)
+    assert nt.calls[0]["root"] is None
+    assert nt.calls[0]["name"] == "\\\\??\\\\C:\\\\"
+    assert nt.calls[0]["desired"] & opener.FILE_TRAVERSE
+    assert nt.calls[0]["options"] & opener.FILE_OPEN_REPARSE_POINT
 
     for unsafe in ("C:", "C:\\\\folder", "\\\\server\\share\\", "\\\\?\\C:\\\\"):
         with pytest.raises(ValueError, match="drive-letter"):
@@ -86,7 +69,7 @@ def test_open_root_only_accepts_local_drive_volume_roots():
 
 
 def test_open_child_uses_parent_handle_and_no_follow_directory_options():
-    opener, nt, _file = make_opener()
+    opener, nt = make_opener()
 
     result = opener.open_child(0x9876, "ProgramData")
 
