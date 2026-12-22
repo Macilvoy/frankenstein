@@ -68,20 +68,25 @@ def _system_directory(kernel32: Any) -> str:
 
 def _build_environment_block(
     system_directory: str,
+    appcontainer_folder: str,
     keys: tuple[str, ...] | None = None,
 ) -> tuple[Any, list[str]]:
+    temp_directory = os.path.join(appcontainer_folder, "Temp")
     all_values = {
+        "LOCALAPPDATA": appcontainer_folder,
         "PATH": system_directory,
         "SYSTEMROOT": os.path.dirname(system_directory),
+        "TEMP": temp_directory,
+        "TMP": temp_directory,
         "WINDIR": os.path.dirname(system_directory),
     }
     selected_keys = tuple(all_values) if keys is None else keys
     environment_values = {
         key: all_values[key] for key in selected_keys
     }
-    # CreateProcessW expects a sorted UTF-16 environment block terminated by
-    # two NUL characters. Allocate the wchar array first and assign every code
-    # unit individually; never pass an embedded-NUL string as the initializer.
+    # AppContainer launches require the container-specific LOCALAPPDATA
+    # location; TEMP and TMP are redirected beneath that profile directory.
+    # GetAppContainerFolderPath supplies the authoritative profile path.
     entries = sorted(
         environment_values.items(), key=lambda item: item[0].casefold(),
     )
@@ -92,6 +97,28 @@ def _build_environment_block(
     for index, character in enumerate(environment_text):
         environment[index] = character
     return environment, [key for key, _ in entries]
+
+
+def _get_appcontainer_folder_path(userenv: Any, package_sid: str) -> str:
+    folder_pointer = ctypes.c_void_p()
+    userenv.GetAppContainerFolderPath.argtypes = [
+        wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p),
+    ]
+    userenv.GetAppContainerFolderPath.restype = ctypes.c_long
+    hr = userenv.GetAppContainerFolderPath(
+        package_sid, ctypes.byref(folder_pointer),
+    )
+    if hr < 0:
+        raise primitive._hresult_error("GetAppContainerFolderPath", hr)
+    if not folder_pointer.value:
+        raise RuntimeError("GetAppContainerFolderPath returned a null path")
+    try:
+        return ctypes.wstring_at(folder_pointer.value)
+    finally:
+        ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+        ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        ole32.CoTaskMemFree.restype = None
+        ole32.CoTaskMemFree(folder_pointer)
 
 
 def _job_process_ids(kernel32: Any, job: wintypes.HANDLE) -> list[int]:
@@ -223,10 +250,16 @@ def _run_one(
 
         # Deliberately do not copy the worker's environment. In particular,
         # USERPROFILE, APPDATA, provider variables, tokens, and API keys are
-        # absent. The harness receives only Windows runtime discovery values.
+        # absent. AppContainer-specific LOCALAPPDATA/TEMP/TMP values come
+        # from the OS-owned profile folder, not from the worker environment.
+        appcontainer_folder = _get_appcontainer_folder_path(
+            userenv, expected_sid,
+        )
+        result["appcontainer_folder"] = appcontainer_folder
         if use_environment:
             environment, environment_keys = _build_environment_block(
-                system_directory, environment_keys_to_include,
+                system_directory, appcontainer_folder,
+                environment_keys_to_include,
             )
             environment_pointer = ctypes.cast(environment, ctypes.c_void_p)
         else:
