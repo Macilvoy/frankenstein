@@ -1782,3 +1782,6 @@ M31.2 adds a manifest factory that inspects supervisor and child process identit
 
 
 M31 IPC hardening now permits a worker to reconnect after disconnecting before its initial request is received. Failures after request receipt remain fail-closed and quarantined; this is not process-restart recovery.
+
+
+M31 adds create-once durable manifest storage relative to the verified supervision-root handle, with DACL, file identity, bounded content, schema and execution-key read-back checks. Lifecycle journaling, enumeration/recovery scanning, spool recovery and detached bootstrap remain outstanding.
