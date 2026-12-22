@@ -43,6 +43,7 @@ class NativeWindowsRelativeDirectoryOpener:
     OBJ_CASE_INSENSITIVE = 0x00000040
     FILE_OPEN = 1
     FILE_DIRECTORY_FILE = 0x00000001
+    FILE_NON_DIRECTORY_FILE = 0x00000040
     FILE_SYNCHRONOUS_IO_NONALERT = 0x00000020
     FILE_OPEN_REPARSE_POINT = 0x00200000
     FILE_SHARE_ALL = 0x00000007
@@ -83,7 +84,10 @@ class NativeWindowsRelativeDirectoryOpener:
             ctypes.c_ulong,
         ]
 
-    def _nt_open(self, root_directory: int | None, name: str, desired: int) -> Any:
+    def _nt_open(
+        self, root_directory: int | None, name: str, desired: int,
+        *, options: int | None = None,
+    ) -> Any:
         buffer = ctypes.create_unicode_buffer(name)
         encoded_length = len(name.encode("utf-16-le"))
         if encoded_length > 0xFFFC:
@@ -103,11 +107,12 @@ class NativeWindowsRelativeDirectoryOpener:
         )
         io_status = _IoStatusBlock()
         result = ctypes.c_void_p()
-        options = (
-            self.FILE_DIRECTORY_FILE
-            | self.FILE_OPEN_REPARSE_POINT
-            | self.FILE_SYNCHRONOUS_IO_NONALERT
-        )
+        if options is None:
+            options = (
+                self.FILE_DIRECTORY_FILE
+                | self.FILE_OPEN_REPARSE_POINT
+                | self.FILE_SYNCHRONOUS_IO_NONALERT
+            )
         status = self._ntdll.NtCreateFile(
             ctypes.byref(result),
             desired,
@@ -160,3 +165,33 @@ class NativeWindowsRelativeDirectoryOpener:
                 | self.SYNCHRONIZE
             )
         return self._nt_open(int(parent), name, desired)
+
+
+
+    def open_file_child(self, parent: Any, name: str, *, desired_access: int) -> Any:
+        """Open one existing non-directory child without following reparse points.
+
+        Access is explicit so callers cannot accidentally inherit the broader
+        directory ACL mutation mask. The returned handle is parent-relative;
+        the caller must retain the parent handle for the operation's lifetime.
+        """
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in (".", "..")
+            or any(char in name for char in ("/", chr(92), ":", "\x00"))
+            or name.endswith((" ", "."))
+        ):
+            raise ValueError("A single safe file component is required.")
+        if not isinstance(desired_access, int) or isinstance(desired_access, bool) or desired_access <= 0:
+            raise ValueError("An explicit positive file access mask is required.")
+        return self._nt_open(
+            int(parent),
+            name,
+            desired_access,
+            options=(
+                self.FILE_NON_DIRECTORY_FILE
+                | self.FILE_OPEN_REPARSE_POINT
+                | self.FILE_SYNCHRONOUS_IO_NONALERT
+            ),
+        )
