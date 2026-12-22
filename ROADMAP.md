@@ -1322,4 +1322,4 @@ This is a binding/consistency check over caller-supplied evidence, not a native
 resource inspection or cryptographic attestation. The expected identity mapping
 must come from a separately reviewed inventory, and callers remain responsible
 for obtaining evidence from the correct handle or SCM query. No automatic
-recovery or resource mutation is enabled. Target-Windows verification pending.
+recovery or resource mutation is enabled. Target-Windows verification: 126 passed, 3 skipped in 1.78s (user-reported 2026-12-22).
