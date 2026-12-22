@@ -97,3 +97,10 @@ Added `integrations/windows_acl_handles.py` with a handle-oriented adapter contr
 
 
 **M28.49 verification (user-reported, 2026-12-22):** `pytest tests/test_windows_acl_handles.py tests/test_windows_acl_pywin32.py tests/test_windows_acl.py tests/test_windows_service_provisioning.py tests/test_windows_scm_service.py -q` — **37 passed, 2 skipped in 0.82s**. The rollback test injects a mismatched read-back after the write, proving the backend restores and verifies the prior DACL. This is mock/interface-level verification; it does not establish concrete Windows handle API behavior or live ACL safety.
+
+
+## M28.50 — Concrete pywin32 handle ACL adapter
+
+Added `integrations/windows_acl_pywin32_handles.py` implementing the M28.49 handle contract. It opens the final directory component with `CreateFile` using `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`, requests `READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES`, and obtains directory/reparse attributes plus volume/file identity from `GetFileInformationByHandle`. DACL reads use `GetSecurityInfo`; DACL writes use `SetSecurityInfo` against the same handle and set the protected-DACL information flag. A NULL DACL is rejected. The wrapper owns and closes its pywin32 handle.
+
+The handle adapter's mutation flag defaults to false. The existing path-based adapter remains separately mutation-disabled. A read-only Windows integration test is available only when explicitly opted in with `FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS=1`; ordinary tests use injected API doubles. **This is not approval for live provisioning:** the receipt authority remains process-local, there is no durable ACL-protected transaction journal/recovery, and target-Windows API verification has not yet been reported. No ACL or service changes are performed by this milestone.
