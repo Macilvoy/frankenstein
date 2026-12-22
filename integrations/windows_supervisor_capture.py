@@ -6,6 +6,7 @@ only a preconfigured streaming redactor and never persists raw input bytes.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import struct
 import threading
@@ -15,6 +16,8 @@ from typing import Any, BinaryIO
 
 _MAGIC = b"FRANKOUT1"
 _RECORD = struct.Struct("!QI")
+_FOOTER_MAGIC = b"FRANKEND1"
+_FOOTER = struct.Struct("!9sQQ32s")
 _RECORD_CHUNK_BYTES = 4096
 
 
@@ -33,10 +36,9 @@ class OutputBatch:
 class RedactedOutputSpool:
     """Append-only bounded spool that redacts before each durable write.
 
-    The supplied binary stream must be a newly created, seekable file opened
-    for reading and writing beneath a verified private root. A non-empty file
-    is rejected; this initial implementation intentionally does not claim
-    recovery of a spool after supervisor-process restart.
+    New captures require an empty seekable file. Completed captures can be
+    reopened read-only with open_completed(); incomplete captures are rejected
+    because the streaming redactor's in-memory state cannot be reconstructed.
     """
 
     def __init__(
@@ -61,12 +63,14 @@ class RedactedOutputSpool:
             raise ValueError("record_chunk_bytes must be between 1 and 65536")
         self._stream = stream
         self._redactor = redactor
+        self._read_only = False
         self._limit = max_output_bytes
         self._chunk_size = record_chunk_bytes
         self._lock = threading.RLock()
         self._sequence = 0
         self._payload_bytes = 0
         self._file_bytes = 0
+        self._digest = hashlib.sha256()
         self._index: list[tuple[int, int, int]] = []
         self._terminal = False
         self._failed = False
@@ -74,15 +78,123 @@ class RedactedOutputSpool:
             stream.seek(0, os.SEEK_END)
             if stream.tell() != 0:
                 raise SupervisorCaptureError("Output spool must be newly created and empty.")
-            stream.write(_MAGIC)
+            written = stream.write(_MAGIC)
+            if written != len(_MAGIC):
+                raise SupervisorCaptureError("Output spool header write was incomplete.")
             stream.flush()
             os.fsync(stream.fileno())
+            self._digest.update(_MAGIC)
             self._file_bytes = len(_MAGIC)
         except Exception:
             try:
                 redactor.abort()
             finally:
                 raise
+
+    @classmethod
+    def open_completed(
+        cls, stream: BinaryIO, *, max_output_bytes: int = 1_000_000,
+    ) -> "RedactedOutputSpool":
+        """Reopen a finalized spool for bounded reads without a live redactor.
+
+        Recovery is deliberately read-only. A missing footer or partial record
+        means the capture may have been interrupted and cannot be resumed safely.
+        The stream must already have been opened through the trusted root handle.
+        """
+        if stream is None or not all(callable(getattr(stream, name, None)) for name in (
+            "read", "write", "seek", "tell", "flush", "fileno"
+        )):
+            raise TypeError("stream must be a seekable binary read/write file")
+        if type(max_output_bytes) is not int or max_output_bytes < 1:
+            raise ValueError("max_output_bytes must be positive")
+        try:
+            stream.flush()
+            stream.seek(0, os.SEEK_END)
+            file_size = stream.tell()
+            minimum = len(_MAGIC) + _FOOTER.size
+            if file_size < minimum:
+                raise SupervisorCaptureError("Output spool is incomplete or lacks a terminal footer.")
+            stream.seek(0)
+            header = stream.read(len(_MAGIC))
+            if header != _MAGIC:
+                raise SupervisorCaptureError("Output spool header is invalid.")
+            stream.seek(file_size - _FOOTER.size)
+            footer_raw = stream.read(_FOOTER.size)
+            if not isinstance(footer_raw, bytes) or len(footer_raw) != _FOOTER.size:
+                raise SupervisorCaptureError("Output spool terminal footer is truncated.")
+            magic, expected_sequence, expected_payload, expected_digest = _FOOTER.unpack(footer_raw)
+            if magic != _FOOTER_MAGIC:
+                raise SupervisorCaptureError("Output spool has no valid terminal footer.")
+            if expected_payload > max_output_bytes:
+                raise SupervisorCaptureError("Recovered output spool exceeds its configured size limit.")
+            digest = hashlib.sha256()
+            digest.update(header)
+            index: list[tuple[int, int, int]] = []
+            payload_bytes = 0
+            offset = len(_MAGIC)
+            sequence = 0
+            while offset < file_size - _FOOTER.size:
+                if file_size - _FOOTER.size - offset < _RECORD.size:
+                    raise SupervisorCaptureError("Output spool contains a partial record header.")
+                stream.seek(offset)
+                raw_header = stream.read(_RECORD.size)
+                if not isinstance(raw_header, bytes) or len(raw_header) != _RECORD.size:
+                    raise SupervisorCaptureError("Output spool record header is truncated.")
+                current_sequence, length = _RECORD.unpack(raw_header)
+                if current_sequence != sequence + 1 or length <= 0 or length > 64 * 1024:
+                    raise SupervisorCaptureError("Output spool record sequence or length is invalid.")
+                end = offset + _RECORD.size + length
+                if end > file_size - _FOOTER.size or payload_bytes + length > max_output_bytes:
+                    raise SupervisorCaptureError("Output spool contains a partial or oversized record.")
+                payload_offset = offset + _RECORD.size
+                stream.seek(payload_offset)
+                payload = stream.read(length)
+                if not isinstance(payload, bytes) or len(payload) != length:
+                    raise SupervisorCaptureError("Output spool record payload is truncated.")
+                digest.update(raw_header)
+                digest.update(payload)
+                index.append((current_sequence, payload_offset, length))
+                sequence = current_sequence
+                payload_bytes += length
+                offset = end
+            if offset != file_size - _FOOTER.size:
+                raise SupervisorCaptureError("Output spool record boundaries are invalid.")
+            if sequence != expected_sequence or payload_bytes != expected_payload:
+                raise SupervisorCaptureError("Output spool footer counters do not match its records.")
+            if not hashlib.compare_digest(digest.digest(), expected_digest):
+                raise SupervisorCaptureError("Output spool integrity check failed.")
+            # Validate UTF-8 across record boundaries, not per record: records
+            # may split a multibyte character at the configured chunk boundary.
+            stream.seek(len(_MAGIC))
+            remaining = file_size - len(_MAGIC) - _FOOTER.size
+            decoder = __import__("codecs").getincrementaldecoder("utf-8")("strict")
+            while remaining:
+                chunk = stream.read(min(remaining, 64 * 1024))
+                if not isinstance(chunk, bytes) or not chunk:
+                    raise SupervisorCaptureError("Output spool payload could not be read completely.")
+                decoder.decode(chunk, final=False)
+                remaining -= len(chunk)
+            decoder.decode(b"", final=True)
+        except SupervisorCaptureError:
+            raise
+        except (OSError, UnicodeError, struct.error, ValueError) as exc:
+            raise SupervisorCaptureError("Output spool recovery validation failed.") from exc
+
+        recovered = cls.__new__(cls)
+        recovered._stream = stream
+        recovered._redactor = None
+        recovered._read_only = True
+        recovered._limit = max_output_bytes
+        recovered._chunk_size = _RECORD_CHUNK_BYTES
+        recovered._lock = threading.RLock()
+        recovered._sequence = sequence
+        recovered._payload_bytes = payload_bytes
+        recovered._file_bytes = file_size
+        recovered._digest = digest
+        recovered._index = index
+        recovered._terminal = True
+        recovered._failed = False
+        return recovered
 
     @property
     def capture_sequence(self) -> int:
@@ -126,6 +238,7 @@ class RedactedOutputSpool:
                 raise SupervisorCaptureError("Output spool write was incomplete.")
             self._stream.flush()
             os.fsync(self._stream.fileno())
+            self._digest.update(frame)
             self._index.append((sequence, offset_in_file + _RECORD.size, len(chunk)))
             self._sequence = sequence
             self._payload_bytes += len(chunk)
@@ -135,6 +248,8 @@ class RedactedOutputSpool:
         """Redact a raw process-output chunk before appending any durable bytes."""
         with self._lock:
             self._require_active()
+            if self._read_only:
+                raise SupervisorCaptureError("Recovered output spool is read-only.")
             if not isinstance(raw, bytes) or len(raw) > 64 * 1024:
                 self._fail()
                 raise SupervisorCaptureError("Raw output chunk is invalid or oversized.")
@@ -152,12 +267,21 @@ class RedactedOutputSpool:
         """Flush the redactor tail and mark capture terminal after durable writes."""
         with self._lock:
             self._require_active()
+            if self._read_only:
+                raise SupervisorCaptureError("Recovered output spool is read-only.")
             try:
                 tail = self._redactor.flush()
                 if not isinstance(tail, str):
                     raise SupervisorCaptureError("Redactor returned a non-text final result.")
                 if tail:
                     self._append_redacted(tail.encode("utf-8"))
+                footer = _FOOTER.pack(
+                    _FOOTER_MAGIC, self._sequence, self._payload_bytes, self._digest.digest()
+                )
+                written = self._stream.write(footer)
+                if written != len(footer):
+                    raise SupervisorCaptureError("Output spool terminal footer write was incomplete.")
+                self._file_bytes += len(footer)
                 self._stream.flush()
                 os.fsync(self._stream.fileno())
                 self._terminal = True
@@ -176,7 +300,7 @@ class RedactedOutputSpool:
     def abort(self) -> None:
         """Invalidate capture; caller must discard the spool through its trusted handle."""
         with self._lock:
-            if not self._failed:
+            if not self._failed and not self._read_only:
                 self._fail()
 
     def read_after(self, sequence: int, *, max_bytes: int) -> OutputBatch:
