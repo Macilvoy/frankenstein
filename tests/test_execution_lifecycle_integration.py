@@ -658,6 +658,7 @@ def test_execution_coordinator_acknowledges_only_persisted_terminal_attempt():
         role_id="implementation",
         harness_id="hermes",
         model_id="test-model",
+        started_at=datetime.now(timezone.utc),
         finished_at=datetime.now(timezone.utc),
         metadata={"harness_execution_id": execution_id},
     )
