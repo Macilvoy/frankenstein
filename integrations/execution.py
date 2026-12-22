@@ -105,6 +105,47 @@ class HarnessExecutionCoordinator:
             )
         return frozenset(declared)
 
+    def restore_existing(self, request: HarnessExecutionRequest, *, actor: str = "recovery") -> Any:
+        """Restore adapter-local state around an authenticated existing execution."""
+        if not isinstance(request, HarnessExecutionRequest):
+            raise TypeError("request must be a HarnessExecutionRequest")
+        attempt = self._attempt(request.task_id, request.attempt_id)
+        metadata = dict(attempt.metadata or {})
+        execution_id = self._execution_id(attempt)
+        if (
+            attempt.status != AttemptStatus.RUNNING
+            or metadata.get("dispatch_state") != "started"
+            or not execution_id
+            or not attempt.harness_id
+        ):
+            raise HarnessExecutionCoordinatorError("Persisted attempt is not eligible for live restoration.")
+        requested_harness = request.metadata.get("harness_id")
+        if request.task_id != str(attempt.task_id) or request.attempt_id != str(attempt.id):
+            raise HarnessExecutionCoordinatorError("Recovery request task/attempt identity mismatch.")
+        if requested_harness not in (None, attempt.harness_id):
+            raise HarnessExecutionCoordinatorError("Recovery request harness conflicts with persisted assignment.")
+        if request.prepared_credentials is not None:
+            request.prepared_credentials.close()
+            raise HarnessExecutionCoordinatorError("Ephemeral prepared credentials cannot be restored after worker restart.")
+        adapter = self._adapter(attempt.harness_id)
+        restore = getattr(adapter, "restore_existing", None)
+        if not callable(restore):
+            raise HarnessExecutionCoordinatorError("Assigned harness adapter cannot restore an existing execution.")
+        try:
+            execution = restore(request)
+        except Exception as exc:
+            raise HarnessExecutionCoordinatorError(
+                f"Authenticated adapter restoration failed: {type(exc).__name__}"
+            ) from exc
+        if (
+            getattr(execution, "execution_id", None) != execution_id
+            or getattr(execution, "task_id", None) != request.task_id
+            or getattr(execution, "attempt_id", None) != request.attempt_id
+            or getattr(execution, "harness_id", None) != attempt.harness_id
+        ):
+            raise HarnessExecutionCoordinatorError("Restored adapter execution identity does not match persistence.")
+        return execution
+
     def _attempt(self, task_id: str, attempt_id: str) -> Any:
         for attempt in self._repository.get_attempts(task_id):
             if str(attempt.id) == str(attempt_id):
