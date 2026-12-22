@@ -1779,3 +1779,6 @@ M31.2 adds `WindowsSupervisorExecutionRuntime`, which composes child-handle moni
 
 
 M31.2 adds a manifest factory that inspects supervisor and child process identities and records only process metadata plus an argv digest (never raw prompts or arguments). Atomic durable manifest persistence and recovery are still outstanding.
+
+
+M31 IPC hardening now permits a worker to reconnect after disconnecting before its initial request is received. Failures after request receipt remain fail-closed and quarantined; this is not process-restart recovery.
