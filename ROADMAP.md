@@ -1776,3 +1776,6 @@ M31.2 now includes a native child-process ownership primitive in `integrations/w
 
 
 M31.2 adds `WindowsSupervisorExecutionRuntime`, which composes child-handle monitoring, concurrent redacted output draining, and authenticated worker reconnect service. It does not yet implement detached host bootstrap, protected manifest persistence/recovery, or durable database acknowledgement coupling. Target-Windows worker-kill/reconnect acceptance remains outstanding.
+
+
+M31.2 adds a manifest factory that inspects supervisor and child process identities and records only process metadata plus an argv digest (never raw prompts or arguments). Atomic durable manifest persistence and recovery are still outstanding.
