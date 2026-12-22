@@ -1288,3 +1288,21 @@ and file DACL checks. The hash chain is not authentication. No directories,
 ACLs, credentials, SCM configuration, or services are created or changed.
 Recovery remains advisory and read-only; no automatic rollback or privileged
 recovery is enabled. Target-Windows verification: **119 passed, 3 skipped** in the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites. The opt-in real-handle test was enabled.
+
+
+## M28.61 — Read-only provisioning recovery coordinator
+
+Added a recovery coordinator that consumes only a verified provisioning
+transaction session. The journal now returns validated events and derived
+recovery actions from one lock-held snapshot, avoiding a read/assessment
+split across two independently changing journal states. The coordinator
+produces a structured report with transaction status and per-resource
+previous/desired/observed values, apply/verification/restoration evidence,
+and conservative status classifications.
+
+Missing observations, intents without durable apply records, and unexpected
+observed values remain manual-reconciliation outcomes. A value still equal
+to the recorded desired state is only marked as a proposed restore candidate;
+the coordinator does not restore it. Reports explicitly state that automatic
+recovery was not performed and mutation is not authorized. No ACL, filesystem,
+credential, or SCM operation is performed. Target-Windows verification pending.
