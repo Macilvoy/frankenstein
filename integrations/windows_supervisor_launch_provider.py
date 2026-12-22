@@ -76,6 +76,7 @@ class WindowsSupervisorDetachedLaunchProvider:
         deployment: WindowsSupervisorDeploymentConfig,
         root_id: str,
         worker_id: str,
+        harness_id: str,
         supervisor_command: Sequence[str],
         supervisor_working_directory: str | Path,
         output_limit_bytes: int = 64 * 1024 * 1024,
@@ -93,6 +94,8 @@ class WindowsSupervisorDetachedLaunchProvider:
             raise WindowsSupervisorLaunchProviderError("Selected supervision root is not configured.")
         if not isinstance(worker_id, str) or not worker_id.strip():
             raise ValueError("worker_id is required")
+        if not isinstance(harness_id, str) or not harness_id.strip():
+            raise ValueError("harness_id is required")
         if (isinstance(supervisor_command, (str, bytes)) or not isinstance(supervisor_command, Sequence)
                 or not supervisor_command or any(not isinstance(x, str) or not x for x in supervisor_command)):
             raise ValueError("supervisor_command must be a non-empty argument sequence")
@@ -116,6 +119,7 @@ class WindowsSupervisorDetachedLaunchProvider:
         self._deployment = deployment
         self._root_id = root_id
         self._worker_id = worker_id
+        self._harness_id = harness_id
         self._supervisor_command = tuple(supervisor_command)
         self._supervisor_cwd = str(supervisor_cwd)
         self._output_limit_bytes = output_limit_bytes
@@ -141,6 +145,8 @@ class WindowsSupervisorDetachedLaunchProvider:
             raise WindowsSupervisorLaunchProviderError(
                 "Prepared credentials require the deployment credential-transfer provider."
             )
+        if request.metadata.get("harness_id", self._harness_id) != self._harness_id:
+            raise WindowsSupervisorLaunchProviderError("Harness identity does not match the configured provider.")
         if self._deployment.resolve_root(self._root_id) is None:
             raise WindowsSupervisorLaunchProviderError("Configured supervision root is no longer available.")
         if not isinstance(cwd, str) or not Path(cwd).is_absolute():
@@ -149,12 +155,12 @@ class WindowsSupervisorDetachedLaunchProvider:
             raise WindowsSupervisorLaunchProviderError("Harness command is invalid.")
 
         if self._child_environment_provider is None:
-            values, redactor = build_subprocess_environment(None, harness_id=request.metadata.get("harness_id", ""))
+            values, redactor = build_subprocess_environment(None, harness_id=self._harness_id)
             if redactor is not None:
                 redactor.abort()
             child = SupervisorChildEnvironment(values)
         else:
-            child = self._child_environment_provider(request, request.metadata.get("harness_id", ""))
+            child = self._child_environment_provider(request, self._harness_id)
             if not isinstance(child, SupervisorChildEnvironment):
                 raise WindowsSupervisorLaunchProviderError(
                     "Child environment provider returned an invalid result."
@@ -165,7 +171,7 @@ class WindowsSupervisorDetachedLaunchProvider:
             parent_pid=os.getpid(),
             task_id=request.task_id,
             attempt_id=request.attempt_id,
-            harness_id=request.metadata.get("harness_id") or self._harness_id_from_request(request),
+            harness_id=self._harness_id,
             worker_id=self._worker_id,
             root_id=self._root_id,
             command=command,
@@ -187,11 +193,3 @@ class WindowsSupervisorDetachedLaunchProvider:
             api_factory=self._api_factory,
         )
 
-    @staticmethod
-    def _harness_id_from_request(request: HarnessExecutionRequest) -> str:
-        value = request.metadata.get("harness_id")
-        if isinstance(value, str) and value:
-            return value
-        raise WindowsSupervisorLaunchProviderError(
-            "Harness identity must be supplied in trusted request metadata."
-        )
