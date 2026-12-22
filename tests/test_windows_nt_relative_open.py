@@ -45,7 +45,7 @@ class NtCreateFileStub:
 
 def make_opener(status=0):
     nt = NtCreateFileStub(status)
-    con = SimpleNamespace(READ_CONTROL=0x20000, WRITE_DAC=0x40000, FILE_READ_ATTRIBUTES=0x80)
+    con = SimpleNamespace(READ_CONTROL=0x20000, WRITE_DAC=0x40000)
     opener = NativeWindowsRelativeDirectoryOpener(
         win32con=con,
         handle_factory=lambda value: ("handle", value),
@@ -85,7 +85,7 @@ def test_open_child_uses_parent_handle_and_no_follow_directory_options():
         "root": 0x9876,
         "name": "ProgramData",
         "attributes": opener.OBJ_CASE_INSENSITIVE,
-        "desired": 0x20000 | 0x40000 | 0x80 | opener.FILE_TRAVERSE | opener.SYNCHRONIZE,
+        "desired": 0x20000 | 0x40000 | opener.FILE_READ_ATTRIBUTES | opener.FILE_TRAVERSE | opener.SYNCHRONIZE,
         "share": opener.FILE_SHARE_ALL,
         "disposition": opener.FILE_OPEN,
         "options": (
