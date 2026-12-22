@@ -647,7 +647,7 @@ class WindowsSupervisorManifestStore:
             value = json.loads(envelope.decode("utf-8"), object_pairs_hook=unique_object)
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise SupervisorManifestError("Authenticated manifest envelope is malformed.") from exc
-        if not isinstance(value, dict) or set(value) != {"version", "manifest", "hmac_sha256"} or value["version"] != 1:
+        if not isinstance(value, dict) or set(value) != {"version", "manifest", "hmac_sha256"} or type(value["version"]) is not int or value["version"] != 1:
             raise SupervisorManifestError("Authenticated manifest envelope has invalid fields.")
         if not isinstance(value["manifest"], str) or not isinstance(value["hmac_sha256"], str):
             raise SupervisorManifestError("Authenticated manifest envelope fields have invalid types.")
