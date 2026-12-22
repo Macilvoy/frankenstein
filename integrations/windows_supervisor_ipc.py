@@ -1,8 +1,8 @@
 """Authenticated, bounded same-user named-pipe transport for Windows supervision.
 
 The transport is intentionally execution-scoped: one endpoint accepts one
-request stream for one execution and validates both the connecting process
-token and the DPAPI-restored reconnect capability before dispatch. It exposes
+request stream for one execution and validates the connecting process token and the execution-scoped reconnect
+capability before dispatch. It exposes
 no process-launch or PID-control operation.
 """
 from __future__ import annotations
@@ -117,9 +117,6 @@ class WindowsNamedPipeApi:
             ctypes.POINTER(wintypes.DWORD),
         ]
         a.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
-        a.OpenProcessToken.argtypes = [
-            wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE),
-        ]
         a.OpenThreadToken.argtypes = [
             wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL,
             ctypes.POINTER(wintypes.HANDLE),
