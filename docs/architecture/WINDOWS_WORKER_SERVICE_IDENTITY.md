@@ -1,6 +1,6 @@
 # Windows Worker Service Identity
 
-**Status:** Deployment architecture decision; current interactive-token diagnostic completed; pywin32 SCM lifecycle host and strict service-config loader implemented; privileged installer and service-profile provisioning remain outstanding.  
+**Status:** Deployment architecture decision; current interactive-token diagnostic completed; pywin32 SCM lifecycle host and strict service-config loader implemented. Focused verification: 35 passed, 1 skipped in 1.65s (user-reported 2026-12-22). Privileged installer and service-profile provisioning remain outstanding.  
 **Milestone:** M28.44 prerequisite.
 
 ## Current deployment fact

@@ -1131,3 +1131,5 @@ and native execution state safely after an unexpected worker-process exit.
 - **Architecture:** `docs/architecture/TRUSTED_CREDENTIAL_OPERATION_BROKER.md` §6.9.
 - **Security gate:** Production broker IPC, harness operation registration, and managed credential delivery remain disabled until the full end-to-end enablement gates pass.
 
+
+- **SCM host test evidence:** Focused SCM configuration/host, worker-host, and worker-service suites: **35 passed, 1 skipped in 1.65s** (user-reported, 2026-12-22). This is unit-level lifecycle/configuration evidence only; no SCM installation or service-token claim is made.
