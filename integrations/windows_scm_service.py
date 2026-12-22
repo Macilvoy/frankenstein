@@ -275,7 +275,7 @@ if win32serviceutil is not None:
 
         def _verify_service_sid(self) -> None:
             expected_sid, _domain, _account_type = win32security.LookupAccountName(
-                None, r"NT SERVICE\\FrankensteinWorker"
+                None, r"NT SERVICE\FrankensteinWorker"
             )
             token = win32security.OpenProcessToken(
                 win32api.GetCurrentProcess(), win32con.TOKEN_QUERY
