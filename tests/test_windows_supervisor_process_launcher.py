@@ -18,16 +18,23 @@ class FakePipeApi:
     def __init__(self):
         self.closed = []
         self.writes = []
+        self.queues = {10: bytearray(), 11: bytearray()}
 
     def create_pair(self):
         return 101, 102, 103, 104
 
     def write(self, handle, payload):
         self.writes.append((handle, payload))
+        queue = self.queues[10 if handle in (2, 102) else 11]
+        queue.extend(payload)
         return len(payload)
 
     def read(self, handle, size):
-        return b""
+        queue = self.queues[10 if handle in (1, 101) else 11]
+        count = min(size, len(queue))
+        result = bytes(queue[:count])
+        del queue[:count]
+        return result
 
     def close(self, handle):
         self.closed.append(handle)
