@@ -107,6 +107,7 @@ def test_ready_ack_requires_matching_launch_nonce():
     assert SupervisorBootstrapReady.from_json(
         ready.to_json(), expected_nonce=nonce,
     ) == ready
+    assert "c" * 32 not in repr(ready)
     with pytest.raises(SupervisorBootstrapError):
         SupervisorBootstrapReady.from_json(
             ready.to_json(), expected_nonce=str(uuid.uuid4()),
