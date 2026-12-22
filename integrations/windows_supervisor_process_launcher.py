@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import subprocess
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -48,8 +49,10 @@ class WindowsSupervisorProcessLauncher:
                 or not supervisor_command or any(not isinstance(x, str) or not x or "\x00" in x
                                                   for x in supervisor_command)):
             raise ValueError("supervisor_command must be a non-empty NUL-free argument sequence")
-        if not isinstance(working_directory, str) or not working_directory:
-            raise ValueError("working_directory is required")
+        if not isinstance(working_directory, str) or not re.match(r"^(?:[A-Za-z]:\\\\|\\\\\\\\)", working_directory):
+            raise ValueError("working_directory must be an absolute Windows path")
+        if not re.match(r"^(?:[A-Za-z]:\\\\|\\\\\\\\)", supervisor_command[0]):
+            raise ValueError("supervisor executable must be an absolute Windows path")
         if not isinstance(environment, Mapping):
             raise TypeError("environment must be a mapping")
         env: dict[str, str] = {}
@@ -209,6 +212,7 @@ class _WindowsSupervisorProcessBackend:
                     ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_wchar_p,
                     ctypes.c_void_p, ctypes.POINTER(_PROCESS_INFORMATION)], ctypes.c_int)
         self._bind(self._k, "CloseHandle", [ctypes.c_void_p], ctypes.c_int)
+        self._bind(self._k, "DeleteProcThreadAttributeList", [ctypes.c_void_p], None)
         self._bind(self._k, "TerminateProcess", [ctypes.c_void_p, ctypes.c_uint], ctypes.c_int)
         self._bind(self._nt, "NtQueryInformationProcess",
                    [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong,
@@ -259,6 +263,9 @@ class _WindowsSupervisorProcessBackend:
             ):
                 self._raise("CreateProcessW(supervisor)")
             created = True
+            if not self._k.CloseHandle(info.hThread):
+                self._raise("CloseHandle(supervisor thread)")
+            info.hThread = None
             return int(info.hProcess), int(info.dwProcessId)
         except BaseException:
             if created:
