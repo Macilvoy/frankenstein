@@ -96,7 +96,13 @@ class ProvisioningRecoveryReport:
 class WindowsProvisioningRecoveryCoordinator:
     """Build an operator report; it has no resource mutation capabilities."""
 
-    def __init__(self, transaction_session, *, expected_identities: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        transaction_session,
+        *,
+        expected_identities: Mapping[str, str],
+        directory_observation_source: WindowsDirectoryAclObservationSource | None = None,
+    ) -> None:
         if not callable(getattr(transaction_session, "recovery_snapshot", None)):
             raise ValueError("A verified read-only provisioning transaction session is required.")
         if not isinstance(expected_identities, Mapping) or not expected_identities:
@@ -107,8 +113,38 @@ class WindowsProvisioningRecoveryCoordinator:
             for key, value in expected_identities.items()
         ):
             raise ValueError("Expected resource identities must be non-empty strings.")
+        if (
+            directory_observation_source is not None
+            and type(directory_observation_source) is not WindowsDirectoryAclObservationSource
+        ):
+            raise ValueError("A native Windows directory ACL observation source is required.")
         self._session = transaction_session
         self._expected_identities = dict(expected_identities)
+        self._directory_observation_source = directory_observation_source
+
+    def assess_directories(self, resource_paths: Mapping[str, Path]) -> ProvisioningRecoveryReport:
+        """Collect native observations internally, then assess the same snapshot.
+
+        Callers provide only journal resource IDs and target paths. Identity,
+        observed DACL, and evidence-source labels come from the configured
+        WindowsDirectoryAclObservationSource, not caller-created records.
+        """
+        if self._directory_observation_source is None:
+            raise ValueError("A native Windows directory observation source is required.")
+        if not isinstance(resource_paths, Mapping):
+            raise ValueError("Directory resource paths must be supplied as a mapping.")
+        observations = {}
+        for resource_id, path in resource_paths.items():
+            if (
+                not isinstance(resource_id, str)
+                or not resource_id.strip()
+                or not isinstance(path, Path)
+            ):
+                raise ValueError("Each directory observation requires a resource ID and pathlib.Path.")
+            observations[resource_id] = self._directory_observation_source.observe(
+                resource_id, path
+            )
+        return self.assess(observations)
 
     def assess(
         self, observations: Mapping[str, ProvisioningResourceObservation]
