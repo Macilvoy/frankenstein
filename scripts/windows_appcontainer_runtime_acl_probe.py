@@ -12,7 +12,6 @@ This is a diagnostic only; it does not change the normal harness probe.
 
 import json
 import os
-import sys
 
 import windows_appcontainer_probe as primitive
 import windows_harness_appcontainer_probe as harness_probe
