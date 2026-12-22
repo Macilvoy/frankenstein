@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from core.orchestrator.database import DatabaseRuntime
 from integrations.windows_process_identity import WindowsProcessIdentityInspector
+from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_process_supervision import (
     SupervisorJournalRecord,
     WindowsReconnectCapabilityStore,
@@ -60,6 +61,8 @@ class WindowsSupervisorExecutionSpec:
             raise ValueError("command must contain non-empty NUL-free arguments")
         if not isinstance(self.working_directory, Path) or not self.working_directory.is_absolute():
             raise ValueError("working_directory must be an absolute Path")
+        if not isinstance(self.working_directory_identity, WindowsDirectoryIdentity):
+            raise TypeError("working_directory_identity must be a verified WindowsDirectoryIdentity")
         if not isinstance(self.environment, Mapping):
             raise TypeError("environment must be a mapping")
         for key, value in self.environment.items():
@@ -202,20 +205,13 @@ class WindowsSupervisorExecutionLifecycle:
                 handle.close()
 
         def create_manifest(child: Any, _path: str, _endpoint: str):
-            cwd_handle = adapter.open_directory(spec.working_directory)
-            try:
-                cwd_identity = adapter.handle_identity(cwd_handle)
-                if cwd_identity != spec.working_directory_identity:
-                    raise WindowsSupervisorLifecycleError(
-                        "Working-directory identity differs from the caller's verified identity."
-                    )
-                return build_supervisor_manifest(
+            return build_supervisor_manifest(
                     inspector=process_inspector,
                     supervisor_pid=os.getpid(),
                     child_pid=child.pid,
                     command=spec.command,
                     working_directory=spec.working_directory,
-                    working_directory_identity=spec.working_directory_identity,
+                working_directory_identity=spec.working_directory_identity,
                     execution_id=execution_id,
                     supervisor_instance_id=supervisor_instance_id,
                     endpoint_id=endpoint_id,
@@ -224,10 +220,8 @@ class WindowsSupervisorExecutionLifecycle:
                     task_id=spec.task_id,
                     attempt_id=spec.attempt_id,
                     harness_id=spec.harness_id,
-                    worker_id=spec.worker_id,
-                )
-            finally:
-                cwd_handle.close()
+                worker_id=spec.worker_id,
+            )
 
         def create_pipe(_execution_id: str, _capability: bytes, _endpoint_id: str):
             return WindowsSupervisorPipeService(
