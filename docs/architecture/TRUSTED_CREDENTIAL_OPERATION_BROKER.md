@@ -390,6 +390,18 @@ capture stdout/stderr, change ACLs, grant capabilities, or test normal task
 execution. A successful version command is only a narrow launch check; sampled
 process information is not a complete long-running process-tree monitor.
 
+The first target-machine run failed for both harnesses at
+`CreateProcessW` with WinError 203 before either process was created. This
+was a shared diagnostic defect, not an access-denied result or evidence of a
+harness-specific filesystem/network requirement. The environment block was
+constructed with `ctypes.create_unicode_buffer(initial_string)`; because the
+string contains embedded NUL separators, that initializer truncated the block
+at the first variable. The diagnostic now builds the sorted UTF-16 environment
+block as explicit 16-bit code units and preserves the required double-NUL
+terminator. A regression test checks all three entries and the terminator.
+The corrected diagnostic still requires a fresh target-machine run; no
+AppContainer harness compatibility result has yet been established.
+
 Run on the target Windows machine:
 `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
 
