@@ -101,6 +101,7 @@ def test_ready_ack_requires_matching_launch_nonce():
         supervisor_pid=4321,
         execution_id=str(uuid.uuid4()),
         endpoint_id=str(uuid.uuid4()),
+        capability=b"c" * 32,
     )
 
     assert SupervisorBootstrapReady.from_json(
