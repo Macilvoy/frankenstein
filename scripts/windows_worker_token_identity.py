@@ -46,24 +46,21 @@ class TOKEN_PRIVILEGES_HEADER(ctypes.Structure):
     _fields_ = [("PrivilegeCount", wintypes.DWORD), ("Privileges", LUID_AND_ATTRIBUTES * 1)]
 
 
-def _token_information(advapi32: Any, token: wintypes.HANDLE, kind: int) -> bytes:
+def _token_information(advapi32: Any, token: wintypes.HANDLE, kind: int) -> ctypes.Array:
     needed = wintypes.DWORD()
     advapi32.GetTokenInformation(token, kind, None, 0, ctypes.byref(needed))
     if not needed.value or needed.value > 1024 * 1024:
         raise OSError("GetTokenInformation returned an invalid buffer size.")
     buffer = ctypes.create_string_buffer(needed.value)
-    if not advapi32.GetTokenInformation(
-        token, kind, buffer, needed.value, ctypes.byref(needed)
-    ):
+    if not advapi32.GetTokenInformation(token, kind, buffer, needed.value, ctypes.byref(needed)):
         raise ctypes.WinError(ctypes.get_last_error())
-    return buffer.raw[:needed.value]
+    # SID pointers in TOKEN_* structures point into this allocation.
+    return buffer
 
 
 def _sid_string(advapi32: Any, kernel32: Any, sid: int) -> str:
     value = wintypes.LPWSTR()
-    if not advapi32.ConvertSidToStringSidW(
-        ctypes.c_void_p(sid), ctypes.byref(value)
-    ):
+    if not sid or not advapi32.ConvertSidToStringSidW(ctypes.c_void_p(sid), ctypes.byref(value)):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         return value.value
@@ -71,15 +68,15 @@ def _sid_string(advapi32: Any, kernel32: Any, sid: int) -> str:
         kernel32.LocalFree(ctypes.cast(value, wintypes.HLOCAL))
 
 
-def _groups(data: bytes, advapi32: Any, kernel32: Any) -> list[dict[str, Any]]:
-    count = wintypes.DWORD.from_buffer_copy(data).value
+def _groups(data: ctypes.Array, advapi32: Any, kernel32: Any) -> list[dict[str, Any]]:
+    count = wintypes.DWORD.from_buffer(data).value
     offset = TOKEN_GROUPS_HEADER.Groups.offset
     stride = ctypes.sizeof(SID_AND_ATTRIBUTES)
-    if count > 4096 or offset + count * stride > len(data):
+    if count > 4096 or offset + count * stride > ctypes.sizeof(data):
         raise OSError("GetTokenInformation returned malformed group data.")
     result = []
     for index in range(count):
-        item = SID_AND_ATTRIBUTES.from_buffer_copy(data, offset + index * stride)
+        item = SID_AND_ATTRIBUTES.from_buffer(data, offset + index * stride)
         attrs = int(item.Attributes)
         result.append({
             "sid": _sid_string(advapi32, kernel32, item.Sid),
@@ -90,20 +87,18 @@ def _groups(data: bytes, advapi32: Any, kernel32: Any) -> list[dict[str, Any]]:
     return result
 
 
-def _privileges(data: bytes, advapi32: Any) -> list[dict[str, Any]]:
-    count = wintypes.DWORD.from_buffer_copy(data).value
+def _privileges(data: ctypes.Array, advapi32: Any) -> list[dict[str, Any]]:
+    count = wintypes.DWORD.from_buffer(data).value
     offset = TOKEN_PRIVILEGES_HEADER.Privileges.offset
     stride = ctypes.sizeof(LUID_AND_ATTRIBUTES)
-    if count > 4096 or offset + count * stride > len(data):
+    if count > 4096 or offset + count * stride > ctypes.sizeof(data):
         raise OSError("GetTokenInformation returned malformed privilege data.")
     result = []
     for index in range(count):
-        item = LUID_AND_ATTRIBUTES.from_buffer_copy(data, offset + index * stride)
+        item = LUID_AND_ATTRIBUTES.from_buffer(data, offset + index * stride)
         name_buffer = ctypes.create_unicode_buffer(256)
         name_length = wintypes.DWORD(len(name_buffer))
-        if not advapi32.LookupPrivilegeNameW(
-            None, ctypes.byref(item.Luid), name_buffer, ctypes.byref(name_length)
-        ):
+        if not advapi32.LookupPrivilegeNameW(None, ctypes.byref(item.Luid), name_buffer, ctypes.byref(name_length)):
             name = f"LUID:{item.Luid.HighPart}:{item.Luid.LowPart}"
         else:
             name = name_buffer.value
@@ -121,25 +116,13 @@ def inspect_current_token() -> dict[str, Any]:
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-    # Declare every pointer-bearing Win32 signature explicitly. ctypes' default
-    # c_int conversion can truncate HANDLE/SID pointers on 64-bit Windows.
-    advapi32.OpenProcessToken.argtypes = [
-        wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
-    ]
+    advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
     advapi32.OpenProcessToken.restype = wintypes.BOOL
-    advapi32.GetTokenInformation.argtypes = [
-        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID,
-        wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
-    ]
+    advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
     advapi32.GetTokenInformation.restype = wintypes.BOOL
-    advapi32.ConvertSidToStringSidW.argtypes = [
-        wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)
-    ]
+    advapi32.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
     advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
-    advapi32.LookupPrivilegeNameW.argtypes = [
-        wintypes.LPCWSTR, ctypes.POINTER(LUID), wintypes.LPWSTR,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
+    advapi32.LookupPrivilegeNameW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(LUID), wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
     advapi32.LookupPrivilegeNameW.restype = wintypes.BOOL
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
@@ -148,31 +131,19 @@ def inspect_current_token() -> dict[str, Any]:
     kernel32.CloseHandle.restype = wintypes.BOOL
 
     token = wintypes.HANDLE()
-    if not advapi32.OpenProcessToken(
-        kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)
-    ):
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         user_data = _token_information(advapi32, token, TOKEN_USER)
-        user_sid_ptr = ctypes.c_void_p.from_buffer_copy(user_data).value
+        user_sid_ptr = SID_AND_ATTRIBUTES.from_buffer(user_data).Sid
         user_sid = _sid_string(advapi32, kernel32, user_sid_ptr)
-        groups = _groups(
-            _token_information(advapi32, token, TOKEN_GROUPS), advapi32, kernel32
-        )
-        restricted = _groups(
-            _token_information(advapi32, token, TOKEN_RESTRICTED_SIDS),
-            advapi32, kernel32,
-        )
+        groups = _groups(_token_information(advapi32, token, TOKEN_GROUPS), advapi32, kernel32)
+        restricted = _groups(_token_information(advapi32, token, TOKEN_RESTRICTED_SIDS), advapi32, kernel32)
         integrity_data = _token_information(advapi32, token, TOKEN_INTEGRITY_LEVEL)
-        integrity_label = SID_AND_ATTRIBUTES.from_buffer_copy(integrity_data)
+        integrity_label = SID_AND_ATTRIBUTES.from_buffer(integrity_data)
         integrity_sid = _sid_string(advapi32, kernel32, integrity_label.Sid)
-        privileges = _privileges(
-            _token_information(advapi32, token, TOKEN_PRIVILEGES), advapi32
-        )
-        service_sids = [
-            item for item in groups
-            if item["sid"].startswith("S-1-5-80-")
-        ]
+        privileges = _privileges(_token_information(advapi32, token, TOKEN_PRIVILEGES), advapi32)
+        service_sids = [item for item in groups if item["sid"].startswith("S-1-5-80-")]
         return {
             "process_id": os.getpid(),
             "user_sid": user_sid,
@@ -181,16 +152,9 @@ def inspect_current_token() -> dict[str, Any]:
             "restricted_sids": restricted,
             "integrity_sid": integrity_sid,
             "service_sids": service_sids,
-            "frankenstein_service_sid_present": any(
-                item["sid"].startswith("S-1-5-80-")
-                and item["enabled"] and not item["deny_only"]
-                for item in service_sids
-            ),
+            "frankenstein_service_sid_present": any(item["sid"].startswith("S-1-5-80-") and item["enabled"] and not item["deny_only"] for item in service_sids),
             "privileges": privileges,
-            "note": (
-                "Service SID presence is token evidence only; it does not prove "
-                "the complete broker or harness isolation boundary."
-            ),
+            "note": "Service SID presence is token evidence only; it does not prove the complete broker or harness isolation boundary.",
         }
     finally:
         kernel32.CloseHandle(token)
@@ -201,10 +165,7 @@ def main() -> int:
         print(json.dumps(inspect_current_token(), indent=2, sort_keys=True))
         return 0
     except Exception as exc:
-        print(json.dumps({
-            "error": type(exc).__name__,
-            "message": str(exc),
-        }, indent=2))
+        print(json.dumps({"error": type(exc).__name__, "message": str(exc)}, indent=2))
         return 1
 
 
