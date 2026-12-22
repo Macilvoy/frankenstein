@@ -399,6 +399,41 @@ in-memory attempt repository; it is not a PostgreSQL or authorization-worker
 integration test. Do not treat either check as a substitute for the other.
 
 
+## Native harness session continuity
+
+M29 currently verifies one-shot native execution for Hermes and OMP. The
+shared process adapter starts a fresh CLI process for each attempt; Hermes
+uses `hermes -z` and OMP uses `omp --mode=text --print`. Neither adapter
+currently resumes a prior native conversation, so a sequence of tasks can
+repeat CLI initialization and may lose harness-level conversation continuity.
+
+The next session-continuity milestone must use native session APIs rather than
+keeping an undocumented interactive shell alive:
+
+- Hermes exposes explicit session resume and a machine-readable
+  `hermes chat --format stream-json` event stream containing `session_id`;
+  its one-shot runner also supports a usage report containing `session_id`.
+- Oh My Pi exposes `--session-id` to open or create a stable UUID session;
+  print mode is single-shot by default, but the saved session can be resumed
+  by ID on later invocations.
+- Session affinity must be explicit and isolated by project, checkout,
+  harness, model, and role. Never use a global `latest` session selector.
+- A session must not be shared by concurrent executions. The worker must
+  serialize work per affinity key or allocate separate native sessions.
+- Persist native session identity and lifecycle metadata durably; validate
+  identifiers before passing them to a CLI. Do not infer a session ID from
+  human-readable output.
+- Keep one-shot execution as a fallback when the installed harness version
+  does not expose the required session interface. Do not silently claim reuse.
+- Verify two sequential tasks with the same affinity reuse the same native
+  session, while different projects/checkouts/roles/models remain isolated.
+  Also verify worker restart behavior and ensure a failed/ambiguous dispatch
+  cannot attach a later task to an uncertain session.
+
+Current M29 verification does not cover any of these session-continuity
+properties. Official CLI references: Hermes sessions and CLI commands; Oh My
+Pi CLI reference.
+
 ## Windows scheduled worker watchdog
 
 The Windows task has two triggers: current-user logon and a repeating
