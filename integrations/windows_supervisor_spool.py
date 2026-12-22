@@ -78,8 +78,8 @@ class WindowsSupervisorSpoolStore:
                 | self._FILE_TRAVERSE | self._SYNCHRONIZE
             )
             for component in parts[:-1]:
-                child = self._adapter.open_child(
-                    parent, component, desired_access=directory_access,
+                child = self._adapter.open_directory_child_readonly(
+                    parent, component,
                 )
                 directory_handles.append(child)
                 if not self._adapter.handle_is_directory(child):
