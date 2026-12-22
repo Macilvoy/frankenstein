@@ -409,7 +409,7 @@ def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path
 
         lock_fd = adapter.file_handle_open_fd(lock_handle, os.O_RDWR)
         if os.fstat(lock_fd).st_size == 0:
-            os.write(lock_fd, b"\\0")
+            os.write(lock_fd, b"\0")
             os.fsync(lock_fd)
         os.lseek(lock_fd, 0, os.SEEK_SET)
         msvcrt.locking(lock_fd, msvcrt.LK_LOCK, 1)
@@ -421,7 +421,7 @@ def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path
         append_fd = adapter.file_handle_open_fd(
             journal_handle, os.O_WRONLY | os.O_APPEND
         )
-        assert os.write(append_fd, b"\\nnext-event") == len(b"\\nnext-event")
+        assert os.write(append_fd, b"\nnext-event") == len(b"\\nnext-event")
         os.fsync(append_fd)
         os.lseek(read_fd, 0, os.SEEK_SET)
         actual = b""
