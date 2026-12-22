@@ -18,8 +18,6 @@ def build_windows_supervisor_harness_registry(
     omp_launch_provider: Callable[..., Any],
     hermes_persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
     omp_persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
-    hermes_terminal_commit: Callable[[Any, Any], bool],
-    omp_terminal_commit: Callable[[Any, Any], bool],
 ) -> HarnessRegistry:
     """Build the normal registry with detached supervision explicitly enabled.
 
@@ -29,11 +27,11 @@ def build_windows_supervisor_harness_registry(
     True; the bridge will not advance the remote cursor otherwise.
     """
     providers = (
-        ("hermes", hermes_launch_provider, hermes_persistence_factory, hermes_terminal_commit),
-        ("omp", omp_launch_provider, omp_persistence_factory, omp_terminal_commit),
+        ("hermes", hermes_launch_provider, hermes_persistence_factory),
+        ("omp", omp_launch_provider, omp_persistence_factory),
     )
-    for harness_id, launch, persist, terminal_commit in providers:
-        if not callable(launch) or not callable(persist) or not callable(terminal_commit):
+    for harness_id, launch, persist in providers:
+        if not callable(launch) or not callable(persist):
             raise TypeError(f"{harness_id} launch and persistence providers must be callable")
         configured_harness = getattr(launch, "_harness_id", harness_id)
         if configured_harness != harness_id:
@@ -48,13 +46,11 @@ def build_windows_supervisor_harness_registry(
                 hermes_executable,
                 detached_launch=hermes_launch_provider,
                 detached_persistence_factory=hermes_persistence_factory,
-                detached_terminal_commit=hermes_terminal_commit,
             ),
             OmpAdapter(
                 omp_executable,
                 detached_launch=omp_launch_provider,
                 detached_persistence_factory=omp_persistence_factory,
-                detached_terminal_commit=omp_terminal_commit,
             ),
         ),
     )
