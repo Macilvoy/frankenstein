@@ -1,9 +1,10 @@
 """Harness-facing bridge for executions owned by a detached supervisor.
 
 A deployment launcher supplies an already authenticated client after completing
-the inherited-pipe readiness handshake and loading the execution capability
-from the trusted DPAPI store. This module never accepts capability material
-from task metadata or a durable manifest.
+the inherited-pipe readiness handshake. The one-time capability is transferred
+only in that nonce-bound private response; its durable recovery copy remains in
+the trusted DPAPI store. This module never accepts capability material from
+task metadata or a durable manifest.
 """
 from __future__ import annotations
 
