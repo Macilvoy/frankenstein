@@ -141,3 +141,25 @@ The first durable journal primitive is \`integrations/windows_provisioning_journ
 Recovery is a **read-only plan**, not an executor. The caller must inspect each resource and supply its observed state. A resource is eligible for a proposed restore only when an apply event was durably recorded and the observed state still equals the journaled desired state. If the process may have changed a resource but crashed before recording the apply event, the planner requires manual reconciliation; it does not infer success or overwrite state. A value matching neither the previous nor desired state also requires manual reconciliation. The planner never mutates ACLs, directories, SCM configuration, or credentials.
 
 **Not yet a privileged recovery store:** hash chaining detects accidental corruption and record tampering that does not recompute the chain, but it is not an authenticity mechanism. The journal directory must be protected by a trusted Windows ACL before any privileged use; this implementation does not provision or verify that ACL. The future installer must also bind each resource observation to stable handle identity and perform compare-before-restore through the same trusted handle. Until those controls and target-machine tests pass, ACL mutation and service installation remain disabled.
+
+
+## M28.54 — Read-only provisioning journal store security preflight
+
+Added `integrations/windows_provisioning_store_guard.py`. The guard traverses the
+journal directory from a local drive root through validated parent handles,
+rejects non-directory and reparse-point handles, reads the DACL from the final
+handle, and requires exact equality with the reviewed protected full-control
+allow-list compiled from the supplied provisioning policy. It checks the
+directory identity before and after the DACL read and returns a descriptive
+attestation containing the observed path, volume/file identity, and expected
+SDDL. It performs no writes.
+
+This is deliberately a **preflight primitive, not a secure journal store**.
+The existing journal still opens its lock and JSONL files by pathname after
+checking the directory. A directory-only preflight cannot close the race
+between verification and those later path-based opens, nor does it validate
+the individual file DACLs or authenticate the hash chain. Do not wire this
+attestation into privileged authorization, enable journal recovery, or enable
+ACL/SCM mutation. The next gate is handle-relative file creation/open/read/
+append for the journal and lock, with no-follow semantics, stable file
+identity, protected file ACL verification, and Windows target-machine tests.
