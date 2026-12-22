@@ -248,3 +248,41 @@ def test_create_directory_child_requires_explicit_positive_access_mask():
         with pytest.raises(ValueError, match="explicit positive"):
             opener.create_directory_child(0x9876, "supervision", desired_access=access)
     assert nt.calls == []
+
+
+def test_enumerate_child_names_uses_existing_directory_handle_and_parses_entries():
+    import struct
+    opener, nt = make_opener()
+    first = "alpha.json".encode("utf-16-le")
+    second = "beta.json".encode("utf-16-le")
+    entry1_size = 12 + len(first)
+    entry1 = struct.pack("<III", entry1_size, 1, len(first)) + first
+    entry2 = struct.pack("<III", 0, 2, len(second)) + second
+    payload = entry1 + entry2
+
+    class Query:
+        def __init__(self):
+            self.restype = None
+            self.argtypes = None
+        def __call__(self, handle, event, apc, context, iosb, buffer, length,
+                     info_class, single, filename, restart):
+            assert handle.value == 0x9876
+            assert info_class == 12 and single == 0 and restart == 1
+            ctypes.memmove(buffer, payload, len(payload))
+            ctypes.cast(iosb, ctypes.POINTER(type("_Io", (), {}))) if False else None
+            # _IoStatusBlock.Information is pointer-sized at offset sizeof(void*).
+            ctypes.c_size_t.from_address(ctypes.addressof(ctypes.cast(iosb, ctypes.POINTER(_IoStatusBlock)).contents) + ctypes.sizeof(ctypes.c_void_p)).value = len(payload)
+            return 0
+
+    opener._ntdll.NtQueryDirectoryFile = Query()
+    assert opener.enumerate_child_names(0x9876) == ("alpha.json", "beta.json")
+
+
+def test_enumerate_child_names_rejects_native_query_failure():
+    opener, _nt = make_opener()
+    class Query:
+        def __call__(self, *args):
+            return -1
+    opener._ntdll.NtQueryDirectoryFile = Query()
+    with pytest.raises(OSError, match="enumerate"):
+        opener.enumerate_child_names(0x9876)
