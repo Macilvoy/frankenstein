@@ -266,6 +266,8 @@ class _WindowsSuspendedChildBackend:
         self._bind("AssignProcessToJobObject", [ctypes.c_void_p, ctypes.c_void_p], ctypes.c_int)
         self._bind("CreatePipe", [ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p),
                                   ctypes.POINTER(_SECURITY_ATTRIBUTES), ctypes.c_ulong], ctypes.c_int)
+        self._bind("CreateFileW", [ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p,
+                                   ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p], ctypes.c_void_p)
         self._bind("SetHandleInformation", [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong], ctypes.c_int)
         self._bind("InitializeProcThreadAttributeList", [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
                                                           ctypes.POINTER(ctypes.c_size_t)], ctypes.c_int)
@@ -351,7 +353,8 @@ class _WindowsSuspendedChildBackend:
             if not self.k.AssignProcessToJobObject(job, process_info.hProcess):
                 self._raise("AssignProcessToJobObject")
             for handle in (stdin, stdout_w.value, stderr_w.value):
-                self.k.CloseHandle(handle)
+                if not self.k.CloseHandle(handle):
+                    self._raise("CloseHandle(child pipe)")
                 handles.remove(int(handle))
             # Keep only the parent-side read handles; transfer ownership to caller.
             handles.remove(int(stdout_r.value))
