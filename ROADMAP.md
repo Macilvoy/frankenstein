@@ -1192,3 +1192,23 @@ Focused tests: \`tests/test_windows_provisioning_journal.py\` covers hash-chain 
 
 
 **M28.54 API compatibility correction:** The least-privilege traversal change initially made the new `final` keyword mandatory on direct adapter calls, breaking existing callers/tests. The concrete adapter now defaults direct child opens to final-target access; the anchored walker explicitly marks intermediate components as traversal-only. Added a regression test for the default. This preserves existing direct-call behavior while retaining least-privilege ancestor traversal.
+
+
+## M28.55 — Retained verified provisioning-store handle
+
+WindowsProvisioningStoreGuard.open_verified() now returns a
+process-local WindowsProvisioningStoreLease that retains the exact
+directory handle whose ancestry, identity, and protected DACL were checked.
+The lease exposes that handle as the required parent anchor for subsequent
+relative operations, and supports deterministic context-manager/idempotent
+close behavior. The existing verify() API remains compatible and returns
+the prior immutable attestation while closing its temporary handle.
+
+This is an intermediate race-reduction boundary, **not yet a secure journal
+store**. No journal or lock-file I/O is routed through the retained handle in
+this milestone; callers must not reopen the attestation path and claim the
+lease protects that operation. The next slice must add no-follow,
+parent-relative file opens for the journal and lock, stable file identity and
+file DACL checks, then bind the journal's read/append/locking implementation
+to those handles. Hash chaining remains integrity detection, not
+authentication. No ACL, SCM, journal, or credential mutation is enabled.
