@@ -577,7 +577,7 @@ class WorkerCoordinator:
         leases = self._table("frank_worker_leases")
         controls = self._table("frank_task_controls")
         target = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id = %s" if target is not None else ""
+        target_filter = " AND t.id = %s::uuid" if target is not None else ""
         with self.database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
                 if self._project_authorization is not None:
@@ -642,7 +642,7 @@ class WorkerCoordinator:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id = %s" if target_task_uuid is not None else ""
+        target_filter = " AND t.id = %s::uuid" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
