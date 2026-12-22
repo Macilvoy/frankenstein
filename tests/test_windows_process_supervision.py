@@ -103,6 +103,8 @@ def test_manifest_rejects_oversized_input():
 from integrations.windows_process_supervision import (
     MAX_OUTPUT_READ_BYTES,
     SupervisorRequest,
+    protect_reconnect_capability,
+    unprotect_reconnect_capability,
 )
 
 
@@ -162,3 +164,54 @@ def test_ipc_request_rejects_duplicate_and_unknown_fields():
 def test_ipc_request_rejects_oversized_message():
     with pytest.raises(SupervisorManifestError, match="message-size"):
         SupervisorRequest.from_json(b" " * (1024 * 1024 + 1))
+
+
+
+class FakeDpapi:
+    @staticmethod
+    def CryptProtectData(data, entropy, reserved, prompt, flags):
+        assert reserved is None and prompt is None and flags == 0x1
+        return bytes(value ^ entropy[index % len(entropy)] for index, value in enumerate(data))
+
+    @staticmethod
+    def CryptUnprotectData(data, entropy, reserved, prompt, flags):
+        assert reserved is None and prompt is None and flags == 0x1
+        return "test", bytes(value ^ entropy[index % len(entropy)] for index, value in enumerate(data))
+
+
+def test_dpapi_capability_round_trip_is_execution_bound():
+    capability = bytes(range(32))
+    protected = protect_reconnect_capability(
+        capability, execution_id="exec-1", win32crypt=FakeDpapi
+    )
+    assert protected != capability
+    assert unprotect_reconnect_capability(
+        protected, execution_id="exec-1", win32crypt=FakeDpapi
+    ) == capability
+    with pytest.raises(SupervisorManifestError, match="unprotect"):
+        unprotect_reconnect_capability(
+            protected, execution_id="exec-2", win32crypt=FakeDpapi
+        )
+
+
+@pytest.mark.parametrize("capability", [b"", b"x" * 31, b"x" * 33, "not-bytes"])
+def test_dpapi_rejects_invalid_plaintext_capability(capability):
+    with pytest.raises(SupervisorManifestError, match="32 bytes"):
+        protect_reconnect_capability(
+            capability, execution_id="exec-1", win32crypt=FakeDpapi
+        )
+
+
+@pytest.mark.parametrize("protected", [b"", b"x" * (64 * 1024 + 1), "not-bytes"])
+def test_dpapi_rejects_invalid_protected_blob(protected):
+    with pytest.raises(SupervisorManifestError, match="Protected"):
+        unprotect_reconnect_capability(
+            protected, execution_id="exec-1", win32crypt=FakeDpapi
+        )
+
+
+def test_dpapi_rejects_invalid_execution_binding():
+    with pytest.raises(SupervisorManifestError, match="execution_id"):
+        protect_reconnect_capability(
+            b"x" * 32, execution_id="../other", win32crypt=FakeDpapi
+        )
