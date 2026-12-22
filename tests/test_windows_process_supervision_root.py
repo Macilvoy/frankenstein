@@ -206,6 +206,13 @@ def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
             adapter.read_handle_dacl_sddl(lease.directory_handle),
             lease.attestation.directory_dacl_sddl,
         )
+        marker = adapter.create_file_child(
+            lease.directory_handle, "enumeration-probe.tmp",
+            desired_access=0x00000001 | 0x00000002 | 0x00020000 | 0x00000080 | 0x00100000,
+        )
+        marker.close()
+        assert "enumeration-probe.tmp" in adapter.enumerate_child_names(lease.directory_handle)
+        (path / "enumeration-probe.tmp").unlink()
     finally:
         if lease is not None:
             lease.close()
