@@ -491,6 +491,16 @@ def test_journal_store_rejects_invalid_transition_and_sequence_gap():
         store.append("exec-1", sequence=2, state="starting", capability=capability)
 
 
+def test_journal_append_refuses_to_extend_a_chain_with_a_missing_earlier_record():
+    store, adapter = _journal_store()
+    capability = b"d" * 32
+    first = store.append("exec-1", sequence=1, state="starting", capability=capability)
+    store.append("exec-1", sequence=2, state="running", capability=capability)
+    os.unlink(adapter.files[first])
+    with pytest.raises(FileNotFoundError):
+        store.append("exec-1", sequence=3, state="terminal", capability=capability)
+
+
 def test_journal_store_rejects_wrong_capability_and_tampered_record():
     store, adapter = _journal_store()
     capability = b"x" * 32
