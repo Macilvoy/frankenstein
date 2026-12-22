@@ -326,17 +326,20 @@ class PyWin32WindowsHandleAclAdapter(
                 security.SE_FILE_OBJECT,
                 security.DACL_SECURITY_INFORMATION,
             )
-            # Include the protected-DACL control bit in the textual read-back.
-            # Omitting it makes a protected DACL serialize as an unprotected one,
-            # causing exact policy verification to fail on native Windows.
-            return security.ConvertSecurityDescriptorToStringSecurityDescriptor(
+            # Convert only the DACL, then read the control bit from the
+            # descriptor itself. PROTECTED_DACL_SECURITY_INFORMATION is a
+            # SetSecurityInfo flag, not a GetSecurityInfo query flag.
+            sddl = security.ConvertSecurityDescriptorToStringSecurityDescriptor(
                 descriptor,
                 security.SDDL_REVISION_1,
-                (
-                    security.DACL_SECURITY_INFORMATION
-                    | security.PROTECTED_DACL_SECURITY_INFORMATION
-                ),
+                security.DACL_SECURITY_INFORMATION,
             )
+            control, _revision = security.GetSecurityDescriptorControl(descriptor)
+            protected = bool(int(control) & 0x1000)  # SE_DACL_PROTECTED
+            if not isinstance(sddl, str) or not sddl.startswith("D:"):
+                raise WindowsAclError("Windows returned an invalid DACL representation.")
+            suffix = sddl[2:].removeprefix("P")
+            return ("D:P" if protected else "D:") + suffix
         except Exception as exc:
             raise WindowsAclError(
                 "Windows could not read the DACL from the open directory handle."
