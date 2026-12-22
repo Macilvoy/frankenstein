@@ -132,10 +132,12 @@ class WorkerService:
             # authenticated live sessions and durable output cursors before
             # reporting readiness or permitting any new task claim.
             if self._recover_before_ready:
-                for _ in range(self._max_recoveries):
+                for _ in range(min(self._max_recoveries, self._max_active)):
                     session = self._worker.recover_next_execution()
                     if session is None:
-                        break
+                        # None can mean either an empty scan or a terminal item
+                        # reconciled during this call; continue the bounded scan.
+                        continue
                     key = (session.task_id, session.attempt_id)
                     if key in self._sessions:
                         raise WorkerServiceError("Startup recovery returned a duplicate execution session.")
