@@ -434,7 +434,15 @@ The diagnostic now obtains the authoritative profile folder using
 `TMP` alongside the minimal Windows runtime variables. It still excludes
 the worker's `USERPROFILE`, `APPDATA`, provider variables, tokens, and API
 keys. This is a documented, testable candidate—not yet verified on the target
-machine.
+machine. The target run records the inherited baseline, the profile-aware
+minimal environment, and the same environment with an explicit working
+directory. The already-established empty/single-entry failures remain covered
+by unit tests and are no longer repeated as noisy runtime controls.
+
+Microsoft references:
+- [Launch an AppContainer](https://learn.microsoft.com/windows/win32/secauthz/implementing-an-appcontainer)
+- [GetAppContainerFolderPath](https://learn.microsoft.com/windows/win32/api/userenv/nf-userenv-getappcontainerfolderpath)
+- [CreateProcessW](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw)
 
 Run on the target Windows machine:
 `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
