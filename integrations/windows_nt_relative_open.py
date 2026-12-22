@@ -143,7 +143,7 @@ class NativeWindowsRelativeDirectoryOpener:
             not isinstance(name, str)
             or not name
             or name in (".", "..")
-            or any(char in name for char in ("/", "\\\\", ":", "\\x00"))
+            or any(char in name for char in ("/", "\\\\", ":", "\x00"))
             or name.endswith((" ", "."))
         ):
             raise ValueError("A single safe directory component is required.")
