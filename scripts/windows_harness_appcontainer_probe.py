@@ -170,6 +170,7 @@ def _run_one(
     use_working_directory: bool = True,
     create_no_window: bool = False,
     environment_keys_to_include: tuple[str, ...] | None = None,
+    temporary_read_execute_path: str | None = None,
 ) -> dict[str, Any]:
     arguments = ["--version"] if arguments is None else arguments
     result: dict[str, Any] = {
@@ -194,6 +195,7 @@ def _run_one(
     attribute_initialized = False
     profile_created = False
     process_created = False
+    temporary_acl_granted = False
 
     try:
         hr = userenv.CreateAppContainerProfile(
@@ -208,6 +210,31 @@ def _run_one(
             advapi32, kernel32, profile_sid.value,
         )
         result["package_sid"] = expected_sid
+
+        # Optional diagnostic only: grant this fresh package SID read/execute
+        # access to one explicitly selected installation tree. The grant is
+        # removed in finally, before the disposable profile is deleted.
+        # Never use this option in the production launcher.
+        if temporary_read_execute_path is not None:
+            target = os.path.abspath(temporary_read_execute_path)
+            if not os.path.isdir(target):
+                raise RuntimeError(
+                    "Temporary ACL target must be an existing directory"
+                )
+            grant = subprocess.run(
+                [
+                    "icacls", target, "/grant",
+                    f"*{expected_sid}:(OI)(CI)(RX)",
+                ], capture_output=True, text=True, check=False,
+            )
+            if grant.returncode != 0:
+                raise RuntimeError(
+                    "Temporary package-SID ACL grant failed: "
+                    + (grant.stderr.strip() or grant.stdout.strip())
+                )
+            temporary_acl_granted = True
+            result["temporary_read_execute_path"] = target
+            result["temporary_acl_granted"] = True
 
         required = ctypes.c_size_t()
         kernel32.InitializeProcThreadAttributeList(
@@ -370,6 +397,19 @@ def _run_one(
     except Exception as exc:
         result["errors"].append(f"{type(exc).__name__}: {exc}")
     finally:
+        if temporary_acl_granted:
+            revoke = subprocess.run(
+                [
+                    "icacls", os.path.abspath(temporary_read_execute_path),
+                    "/remove:g", f"*{result.get('package_sid', '')}",
+                ], capture_output=True, text=True, check=False,
+            )
+            result["temporary_acl_removed"] = revoke.returncode == 0
+            if revoke.returncode != 0:
+                result["errors"].append(
+                    "Temporary package-SID ACL removal failed: "
+                    + (revoke.stderr.strip() or revoke.stdout.strip())
+                )
         if process_created and process_info.hProcess:
             if kernel32.WaitForSingleObject(process_info.hProcess, 0) == WAIT_TIMEOUT:
                 kernel32.TerminateProcess(process_info.hProcess, 1)
