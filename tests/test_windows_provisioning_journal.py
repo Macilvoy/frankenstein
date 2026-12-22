@@ -101,3 +101,11 @@ def test_terminal_transaction_rejects_further_events(tmp_path):
     log.append("rolled_back")
     with pytest.raises(WindowsProvisioningJournalError, match="terminal"):
         log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+
+
+def test_recovery_requires_manual_reconciliation_if_apply_event_was_not_durable(tmp_path):
+    log = journal(tmp_path)
+    log.append("started")
+    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+    plan = log.recovery_plan({"config": "new"})
+    assert plan[0].action == "intent_without_apply_record_manual_reconciliation"
