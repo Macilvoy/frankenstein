@@ -360,7 +360,7 @@ def _terminal_manifest():
         attempt_id=ATTEMPT,
         harness_id="hermes",
         worker_id="worker-1",
-        state="terminal",
+        state="starting",
     )
 
 
