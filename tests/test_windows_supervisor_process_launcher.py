@@ -97,6 +97,7 @@ def test_launcher_passes_only_supervisor_pipe_handles_and_no_payload_in_argv():
     assert launched.pid == 9002
     launched.close()
     assert sorted(pipes.closed) == [101, 102, 103, 104]
+    assert backend.terminated == [9001]
     assert backend.closed == [9001]
 
 
