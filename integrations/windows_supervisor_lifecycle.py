@@ -151,6 +151,11 @@ class WindowsSupervisorExecutionLifecycle:
         self._child: Any | None = None
         self._acknowledged = False
 
+    @property
+    def bootstrap_capability(self) -> bytes:
+        """Execution-scoped secret for the private inherited-pipe handshake only."""
+        return self._capability
+
     @classmethod
     def from_trusted_root(
         cls,
