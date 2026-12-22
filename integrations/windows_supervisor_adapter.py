@@ -125,7 +125,6 @@ class _DetachedRecord:
     output: bytearray
     cancelled: bool = False
     terminal_result: HarnessExecutionResult | None = None
-    terminal_committed: bool = False
 
 
 class DetachedSupervisorAdapterBridge:
@@ -146,15 +145,13 @@ class DetachedSupervisorAdapterBridge:
         launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch],
         command_builder: Callable[[HarnessExecutionRequest], tuple[str, ...]],
         persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
-        terminal_commit: Callable[[HarnessExecutionRequest, HarnessExecutionResult], bool] | None = None,
     ) -> None:
-        if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory) or (terminal_commit is not None and not callable(terminal_commit)):
+        if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory):
             raise TypeError("harness_id and all bridge providers are required")
         self.identifier = harness_id
         self._launch = launch
         self._command_builder = command_builder
         self._persistence_factory = persistence_factory
-        self._terminal_commit = terminal_commit
         self._records: dict[str, _DetachedRecord] = {}
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
@@ -257,21 +254,25 @@ class DetachedSupervisorAdapterBridge:
                 **session_metadata,
             },
         )
-        if not record.terminal_committed:
-            if self._terminal_commit is None or self._terminal_commit(record.request, terminal_result) is not True:
-                raise DetachedSupervisorAdapterError(
-                    "Worker did not confirm atomic terminal task/attempt persistence; supervisor acknowledgement withheld."
-                )
-            record.terminal_committed = True
+        # The execution coordinator persists the terminal attempt and result;
+        # the worker then finalizes the task and lease. Only that worker-owned
+        # path may acknowledge this supervisor.
+        record.terminal_result = terminal_result
+        return record.terminal_result
+
+    def acknowledge_terminal(self, execution_id: str) -> None:
+        record = self._records.get(execution_id)
+        if record is None or record.terminal_result is None:
+            raise DetachedSupervisorAdapterError(
+                "Cannot acknowledge a supervisor before terminal result persistence."
+            )
         try:
             record.handoff.acknowledge_terminal()
         except Exception as exc:
             raise DetachedSupervisorAdapterError(
-                "Terminal task/attempt state is durable but supervisor acknowledgement failed."
+                "Worker task finalization succeeded but supervisor acknowledgement failed."
             ) from exc
-        record.terminal_result = terminal_result
         record.launch.close()
-        return record.terminal_result
 
     def cancel(self, execution_id: str) -> None:
         record = self._records.get(execution_id)
