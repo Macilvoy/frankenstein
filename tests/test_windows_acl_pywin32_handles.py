@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import importlib.util
 import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+_HAS_PYWIN32 = (
+    importlib.util.find_spec("win32file") is not None
+    and importlib.util.find_spec("win32security") is not None
+)
 
 from integrations.windows_acl import WindowsAclError
 from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
@@ -193,7 +199,9 @@ def test_closed_handle_cannot_be_reused():
 
 
 @pytest.mark.skipif(
-    os.name != "nt" or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1",
+    os.name != "nt"
+    or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1"
+    or not _HAS_PYWIN32,
     reason="opt-in, read-only Windows handle API verification",
 )
 def test_opt_in_windows_handle_open_identity_and_dacl_read(tmp_path):
