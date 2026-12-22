@@ -179,8 +179,13 @@ def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
 
     adapter = PyWin32WindowsHandleAclAdapter(allow_mutation=True)
     path = tmp_path / "native-supervision-root"
+    # Grant the interactive test account full control so pytest can remove
+    # the protected directory after verification. Production roots remain
+    # restricted to their separately reviewed service principals.
     policy = ProvisioningAclPolicy(
-        path, ("SYSTEM", "BUILTIN\\Administrators"), "full-control"
+        path,
+        ("SYSTEM", "BUILTIN\\Administrators", "NT AUTHORITY\\INTERACTIVE"),
+        "full-control",
     )
     parent = adapter.open_directory(tmp_path)
     parent_identity = adapter.handle_identity(parent)
