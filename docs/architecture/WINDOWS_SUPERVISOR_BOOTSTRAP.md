@@ -105,3 +105,14 @@ The lifecycle/runtime readiness barrier is now ordered as follows: capability + 
 The parent launch object now reads readiness on a dedicated reader thread, monitors the supervisor process handle, and enforces a bounded timeout (30 seconds by default, caller-configurable up to 300 seconds). Early supervisor exit, invalid nonce/PID, pipe failure, or timeout terminates the unconfirmed supervisor. Closing a launch that has not received readiness also terminates it.
 
 Tests cover parent identity rejection, inherited-handle cleanup, lifecycle readiness gating, pipe-listener ordering, and early failure. Native Windows end-to-end detached startup is still pending. There is not yet an application composition root that constructs the lifecycle from the actual worker configuration, nor a verified worker-to-detached-supervisor handoff. Therefore the entrypoint and launcher are primitives, not yet a complete production detached supervisor.
+
+
+Opt-in target-Windows smoke test for the actual `CreateProcessW` handle allow-list, inherited-pipe request/ready exchange, and OS parent-PID check (using a minimal fake lifecycle host, not the PostgreSQL/root composition):
+
+```powershell
+$env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_BOOTSTRAP_TESTS = "1"
+.\.venv\Scripts\python.exe -m pytest -q tests\test_windows_supervisor_process_launcher.py -k opt_in_native
+Remove-Item Env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_BOOTSTRAP_TESTS
+```
+
+This native smoke test is present but has not yet been run. It does not replace the full detached lifecycle/restart acceptance test.
