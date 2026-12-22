@@ -21,10 +21,12 @@ class PostgresConnectionError(RuntimeError):
         *,
         stage: str | None = None,
         cause_type: str | None = None,
+        sqlstate: str | None = None,
     ) -> None:
         super().__init__(message)
         self.stage = stage
         self.cause_type = cause_type
+        self.sqlstate = sqlstate
 
 
 RequestFactory = Callable[
@@ -200,10 +202,26 @@ class PostgresCredentialConnectionFactory:
                     connect_timeout=settings.connect_timeout_seconds,
                     application_name=settings.application_name,
                 )
-            except Exception:
+            except Exception as exc:
+                # SQLSTATE and exception class are diagnostic metadata; never
+                # include driver text, which may contain endpoint or auth data.
+                raw_sqlstate = getattr(exc, "sqlstate", None)
+                sqlstate = (
+                    raw_sqlstate
+                    if isinstance(raw_sqlstate, str)
+                    and len(raw_sqlstate) == 5
+                    and raw_sqlstate.isalnum()
+                    else None
+                )
+                details = f"cause={type(exc).__name__}"
+                if sqlstate is not None:
+                    details += f", sqlstate={sqlstate}"
                 raise PostgresConnectionError(
-                    "PostgreSQL connection failed. "
-                    "Check connectivity and authorized credentials."
+                    "PostgreSQL connection failed "
+                    f"({details}). Check connectivity and authorized credentials.",
+                    stage="postgres_connect",
+                    cause_type=type(exc).__name__,
+                    sqlstate=sqlstate,
                 ) from None
 
             if connection is None:
