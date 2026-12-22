@@ -568,3 +568,17 @@ already securely provisioned the child, spool, complete redaction context,
 execution-scoped capability, and pipe service. It does not persist or recover
 the manifest, spawn/detach a supervisor process, or prove that the worker's
 acknowledgement follows a database commit. Those are explicit remaining gates.
+
+## M31.2 — Live process manifest construction
+
+Added `build_supervisor_manifest()` to derive the strict versioned manifest
+from inspected supervisor and child process identities plus the already
+verified working-directory file identity. It records process creation times,
+executable file identity, and SHA-256 digests for argv and working-directory
+identity. Raw arguments—including prompts—are never serialized. The factory
+rejects PID mismatches and invalid process identity data.
+
+This only constructs validated manifest bytes in memory. Durable, atomic
+manifest persistence and state transitions are still unimplemented; the
+factory does not prove the process image section identity beyond the existing
+inspector's documented file-identity limitations.
