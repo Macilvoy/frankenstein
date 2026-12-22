@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 
-_DRIVE_ROOT = re.compile(r"^[A-Za-z]:\\\\?$")
+_DRIVE_ROOT = re.compile(r"^[A-Za-z]:\\?$")
 
 
 class _UnicodeString(ctypes.Structure):
@@ -55,9 +55,8 @@ class NativeWindowsRelativeDirectoryOpener:
         win32con: Any,
         handle_factory: Any,
         ntdll: Any | None = None,
-        windll: Any | None = None,
     ) -> None:
-        if os.name != "nt" and (ntdll is None or windll is None):
+        if os.name != "nt" and ntdll is None:
             raise OSError("Native Windows relative opens are available only on Windows.")
         self._file = win32file
         self._con = win32con
