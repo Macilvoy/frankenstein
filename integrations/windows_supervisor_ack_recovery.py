@@ -20,7 +20,7 @@ from integrations.windows_process_supervision import (
 )
 from integrations.windows_process_supervision_root import (
     WindowsSupervisionRootAttestationStore,
-    WindowsSupervisorRootProvisioner,
+    WindowsSupervisionRootProvisioner,
 )
 from integrations.windows_supervisor_ack_outbox import (
     PendingSupervisorAck,
@@ -121,7 +121,7 @@ class WindowsSupervisorPendingAckRecovery:
                 expected_file_dacl_sddl=trust.attestation_file_dacl_sddl,
             )
             attestation = attestation_store.load(trust.root_path.name, trust.root_path)
-            root_lease = WindowsSupervisorRootProvisioner(adapter).open_existing(
+            root_lease = WindowsSupervisionRootProvisioner(adapter).open_existing(
                 parent_handle=parent_handle,
                 parent_identity=trust.parent_identity,
                 root_name=trust.root_path.name,
