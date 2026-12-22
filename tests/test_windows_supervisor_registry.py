@@ -40,6 +40,8 @@ def test_registry_requires_both_explicit_providers():
             omp_launch_provider=_provider("omp"),
             hermes_persistence_factory=_persist,
             omp_persistence_factory=_persist,
+            hermes_terminal_commit=lambda *_args: True,
+            omp_terminal_commit=lambda *_args: True,
         )
 
 
