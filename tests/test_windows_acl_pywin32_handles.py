@@ -421,13 +421,13 @@ def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path
         append_fd = adapter.file_handle_open_fd(
             journal_handle, os.O_WRONLY | os.O_APPEND
         )
-        assert os.write(append_fd, b"\nnext-event") == len(b"\\nnext-event")
+        assert os.write(append_fd, b"\nnext-event") == len(b"\nnext-event")
         os.fsync(append_fd)
         os.lseek(read_fd, 0, os.SEEK_SET)
         actual = b""
         while chunk := os.read(read_fd, 4096):
             actual += chunk
-        assert actual == expected + b"\\nnext-event"
+        assert actual == expected + b"\nnext-event"
     finally:
         for descriptor in (append_fd, read_fd, lock_fd):
             if descriptor is not None:
