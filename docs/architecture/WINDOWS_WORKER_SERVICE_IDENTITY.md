@@ -345,3 +345,6 @@ The coordinator has no resource adapter or mutation API. Reports explicitly
 mark automatic recovery as false and mutation authorization as false. No
 ACL, filesystem, credential, or SCM changes are performed. Target-Windows
 verification is pending.
+
+
+**M28.61 target-Windows verification (user-reported, 2026-12-22):** The focused provisioning-store, journal, recovery coordinator, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with **124 passed, 3 skipped**. The opt-in real-handle test was enabled. This verifies the read-only recovery report and journal snapshot behavior; it does not authorize automatic rollback or live ACL/SCM mutation.
