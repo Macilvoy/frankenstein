@@ -352,3 +352,39 @@ def test_failed_startup_recovery_keeps_service_unready_and_can_retry():
     assert calls == ["attempt", "attempt"]
     assert snapshot["state"] == "running"
     assert snapshot["ready"] is True
+
+
+def test_pre_readiness_recovery_restores_sessions_before_service_is_ready():
+    recovered = Session("task-existing", "attempt-existing")
+    events = []
+
+    class ObservedWorker(FakeWorker):
+        def recover_next_execution(self):
+            events.append("restore")
+            return super().recover_next_execution()
+
+    worker = ObservedWorker(recover=[recovered])
+    service = WorkerService(
+        worker, recover_before_ready=True,
+        startup_recovery=lambda: events.append("ack-recovery"),
+        max_recoveries_per_cycle=2,
+    )
+    snapshot = service.start()
+
+    assert events == ["ack-recovery", "restore", "restore"]
+    assert snapshot["ready"] is True
+    assert snapshot["active_execution_count"] == 1
+    assert snapshot["active_task_ids"] == ["task-existing"]
+    assert snapshot["recovered"] == 0
+
+
+def test_pre_readiness_recovery_failure_keeps_service_unready():
+    class FailingRecoveryWorker(FakeWorker):
+        def recover_next_execution(self):
+            raise HarnessWorkerError("supervisor reconnect failed")
+
+    service = WorkerService(FailingRecoveryWorker(), recover_before_ready=True)
+    with pytest.raises(HarnessWorkerError):
+        service.start()
+    assert service.snapshot()["state"] == "created"
+    assert service.snapshot()["ready"] is False
