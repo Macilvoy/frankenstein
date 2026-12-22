@@ -141,3 +141,46 @@ def test_runtime_cancels_child_when_durable_start_barrier_fails():
     with pytest.raises(WindowsSupervisorRuntimeError, match="durable start barrier"):
         runtime.run()
     assert child.cancelled
+
+
+def test_runtime_waits_for_named_pipe_listener_before_readiness_and_resume():
+    events = []
+
+    class ListeningControl(FakeControl):
+        def wait_until_listening(self, timeout=10.0):
+            events.append("pipe-listening")
+
+        def serve(self):
+            events.append("control-serve")
+            super().serve()
+
+    runtime = WindowsSupervisorExecutionRuntime(
+        child=FakeChild(),
+        output_pump=FakePump(),
+        control_plane=ListeningControl(delay=0.01),
+        poll_interval=0.001,
+        on_ready=lambda: events.append("ready"),
+        on_started=lambda: events.append("resume"),
+    )
+    assert runtime.run() == 0
+    assert events.index("control-serve") < events.index("pipe-listening")
+    assert events.index("pipe-listening") < events.index("ready")
+    assert events.index("ready") < events.index("resume")
+
+
+def test_runtime_cancels_child_when_pipe_listener_never_becomes_ready():
+    child = FakeChild(exit_after=100)
+    control = FakeControl()
+    control.wait_until_listening = lambda timeout=10.0: (_ for _ in ()).throw(
+        TimeoutError("pipe listener timeout")
+    )
+    runtime = WindowsSupervisorExecutionRuntime(
+        child=child,
+        output_pump=FakePump(),
+        control_plane=control,
+        poll_interval=0.001,
+        on_ready=lambda: pytest.fail("readiness must not be published"),
+    )
+    with pytest.raises(WindowsSupervisorRuntimeError, match="named-pipe endpoint"):
+        runtime.run()
+    assert child.cancelled
