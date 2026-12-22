@@ -37,10 +37,13 @@ from integrations.contracts import (
     HarnessExecutionResult,
 )
 from integrations.execution import HarnessExecutionCoordinator
-from integrations.registry import HarnessRegistry, HarnessSpec
+from integrations.registry import (
+    HarnessRegistry,
+    HarnessSpec,
+    build_default_harness_registry,
+)
 from integrations.worker import HarnessWorker
 from integrations.worker_service import WorkerService
-from integrations.registry import build_default_harness_registry
 
 
 pytestmark = pytest.mark.skipif(
@@ -865,7 +868,7 @@ def test_worker_service_executes_real_harness_and_persists_result(
 
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
-            snapshot = service.run_once()
+            service.run_once()
             attempt = next(
                 item for item in application.task_repository.get_attempts(task_id)
                 if str(item.id) == attempt_id
