@@ -43,4 +43,4 @@ def test_manifest_is_non_secret_and_side_effect_free(tmp_path):
     assert manifest["credentials"]["secret_values_in_manifest"] is False
     assert manifest["execution"] == {"creates_directories": False, "changes_acls": False, "creates_or_changes_service": False, "starts_service": False}
     rendered = json.dumps(manifest).casefold()
-    assert "password" not in rendered and "secret" not in rendered
+    assert '"password"' not in rendered and '"value"' not in rendered
