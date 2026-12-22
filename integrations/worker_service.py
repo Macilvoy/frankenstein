@@ -140,6 +140,8 @@ class WorkerService:
                     if key in self._sessions:
                         raise WorkerServiceError("Startup recovery returned a duplicate execution session.")
                     self._sessions[key] = session
+                    self._recovered += 1
+                    self._last_activity_at = time.monotonic()
             self._state = "running"
             self._ready = True
             self._last_activity_at = time.monotonic()
