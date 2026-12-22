@@ -187,7 +187,7 @@ class RedactedOutputSpool:
             raise ValueError("max_bytes must be between 1 and 262144")
         with self._lock:
             if self._failed:
-                raise SupervisorCaptureError("Failed output capture cannot be read.")
+                raise SupervisorCaptureError("Output capture has failed and cannot be read.")
             if sequence > self._sequence:
                 raise SupervisorCaptureError("Requested output sequence is ahead of capture.")
             chunks: list[bytes] = []
