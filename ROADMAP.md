@@ -1409,7 +1409,9 @@ harmless bounded marker task, launches the selected installed harness with
 managed credential delivery disabled, polls through WorkerService, and
 requires the completed attempt and marker-bearing result to be retrieved
 from PostgreSQL. Native process logs are directed to the test temporary
-directory. The test is doubly opt-in and does not run in the ordinary suite.
+directory. A bounded timeout requests native cancellation and waits for
+terminal reconciliation before failing. The test is doubly opt-in and does
+not run in the ordinary suite.
 
 Run on the target Windows machine after pulling:
 
