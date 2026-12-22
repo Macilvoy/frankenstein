@@ -211,3 +211,40 @@ def test_create_file_child_requires_explicit_positive_access_mask():
         with pytest.raises(ValueError, match="explicit positive"):
             opener.create_file_child(0x9876, "cap.dpapi", desired_access=access)
     assert nt.calls == []
+
+
+def test_create_directory_child_uses_parent_relative_create_new_directory_open():
+    opener, nt = make_opener()
+    access = 0x00020000 | 0x00040000 | opener.FILE_READ_ATTRIBUTES | opener.FILE_TRAVERSE | opener.SYNCHRONIZE
+
+    result = opener.create_directory_child(0x9876, "supervision", desired_access=access)
+
+    assert result == ("handle", 0x123456)
+    call = nt.calls[0]
+    assert call["root"] == 0x9876
+    assert call["name"] == "supervision"
+    assert call["desired"] == access
+    assert call["disposition"] == opener.FILE_CREATE
+    assert call["share"] == opener.FILE_SHARE_ALL
+    assert call["file_attributes"] == 0x00000010
+    assert call["options"] == (
+        opener.FILE_DIRECTORY_FILE
+        | opener.FILE_OPEN_REPARSE_POINT
+        | opener.FILE_SYNCHRONOUS_IO_NONALERT
+    )
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\\\\b", "C:", "bad.", "bad "])
+def test_create_directory_child_rejects_unsafe_components(name):
+    opener, nt = make_opener()
+    with pytest.raises(ValueError, match="single safe directory component"):
+        opener.create_directory_child(0x9876, name, desired_access=1)
+    assert nt.calls == []
+
+
+def test_create_directory_child_requires_explicit_positive_access_mask():
+    opener, nt = make_opener()
+    for access in (0, -1, True, None):
+        with pytest.raises(ValueError, match="explicit positive"):
+            opener.create_directory_child(0x9876, "supervision", desired_access=access)
+    assert nt.calls == []
