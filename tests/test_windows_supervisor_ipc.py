@@ -7,6 +7,7 @@ import pytest
 from integrations.windows_process_supervision import SupervisorRequest
 from integrations.windows_supervisor_ipc import (
     SupervisorIpcError,
+    SupervisorClientDisconnected,
     WindowsSupervisorPipeClient,
     WindowsSupervisorPipeServer,
     WindowsSupervisorPipeService,
@@ -314,3 +315,46 @@ def test_pipe_service_rejects_non_callable_lifecycle_callbacks():
     )
     with pytest.raises(TypeError, match="callable"):
         service.serve(None, terminal_acknowledged=lambda: False)
+
+
+
+def test_pipe_service_recovers_when_client_disconnects_before_sending_request():
+    class DisconnectedApi(FakeServerApi):
+        def read_message(self, handle):
+            raise SupervisorClientDisconnected("client disconnected before request")
+
+    operations = ["status", "ack_terminal"]
+    apis = [
+        DisconnectedApi(),
+        FakeServerApi(raw=request(request_id="4" * 32, operation="status").to_json()),
+        FakeServerApi(raw=request(request_id="5" * 32, operation="ack_terminal").to_json()),
+    ]
+    created = []
+    acknowledged = False
+    handled = []
+
+    def api_factory():
+        api = apis[len(created)]
+        created.append(api)
+        return api
+
+    def handler(value):
+        nonlocal acknowledged
+        handled.append(value.operation)
+        if value.operation == "ack_terminal":
+            acknowledged = True
+        return b'{"ok":true}'
+
+    service = WindowsSupervisorPipeService(
+        endpoint_id=PIPE_ID,
+        user_sid=USER_SID,
+        execution_id="execution-1",
+        capability=CAPABILITY,
+        api_factory=api_factory,
+    )
+    assert service.serve(
+        handler, terminal_acknowledged=lambda: acknowledged
+    ) == 2
+    assert handled == operations
+    assert len(created) == 3
+    assert all(api.closed == [17] for api in apis)
