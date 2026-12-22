@@ -417,15 +417,24 @@ or working directory. The environment builder now allocates a native
 `ctypes.c_wchar` array and assigns each character individually, preserving
 embedded NUL separators and the final double-NUL without relying on a raw
 `c_uint16` buffer. Its regression test now asserts Windows' two-byte
-`wchar_t` storage as well as the complete block contents. This native-wchar candidate also failed the target-machine test: the
-baseline control passed, but the explicit environment control still returned
-WinError 203. The next diagnostic decomposes the environment block itself:
-an explicit empty block, a single `SYSTEMROOT` entry, and the complete
-three-variable block are each tested independently (all with null working
-directory), followed by the full environment-plus-working-directory control.
-This identifies whether even an empty explicit block fails or whether a
-particular entry/shape is responsible. No environment values from the worker
-are exposed to the harness.
+`wchar_t` storage as well as the complete block contents. The native-wchar candidate did not change the target-machine result.
+The next decomposition showed that even an explicit empty environment block
+fails with WinError 203; a one-entry `SYSTEMROOT` block and the original
+three-variable block fail identically. The inherited-environment baseline
+continues to pass.
+
+This points to a missing AppContainer-specific environment contract rather
+than a malformed entry or block encoding. Microsoft documents that an
+AppContainer's `LOCALAPPDATA` points to its profile's `AC` folder and that
+`TEMP`/`TMP` are redirected beneath that folder. The explicit
+`lpEnvironment` passed to `CreateProcessW` replaces the inherited
+environment, so an empty or generic block omits those AppContainer values.
+The diagnostic now obtains the authoritative profile folder using
+`GetAppContainerFolderPath` and supplies `LOCALAPPDATA`, `TEMP`, and
+`TMP` alongside the minimal Windows runtime variables. It still excludes
+the worker's `USERPROFILE`, `APPDATA`, provider variables, tokens, and API
+keys. This is a documented, testable candidate—not yet verified on the target
+machine.
 
 Run on the target Windows machine:
 `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
