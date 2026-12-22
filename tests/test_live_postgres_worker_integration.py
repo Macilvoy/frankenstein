@@ -44,6 +44,10 @@ from integrations.registry import (
 )
 from integrations.worker import HarnessWorker
 from integrations.worker_service import WorkerService
+from integrations.windows_supervisor_reconciliation import (
+    PostgresSupervisorReconciliationStore,
+    SupervisorReconciliationError,
+)
 
 
 pytestmark = pytest.mark.skipif(
@@ -1172,3 +1176,73 @@ def test_worker_reuses_real_harness_session_across_sequential_tasks(
                 pass
         application.close()
 
+
+
+def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_database):
+    task_id = uuid4()
+    attempt_id = uuid4()
+    execution_id = f"supervisor-{uuid4().hex}"
+    now = datetime.now(timezone.utc)
+    metadata = {"harness_execution_id": execution_id}
+    request = {
+        "request": "supervisor terminal acknowledgement integration test",
+        "intended_outcome": "",
+        "explicit_requirements": [],
+        "acceptance_criteria": [],
+        "project_id": None,
+        "checkout_id": None,
+        "user_constraints": [],
+        "authorization_requirements": [],
+    }
+
+    with live_database.connect(purpose="task.create") as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                INSERT INTO "{live_database.settings.schema}".frank_tasks (
+                    id, status, request, state, version, attempt_count,
+                    current_attempt_id, created_at, updated_at
+                ) VALUES (%s, 'completed', %s::jsonb, '{{}}'::jsonb, 2, 1, %s, %s, %s)
+                """,
+                (str(task_id), json.dumps(request), str(attempt_id), now, now),
+            )
+            cursor.execute(
+                f"""
+                INSERT INTO "{live_database.settings.schema}".frank_execution_attempts (
+                    id, task_id, attempt_number, status, role_id, harness_id,
+                    model_id, metadata, started_at, finished_at, created_at
+                ) VALUES (%s, %s, 1, 'succeeded', 'integration', 'hermes',
+                          'integration-model', %s::jsonb, %s, %s, %s)
+                """,
+                (
+                    str(attempt_id), str(task_id), json.dumps(metadata),
+                    now, now, now,
+                ),
+            )
+
+    store = PostgresSupervisorReconciliationStore(live_database)
+    values = {
+        "execution_id": execution_id,
+        "task_id": str(task_id),
+        "attempt_id": str(attempt_id),
+        "journal_sequence": 3,
+        "journal_sha256": "a" * 64,
+        "capture_sequence": 7,
+    }
+    assert store.persist_terminal_ack(**values) is True
+    assert store.persist_terminal_ack(**values) is True
+
+    with pytest.raises(SupervisorReconciliationError, match="Conflicting durable acknowledgement"):
+        store.persist_terminal_ack(**{**values, "journal_sha256": "b" * 64})
+
+    with live_database.connect(purpose="supervisor.terminal_ack") as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT count(*)
+                FROM "{live_database.settings.schema}".frank_supervisor_reconciliations
+                WHERE execution_id = %s
+                """,
+                (execution_id,),
+            )
+            assert cursor.fetchone()[0] == 1
