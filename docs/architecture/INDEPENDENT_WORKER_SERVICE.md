@@ -353,6 +353,16 @@ HarnessExecutionCoordinator, using a deterministic adapter. It covers
 satisfied policy, durable approval, denial, revocation, policy-context changes,
 lease ownership, and persisted attempt state. It does not launch a real model.
 
+A separate opt-in native-harness check can exercise the complete PostgreSQL
+worker-to-Hermes or OMP path. Set
+`FRANKENSTEIN_REAL_HARNESS_INTEGRATION=1` and
+`FRANKENSTEIN_REAL_HARNESS=hermes` (or `omp`) alongside the PostgreSQL
+integration flag, then select `-k real_harness`. The selected native CLI
+must be installed and configured with a working model provider. This check
+persists the redacted terminal output in `frank_execution_results`; it does
+not require an Unsloth server unless the selected harness is configured to
+use one. The result table is part of the repository's explicit table allowlist.
+
 The installed Hermes/OMP process smoke test is separate:
 
 ```powershell
