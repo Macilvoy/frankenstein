@@ -120,16 +120,32 @@ def inspect_current_token() -> dict[str, Any]:
         raise RuntimeError("This diagnostic is available only on Windows.")
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    # Declare every pointer-bearing Win32 signature explicitly. ctypes' default
+    # c_int conversion can truncate HANDLE/SID pointers on 64-bit Windows.
     advapi32.OpenProcessToken.argtypes = [
         wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
     ]
     advapi32.OpenProcessToken.restype = wintypes.BOOL
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+    ]
     advapi32.GetTokenInformation.restype = wintypes.BOOL
+    advapi32.ConvertSidToStringSidW.argtypes = [
+        wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)
+    ]
     advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+    advapi32.LookupPrivilegeNameW.argtypes = [
+        wintypes.LPCWSTR, ctypes.POINTER(LUID), wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
     advapi32.LookupPrivilegeNameW.restype = wintypes.BOOL
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
     kernel32.LocalFree.restype = wintypes.HLOCAL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
 
     token = wintypes.HANDLE()
     if not advapi32.OpenProcessToken(
