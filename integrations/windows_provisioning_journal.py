@@ -360,18 +360,11 @@ class WindowsProvisioningJournal:
         with self._locked():
             return tuple(self._read_unlocked())
 
-    def recovery_plan(self, observed_values: Mapping[str, str]) -> tuple[ProvisioningRecoveryAction, ...]:
-        """Return compare-before-restore actions; never mutates resources."""
-        if not isinstance(observed_values, Mapping) or any(
-            not isinstance(key, str) or not isinstance(value, str)
-            for key, value in observed_values.items()
-        ):
-            raise WindowsProvisioningJournalError("Observed resource values must map string IDs to strings.")
-        with self._locked():
-            records = self._read_unlocked()
-        if not records:
-            return ()
-        if records[-1]["event"] in {"committed", "rolled_back"}:
+    @staticmethod
+    def _recovery_actions_from_records(
+        records: list[dict], observed_values: Mapping[str, str]
+    ) -> tuple[ProvisioningRecoveryAction, ...]:
+        if not records or records[-1]["event"] in {"committed", "rolled_back"}:
             return ()
         state: dict[str, dict] = {}
         for item in records[1:]:
@@ -404,3 +397,28 @@ class WindowsProvisioningJournal:
                 key, action, item["previous"], item["desired"]
             ))
         return tuple(actions)
+
+    def recovery_snapshot(
+        self, observed_values: Mapping[str, str]
+    ) -> tuple[tuple[dict, ...], tuple[ProvisioningRecoveryAction, ...]]:
+        """Read validated events and derive recovery actions under one journal lock."""
+        if not isinstance(observed_values, Mapping) or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in observed_values.items()
+        ):
+            raise WindowsProvisioningJournalError(
+                "Observed resource values must map string IDs to strings."
+            )
+        with self._locked():
+            records = tuple(self._read_unlocked())
+            actions = self._recovery_actions_from_records(
+                list(records), observed_values
+            )
+        return records, actions
+
+    def recovery_plan(
+        self, observed_values: Mapping[str, str]
+    ) -> tuple[ProvisioningRecoveryAction, ...]:
+        """Return compare-before-restore actions; never mutates resources."""
+        _records, actions = self.recovery_snapshot(observed_values)
+        return actions
