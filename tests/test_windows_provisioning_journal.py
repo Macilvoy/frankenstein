@@ -50,7 +50,7 @@ def journal(tmp_path):
 def test_journal_records_hash_chained_intent_and_verified_commit(tmp_path):
     log = journal(tmp_path)
     log.append("started")
-    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
+    log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new", resource_definition=str((tmp_path / "config").resolve()))
     log.append("resource_applied", resource_id="config")
     log.append("resource_verified", resource_id="config", observed_value="new")
     log.append("committed")
