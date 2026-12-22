@@ -71,6 +71,36 @@ class DetachedSupervisorLaunch:
             self.native_launch.close()
 
 
+def complete_detached_supervisor_launch(
+    process_launch: Any, *, timeout_seconds: float = 30.0, api_factory: Any | None = None,
+) -> DetachedSupervisorLaunch:
+    """Send one request, await nonce/PID-verified readiness, and consume its capability."""
+    if not callable(getattr(process_launch, "send_request", None)):
+        raise TypeError("process_launch must provide send_request()")
+    if not callable(getattr(process_launch, "receive_ready", None)):
+        raise TypeError("process_launch must provide receive_ready()")
+    if not callable(getattr(process_launch, "close", None)):
+        raise TypeError("process_launch must provide close()")
+    try:
+        process_launch.send_request()
+        ready = process_launch.receive_ready(timeout_seconds=timeout_seconds)
+        return DetachedSupervisorLaunch.from_verified_ready(
+            process_launch, ready, api_factory=api_factory,
+        )
+    except BaseException:
+        terminate = getattr(process_launch, "terminate", None)
+        if callable(terminate):
+            try:
+                terminate()
+            except Exception:
+                pass
+        try:
+            process_launch.close()
+        except Exception:
+            pass
+        raise
+
+
 @dataclass(slots=True)
 class _DetachedRecord:
     request: HarnessExecutionRequest
