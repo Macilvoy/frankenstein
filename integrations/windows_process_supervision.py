@@ -318,7 +318,8 @@ def protect_reconnect_capability(
     entropy = _dpapi_entropy(execution_id)
     try:
         protected = win32crypt.CryptProtectData(
-            capability, entropy, None, None, 0x1
+            capability, "Frankenstein reconnect capability", entropy,
+            None, None, 0x1
         )
     except Exception as exc:
         raise SupervisorManifestError("Windows DPAPI could not protect the reconnect capability.") from exc
