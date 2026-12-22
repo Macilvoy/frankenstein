@@ -234,11 +234,11 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
                     "EXISTS (SELECT 1 FROM \"" + schema + "\".frank_worker_leases l "
                     "WHERE l.task_id=t.id AND l.expires_at>clock_timestamp()), "
                     "EXISTS (SELECT 1 FROM \"" + schema + "\".frank_task_controls c "
-                    "WHERE c.task_id=t.id) "
+                    "WHERE c.task_id=t.id), t.id::text = %s AS target_matches "
                     "FROM \"" + schema + "\".frank_tasks t "
                     "JOIN \"" + schema + "\".frank_execution_attempts a "
                     "ON a.id=t.current_attempt_id AND a.task_id=t.id WHERE t.id=%s",
-                    (str(task_id),),
+                    (str(task_id), str(task_id)),
                 )
                 diagnostic = cursor.fetchone()
         assert candidate is not None, f"Detached recovery candidate rejected; row diagnostics: {diagnostic!r}"
