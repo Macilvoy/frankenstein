@@ -17,6 +17,14 @@ class FakeSession:
         self.calls = 0
         self.last_observed = None
 
+    def read_events(self):
+        return self.records
+
+    def resource_definitions(self):
+        if any(item.get("resource_id") == "config_acl" for item in self.records):
+            return {"config_acl": "C:/ProgramData/Frankenstein/config"}
+        return {}
+
     def recovery_snapshot(self, observed):
         self.calls += 1
         self.last_observed = dict(observed)
@@ -284,7 +292,7 @@ def test_assess_directories_rejects_unconfigured_or_non_native_source():
     session = FakeSession((), ())
     plain = coordinator(session)
     with pytest.raises(ValueError, match="observation source"):
-        plain.assess_directories({"config": __import__("pathlib").Path("C:/config")})
+        plain.assess_directories()
 
     class LookalikeSource:
         def observe(self, resource_id, path):
