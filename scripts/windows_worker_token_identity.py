@@ -72,11 +72,13 @@ def _sid_string(advapi32: Any, kernel32: Any, sid: int) -> str:
 
 
 def _groups(data: bytes, advapi32: Any, kernel32: Any) -> list[dict[str, Any]]:
-    header = TOKEN_GROUPS_HEADER.from_buffer_copy(data)
+    count = wintypes.DWORD.from_buffer_copy(data).value
     offset = TOKEN_GROUPS_HEADER.Groups.offset
     stride = ctypes.sizeof(SID_AND_ATTRIBUTES)
+    if count > 4096 or offset + count * stride > len(data):
+        raise OSError("GetTokenInformation returned malformed group data.")
     result = []
-    for index in range(header.GroupCount):
+    for index in range(count):
         item = SID_AND_ATTRIBUTES.from_buffer_copy(data, offset + index * stride)
         attrs = int(item.Attributes)
         result.append({
@@ -89,11 +91,13 @@ def _groups(data: bytes, advapi32: Any, kernel32: Any) -> list[dict[str, Any]]:
 
 
 def _privileges(data: bytes, advapi32: Any) -> list[dict[str, Any]]:
-    header = TOKEN_PRIVILEGES_HEADER.from_buffer_copy(data)
+    count = wintypes.DWORD.from_buffer_copy(data).value
     offset = TOKEN_PRIVILEGES_HEADER.Privileges.offset
     stride = ctypes.sizeof(LUID_AND_ATTRIBUTES)
+    if count > 4096 or offset + count * stride > len(data):
+        raise OSError("GetTokenInformation returned malformed privilege data.")
     result = []
-    for index in range(header.PrivilegeCount):
+    for index in range(count):
         item = LUID_AND_ATTRIBUTES.from_buffer_copy(data, offset + index * stride)
         name_buffer = ctypes.create_unicode_buffer(256)
         name_length = wintypes.DWORD(len(name_buffer))
