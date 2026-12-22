@@ -405,6 +405,13 @@ def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path
     )
     lock_fd = read_fd = append_fd = None
     try:
+        assert adapter.file_handle_is_regular(journal_handle)
+        assert not adapter.file_handle_is_reparse_point(journal_handle)
+        identity_before = adapter.file_handle_identity(journal_handle)
+        assert identity_before.file_index > 0
+        assert adapter.read_file_handle_dacl_sddl(journal_handle).startswith("D:")
+        assert adapter.file_handle_identity(journal_handle) == identity_before
+
         import msvcrt
 
         lock_fd = adapter.file_handle_open_fd(lock_handle, os.O_RDWR)
