@@ -56,9 +56,29 @@ def run_supervisor_bootstrap(
     environment = os.environ if environ is None else environ
     read_value = environment.pop(_READ_HANDLE_ENV, None)
     write_value = environment.pop(_WRITE_HANDLE_ENV, None)
-    read_handle = _parse_inherited_handle(read_value, _READ_HANDLE_ENV)
-    write_handle = _parse_inherited_handle(write_value, _WRITE_HANDLE_ENV)
+    parsed_handles: list[int] = []
+    parse_errors: list[BaseException] = []
+    for value, name in (
+        (read_value, _READ_HANDLE_ENV),
+        (write_value, _WRITE_HANDLE_ENV),
+    ):
+        try:
+            parsed_handles.append(_parse_inherited_handle(value, name))
+        except BaseException as exc:
+            parse_errors.append(exc)
+    if parse_errors:
+        if parsed_handles:
+            closer = pipe_api or _InheritedPipeHandleApi()
+            for handle in parsed_handles:
+                try:
+                    closer.close(handle)
+                except Exception:
+                    pass
+        raise parse_errors[0]
+    read_handle, write_handle = parsed_handles
     if read_handle == write_handle:
+        closer = pipe_api or _InheritedPipeHandleApi()
+        closer.close(read_handle)
         raise WindowsSupervisorEntrypointError("Bootstrap pipe handles must be distinct.")
 
     native_process = process_api or _WindowsSupervisorEntrypointProcessApi()
