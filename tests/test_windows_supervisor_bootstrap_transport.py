@@ -6,6 +6,7 @@ import uuid
 import pytest
 
 from integrations.windows_supervisor_bootstrap import (
+    SupervisorBootstrapError,
     SupervisorBootstrapReady,
     SupervisorBootstrapRequest,
 )
@@ -84,8 +85,8 @@ def test_bootstrap_channel_enforces_one_shot_directional_use_and_close():
     parent.send_request(request)
     with pytest.raises(SupervisorBootstrapTransportError, match="only once"):
         parent.send_request(request)
-    with pytest.raises(SupervisorBootstrapTransportError, match="only once"):
-        supervisor.receive_request()
+    with pytest.raises(SupervisorBootstrapTransportError, match="Only the parent"):
+        supervisor.send_request(request)
     parent.close()
     parent.close()
     with pytest.raises(SupervisorBootstrapTransportError, match="closed"):
