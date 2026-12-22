@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from integrations.windows_acl import WindowsAclError
+from integrations.windows_acl_handles import WindowsDirectoryIdentity
+from integrations.windows_process_supervision_root import (
+    WindowsSupervisionRootProvisioner,
+)
+from integrations.windows_service_provisioning import ProvisioningAclPolicy
+
+
+class Handle:
+    def __init__(self, identity):
+        self.identity = identity
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+class Adapter:
+    def __init__(self):
+        self.parent = Handle(WindowsDirectoryIdentity(1, 10))
+        self.child = Handle(WindowsDirectoryIdentity(1, 11))
+        self.dacl = "D:P(A;;FA;;;S-1-5-18)"
+        self.writes = []
+        self.created = []
+        self.directory = True
+        self.reparse = False
+        self.parent_identity = self.parent.identity
+        self.dacl_mismatch = False
+
+    def resolve_sid(self, principal):
+        return {"SYSTEM": "S-1-5-18", "BUILTIN\\Administrators": "S-1-5-32-544"}[principal]
+
+    def handle_is_directory(self, handle):
+        return self.directory
+
+    def handle_is_reparse_point(self, handle):
+        return self.reparse
+
+    def handle_identity(self, handle):
+        if handle is self.parent:
+            return self.parent_identity
+        return handle.identity
+
+    def create_directory_child(self, parent, name, *, desired_access):
+        assert parent is self.parent
+        self.created.append((name, desired_access))
+        return self.child
+
+    def write_handle_dacl_sddl(self, handle, sddl):
+        assert handle is self.child
+        self.dacl = sddl
+        self.writes.append(sddl)
+
+    def read_handle_dacl_sddl(self, handle):
+        assert handle is self.child
+        if self.dacl_mismatch:
+            return "D:P(A;;FA;;;S-1-5-19)"
+        return self.dacl
+
+
+def make_inputs(tmp_path):
+    path = tmp_path / "supervision"
+    policy = ProvisioningAclPolicy(
+        path, ("SYSTEM", "BUILTIN\\Administrators"), "full-control"
+    )
+    return path, policy
+
+
+def test_provisioner_creates_root_by_parent_handle_and_returns_verified_lease(tmp_path):
+    adapter = Adapter()
+    path, policy = make_inputs(tmp_path)
+
+    lease = WindowsSupervisionRootProvisioner(adapter).create(
+        parent_handle=adapter.parent,
+        parent_identity=adapter.parent.identity,
+        root_name=path.name,
+        root_path=path,
+        policy=policy,
+    )
+
+    assert adapter.created and adapter.created[0][0] == "supervision"
+    assert adapter.created[0][1] > 0
+    assert adapter.writes == [lease.attestation.directory_dacl_sddl]
+    assert lease.attestation.identity == adapter.child.identity
+    assert lease.attestation.file_dacl_sddl == lease.attestation.directory_dacl_sddl.replace(";OICI;", ";;")
+    assert lease.directory_handle is adapter.child
+    assert not adapter.child.closed
+    lease.close()
+    assert adapter.child.closed
+
+
+def test_provisioner_rejects_changed_parent_identity_before_creation(tmp_path):
+    adapter = Adapter()
+    path, policy = make_inputs(tmp_path)
+    adapter.parent_identity = WindowsDirectoryIdentity(1, 99)
+
+    with pytest.raises(WindowsAclError, match="parent identity changed"):
+        WindowsSupervisionRootProvisioner(adapter).create(
+            parent_handle=adapter.parent,
+            parent_identity=adapter.parent.identity,
+            root_name=path.name,
+            root_path=path,
+            policy=policy,
+        )
+
+    assert adapter.created == []
+    assert adapter.writes == []
+
+
+@pytest.mark.parametrize("directory,reparse", [(False, False), (True, True)])
+def test_provisioner_rejects_non_directory_or_reparse_child(tmp_path, directory, reparse):
+    adapter = Adapter()
+    path, policy = make_inputs(tmp_path)
+    adapter.directory, adapter.reparse = directory, reparse
+
+    with pytest.raises(WindowsAclError):
+        WindowsSupervisionRootProvisioner(adapter).create(
+            parent_handle=adapter.parent,
+            parent_identity=adapter.parent.identity,
+            root_name=path.name,
+            root_path=path,
+            policy=policy,
+        )
+
+    assert adapter.writes == []
+    assert adapter.child.closed
+
+
+def test_provisioner_rejects_dacl_readback_mismatch_and_closes_untrusted_root(tmp_path):
+    adapter = Adapter()
+    adapter.dacl_mismatch = True
+    path, policy = make_inputs(tmp_path)
+
+    with pytest.raises(WindowsAclError, match="DACL"):
+        WindowsSupervisionRootProvisioner(adapter).create(
+            parent_handle=adapter.parent,
+            parent_identity=adapter.parent.identity,
+            root_name=path.name,
+            root_path=path,
+            policy=policy,
+        )
+
+    assert len(adapter.writes) == 1
+    assert adapter.child.closed
+
+
+def test_provisioner_rejects_policy_for_another_path_before_creation(tmp_path):
+    adapter = Adapter()
+    path, policy = make_inputs(tmp_path)
+    wrong = ProvisioningAclPolicy(
+        tmp_path / "other", policy.principals, policy.service_rights
+    )
+
+    with pytest.raises(WindowsAclError, match="exact requested path"):
+        WindowsSupervisionRootProvisioner(adapter).create(
+            parent_handle=adapter.parent,
+            parent_identity=adapter.parent.identity,
+            root_name=path.name,
+            root_path=path,
+            policy=wrong,
+        )
+
+    assert adapter.created == []
