@@ -175,3 +175,85 @@ class WindowsServiceProvisioningPlan:
             ],
         }
 
+
+
+    def open_transaction_session(
+        self, transaction_id: str, *, journal_directory, guard, journal_policy
+    ):
+        """Open a separately protected journal session for this read-only plan."""
+        return WindowsServiceProvisioningTransaction.open_verified(
+            self,
+            transaction_id,
+            journal_directory=journal_directory,
+            guard=guard,
+            journal_policy=journal_policy,
+        )
+
+
+class WindowsServiceProvisioningTransaction:
+    """Plan-bound, verified journal session with read-only operator methods.
+
+    This facade deliberately exposes no resource mutation or journal append
+    methods. A future installer must add separately authorized execution
+    capabilities rather than treating journal access as mutation authority.
+    """
+
+    def __init__(self, plan: WindowsServiceProvisioningPlan, journal) -> None:
+        self._plan = plan
+        self._journal = journal
+
+    @classmethod
+    def open_verified(
+        cls,
+        plan: WindowsServiceProvisioningPlan,
+        transaction_id: str,
+        *,
+        journal_directory,
+        guard,
+        journal_policy,
+    ) -> "WindowsServiceProvisioningTransaction":
+        from integrations.windows_provisioning_journal import (
+            WindowsProvisioningJournal,
+        )
+
+        if not isinstance(plan, WindowsServiceProvisioningPlan):
+            raise ValueError("A reviewed Windows provisioning plan is required.")
+        directory = Path(journal_directory).expanduser()
+        if not directory.is_absolute():
+            raise ValueError("Provisioning journal directory must be absolute.")
+        directory = Path(os.path.normpath(str(directory)))
+        for managed in plan.directories:
+            managed = Path(os.path.normpath(str(managed)))
+            if _within(directory, managed) or _within(managed, directory):
+                raise ValueError(
+                    "Provisioning journal store must be separate from managed resource directories."
+                )
+        journal = WindowsProvisioningJournal.open_verified_store(
+            directory,
+            transaction_id,
+            guard=guard,
+            policy=journal_policy,
+        )
+        return cls(plan, journal)
+
+    @property
+    def transaction_id(self) -> str:
+        return self._journal.transaction_id
+
+    def read_events(self) -> tuple[dict, ...]:
+        """Return validated journal events without changing transaction state."""
+        return self._journal.read()
+
+    def recovery_plan(self, observed_values):
+        """Return the journal's non-mutating compare-before-restore assessment."""
+        return self._journal.recovery_plan(observed_values)
+
+    def close(self) -> None:
+        self._journal.close()
+
+    def __enter__(self) -> "WindowsServiceProvisioningTransaction":
+        self._journal.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
