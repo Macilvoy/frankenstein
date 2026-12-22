@@ -410,12 +410,18 @@ repeat CLI initialization and may lose harness-level conversation continuity.
 The next session-continuity milestone must use native session APIs rather than
 keeping an undocumented interactive shell alive:
 
-- Hermes exposes explicit session resume and a machine-readable
-  `hermes chat --format stream-json` event stream containing `session_id`;
-  its one-shot runner also supports a usage report containing `session_id`.
-- Oh My Pi exposes `--session-id` to open or create a stable UUID session;
-  print mode is single-shot by default, but the saved session can be resumed
-  by ID on later invocations.
+- Hermes supports `hermes chat -q PROMPT --format stream-json` for a
+  newline-delimited event stream. The `system` initialization event and
+  terminal `result` record both carry `session_id`; the terminal record
+  also carries the turn exit code. Diagnostics and the human-readable
+  `session_id:` line are sent to stderr. A later invocation resumes that
+  conversation with `--resume SESSION_ID`. The structured stream requires
+  query mode; do not combine it with the legacy `-z` one-shot interface.
+- Oh My Pi supports `--session-id UUID` to open an existing saved session
+  or create one under that stable lowercase UUID. Its `--print` mode remains
+  a single process/turn by default, but the saved conversation can be reopened
+  by supplying the same ID on a later invocation. This is saved-session
+  continuity, not a persistent CLI process.
 - Session affinity must be explicit and isolated by project, checkout,
   harness, model, and role. Never use a global `latest` session selector.
 - A session must not be shared by concurrent executions. The worker must
@@ -431,8 +437,15 @@ keeping an undocumented interactive shell alive:
   cannot attach a later task to an uncertain session.
 
 Current M29 verification does not cover any of these session-continuity
-properties. Official CLI references: Hermes sessions and CLI commands; Oh My
-Pi CLI reference.
+properties. The target machine's installed help output has confirmed the
+required Hermes `--format stream-json` / `--resume` options and OMP
+`--session-id` / `--print` options. The documented Hermes stream contract
+uses JSONL records with `system.session_id` and `result.session_id`;
+the adapter must validate and persist the ID from the structured event, not
+scrape terminal text. Official references: Hermes CLI commands
+(https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
+and Oh My Pi CLI reference
+(https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md).
 
 ## Windows scheduled worker watchdog
 
