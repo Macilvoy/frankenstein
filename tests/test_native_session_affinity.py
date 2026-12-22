@@ -3,8 +3,12 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 from uuid import uuid4
+from types import SimpleNamespace
 
 import pytest
+
+from integrations.contracts import HarnessExecutionRequest
+from integrations.worker import HarnessWorker
 
 from core.orchestrator.bootstrap import create_local_database_runtime
 from core.orchestrator.database import DatabaseRuntime
@@ -140,6 +144,115 @@ def test_live_terminal_affinity_without_session_id_is_quarantined(live_database)
             **scope, worker_id="worker-next", task_id=str(uuid4()),
             attempt_id=str(uuid4())
         )
+
+
+@pytest.mark.skipif(
+    __import__("os").environ.get("FRANKENSTEIN_POSTGRES_INTEGRATION") != "1",
+    reason="Set FRANKENSTEIN_POSTGRES_INTEGRATION=1 to enable live PostgreSQL tests.",
+)
+@pytest.mark.parametrize("decision", ["reuse", "discard"])
+def test_live_uncertain_affinity_requires_audited_explicit_reconciliation(
+    live_database, decision
+):
+    repository = NativeSessionAffinityRepository(live_database)
+    scope = _scope(affinity_key=f"reconcile-{decision}", project_id="trendscope")
+    scope_hash = native_session_scope_hash(**scope)
+    worker_id, task_id, attempt_id = "worker-before-restart", str(uuid4()), str(uuid4())
+    repository.reserve(
+        **scope, worker_id=worker_id, task_id=task_id, attempt_id=attempt_id
+    )
+    repository.record_session_for_scope(
+        scope_hash=scope_hash, worker_id=worker_id, task_id=task_id,
+        attempt_id=attempt_id, native_session_id="session-to-reconcile",
+    )
+    repository.finish_for_scope(
+        scope_hash=scope_hash, worker_id=worker_id, task_id=task_id,
+        attempt_id=attempt_id, terminal_confirmed=False,
+    )
+
+    with pytest.raises(NativeSessionAffinityConflict):
+        repository.reserve(
+            **scope, worker_id="worker-after-restart", task_id=str(uuid4()),
+            attempt_id=str(uuid4())
+        )
+
+    repository.reconcile_for_scope(
+        scope_hash=scope_hash,
+        expected_native_session_id="session-to-reconcile",
+        decision=decision,
+        reconciled_by="operator@example.test",
+        reason="Verified native harness state during controlled recovery.",
+    )
+
+    affinity = repository.get(**scope)
+    assert affinity.state == "available"
+    assert affinity.native_session_id == (
+        "session-to-reconcile" if decision == "reuse" else None
+    )
+    with live_database.connect(purpose="native_session_affinity.get") as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f'SELECT reconciled_by, reconciliation_reason '
+                f'FROM "{live_database.settings.schema}".frank_native_session_affinities '
+                "WHERE scope_hash = %s",
+                (scope_hash,),
+            )
+            audit = cursor.fetchone()
+    assert audit == (
+        "operator@example.test",
+        "Verified native harness state during controlled recovery.",
+    )
+
+
+@pytest.mark.skipif(
+    __import__("os").environ.get("FRANKENSTEIN_POSTGRES_INTEGRATION") != "1",
+    reason="Set FRANKENSTEIN_POSTGRES_INTEGRATION=1 to enable live PostgreSQL tests.",
+)
+def test_worker_reuses_native_session_across_sequential_tasks(live_database):
+    repository = NativeSessionAffinityRepository(live_database)
+    worker = object.__new__(HarnessWorker)
+    worker._worker_id = "stable-worker"
+    worker._native_session_affinities = repository
+
+    def request(task_id, attempt_id):
+        return HarnessExecutionRequest(
+            task_id=task_id,
+            attempt_id=attempt_id,
+            role_id="implementer",
+            prompt="Continue the same project work.",
+            model_id="provider/qwen4",
+            project_id="trendscope",
+            checkout_id="22222222-2222-4222-8222-222222222222",
+            metadata={
+                "harness_id": "hermes",
+                "model": "provider/qwen4",
+                "native_session_affinity_key": "cross-task-work",
+            },
+        )
+
+    first_task, first_attempt = str(uuid4()), str(uuid4())
+    first = worker._prepare_native_session_request(
+        request(first_task, first_attempt)
+    )
+    scope_hash = first.metadata["native_session_affinity_scope_hash"]
+    worker._repository = SimpleNamespace(
+        get_attempts=lambda task_id: [
+            SimpleNamespace(
+                id=first_attempt,
+                metadata={
+                    "native_session_affinity_scope_hash": scope_hash,
+                    "native_session_id": "hermes-cross-task-session",
+                },
+            )
+        ]
+    )
+    worker._finish_native_session_affinity(first_task, first_attempt)
+
+    second = worker._prepare_native_session_request(
+        request(str(uuid4()), str(uuid4()))
+    )
+    assert second.metadata["native_session_id"] == "hermes-cross-task-session"
+    assert second.metadata["native_session_affinity_scope_hash"] == scope_hash
 
 
 def test_live_native_session_affinity_uncertain_reservation_never_auto_reuses(live_database):
