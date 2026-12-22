@@ -36,6 +36,21 @@ def _migration_files(directory: Path) -> list[tuple[int, str, Path]]:
     return found
 
 
+def _split_sql_statements(sql: str) -> list[str]:
+    """Split ordinary DDL statements without treating comment text as SQL.
+
+    Migration files intentionally avoid procedural blocks and embedded
+    semicolons. Strip full-line SQL comments before splitting so punctuation
+    in documentation comments cannot become executable statements.
+    """
+    uncommented = re.sub(r"(?m)^\\s*--[^\\r\\n]*(?:\\r?\\n|$)", "", sql)
+    return [
+        statement.strip()
+        for statement in uncommented.split(";")
+        if statement.strip()
+    ]
+
+
 def apply_migrations(
     database: DatabaseRuntime,
     *,
@@ -109,11 +124,7 @@ def apply_migrations(
 
                         # These migrations contain ordinary DDL statements only;
                         # no procedural blocks or embedded semicolons.
-                        statements = [
-                            statement.strip()
-                            for statement in sql.split(";")
-                            if statement.strip()
-                        ]
+                        statements = _split_sql_statements(sql)
                         for statement in statements:
                             cursor.execute(statement)
 
