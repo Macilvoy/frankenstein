@@ -591,11 +591,25 @@ class WorkerCoordinator:
                            OR (t.status=%s AND a.status IN (%s,%s,%s,%s)
                                AND NULLIF(a.metadata->>'last_reconciled_at','') IS NOT NULL
                                AND a.metadata->>'last_native_status'=a.status))
-                          AND a.harness_id='codex' AND a.metadata->>'dispatch_state'='started'
+                          AND a.metadata->>'dispatch_state'='started'
                           AND NULLIF(a.metadata->>'harness_execution_id','') IS NOT NULL
-                          AND NULLIF(a.metadata->>'native_process_id','') IS NOT NULL
-                          AND NULLIF(a.metadata->>'native_manifest_path','') IS NOT NULL
-                          AND NULLIF(a.metadata->>'native_session_id','') IS NOT NULL
+                          AND (
+                              (
+                                  a.harness_id='codex'
+                                  AND NULLIF(a.metadata->>'native_process_id','') IS NOT NULL
+                                  AND NULLIF(a.metadata->>'native_manifest_path','') IS NOT NULL
+                                  AND NULLIF(a.metadata->>'native_session_id','') IS NOT NULL
+                              )
+                              OR (
+                                  a.status='running'
+                                  AND a.harness_id IN ('hermes','omp')
+                                  AND a.metadata->>'native_dispatch_mode'='detached_windows_supervisor'
+                                  AND NULLIF(a.metadata->>'supervisor_root_id','') IS NOT NULL
+                                  AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{32}$'
+                                  AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{0,9}$'
+                                  AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
+                              )
+                          )
                           AND (%s::uuid IS NULL OR t.id=%s)
                           AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
