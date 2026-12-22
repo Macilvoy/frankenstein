@@ -62,6 +62,10 @@ def main() -> int:
         system_directory,
         arguments=["--version"],
         temporary_read_execute_path=runtime,
+        temporary_traverse_paths=(
+            os.path.join(local_app_data, "hermes"),
+            os.path.join(local_app_data, "hermes", "tools"),
+        ),
     )
 
     result = {
@@ -73,12 +77,14 @@ def main() -> int:
             and python_result.get("temporary_acl_removed") is True
             and hermes_result.get("passed") is True
             and hermes_result.get("temporary_acl_removed") is True
+            and hermes_result.get("temporary_traverse_acl_removed") is True
         ),
         "scope": (
             "Diagnostic only. Each run uses a fresh zero-capability AppContainer "
             "and kill-on-close Job Object. Grants read/execute only to the exact "
             "temporary package SID on the bundled Python runtime directory, then "
-            "removes that grant. Does not grant access to the Hermes checkout, "
+            "removes those grants. Ancestor grants are non-inheriting. Does not grant "
+        "access to the Hermes checkout, "
             "project files, network, MCP/tools, or credentials."
         ),
     }
