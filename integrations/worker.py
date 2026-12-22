@@ -247,8 +247,8 @@ class HarnessWorker:
                 "Native session affinity was requested but durable PostgreSQL "
                 "affinity storage is unavailable."
             )
-        harness_id = request.metadata.get("harness_id")
-        model_id = request.model_id or request.metadata.get("model")
+        harness_id = request_metadata.get("harness_id")
+        model_id = request.model_id or request_metadata.get("model")
         if not isinstance(harness_id, str) or not harness_id.strip():
             raise HarnessWorkerError("Native session affinity requires harness_id.")
         if not isinstance(model_id, str) or not model_id.strip():
