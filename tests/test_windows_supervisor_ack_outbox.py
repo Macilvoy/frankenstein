@@ -148,3 +148,47 @@ def test_outbox_lists_only_pending_records_with_bounded_limit():
     assert pending[0].execution_id == "execution-1"
     with pytest.raises(ValueError):
         store.list_pending(limit=0)
+
+
+def test_outbox_rechecks_terminal_task_attempt_and_all_reconnect_identity_fields():
+    from integrations.windows_supervisor_ack_outbox import PendingSupervisorAck
+
+    identity = (
+        "completed",
+        "00000000-0000-0000-0000-000000000002",
+        "succeeded", "hermes", "execution-1", "root-1", "a" * 32, "1234",
+    )
+    store = PostgresSupervisorAckOutbox(_Database(identity).runtime)
+    item = PendingSupervisorAck(
+        execution_id="execution-1",
+        task_id="00000000-0000-0000-0000-000000000001",
+        attempt_id="00000000-0000-0000-0000-000000000002",
+        harness_id="hermes",
+        root_id="root-1",
+        endpoint_id="a" * 32,
+        supervisor_pid=1234,
+        state="pending",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    assert store.is_task_attempt_terminal(item) is True
+
+
+def test_outbox_does_not_allow_recovery_ack_before_task_finalization():
+    from integrations.windows_supervisor_ack_outbox import PendingSupervisorAck
+
+    identity = _valid_identity()
+    store = PostgresSupervisorAckOutbox(_Database(identity).runtime)
+    item = PendingSupervisorAck(
+        execution_id="execution-1",
+        task_id="00000000-0000-0000-0000-000000000001",
+        attempt_id="00000000-0000-0000-0000-000000000002",
+        harness_id="hermes",
+        root_id="root-1",
+        endpoint_id="a" * 32,
+        supervisor_pid=1234,
+        state="pending",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    assert store.is_task_attempt_terminal(item) is False
