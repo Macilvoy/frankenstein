@@ -11,6 +11,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import hashlib
+import hmac
+import json
+import os
+from typing import Any
+
 from integrations.windows_acl import (
     WindowsAclError,
     compile_protected_directory_dacl,
@@ -73,6 +79,251 @@ class WindowsSupervisionRootLease:
 
     def __exit__(self, exc_type, exc, traceback) -> None:
         self.close()
+
+
+class WindowsSupervisionRootAttestationStore:
+    """Persist installer-trusted root identity and ACL policy beside the root.
+
+    The attestation lives in the already-trusted parent directory, not inside
+    the directory whose identity it attests. The parent handle, identity and
+    protected DACL are supplied by the installer/configuration authority.
+    DPAPI protects the bounded record for the current user; file access is
+    additionally constrained by the exact caller-supplied file DACL.
+    """
+
+    _GENERIC_READ = 0x80000000
+    _GENERIC_WRITE = 0x40000000
+    _READ_CONTROL = 0x00020000
+    _FILE_READ_ATTRIBUTES = 0x00000080
+    _SYNCHRONIZE = 0x00100000
+    _MAX_BYTES = 16 * 1024
+
+    def __init__(
+        self,
+        adapter: WindowsHandleAclAdapter,
+        parent_handle: WindowsDirectoryHandle,
+        *,
+        expected_parent_identity: WindowsDirectoryIdentity,
+        expected_parent_dacl_sddl: str,
+        expected_file_dacl_sddl: str,
+        win32crypt: Any | None = None,
+    ) -> None:
+        if not expected_parent_dacl_sddl or not expected_file_dacl_sddl:
+            raise WindowsAclError("Trusted parent and attestation-file DACLs are required.")
+        self._adapter = adapter
+        self._parent = parent_handle
+        self._parent_identity = expected_parent_identity
+        self._parent_dacl = expected_parent_dacl_sddl
+        self._file_dacl = expected_file_dacl_sddl
+        self._win32crypt = win32crypt
+        self._verify_parent()
+
+    def _verify_parent(self) -> None:
+        adapter = self._adapter
+        if not adapter.handle_is_directory(self._parent):
+            raise WindowsAclError("Attestation parent is not a directory.")
+        if adapter.handle_is_reparse_point(self._parent):
+            raise WindowsAclError("Attestation parent cannot be a reparse point.")
+        if adapter.handle_identity(self._parent) != self._parent_identity:
+            raise WindowsAclError("Attestation parent identity changed.")
+        if not protected_dacl_sddl_matches(
+            adapter.read_handle_dacl_sddl(self._parent), self._parent_dacl,
+        ):
+            raise WindowsAclError("Attestation parent DACL differs from trusted policy.")
+
+    @staticmethod
+    def _name(root_name: str) -> str:
+        if (not isinstance(root_name, str) or not root_name
+                or root_name in {".", ".."} or "/" in root_name or "\\" in root_name
+                or ":" in root_name or "\x00" in root_name):
+            raise WindowsAclError("Invalid supervision root name for attestation.")
+        digest = hashlib.sha256(root_name.encode("utf-8")).hexdigest()
+        return "supervision-root-" + digest + ".dpapi"
+
+    @staticmethod
+    def _entropy(root_path: Path) -> bytes:
+        return hashlib.sha256(
+            b"frankenstein-supervision-root-attestation-v1\\x00"
+            + str(root_path).encode("utf-8")
+        ).digest()
+
+    def _crypt(self) -> Any:
+        if self._win32crypt is not None:
+            return self._win32crypt
+        if os.name != "nt":
+            raise OSError("Supervision-root attestation DPAPI is available only on Windows.")
+        try:
+            import win32crypt
+        except ImportError as exc:
+            raise RuntimeError("Install the optional Windows pywin32 dependencies for DPAPI.") from exc
+        return win32crypt
+
+    def _protect(self, payload: bytes, root_path: Path) -> bytes:
+        try:
+            value = self._crypt().CryptProtectData(
+                payload, "Frankenstein supervision root attestation",
+                self._entropy(root_path), None, None, 0x1,
+            )
+        except Exception as exc:
+            raise WindowsAclError("DPAPI could not protect the supervision-root attestation.") from exc
+        if not isinstance(value, bytes) or not value or len(value) > self._MAX_BYTES:
+            raise WindowsAclError("DPAPI returned an invalid supervision-root attestation.")
+        return value
+
+    def _unprotect(self, protected: bytes, root_path: Path) -> bytes:
+        if not isinstance(protected, bytes) or not protected or len(protected) > self._MAX_BYTES:
+            raise WindowsAclError("Protected supervision-root attestation is empty or oversized.")
+        try:
+            _description, value = self._crypt().CryptUnprotectData(
+                protected, self._entropy(root_path), None, None, 0x1,
+            )
+        except Exception as exc:
+            raise WindowsAclError("DPAPI could not authenticate the supervision-root attestation.") from exc
+        if not isinstance(value, bytes) or not value or len(value) > self._MAX_BYTES:
+            raise WindowsAclError("Unprotected supervision-root attestation is invalid.")
+        return value
+
+    def _open_file(self, name: str, *, write: bool) -> Any:
+        access = self._GENERIC_READ | self._READ_CONTROL | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE
+        if write:
+            access |= self._GENERIC_WRITE
+        handle = self._adapter.open_file_child(self._parent, name, desired_access=access)
+        try:
+            if self._adapter.file_handle_is_reparse_point(handle):
+                raise WindowsAclError("Root attestation file is a reparse point.")
+            if not self._adapter.file_handle_is_regular(handle):
+                raise WindowsAclError("Root attestation target is not a regular file.")
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(handle), self._file_dacl,
+            ):
+                raise WindowsAclError("Root attestation file DACL differs from trusted policy.")
+            return handle
+        except BaseException:
+            handle.close()
+            raise
+
+    @staticmethod
+    def _read_fd(fd: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = WindowsSupervisionRootAttestationStore._MAX_BYTES + 1
+        while remaining:
+            chunk = os.read(fd, min(remaining, 4096))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        value = b"".join(chunks)
+        if len(value) > WindowsSupervisionRootAttestationStore._MAX_BYTES:
+            raise WindowsAclError("Root attestation file exceeds its size limit.")
+        return value
+
+    def store(
+        self, root_name: str, root_path: Path,
+        attestation: WindowsSupervisionRootAttestation,
+    ) -> str:
+        if not isinstance(root_path, Path) or not root_path.is_absolute():
+            raise WindowsAclError("Attested root path must be absolute.")
+        if not isinstance(attestation, WindowsSupervisionRootAttestation):
+            raise TypeError("attestation must be a WindowsSupervisionRootAttestation")
+        if attestation.path != str(root_path) or root_path.name != root_name:
+            raise WindowsAclError("Attestation does not match the requested root path and name.")
+        if (type(attestation.identity.volume_serial) is not int
+                or type(attestation.identity.file_index) is not int
+                or attestation.identity.volume_serial < 0 or attestation.identity.file_index < 0
+                or not attestation.directory_dacl_sddl or not attestation.file_dacl_sddl):
+            raise WindowsAclError("Attestation identity or DACL fields are invalid.")
+        self._verify_parent()
+        payload = json.dumps({
+            "version": 1, "path": attestation.path,
+            "volume_serial": attestation.identity.volume_serial,
+            "file_index": attestation.identity.file_index,
+            "directory_dacl_sddl": attestation.directory_dacl_sddl,
+            "file_dacl_sddl": attestation.file_dacl_sddl,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        protected = self._protect(payload, root_path)
+        name = self._name(root_name)
+        created = self._adapter.create_file_child(
+            self._parent, name,
+            desired_access=self._GENERIC_READ | self._GENERIC_WRITE
+            | self._READ_CONTROL | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE,
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(created) or not self._adapter.file_handle_is_regular(created):
+                raise WindowsAclError("Created root attestation is not a regular non-reparse file.")
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
+            ):
+                raise WindowsAclError("Created root attestation file DACL differs from policy.")
+            identity = self._adapter.file_handle_identity(created)
+            fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
+            try:
+                view = memoryview(protected)
+                while view:
+                    count = os.write(fd, view)
+                    if count <= 0:
+                        raise OSError("Root attestation write made no progress.")
+                    view = view[count:]
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        finally:
+            created.close()
+        self._verify_parent()
+        reopened = self._open_file(name, write=False)
+        try:
+            if self._adapter.file_handle_identity(reopened) != identity:
+                raise WindowsAclError("Root attestation file identity changed after creation.")
+            fd = self._adapter.file_handle_open_fd(reopened, os.O_RDONLY)
+            try:
+                actual = self._read_fd(fd)
+            finally:
+                os.close(fd)
+            if actual != protected:
+                raise WindowsAclError("Root attestation durable read-back differs.")
+        finally:
+            reopened.close()
+        return name
+
+    def load(self, root_name: str, root_path: Path) -> WindowsSupervisionRootAttestation:
+        if not isinstance(root_path, Path) or not root_path.is_absolute() or root_path.name != root_name:
+            raise WindowsAclError("Requested supervision root path and name are invalid.")
+        self._verify_parent()
+        handle = self._open_file(self._name(root_name), write=False)
+        try:
+            fd = self._adapter.file_handle_open_fd(handle, os.O_RDONLY)
+            try:
+                protected = self._read_fd(fd)
+            finally:
+                os.close(fd)
+        finally:
+            handle.close()
+        payload = self._unprotect(protected, root_path)
+        def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise WindowsAclError("Root attestation contains duplicate fields.")
+                result[key] = value
+            return result
+        try:
+            value = json.loads(payload.decode("utf-8"), object_pairs_hook=unique)
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise WindowsAclError("Root attestation payload is malformed.") from exc
+        required = {"version", "path", "volume_serial", "file_index", "directory_dacl_sddl", "file_dacl_sddl"}
+        if (not isinstance(value, dict) or set(value) != required
+                or type(value["version"]) is not int or value["version"] != 1
+                or value["path"] != str(root_path)
+                or type(value["volume_serial"]) is not int or value["volume_serial"] < 0
+                or type(value["file_index"]) is not int or value["file_index"] < 0
+                or not isinstance(value["directory_dacl_sddl"], str) or not value["directory_dacl_sddl"]
+                or not isinstance(value["file_dacl_sddl"], str) or not value["file_dacl_sddl"]):
+            raise WindowsAclError("Root attestation payload fields are invalid.")
+        return WindowsSupervisionRootAttestation(
+            path=value["path"],
+            identity=WindowsDirectoryIdentity(value["volume_serial"], value["file_index"]),
+            directory_dacl_sddl=value["directory_dacl_sddl"],
+            file_dacl_sddl=value["file_dacl_sddl"],
+        )
 
 
 class WindowsSupervisionRootProvisioner:
