@@ -51,7 +51,7 @@ class WindowsSupervisorProcessLauncher:
             raise ValueError("supervisor_command must be a non-empty NUL-free argument sequence")
         if not isinstance(working_directory, str) or not re.match(r"^(?:[A-Za-z]:\\|\\\\)", working_directory):
             raise ValueError("working_directory must be an absolute Windows path")
-        if not re.match(r"^(?:[A-Za-z]:\\\\|\\\\\\\\)", supervisor_command[0]):
+        if not re.match(r"^(?:[A-Za-z]:\\|\\\\)", supervisor_command[0]):
             raise ValueError("supervisor executable must be an absolute Windows path")
         if not isinstance(environment, Mapping):
             raise TypeError("environment must be a mapping")
