@@ -1,0 +1,143 @@
+import base64
+import json
+import tempfile
+
+import pytest
+
+from core.credentials.redaction import SecretRedactor
+from integrations.windows_process_supervision import SupervisorRequest
+from integrations.windows_supervisor_capture import RedactedOutputSpool
+from integrations.windows_supervisor_control import (
+    SupervisorControlPlaneError,
+    WindowsSupervisorControlPlane,
+)
+
+CAPABILITY = "Y2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2M"
+EXECUTION = "execution-1"
+
+
+class Child:
+    def __init__(self, exit_code=None):
+        self.exit_code = exit_code
+        self.cancel_calls = 0
+
+    def poll_exit_code(self):
+        return self.exit_code
+
+    def cancel(self):
+        self.cancel_calls += 1
+
+
+class PipeService:
+    def __init__(self):
+        self.calls = 0
+
+    def serve(self, handler, *, terminal_acknowledged):
+        self.calls += 1
+        assert callable(handler)
+        assert terminal_acknowledged()
+        return 1
+
+
+def make_request(operation, **values):
+    return SupervisorRequest(
+        request_id="1" * 32,
+        execution_id=EXECUTION,
+        capability=CAPABILITY,
+        operation=operation,
+        **values,
+    )
+
+
+def make_capture():
+    stream = tempfile.TemporaryFile(mode="w+b")
+    return stream, RedactedOutputSpool(stream, SecretRedactor())
+
+
+def test_control_plane_reports_child_and_capture_lifecycle():
+    stream, capture = make_capture()
+    child = Child()
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=child, capture=capture
+    )
+    assert json.loads(plane.handle(make_request("status")))["state"] == "running"
+    child.exit_code = 7
+    assert json.loads(plane.handle(make_request("status")))["state"] == "output_draining"
+    capture.feed(b"final output")
+    capture.finish()
+    status = json.loads(plane.handle(make_request("status")))
+    assert status == {
+        "cancel_requested": False,
+        "capture_sequence": 1,
+        "exit_code": 7,
+        "state": "terminal",
+    }
+    stream.close()
+
+
+def test_control_plane_returns_bounded_output_as_base64():
+    stream, capture = make_capture()
+    capture.feed(b"visible output")
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=Child(), capture=capture
+    )
+    response = json.loads(plane.handle(make_request(
+        "read_output", after_sequence=0, max_bytes=1024
+    )))
+    assert base64.b64decode(response["payload_base64"]) == b"visible output"
+    assert response["through_sequence"] == 1
+    assert response["terminal"] is False
+    stream.close()
+
+
+def test_control_plane_cancellation_is_idempotent_after_exit():
+    stream, capture = make_capture()
+    child = Child()
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=child, capture=capture
+    )
+    first = json.loads(plane.handle(make_request("cancel")))
+    assert first["cancel_requested"] is True
+    assert child.cancel_calls == 1
+    child.exit_code = 0
+    second = json.loads(plane.handle(make_request("cancel")))
+    assert second["cancel_requested"] is True
+    assert child.cancel_calls == 1
+    stream.close()
+
+
+def test_terminal_ack_requires_child_exit_and_finalized_capture():
+    stream, capture = make_capture()
+    child = Child()
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=child, capture=capture
+    )
+    with pytest.raises(SupervisorControlPlaneError, match="Terminal acknowledgement"):
+        plane.handle(make_request("ack_terminal"))
+    child.exit_code = 0
+    with pytest.raises(SupervisorControlPlaneError, match="Terminal acknowledgement"):
+        plane.handle(make_request("ack_terminal"))
+    capture.finish()
+    assert json.loads(plane.handle(make_request("ack_terminal"))) == {"acknowledged": True}
+    assert plane.terminal_acknowledged
+    with pytest.raises(SupervisorControlPlaneError, match="already acknowledged"):
+        plane.handle(make_request("status"))
+    stream.close()
+
+
+def test_control_plane_rejects_invalid_child_contract_and_exit_code():
+    _, capture = make_capture()
+    with pytest.raises(TypeError, match="poll_exit_code"):
+        WindowsSupervisorControlPlane(
+            pipe_service=PipeService(), child=object(), capture=capture
+        )
+
+    class BadChild(Child):
+        def poll_exit_code(self):
+            return True
+
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=BadChild(), capture=capture
+    )
+    with pytest.raises(SupervisorControlPlaneError, match="exit code"):
+        plane.handle(make_request("status"))
