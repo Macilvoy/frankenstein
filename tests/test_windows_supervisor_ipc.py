@@ -299,6 +299,7 @@ def test_pipe_service_accepts_reconnects_until_terminal_acknowledgement():
     assert service.serve(
         handler, terminal_acknowledged=lambda: acknowledged
     ) == 3
+    assert service.ready_event.is_set()
     assert handled == operations
     assert len(created) == 3
     assert all(api.closed == [17] for api in apis)
