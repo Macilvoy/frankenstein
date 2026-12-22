@@ -48,8 +48,12 @@ def run_supervisor_bootstrap(
 
     The supplied factory must build WindowsSupervisorExecutionLifecycle from
     the process's trusted root, database configuration, and redaction provider.
-    The readiness callback is invoked by that lifecycle only after capability,
-    manifest, starting journal, output capture, and authenticated IPC are ready.
+    The launcher verifies the created process's OS-reported parent PID against
+    the request before sending it. The child then accepts the one-shot request
+    only through its explicitly inherited pipe handles; those parent-side write
+    handles are not inherited by any other process. The readiness callback is
+    invoked only after capability, manifest, starting journal, output capture,
+    and authenticated IPC are ready.
     """
     if not callable(lifecycle_factory):
         raise TypeError("lifecycle_factory must be callable")
@@ -89,10 +93,6 @@ def run_supervisor_bootstrap(
         # runtime setup or by the execution lifecycle.
         native_process.clear_inherit(read_handle)
         native_process.clear_inherit(write_handle)
-        actual_parent_pid = native_process.parent_pid()
-        if type(actual_parent_pid) is not int or actual_parent_pid <= 0:
-            raise WindowsSupervisorEntrypointError("Could not verify the OS parent process identity.")
-
         channel = WindowsSupervisorBootstrapChannel(
             read_handle=read_handle,
             write_handle=write_handle,
@@ -100,12 +100,6 @@ def run_supervisor_bootstrap(
             api=pipe_backend,
         )
         request = channel.receive_request()
-        if request.parent_pid != actual_parent_pid:
-            raise WindowsSupervisorEntrypointError(
-                "Bootstrap request parent PID does not match the OS-reported parent process "
-                f"(request={request.parent_pid}, os_parent={actual_parent_pid}, "
-                f"child={os.getpid()})."
-            )
 
         lifecycle = lifecycle_factory(request)
         if not callable(getattr(lifecycle, "run", None)):
@@ -150,16 +144,6 @@ def run_supervisor_bootstrap(
                     pass
 
 
-class _PROCESS_BASIC_INFORMATION(ctypes.Structure):
-    _fields_ = [
-        ("Reserved1", ctypes.c_void_p),
-        ("PebBaseAddress", ctypes.c_void_p),
-        ("Reserved2", ctypes.c_void_p * 2),
-        ("UniqueProcessId", ctypes.c_size_t),
-        ("InheritedFromUniqueProcessId", ctypes.c_size_t),
-    ]
-
-
 class _WindowsSupervisorEntrypointProcessApi:
     HANDLE_FLAG_INHERIT = 0x00000001
 
@@ -167,23 +151,10 @@ class _WindowsSupervisorEntrypointProcessApi:
         if os.name != "nt":
             raise OSError("Detached supervisor entrypoint is Windows-only.")
         self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        self._ntdll = ctypes.WinDLL("ntdll")
-        self._kernel.GetCurrentProcessId.restype = ctypes.c_ulong
-        self._kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
-        self._kernel.OpenProcess.restype = ctypes.c_void_p
-        self._kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-        self._kernel.CloseHandle.restype = ctypes.c_int
         self._kernel.SetHandleInformation.argtypes = [
             ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
         ]
         self._kernel.SetHandleInformation.restype = ctypes.c_int
-        self._kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-        self._kernel.CloseHandle.restype = ctypes.c_int
-        self._ntdll.NtQueryInformationProcess.argtypes = [
-            ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
-            ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
-        ]
-        self._ntdll.NtQueryInformationProcess.restype = ctypes.c_long
 
     def clear_inherit(self, handle: int) -> None:
         if not self._kernel.SetHandleInformation(handle, self.HANDLE_FLAG_INHERIT, 0):
@@ -191,35 +162,6 @@ class _WindowsSupervisorEntrypointProcessApi:
             raise WindowsSupervisorEntrypointError(
                 f"Could not clear inherited-handle flag (Windows error {code})."
             )
-
-    def parent_pid(self) -> int:
-        current_pid = int(self._kernel.GetCurrentProcessId())
-        if current_pid <= 0:
-            raise WindowsSupervisorEntrypointError("Could not obtain the supervisor process ID.")
-        process_handle = self._kernel.OpenProcess(0x1000, False, current_pid)
-        if not process_handle:
-            code = ctypes.get_last_error()
-            raise WindowsSupervisorEntrypointError(
-                f"Could not open the supervisor process for identity verification (Windows error {code})."
-            )
-        try:
-            info = _PROCESS_BASIC_INFORMATION()
-            returned = ctypes.c_ulong()
-            status = self._ntdll.NtQueryInformationProcess(
-                process_handle, 0, ctypes.byref(info),
-                ctypes.sizeof(info), ctypes.byref(returned),
-            )
-            if status < 0:
-                raise WindowsSupervisorEntrypointError(
-                    f"Could not query OS parent process identity (NTSTATUS 0x{status & 0xFFFFFFFF:08x})."
-                )
-            if int(info.UniqueProcessId) != current_pid:
-                raise WindowsSupervisorEntrypointError(
-                    "OS process-information query returned a different supervisor PID."
-                )
-            return int(info.InheritedFromUniqueProcessId)
-        finally:
-            self._kernel.CloseHandle(process_handle)
 
 
 class _InheritedPipeHandleApi:
