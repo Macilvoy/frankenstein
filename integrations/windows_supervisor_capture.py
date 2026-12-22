@@ -52,7 +52,7 @@ class RedactedOutputSpool:
         record_chunk_bytes: int = _RECORD_CHUNK_BYTES,
     ) -> None:
         if stream is None or not all(callable(getattr(stream, name, None)) for name in (
-            "read", "write", "seek", "tell", "flush", "fileno"
+            "read", "seek", "tell", "flush", "fileno"
         )):
             raise TypeError("stream must be a seekable binary read/write file")
         if redactor is None or not all(callable(getattr(redactor, name, None)) for name in (
@@ -190,6 +190,11 @@ class RedactedOutputSpool:
         recovered._terminal = True
         recovered._failed = False
         return recovered
+
+    def close(self) -> None:
+        """Close the backing spool stream after all bounded reads are complete."""
+        with self._lock:
+            self._stream.close()
 
     @property
     def capture_sequence(self) -> int:
