@@ -117,7 +117,6 @@ def _run_one(
         "token_verified": False,
         "exit_code": None,
         "max_job_process_count": 0,
-        "observed_job_process_ids": [],
         "errors": [],
     }
     if not os.path.isfile(executable):
