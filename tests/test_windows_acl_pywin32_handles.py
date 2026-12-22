@@ -80,14 +80,32 @@ class FakeWin32:
         self.security_writes.append(args)
 
 
+class FakeRelativeOpener:
+    def __init__(self, fake):
+        self.fake = fake
+        self.root_calls = []
+        self.child_calls = []
+
+    def open_root(self, root):
+        self.root_calls.append(root)
+        return self.fake.handle
+
+    def open_child(self, parent, name):
+        self.child_calls.append((parent, name))
+        return RawHandle()
+
+
 def make_adapter(*, allow_mutation=False):
     fake = FakeWin32()
+    relative_opener = FakeRelativeOpener(fake)
     adapter = PyWin32WindowsHandleAclAdapter(
         allow_mutation=allow_mutation,
         win32security=fake.security,
         win32file=fake.file,
         win32con=fake.con,
+        relative_opener=relative_opener,
     )
+    adapter._test_relative_opener = relative_opener
     return adapter, fake
 
 
@@ -194,13 +212,35 @@ def test_opt_in_windows_handle_open_identity_and_dacl_read(tmp_path):
         handle.close()
 
 
-def test_native_relative_traversal_fails_closed_without_full_path_fallback():
+def test_relative_root_and_child_opens_use_injected_native_opener():
     adapter, fake = make_adapter()
+    opener = adapter._test_relative_opener
 
-    with pytest.raises(WindowsAclError, match="relative opens are not implemented"):
-        adapter.open_directory_root("C:\\\\")
+    root = adapter.open_directory_root("C:\\\\")
+    child = adapter.open_directory_child(root, "ProgramData")
 
-    with pytest.raises(WindowsAclError, match="relative opens are not implemented"):
-        adapter.open_directory_child(object(), "private")
-
+    assert opener.root_calls == ["C:\\\\"]
+    assert opener.child_calls == [(fake.handle, "ProgramData")]
     assert fake.open_calls == []
+    child.close()
+    root.close()
+
+
+
+def test_native_relative_child_open_rejects_invalid_parent_handle():
+    adapter, _fake = make_adapter()
+    with pytest.raises(WindowsAclError, match="invalid or closed"):
+        adapter.open_directory_child(object(), "child")
+
+
+def test_native_relative_child_open_wraps_and_owns_returned_handle():
+    adapter, _fake = make_adapter()
+    root = adapter.open_directory_root("C:\\\\")
+    child = adapter.open_directory_child(root, "child")
+    raw = child.raw_handle
+
+    child.close()
+    child.close()
+
+    assert raw.close_calls == 1
+    root.close()
