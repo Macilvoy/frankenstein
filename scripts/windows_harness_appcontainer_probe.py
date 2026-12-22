@@ -20,7 +20,6 @@ import ctypes
 import json
 import os
 import subprocess
-import sys
 import uuid
 from ctypes import wintypes
 from typing import Any
@@ -37,7 +36,6 @@ JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
 WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
-STILL_ACTIVE = 259
 
 
 def _configure_extra_apis(kernel32: Any) -> None:
@@ -50,6 +48,13 @@ def _configure_extra_apis(kernel32: Any) -> None:
     kernel32.GetSystemDirectoryW.restype = wintypes.UINT
     kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     kernel32.TerminateJobObject.restype = wintypes.BOOL
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
 
 
 def _system_directory(kernel32: Any) -> str:
@@ -80,6 +85,20 @@ def _job_process_ids(kernel32: Any, job: wintypes.HANDLE) -> list[int]:
         int(ctypes.c_size_t.from_buffer(buffer, 8 + index * pointer_size).value)
         for index in range(count)
     ]
+
+
+def _process_image(kernel32: Any, process_id: int) -> str | None:
+    process = kernel32.OpenProcess(0x1000, False, process_id)
+    if not process:
+        return None
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buffer))
+        if not kernel32.QueryFullProcessImageNameW(process, 0, buffer, ctypes.byref(size)):
+            return None
+        return buffer.value
+    finally:
+        kernel32.CloseHandle(process)
 
 
 def _run_one(
@@ -235,13 +254,14 @@ def _run_one(
             raise RuntimeError(f"Unexpected prior suspend count: {resumed}")
         result["resumed"] = True
 
-        observed: set[int] = set()
+        observed: dict[int, str | None] = {}
         deadline_ms = 30_000
         elapsed_ms = 0
         while elapsed_ms <= deadline_ms:
             try:
                 ids = _job_process_ids(kernel32, job)
-                observed.update(ids)
+                for process_id in ids:
+                    observed.setdefault(process_id, _process_image(kernel32, process_id))
                 result["max_job_process_count"] = max(
                     result["max_job_process_count"], len(ids),
                 )
@@ -260,7 +280,10 @@ def _run_one(
             kernel32.TerminateJobObject(job, 124)
             kernel32.WaitForSingleObject(process_info.hProcess, 5_000)
 
-        result["observed_job_process_ids"] = sorted(observed)
+        result["observed_job_processes"] = [
+            {"pid": process_id, "image": observed[process_id]}
+            for process_id in sorted(observed)
+        ]
         result["observed_job_process_count"] = len(observed)
         wait = kernel32.WaitForSingleObject(process_info.hProcess, 0)
         result["process_exited"] = wait == WAIT_OBJECT_0
@@ -346,7 +369,8 @@ def run_probe() -> dict[str, Any]:
             "Version-command launch diagnostic only. Uses fresh zero-capability "
             "AppContainers, minimal explicit environment, suspended launch, and "
             "kill-on-close Job Objects. Records launch/token/exit and sampled Job "
-            "process IDs. Does not grant filesystem access, capture stdout/stderr, "
+            "process IDs and sampled image paths. Does not grant filesystem access, "
+            "or capture stdout/stderr, "
             "test model networking, configuration, MCP/tools, normal tasks, "
             "production broker IPC, or managed credential delivery."
         ),
