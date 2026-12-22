@@ -173,6 +173,7 @@ def _run_one(
     environment_keys_to_include: tuple[str, ...] | None = None,
     temporary_read_execute_path: str | None = None,
     temporary_read_execute_paths: tuple[str, ...] = (),
+    temporary_read_paths: tuple[str, ...] = (),
     temporary_traverse_paths: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     arguments = ["--version"] if arguments is None else arguments
@@ -199,6 +200,7 @@ def _run_one(
     profile_created = False
     process_created = False
     temporary_acl_targets: list[str] = []
+    temporary_read_targets: list[str] = []
     temporary_traverse_grants: list[str] = []
 
     try:
@@ -249,6 +251,32 @@ def _run_one(
         if read_execute_targets:
             result["temporary_read_execute_paths"] = read_execute_targets
             result["temporary_acl_granted"] = True
+
+        # Optional diagnostic: grant read access to explicitly named files
+        # only. Unlike directory RX grants, this cannot inherit to a tree.
+        for file_path in temporary_read_paths:
+            target = os.path.abspath(file_path)
+            if not os.path.isfile(target):
+                raise RuntimeError(
+                    "Temporary ACL file target must exist: " + target
+                )
+            temporary_read_targets.append(target)
+            grant = subprocess.run(
+                [
+                    "icacls", target, "/grant",
+                    f"*{expected_sid}:(R)",
+                ], capture_output=True, text=True, check=False,
+                timeout=10,
+            )
+            if grant.returncode != 0:
+                raise RuntimeError(
+                    "Temporary package-SID file ACL grant failed for "
+                    + target + ": "
+                    + (grant.stderr.strip() or grant.stdout.strip())
+                )
+        if temporary_read_targets:
+            result["temporary_read_paths"] = temporary_read_targets
+            result["temporary_read_acl_granted"] = True
 
         # Optional diagnostic: grant non-inheriting RX on ancestor directories
         # so the package can traverse the path to the runtime. No child ACLs
@@ -466,6 +494,30 @@ def _run_one(
                 )
         if temporary_acl_targets:
             result["temporary_acl_removed"] = acl_removals_ok
+        read_removals_ok = True
+        for target in reversed(temporary_read_targets):
+            try:
+                revoke = subprocess.run(
+                    [
+                        "icacls", target, "/remove:g",
+                        f"*{result.get('package_sid', '')}",
+                    ], capture_output=True, text=True, check=False,
+                    timeout=10,
+                )
+                if revoke.returncode != 0:
+                    read_removals_ok = False
+                    result["errors"].append(
+                        "Temporary file ACL removal failed for "
+                        + target + ": "
+                        + (revoke.stderr.strip() or revoke.stdout.strip())
+                    )
+            except subprocess.TimeoutExpired:
+                read_removals_ok = False
+                result["errors"].append(
+                    "Temporary file ACL removal timed out for " + target
+                )
+        if temporary_read_targets:
+            result["temporary_read_acl_removed"] = read_removals_ok
         traversal_removals_ok = True
         for target in reversed(temporary_traverse_grants):
             try:
