@@ -205,13 +205,17 @@ class WindowsSupervisorExecutionLifecycle:
             cwd_handle = adapter.open_directory(spec.working_directory)
             try:
                 cwd_identity = adapter.handle_identity(cwd_handle)
+                if cwd_identity != spec.working_directory_identity:
+                    raise WindowsSupervisorLifecycleError(
+                        "Working-directory identity differs from the caller's verified identity."
+                    )
                 return build_supervisor_manifest(
                     inspector=process_inspector,
                     supervisor_pid=os.getpid(),
                     child_pid=child.pid,
                     command=spec.command,
                     working_directory=spec.working_directory,
-                    working_directory_identity=cwd_identity,
+                    working_directory_identity=spec.working_directory_identity,
                     execution_id=execution_id,
                     supervisor_instance_id=supervisor_instance_id,
                     endpoint_id=endpoint_id,
@@ -379,6 +383,12 @@ class WindowsSupervisorExecutionLifecycle:
             if capture is not None:
                 try:
                     capture.close()
+                except Exception:
+                    if primary_error is None:
+                        raise
+            elif stream is not None:
+                try:
+                    stream.close()
                 except Exception:
                     if primary_error is None:
                         raise
