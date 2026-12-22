@@ -57,6 +57,26 @@ def main() -> int:
         temporary_read_execute_path=runtime,
     )
 
+    hermes_root = os.path.join(local_app_data, "hermes")
+    hermes_agent = os.path.join(hermes_root, "hermes-agent")
+    hermes_entrypoint = os.path.join(hermes_agent, "hermes")
+    if not os.path.isfile(hermes_entrypoint):
+        raise RuntimeError(f"Hermes Python entry point was not found: {hermes_entrypoint}")
+
+    # Bypass the Windows distlib launcher and invoke its embedded entry point
+    # directly with the bundled interpreter. Grant only the runtime and source
+    # checkout directories to this fresh SID; cleanup removes both grants.
+    direct_entrypoint_result = harness_probe._run_one(
+        executable,
+        "hermes_python_entrypoint_direct",
+        kernel32,
+        userenv,
+        advapi32,
+        system_directory,
+        arguments=["-I", hermes_entrypoint, "--version"],
+        temporary_read_execute_paths=(runtime, hermes_agent),
+    )
+
     hermes_launcher = os.path.join(
         local_app_data, "hermes", "bin", "hermes.exe",
     )
@@ -74,10 +94,13 @@ def main() -> int:
     result = {
         "probe": "windows_appcontainer_runtime_acl",
         "python_runtime_and_child_process": python_result,
+        "hermes_direct_entrypoint": direct_entrypoint_result,
         "hermes_launcher": hermes_result,
         "passed": (
             python_result.get("passed") is True
             and python_result.get("temporary_acl_removed") is True
+            and direct_entrypoint_result.get("temporary_acl_removed") is True
+            and direct_entrypoint_result.get("passed") is True
             and hermes_result.get("passed") is True
             and hermes_result.get("temporary_acl_removed") is True
             and hermes_result.get("temporary_traverse_acl_removed") is True
@@ -85,9 +108,9 @@ def main() -> int:
         "scope": (
             "Diagnostic only. Each run uses a fresh zero-capability AppContainer "
             "and kill-on-close Job Object. Grants read/execute only to the exact "
-            "temporary package SID on the bundled Python runtime directory, then "
-            "removes those grants. Does not grant "
-        "access to the Hermes checkout, "
+            "temporary package SID on the bundled runtime and, for the direct "
+            "entry-point test only, the Hermes CLI source directory; all grants "
+            "are removed. Does not grant "
             "project files, network, MCP/tools, or credentials."
         ),
     }
