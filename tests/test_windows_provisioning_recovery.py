@@ -231,3 +231,94 @@ def test_directory_acl_observation_rejects_reparse_point_and_identity_change():
                 "config_acl", Path("C:/ProgramData/Frankenstein/config")
             )
         assert all(handle.closed for handle in adapter.handles)
+
+
+
+def test_assess_directories_collects_native_evidence_internally():
+    from pathlib import Path
+    from integrations.windows_acl_handles import WindowsDirectoryIdentity
+    from integrations.windows_provisioning_recovery import WindowsDirectoryAclObservationSource
+    from integrations.windows_provisioning_journal import ProvisioningRecoveryAction
+
+    class Handle:
+        def close(self):
+            pass
+
+    class Adapter:
+        def open_directory_root(self, root): return Handle()
+        def open_directory_child(self, parent, name, *, final): return Handle()
+        def open_directory_child_readonly(self, parent, name): return Handle()
+        def handle_is_directory(self, handle): return True
+        def handle_is_reparse_point(self, handle): return False
+        def handle_identity(self, handle): return WindowsDirectoryIdentity(0x1234, 0x5678)
+        def read_handle_dacl_sddl(self, handle): return "D:P(A;;FA;;;SY)"
+
+    session = FakeSession(
+        (
+            event("started"),
+            event("resource_intent", "config_acl", "old", "new"),
+            event("resource_applied", "config_acl"),
+            event("resource_verified", "config_acl"),
+        ),
+        (ProvisioningRecoveryAction("config_acl", "restore_previous_value", "old", "new"),),
+    )
+    source = WindowsDirectoryAclObservationSource(Adapter())
+    assessor = WindowsProvisioningRecoveryCoordinator(
+        session,
+        expected_identities={"config_acl": "windows:00001234:0000000000005678"},
+        directory_observation_source=source,
+    )
+    report = assessor.assess_directories({
+        "config_acl": Path("C:/ProgramData/Frankenstein/config")
+    })
+
+    resource = report.resources[0]
+    assert resource.status == "restore_previous_value"
+    assert resource.identity_matched is True
+    assert resource.observed_value == "D:P(A;;FA;;;SY)"
+    assert resource.evidence_source == "windows_directory_handle:dacl"
+    assert session.last_observed == {"config_acl": "D:P(A;;FA;;;SY)"}
+    assert report.automatic_recovery_performed is False
+    assert report.mutation_authorized is False
+
+
+def test_assess_directories_rejects_unconfigured_or_non_native_source():
+    session = FakeSession((), ())
+    plain = coordinator(session)
+    with pytest.raises(ValueError, match="observation source"):
+        plain.assess_directories({"config": __import__("pathlib").Path("C:/config")})
+
+    class LookalikeSource:
+        def observe(self, resource_id, path):
+            return observation(resource_id, "identity", "value", "fabricated")
+
+    with pytest.raises(ValueError, match="native Windows directory"):
+        WindowsProvisioningRecoveryCoordinator(
+            session,
+            expected_identities={"config": "identity"},
+            directory_observation_source=LookalikeSource(),
+        )
+
+
+def test_assess_directories_rejects_invalid_resource_paths_before_observation():
+    from pathlib import Path
+    from integrations.windows_provisioning_recovery import WindowsDirectoryAclObservationSource
+
+    class Adapter:
+        def open_directory_root(self, root): raise AssertionError("must not open")
+        def open_directory_child(self, parent, name, *, final): raise AssertionError("must not open")
+        def open_directory_child_readonly(self, parent, name): raise AssertionError("must not open")
+        def handle_identity(self, handle): raise AssertionError("must not inspect")
+        def handle_is_directory(self, handle): raise AssertionError("must not inspect")
+        def handle_is_reparse_point(self, handle): raise AssertionError("must not inspect")
+        def read_handle_dacl_sddl(self, handle): raise AssertionError("must not inspect")
+
+    assessor = WindowsProvisioningRecoveryCoordinator(
+        FakeSession((), ()),
+        expected_identities={"config": "identity"},
+        directory_observation_source=WindowsDirectoryAclObservationSource(Adapter()),
+    )
+    with pytest.raises(ValueError, match="resource ID and pathlib.Path"):
+        assessor.assess_directories({"": Path("C:/config")})
+    with pytest.raises(ValueError, match="resource ID and pathlib.Path"):
+        assessor.assess_directories({"config": "C:/config"})
