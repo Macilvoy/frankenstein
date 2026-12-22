@@ -541,6 +541,7 @@ def create_application(
     policy_context_provider: Any = None,
     project_authorization_resolver: Any = None,
     artifact_redactor: Any = None,
+    harness_registry: HarnessRegistry | None = None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
@@ -680,7 +681,12 @@ def create_application(
         worker_coordinator = None
         task_control_service = None
         orchestration = None
-        harness_registry = build_default_harness_registry()
+        resolved_harness_registry = (
+            harness_registry if harness_registry is not None
+            else build_default_harness_registry()
+        )
+        if not isinstance(resolved_harness_registry, HarnessRegistry):
+            raise TypeError("harness_registry must be a HarnessRegistry")
         harness_execution_coordinator = None
 
         credential_configuration = (
@@ -776,7 +782,7 @@ def create_application(
 
             harness_execution_coordinator = HarnessExecutionCoordinator(
                 repository=task_repository,
-                registry=harness_registry,
+                registry=resolved_harness_registry,
                 artifact_redactor=artifact_redactor,
             )
 
@@ -798,7 +804,7 @@ def create_application(
             worker_coordinator=worker_coordinator,
             task_control_service=task_control_service,
             orchestration=orchestration,
-            harness_registry=harness_registry,
+            harness_registry=resolved_harness_registry,
             harness_execution_coordinator=harness_execution_coordinator,
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
