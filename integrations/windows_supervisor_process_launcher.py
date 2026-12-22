@@ -127,6 +127,7 @@ class WindowsSupervisorLaunch:
         self._request_sent = False
         self._ready = False
         self._ready_result = None
+        self._client_created = False
 
     def send_request(self) -> None:
         if self._closed or self._request_sent:
@@ -203,17 +204,20 @@ class WindowsSupervisorLaunch:
 
     def create_client(self, *, api_factory: Any | None = None):
         """Create the authenticated IPC client from the nonce-verified ready secret."""
-        if self._closed or not self._ready or self._ready_result is None:
-            raise WindowsSupervisorLaunchError("A verified readiness response is required before creating a client.")
+        if self._closed or not self._ready or self._ready_result is None or self._client_created:
+            raise WindowsSupervisorLaunchError("A verified, unused readiness capability is required before creating a client.")
         from integrations.windows_supervisor_client import WindowsSupervisorExecutionClient
 
         ready = self._ready_result
-        return WindowsSupervisorExecutionClient(
+        client = WindowsSupervisorExecutionClient(
             endpoint_id=ready.endpoint_id,
             execution_id=ready.execution_id,
             capability=ready.capability,
             api_factory=api_factory,
         )
+        self._client_created = True
+        self._ready_result = None
+        return client
 
     def terminate(self) -> None:
         if self._closed:
