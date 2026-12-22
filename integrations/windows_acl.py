@@ -15,7 +15,7 @@ from typing import Protocol
 from integrations.windows_service_provisioning import ProvisioningAclPolicy
 
 _SID_RE = re.compile(r"^S-1-(?:[0-9]+-){1,14}[0-9]+$")
-_RIGHTS = {"full-control": "FA", "read-execute": "FRFX"}
+_RIGHTS = {"full-control": "FA", "read-execute": "GRGX"}
 
 
 class WindowsAclError(RuntimeError):
