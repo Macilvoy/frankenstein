@@ -88,7 +88,7 @@ class NativeWindowsRelativeDirectoryOpener:
     def _nt_open(
         self, root_directory: int | None, name: str, desired: int,
         *, options: int | None = None, disposition: int = FILE_OPEN,
-        share_access: int = FILE_SHARE_ALL,
+        share_access: int = FILE_SHARE_ALL, file_attributes: int = 0,
     ) -> Any:
         buffer = ctypes.create_unicode_buffer(name)
         encoded_length = len(name.encode("utf-16-le"))
@@ -121,7 +121,7 @@ class NativeWindowsRelativeDirectoryOpener:
             ctypes.byref(attributes),
             ctypes.byref(io_status),
             None,
-            0,
+            file_attributes,
             share_access,
             disposition,
             options,
@@ -169,6 +169,38 @@ class NativeWindowsRelativeDirectoryOpener:
         return self._nt_open(int(parent), name, desired)
 
 
+
+    def create_directory_child(
+        self, parent: Any, name: str, *, desired_access: int
+    ) -> Any:
+        """Create a new directory relative to a trusted parent handle.
+
+        FILE_CREATE refuses an existing child. The returned handle refers to
+        the newly created directory itself and does not follow reparse points.
+        """
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in (".", "..")
+            or any(char in name for char in ("/", chr(92), ":", "\\x00"))
+            or name.endswith((" ", "."))
+        ):
+            raise ValueError("A single safe directory component is required.")
+        if not isinstance(desired_access, int) or isinstance(desired_access, bool) or desired_access <= 0:
+            raise ValueError("An explicit positive directory access mask is required.")
+        return self._nt_open(
+            int(parent),
+            name,
+            desired_access,
+            options=(
+                self.FILE_DIRECTORY_FILE
+                | self.FILE_OPEN_REPARSE_POINT
+                | self.FILE_SYNCHRONOUS_IO_NONALERT
+            ),
+            disposition=self.FILE_CREATE,
+            share_access=self.FILE_SHARE_ALL,
+            file_attributes=0x00000010,
+        )
 
     def open_file_child(self, parent: Any, name: str, *, desired_access: int) -> Any:
         """Open one existing non-directory child without following reparse points.
