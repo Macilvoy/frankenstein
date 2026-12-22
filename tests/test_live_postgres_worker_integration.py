@@ -2437,21 +2437,6 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
                 (execution_id,),
             )
             assert cursor.fetchone()[0] == 1
- AS pid_valid,
-                           (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL) AS session_valid,
-                           EXISTS (SELECT 1 FROM "{live_database.settings.schema}".frank_worker_leases l
-                                   WHERE l.task_id=t.id AND l.expires_at>clock_timestamp()) AS has_live_lease,
-                           EXISTS (SELECT 1 FROM "{live_database.settings.schema}".frank_task_controls c
-                                   WHERE c.task_id=t.id) AS has_control
-                    FROM "{live_database.settings.schema}".frank_tasks t
-                    JOIN "{live_database.settings.schema}".frank_execution_attempts a
-                      ON a.id=t.current_attempt_id AND a.task_id=t.id
-                    WHERE t.id=%s
-                    """,
-                    (str(task_id),),
-                )
-                diagnostic = cursor.fetchone()
-        assert candidate is not None, f"Detached recovery candidate rejected; row diagnostics: {diagnostic!r}"
     assert str(candidate.id) == str(task_id)
 
     cleaned = coordinator.recover_expired_leases()
