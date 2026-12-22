@@ -31,6 +31,40 @@ class WindowsProvisioningStoreAttestation:
     expected_dacl_sddl: str
 
 
+class WindowsProvisioningStoreLease:
+    """Own a verified directory handle for subsequent parent-relative operations.
+
+    This process-local lease is not authorization for privileged recovery.
+    Callers must use directory_handle as the root for relative file operations;
+    reopening lease.path discards the protection this lease provides.
+    """
+
+    def __init__(self, adapter, handle, attestation: WindowsProvisioningStoreAttestation) -> None:
+        self._handle = handle
+        self.attestation = attestation
+        self._closed = False
+
+    @property
+    def directory_handle(self):
+        if self._closed:
+            raise WindowsAclError("Provisioning store lease is closed.")
+        return self._handle
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._handle.close()
+
+    def __enter__(self):
+        if self._closed:
+            raise WindowsAclError("Provisioning store lease is closed.")
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
+
 class WindowsProvisioningStoreGuard:
     """Verify the journal directory's identity, ancestry, and exact protected DACL."""
 
@@ -38,6 +72,16 @@ class WindowsProvisioningStoreGuard:
         self._adapter = adapter
 
     def verify(self, policy: ProvisioningAclPolicy) -> WindowsProvisioningStoreAttestation:
+        """Verify the store and close its handle; retained access uses open_verified."""
+        with self.open_verified(policy) as lease:
+            return lease.attestation
+
+    def open_verified(self, policy: ProvisioningAclPolicy) -> WindowsProvisioningStoreLease:
+        """Return a lease retaining the exact handle whose DACL was verified.
+
+        The caller must perform subsequent child opens relative to
+        lease.directory_handle, never by reopening the attestation path.
+        """
         if not isinstance(policy, ProvisioningAclPolicy):
             raise WindowsAclError("A reviewed provisioning ACL policy is required.")
         if not policy.path.is_absolute():
@@ -60,8 +104,12 @@ class WindowsProvisioningStoreGuard:
                 raise WindowsAclError("Journal store identity changed during verification.")
             if actual != expected:
                 raise WindowsAclError("Journal store DACL does not match the reviewed protected policy.")
-            return WindowsProvisioningStoreAttestation(
+            attestation = WindowsProvisioningStoreAttestation(
                 path=str(policy.path), identity=before, expected_dacl_sddl=expected
             )
+            lease = WindowsProvisioningStoreLease(self._adapter, handle, attestation)
+            handle = None
+            return lease
         finally:
-            handle.close()
+            if handle is not None:
+                handle.close()
