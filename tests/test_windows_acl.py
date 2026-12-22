@@ -21,14 +21,14 @@ class FakeAclAdapter:
         self.reparse = False
         self.current = "D:P(A;;FA;;;SY)"
         self.writes: list[str] = []
-        self.return_override: str | None = None
+        self.mismatch_next_read = False
         self.fail_restore = False
 
     def resolve_sid(self, principal: str) -> str:
         return {
             "SYSTEM": "S-1-5-18",
             "BUILTIN\\Administrators": "S-1-5-32-544",
-            r"NT SERVICE\\FrankensteinWorker": "S-1-5-80-12345",
+            r"NT SERVICE\FrankensteinWorker": "S-1-5-80-12345",
         }[principal]
 
     def is_directory(self, path: Path) -> bool:
@@ -38,13 +38,18 @@ class FakeAclAdapter:
         return self.reparse
 
     def read_dacl_sddl(self, path: Path) -> str:
-        return self.return_override if self.return_override is not None else self.current
+        if self.mismatch_next_read:
+            self.mismatch_next_read = False
+            return "D:P(A;;FA;;;S-1-5-18)"
+        return self.current
 
     def write_dacl_sddl(self, path: Path, sddl: str) -> None:
         self.writes.append(sddl)
         if self.fail_restore and sddl == "D:P(A;;FA;;;SY)":
             raise OSError("simulated restore failure")
         self.current = sddl
+        if sddl != "D:P(A;;FA;;;SY)":
+            self.mismatch_next_read = getattr(self, "inject_mismatch", False)
 
 
 def policy(path: Path, rights: str = "full-control") -> ProvisioningAclPolicy:
@@ -107,7 +112,7 @@ def test_apply_writes_and_reads_back_exact_dacl(tmp_path):
 
 def test_apply_restores_previous_dacl_when_readback_mismatches(tmp_path):
     adapter = FakeAclAdapter(tmp_path / "private")
-    adapter.return_override = "D:P(A;;FA;;;S-1-5-18)"
+    adapter.inject_mismatch = True
 
     with pytest.raises(WindowsAclVerificationError):
         WindowsDirectoryAclBackend(adapter).apply(
@@ -120,7 +125,7 @@ def test_apply_restores_previous_dacl_when_readback_mismatches(tmp_path):
 
 def test_apply_fails_closed_when_previous_dacl_cannot_be_restored(tmp_path):
     adapter = FakeAclAdapter(tmp_path / "private")
-    adapter.return_override = "unexpected"
+    adapter.inject_mismatch = True
     adapter.fail_restore = True
 
     with pytest.raises(WindowsAclRollbackError, match="restoration is unverified"):
