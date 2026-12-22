@@ -9,6 +9,7 @@ from integrations.windows_supervisor_ipc import (
     SupervisorIpcError,
     WindowsSupervisorPipeClient,
     WindowsSupervisorPipeServer,
+    WindowsSupervisorPipeService,
 )
 
 
@@ -258,3 +259,58 @@ def test_opt_in_native_windows_named_pipe_round_trip_and_peer_authentication():
     assert result == b'{"status":"authenticated"}'
     assert not thread.is_alive(), "named-pipe server did not finish the request"
     assert errors == []
+
+
+def test_pipe_service_accepts_reconnects_until_terminal_acknowledgement():
+    operations = ["status", "read_output", "ack_terminal"]
+    apis = [
+        FakeServerApi(raw=request(
+            request_id=str(index + 3) * 32,
+            operation=operation,
+            **({"after_sequence": 0, "max_bytes": 1024} if operation == "read_output" else {}),
+        ).to_json())
+        for index, operation in enumerate(operations)
+    ]
+    created = []
+    acknowledged = False
+    handled = []
+
+    def api_factory():
+        api = apis[len(created)]
+        created.append(api)
+        return api
+
+    def handler(value):
+        nonlocal acknowledged
+        handled.append(value.operation)
+        if value.operation == "ack_terminal":
+            acknowledged = True
+            return b'{"acknowledged":true}'
+        return b'{"state":"running"}'
+
+    service = WindowsSupervisorPipeService(
+        endpoint_id=PIPE_ID,
+        user_sid=USER_SID,
+        execution_id="execution-1",
+        capability=CAPABILITY,
+        api_factory=api_factory,
+    )
+    assert service.serve(
+        handler, terminal_acknowledged=lambda: acknowledged
+    ) == 3
+    assert handled == operations
+    assert len(created) == 3
+    assert all(api.closed == [17] for api in apis)
+    assert all(api.disconnected == [17] for api in apis)
+
+
+def test_pipe_service_rejects_non_callable_lifecycle_callbacks():
+    service = WindowsSupervisorPipeService(
+        endpoint_id=PIPE_ID,
+        user_sid=USER_SID,
+        execution_id="execution-1",
+        capability=CAPABILITY,
+        api_factory=lambda: FakeServerApi(),
+    )
+    with pytest.raises(TypeError, match="callable"):
+        service.serve(None, terminal_acknowledged=lambda: False)
