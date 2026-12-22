@@ -127,7 +127,7 @@ def test_transaction_receipt_is_invalidated_when_transaction_completes(tmp_path)
     authority = ProvisioningTransactionAuthority("txn-1")
     receipt = record(adapter, authority, path)
     authority.complete()
-    with pytest.raises(WindowsAclError, match="no longer owned"):
+    with pytest.raises(WindowsAclError, match="not owned"):
         WindowsHandleDirectoryAclBackend(adapter).apply(
             make_policy(path), receipt=receipt, transaction=authority
         )
