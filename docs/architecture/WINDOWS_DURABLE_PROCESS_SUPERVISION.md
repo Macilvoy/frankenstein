@@ -205,3 +205,26 @@ Until M31.4 passes on the target Windows machine, Hermes and OMP continue to
 declare no live-process-reattachment capability. Durable native-session
 affinity remains separate from process supervision and is never itself
 evidence that a process can be reattached.
+
+
+## M31.1 implementation status
+
+The first code slice adds
+`integrations/windows_process_supervision.py` with a strict version-1
+`SupervisorManifest` contract. It enforces an exact field allowlist,
+duplicate-key rejection, a 64 KiB encoded-size bound, positive process
+identifiers/timestamps, lowercase SHA-256 identity digests, an absolute
+Windows executable path, a relative output path that cannot escape the
+supervision root, and a small explicit lifecycle-state set. The record has
+no fields for prompts, raw arguments, environment values, credentials,
+reconnect capabilities, or output contents.
+
+`tests/test_windows_process_supervision.py` covers canonical round-trip,
+path traversal, invalid executable paths, duplicate/unknown/missing fields,
+invalid process identity values, invalid states, and size limits.
+
+This is only the serialization/validation contract. It does not yet provide
+atomic protected storage, DPAPI, manifest integrity authentication, native
+process identity inspection, named-pipe IPC, a supervisor host, output
+redaction, or process reattachment. No adapter recovery capability is enabled
+by this slice.
