@@ -526,7 +526,19 @@ def test_stale_session_cleanup_does_not_remove_newer_heartbeat_session():
 
 
 def test_detached_recovery_rebuilds_request_and_restores_adapter_before_poll():
-    worker, repository, orchestration, worker_coordinator, executions, lease = make_worker()
+    detached_metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": EXECUTION_ID,
+        "native_dispatch_mode": "detached_windows_supervisor",
+        "supervisor_root_id": "trusted-root",
+        "supervisor_endpoint_id": "a" * 32,
+        "supervisor_pid": "12345",
+        # Hermes may not have emitted its native session ID yet. Reattachment
+        # is bound to the authenticated supervisor identity instead.
+    }
+    worker, repository, orchestration, worker_coordinator, executions, lease = make_worker(
+        attempt=make_attempt(detached_metadata),
+    )
     task = repository.task
     task.request = SimpleNamespace(project_id=None, checkout_id=None)
     repository.list_events = lambda task_id: ()
