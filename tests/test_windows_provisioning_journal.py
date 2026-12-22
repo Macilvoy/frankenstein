@@ -98,6 +98,6 @@ def test_journal_rejects_symlinked_directory(tmp_path):
 def test_terminal_transaction_rejects_further_events(tmp_path):
     log = journal(tmp_path)
     log.append("started")
-    log.append("aborted")
+    log.append("rolled_back")
     with pytest.raises(WindowsProvisioningJournalError, match="terminal"):
         log.append("resource_intent", resource_id="config", previous_value="old", desired_value="new")
