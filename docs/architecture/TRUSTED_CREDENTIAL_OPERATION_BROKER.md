@@ -518,6 +518,36 @@ Unsupported harnesses remain blocked until an independently validated
 boundary and all applicable end-to-end gates pass.
 
 
+
+## 6.9 M28.44 restricted-token fallback candidate
+
+The dedicated Hermes AppContainer investigation is closed. AppContainer
+remains preferred for harnesses that pass their complete compatibility gate;
+Hermes is blocked from that boundary on current evidence.
+
+The next Windows fallback under evaluation is a restricted primary token
+derived from the trusted worker token. The candidate disables the worker
+service SID in the harness token and adds a unique per-execution restricting
+SID. A broker pipe would grant access only to the worker service SID, never
+the interactive user SID. Project access would be granted narrowly to the
+per-execution restricting SID. The worker would create the harness suspended,
+assign it to a kill-on-close Job Object before resume, and verify the actual
+process token and Job membership.
+
+This is not yet a validated identity boundary. In particular, the current
+Task Scheduler worker does not automatically have a Windows service SID;
+the installed-service deployment and token composition must be designed and
+verified before this candidate can be implemented. A restricted token is not
+a separate logon identity, so all resource access must be validated using
+actual Windows access checks, not inferred from account names or token labels.
+
+The feasibility design and fail-closed test sequence are in
+`docs/architecture/WINDOWS_RESTRICTED_TOKEN_HARNESS_BOUNDARY.md`. No
+production listener, harness operation registration, or managed credential
+delivery is enabled. If restricted-token access checks or process creation
+do not provide the specified separation, reject this candidate and evaluate
+a separately provisioned low-privilege account/service design.
+
 ## 7. Result safety and observability
 
 - Return only operation-specific, schema-validated data.
