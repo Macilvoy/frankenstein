@@ -322,4 +322,4 @@ already exist and pass the reviewed protected DACL policy. Hash chaining
 remains integrity detection rather than authentication. This milestone does
 not authorize privileged recovery or live provisioning.
 
-Target-Windows verification is pending.
+Target-Windows verification: the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with **119 passed, 3 skipped**. The opt-in real-handle test was enabled.
