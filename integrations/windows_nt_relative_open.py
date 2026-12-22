@@ -47,6 +47,7 @@ class NativeWindowsRelativeDirectoryOpener:
     FILE_OPEN_REPARSE_POINT = 0x00200000
     FILE_SHARE_ALL = 0x00000007
     SYNCHRONIZE = 0x00100000
+    FILE_TRAVERSE = 0x00000020
 
     def __init__(
         self,
@@ -90,6 +91,7 @@ class NativeWindowsRelativeDirectoryOpener:
             self._con.READ_CONTROL
             | self._con.WRITE_DAC
             | self._con.FILE_READ_ATTRIBUTES
+            | self.FILE_TRAVERSE
         )
         flags = (
             self._file.FILE_FLAG_BACKUP_SEMANTICS
@@ -112,7 +114,7 @@ class NativeWindowsRelativeDirectoryOpener:
             not isinstance(name, str)
             or not name
             or name in (".", "..")
-            or any(char in name for char in "\\\\/:\\x00")
+            or any(char in name for char in ("/", "\\\\", ":", "\\x00"))
             or name.endswith((" ", "."))
         ):
             raise ValueError("A single safe directory component is required.")
@@ -140,6 +142,7 @@ class NativeWindowsRelativeDirectoryOpener:
             self._con.READ_CONTROL
             | self._con.WRITE_DAC
             | self._con.FILE_READ_ATTRIBUTES
+            | self.FILE_TRAVERSE
             | self.SYNCHRONIZE
         )
         options = (
