@@ -28,7 +28,8 @@ class WindowsSupervisorControlPlane:
     RedactedOutputSpool by the host's pipe-reader thread.
     """
 
-    def __init__(self, *, pipe_service: Any, child: Any, capture: RedactedOutputSpool) -> None:
+    def __init__(self, *, pipe_service: Any, child: Any, capture: RedactedOutputSpool,
+                 persist_terminal_ack: Any | None = None) -> None:
         if not callable(getattr(child, "poll_exit_code", None)) or not callable(
             getattr(child, "cancel", None)
         ):
@@ -37,7 +38,10 @@ class WindowsSupervisorControlPlane:
             raise TypeError("capture must be a RedactedOutputSpool")
         if not callable(getattr(pipe_service, "serve", None)):
             raise TypeError("pipe_service must provide serve()")
+        if persist_terminal_ack is not None and not callable(persist_terminal_ack):
+            raise TypeError("persist_terminal_ack must be callable")
         self._pipe_service = pipe_service
+        self._persist_terminal_ack = persist_terminal_ack
         self._child = child
         self._capture = capture
         self._lock = threading.RLock()
@@ -111,6 +115,16 @@ class WindowsSupervisorControlPlane:
                     raise SupervisorControlPlaneError(
                         "Terminal acknowledgement requires child exit and finalized redacted output."
                     )
+                if self._persist_terminal_ack is None:
+                    raise SupervisorControlPlaneError(
+                        "Terminal acknowledgement requires a durable persistence callback."
+                    )
+                try:
+                    self._persist_terminal_ack()
+                except Exception as exc:
+                    raise SupervisorControlPlaneError(
+                        "Could not persist terminal acknowledgement."
+                    ) from exc
                 self._acknowledged = True
                 return self._encode({"acknowledged": True})
 
