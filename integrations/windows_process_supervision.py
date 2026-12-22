@@ -663,7 +663,10 @@ class WindowsSupervisorManifestStore:
         ).hexdigest()
         if not hmac.compare_digest(value["hmac_sha256"], expected):
             raise SupervisorManifestError("Manifest authentication failed.")
-        return self._decode_authenticated_payload(payload, execution_id, capability)
+        manifest = SupervisorManifest.from_json(payload)
+        if manifest.execution_id != execution_id:
+            raise SupervisorManifestError("Manifest execution identity does not match its lookup key.")
+        return manifest
 
     def store(self, manifest: SupervisorManifest, *, capability: bytes) -> str:
         """Persist an authenticated manifest with create-new semantics and verified read-back."""
