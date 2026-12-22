@@ -334,7 +334,7 @@ class PyWin32WindowsHandleAclAdapter(
                 security.SDDL_REVISION_1,
                 security.DACL_SECURITY_INFORMATION,
             )
-            control, _revision = security.GetSecurityDescriptorControl(descriptor)
+            control, _revision = descriptor.GetSecurityDescriptorControl()
             protected = bool(int(control) & 0x1000)  # SE_DACL_PROTECTED
             if not isinstance(sddl, str) or not sddl.startswith("D:"):
                 raise WindowsAclError("Windows returned an invalid DACL representation.")
