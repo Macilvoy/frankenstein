@@ -112,6 +112,18 @@ class PyWin32WindowsHandleAclAdapter(
                 "Windows could not inspect the open directory handle."
             ) from exc
 
+    def open_directory_root(self, root: str) -> WindowsDirectoryHandle:
+        raise WindowsAclError(
+            "Trusted-parent native relative opens are not implemented; refusing full-path fallback."
+        )
+
+    def open_directory_child(
+        self, parent: WindowsDirectoryHandle, name: str
+    ) -> WindowsDirectoryHandle:
+        raise WindowsAclError(
+            "Trusted-parent native relative opens are not implemented; refusing full-path fallback."
+        )
+
     def handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity:
         info = self._handle_information(handle)
         # pywin32 tuple: attributes, three FILETIMEs, volume serial, size high/low,
