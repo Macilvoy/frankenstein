@@ -12,7 +12,6 @@ import os
 import re
 from collections.abc import Callable, MutableMapping
 from typing import Any
-from uuid import UUID
 
 from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
 from integrations.windows_supervisor_bootstrap_transport import (
@@ -63,6 +62,7 @@ def run_supervisor_bootstrap(
         raise WindowsSupervisorEntrypointError("Bootstrap pipe handles must be distinct.")
 
     native_process = process_api or _WindowsSupervisorEntrypointProcessApi()
+    pipe_backend = pipe_api or _InheritedPipeHandleApi()
     channel = None
     try:
         # Clear inheritance before any child process can be created by Python
@@ -73,7 +73,6 @@ def run_supervisor_bootstrap(
         if type(actual_parent_pid) is not int or actual_parent_pid <= 0:
             raise WindowsSupervisorEntrypointError("Could not verify the OS parent process identity.")
 
-        pipe_backend = pipe_api or _InheritedPipeHandleApi()
         channel = WindowsSupervisorBootstrapChannel(
             read_handle=read_handle,
             write_handle=write_handle,
@@ -122,13 +121,11 @@ def run_supervisor_bootstrap(
         else:
             # If channel construction failed after inheritance was cleared,
             # close both raw handles rather than leaking them in the process.
-            close = getattr(pipe_api, "close", None) if pipe_api is not None else None
-            if callable(close):
-                for handle in (read_handle, write_handle):
-                    try:
-                        close(handle)
-                    except Exception:
-                        pass
+            for handle in (read_handle, write_handle):
+                try:
+                    pipe_backend.close(handle)
+                except Exception:
+                    pass
 
 
 class _PROCESS_BASIC_INFORMATION(ctypes.Structure):
