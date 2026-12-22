@@ -2,7 +2,7 @@
 
 ## Status
 
-Design contract for M31.2 implementation. This document does not claim that a detached launcher, suspended-process creation, Job Object containment, or end-to-end bootstrap is implemented. The existing runtime still accepts an already-created child, capture spool, and control plane from its host.
+Design contract for M31.2 implementation. The native suspended-child primitive described below is now implemented as an isolated component, but it is not yet composed into a detached launcher or end-to-end supervisor bootstrap. The existing runtime still accepts an already-created child, capture spool, and control plane from its host.
 
 ## Goals
 
@@ -37,6 +37,12 @@ The request carries the ephemeral command vector, working directory, child envir
 The manifest schema includes the child PID and creation identity, so it cannot be written before process creation. Conversely, writing it after an ordinary running process has started creates an untracked-child crash window. Suspended creation resolves that ordering conflict: the child exists and has a stable inspectable identity, but cannot execute until the manifest and initial journal record are durable. The Job Object is assigned before resume and configured to terminate the child if the supervisor process exits unexpectedly, including a crash before manifest persistence. This requires a native launcher that retains the primary thread and Job Object handles; ordinary `subprocess.Popen` with `CREATE_NEW_PROCESS_GROUP` is not an equivalent guarantee.
 
 A crash after resume but before the `running` journal transition may leave only a `starting` record. The Job Object prevents continued orphan execution if the supervisor process has died; recovery must treat the execution as uncertain unless a fully authenticated terminal journal and valid spool prove completion. A crash before spool finalization cannot be converted into a completed result.
+
+### Slice 1 implementation status
+
+`integrations/windows_supervisor_suspended_child.py` now provides `WindowsSuspendedChildProcess.create_suspended(...)`. Its native backend creates redirected stdout/stderr pipes, builds an explicit inherited-handle allow-list with `STARTUPINFOEX`, creates the child with `CREATE_SUSPENDED`, assigns it to a Job Object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and returns while the primary thread remains suspended. The caller must persist the immutable manifest and authenticated `starting` journal record before calling `resume()`. The object retains process, primary-thread, and Job Object handles; `close()` closes the Job Object first and confirms process exit before releasing the remaining handles. Failure during assignment terminates the suspended process. This is an isolated primitive, not yet wired into `WindowsSupervisorExecutionRuntime` or the bootstrap transport.
+
+The new tests include deterministic ordering/cleanup coverage and opt-in native Windows checks that prove no output is produced before `resume()` and that closing the Job Object terminates a live child. Run them with `FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_ROOT_TESTS=1` on the target Windows machine.
 
 ## Implementation slices and acceptance gates
 
