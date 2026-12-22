@@ -1,8 +1,9 @@
 """Authenticated, bounded same-user named-pipe transport for Windows supervision.
 
-The transport is intentionally execution-scoped: one endpoint accepts one
-request stream for one execution and validates the connecting process token and the execution-scoped reconnect
-capability before dispatch. It exposes
+The transport is intentionally execution-scoped: each connection accepts one
+request for one execution, while the service can recreate the same endpoint
+across worker reconnects. Every request validates the connecting process
+token and execution-scoped reconnect capability before dispatch. It exposes
 no process-launch or PID-control operation.
 """
 from __future__ import annotations
