@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Read-only static inspection of the installed Hermes Windows launcher.
+r"""Read-only static inspection of the installed Hermes Windows launcher.
 
 Run from the repository root:
     .\.venv\Scripts\python.exe scripts\windows_hermes_launcher_inspect.py
@@ -14,7 +14,8 @@ import hashlib
 import json
 import os
 import re
-import structfrom pathlib import Path
+import struct
+from pathlib import Path
 from typing import Any
 
 
