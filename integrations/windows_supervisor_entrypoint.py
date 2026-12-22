@@ -1,0 +1,227 @@
+"""Supervisor-side inherited-handle bootstrap entrypoint.
+
+The application composition root supplies a lifecycle factory. This module
+validates the actual OS parent relationship before accepting the ephemeral
+request, removes inherited-handle status, and publishes readiness only when
+the lifecycle reports that durable setup and IPC/capture startup are complete.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import re
+from collections.abc import Callable, MutableMapping
+from typing import Any
+from uuid import UUID
+
+from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
+from integrations.windows_supervisor_bootstrap_transport import (
+    WindowsSupervisorBootstrapChannel,
+)
+
+
+_READ_HANDLE_ENV = "FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_READ_HANDLE"
+_WRITE_HANDLE_ENV = "FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_WRITE_HANDLE"
+_HANDLE_RE = re.compile(r"^[1-9][0-9]{0,19}$")
+
+
+class WindowsSupervisorEntrypointError(RuntimeError):
+    """Detached supervisor bootstrap could not be authenticated or initialized."""
+
+
+def _parse_inherited_handle(value: Any, name: str) -> int:
+    if not isinstance(value, str) or not _HANDLE_RE.fullmatch(value):
+        raise WindowsSupervisorEntrypointError(f"{name} is missing or invalid.")
+    handle = int(value)
+    if handle > 0xFFFFFFFFFFFFFFFF:
+        raise WindowsSupervisorEntrypointError(f"{name} is outside the native handle range.")
+    return handle
+
+
+def run_supervisor_bootstrap(
+    *,
+    lifecycle_factory: Callable[[Any], Any],
+    environ: MutableMapping[str, str] | None = None,
+    process_api: Any | None = None,
+    pipe_api: Any | None = None,
+) -> Any:
+    """Consume one inherited request and run its durable lifecycle.
+
+    The supplied factory must build WindowsSupervisorExecutionLifecycle from
+    the process's trusted root, database configuration, and redaction provider.
+    The readiness callback is invoked by that lifecycle only after capability,
+    manifest, starting journal, output capture, and authenticated IPC are ready.
+    """
+    if not callable(lifecycle_factory):
+        raise TypeError("lifecycle_factory must be callable")
+    environment = os.environ if environ is None else environ
+    read_value = environment.pop(_READ_HANDLE_ENV, None)
+    write_value = environment.pop(_WRITE_HANDLE_ENV, None)
+    read_handle = _parse_inherited_handle(read_value, _READ_HANDLE_ENV)
+    write_handle = _parse_inherited_handle(write_value, _WRITE_HANDLE_ENV)
+    if read_handle == write_handle:
+        raise WindowsSupervisorEntrypointError("Bootstrap pipe handles must be distinct.")
+
+    native_process = process_api or _WindowsSupervisorEntrypointProcessApi()
+    channel = None
+    try:
+        # Clear inheritance before any child process can be created by Python
+        # runtime setup or by the execution lifecycle.
+        native_process.clear_inherit(read_handle)
+        native_process.clear_inherit(write_handle)
+        actual_parent_pid = native_process.parent_pid()
+        if type(actual_parent_pid) is not int or actual_parent_pid <= 0:
+            raise WindowsSupervisorEntrypointError("Could not verify the OS parent process identity.")
+
+        pipe_backend = pipe_api or _InheritedPipeHandleApi()
+        channel = WindowsSupervisorBootstrapChannel(
+            read_handle=read_handle,
+            write_handle=write_handle,
+            role="supervisor",
+            api=pipe_backend,
+        )
+        request = channel.receive_request()
+        if request.parent_pid != actual_parent_pid:
+            raise WindowsSupervisorEntrypointError(
+                "Bootstrap request parent PID does not match the OS-reported parent process."
+            )
+
+        lifecycle = lifecycle_factory(request)
+        if not callable(getattr(lifecycle, "run", None)):
+            raise WindowsSupervisorEntrypointError("Lifecycle factory returned an invalid host.")
+        execution_id = getattr(lifecycle, "execution_id", None)
+        if not isinstance(execution_id, str):
+            raise WindowsSupervisorEntrypointError("Lifecycle host has no execution identity.")
+
+        published = False
+
+        def publish_ready() -> None:
+            nonlocal published
+            if published:
+                raise WindowsSupervisorEntrypointError("Readiness can be published only once.")
+            manifest = getattr(lifecycle, "manifest", None)
+            endpoint_id = getattr(manifest, "endpoint_id", None)
+            ready = SupervisorBootstrapReady(
+                nonce=request.nonce,
+                supervisor_pid=os.getpid(),
+                execution_id=execution_id,
+                endpoint_id=endpoint_id,
+            )
+            channel.send_ready(ready)
+            published = True
+
+        result = lifecycle.run(on_ready=publish_ready)
+        if not published:
+            raise WindowsSupervisorEntrypointError(
+                "Lifecycle returned without publishing readiness after durable setup."
+            )
+        return result
+    finally:
+        if channel is not None:
+            channel.close()
+        else:
+            # If channel construction failed after inheritance was cleared,
+            # close both raw handles rather than leaking them in the process.
+            close = getattr(pipe_api, "close", None) if pipe_api is not None else None
+            if callable(close):
+                for handle in (read_handle, write_handle):
+                    try:
+                        close(handle)
+                    except Exception:
+                        pass
+
+
+class _PROCESS_BASIC_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("Reserved1", ctypes.c_void_p),
+        ("PebBaseAddress", ctypes.c_void_p),
+        ("Reserved2", ctypes.c_void_p * 2),
+        ("UniqueProcessId", ctypes.c_size_t),
+        ("InheritedFromUniqueProcessId", ctypes.c_size_t),
+    ]
+
+
+class _WindowsSupervisorEntrypointProcessApi:
+    HANDLE_FLAG_INHERIT = 0x00000001
+
+    def __init__(self) -> None:
+        if os.name != "nt":
+            raise OSError("Detached supervisor entrypoint is Windows-only.")
+        self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._ntdll = ctypes.WinDLL("ntdll")
+        self._kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        self._kernel.SetHandleInformation.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
+        ]
+        self._kernel.SetHandleInformation.restype = ctypes.c_int
+        self._kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        self._kernel.CloseHandle.restype = ctypes.c_int
+        self._ntdll.NtQueryInformationProcess.argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
+            ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+        ]
+        self._ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+
+    def clear_inherit(self, handle: int) -> None:
+        if not self._kernel.SetHandleInformation(handle, self.HANDLE_FLAG_INHERIT, 0):
+            code = ctypes.get_last_error()
+            raise WindowsSupervisorEntrypointError(
+                f"Could not clear inherited-handle flag (Windows error {code})."
+            )
+
+    def parent_pid(self) -> int:
+        info = _PROCESS_BASIC_INFORMATION()
+        returned = ctypes.c_ulong()
+        status = self._ntdll.NtQueryInformationProcess(
+            self._kernel.GetCurrentProcess(), 0, ctypes.byref(info),
+            ctypes.sizeof(info), ctypes.byref(returned),
+        )
+        if status < 0:
+            raise WindowsSupervisorEntrypointError(
+                f"Could not query OS parent process identity (NTSTATUS 0x{status & 0xFFFFFFFF:08x})."
+            )
+        return int(info.InheritedFromUniqueProcessId)
+
+
+class _InheritedPipeHandleApi:
+    """Read/write/close adapter for already-inherited anonymous pipe handles."""
+
+    def __init__(self) -> None:
+        if os.name != "nt":
+            raise OSError("Inherited bootstrap pipes are Windows-only.")
+        self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._kernel.ReadFile.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p,
+        ]
+        self._kernel.ReadFile.restype = ctypes.c_int
+        self._kernel.WriteFile.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p,
+        ]
+        self._kernel.WriteFile.restype = ctypes.c_int
+        self._kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        self._kernel.CloseHandle.restype = ctypes.c_int
+
+    def read(self, handle: int, size: int) -> bytes:
+        buffer = ctypes.create_string_buffer(size)
+        count = ctypes.c_ulong()
+        if not self._kernel.ReadFile(handle, buffer, size, ctypes.byref(count), None):
+            code = ctypes.get_last_error()
+            if code in (109, 232):
+                return b""
+            raise OSError(code, "ReadFile(inherited bootstrap pipe) failed", None, code)
+        return buffer.raw[:count.value]
+
+    def write(self, handle: int, payload: bytes) -> int:
+        buffer = ctypes.create_string_buffer(payload, len(payload))
+        count = ctypes.c_ulong()
+        if not self._kernel.WriteFile(handle, buffer, len(payload), ctypes.byref(count), None):
+            code = ctypes.get_last_error()
+            raise OSError(code, "WriteFile(inherited bootstrap pipe) failed", None, code)
+        return int(count.value)
+
+    def close(self, handle: int) -> None:
+        if not self._kernel.CloseHandle(handle):
+            code = ctypes.get_last_error()
+            raise OSError(code, "CloseHandle(inherited bootstrap pipe) failed", None, code)
