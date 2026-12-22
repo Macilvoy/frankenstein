@@ -160,20 +160,31 @@ class WindowsSuspendedChildProcess:
         error: Exception | None = None
         try:
             self._backend.close_job(job)
-            code = self._backend.wait(process, 10.0)
-            self._exit_code = code
         except Exception as exc:
             error = exc
+            # If kill-on-close could not be confirmed, make a best-effort
+            # termination through the still-owned process handle.
+            try:
+                self._backend.terminate(process)
+            except Exception as terminate_exc:
+                error = WindowsSuspendedChildError(
+                    "Job closure failed and direct child termination also failed."
+                )
+                error.__cause__ = terminate_exc
+        try:
+            self._exit_code = self._backend.wait(process, 10.0)
+        except Exception as exc:
+            error = error or exc
         for stream in (self._stdout, self._stderr):
             try:
                 stream.close()
             except Exception as exc:
                 error = error or exc
-        try:
-            self._backend.close_handle(thread)
-            self._backend.close_handle(process)
-        except Exception as exc:
-            error = error or exc
+        for handle in (thread, process):
+            try:
+                self._backend.close_handle(handle)
+            except Exception as exc:
+                error = error or exc
         if error is not None:
             raise WindowsSuspendedChildError("Could not close suspended child ownership safely.") from error
 
