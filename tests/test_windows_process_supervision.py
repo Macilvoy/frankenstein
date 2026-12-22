@@ -262,7 +262,7 @@ class _StoreAdapter:
         return _StoreHandle(path)
     def enumerate_child_names(self, directory):
         assert directory is self.root
-        return tuple(os.path.basename(path) for path in self.files.values() if os.path.exists(path))
+        return tuple(name for name, path in self.files.items() if os.path.exists(path))
     def open_file_child(self, parent, name, *, desired_access):
         assert parent is self.root
         if name not in self.files:
