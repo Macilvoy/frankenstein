@@ -176,3 +176,10 @@ and SYNCHRONIZE; the final target retains the DACL rights required by the
 handle-based ACL backend. The native component validator also rejects a
 single backslash (not merely a doubled backslash) within a child name. This
 does not weaken reparse-point checks or introduce path-based fallback.
+
+
+The concrete adapter preserves `final=True` as the default for direct
+`open_directory_child` calls, maintaining the original public method behavior
+for callers that explicitly open a target child. The anchored path walker passes
+`final=False` for intermediate components and `final=True` only for the
+requested target, so traversal ancestors do not receive unnecessary DACL rights.
