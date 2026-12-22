@@ -692,6 +692,30 @@ class HarnessExecutionCoordinator:
         # Output is stored separately from attempt metadata and remains task-authorized.
         return result
 
+    def acknowledge_terminal(self, task_id: str, attempt_id: str) -> bool:
+        """Acknowledge detached capture only after worker task finalization."""
+        attempt = self._attempt(task_id, attempt_id)
+        if attempt.status not in _TERMINAL:
+            raise HarnessExecutionCoordinatorError(
+                "Supervisor acknowledgement requires a persisted terminal attempt."
+            )
+        execution_id = self._execution_id(attempt)
+        if not execution_id or not attempt.harness_id:
+            raise HarnessExecutionCoordinatorError(
+                "Terminal attempt has no persisted harness execution identity."
+            )
+        adapter = self._adapter(attempt.harness_id)
+        acknowledge = getattr(adapter, "acknowledge_terminal", None)
+        if not callable(acknowledge):
+            return False
+        try:
+            acknowledge(execution_id)
+        except Exception as exc:
+            raise HarnessExecutionCoordinatorError(
+                f"Supervisor terminal acknowledgement failed: {type(exc).__name__}"
+            ) from exc
+        return True
+
     def execution_snapshot(
         self,
         task_id: str,
