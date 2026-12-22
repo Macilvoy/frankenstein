@@ -8,6 +8,7 @@ from integrations.windows_supervisor_reconciliation import (
     PostgresSupervisorReconciliationStore,
     SupervisorReconciliationError,
     build_supervisor_terminal_ack_callback,
+    reconcile_completed_supervisor_execution,
 )
 from integrations.windows_process_supervision import SupervisorJournalRecord
 from integrations.windows_supervisor_capture import RedactedOutputSpool
@@ -220,3 +221,97 @@ def test_terminal_ack_callback_rejects_nonterminal_journal_record():
                 attempt_id=ATTEMPT,
                 capture=capture,
             )
+
+
+
+class FakeDiscoveredJournal:
+    def __init__(self, record, digest=DIGEST):
+        self.record = record
+        self.digest = digest
+        self.calls = []
+
+    def discover(self, execution_id, *, capability):
+        self.calls.append(("discover", execution_id, capability))
+        return (self.record,)
+
+    def record_digest(self, execution_id, *, sequence, capability):
+        self.calls.append(("digest", execution_id, sequence, capability))
+        return self.digest
+
+
+def _completed_spool_stream():
+    stream = tempfile.TemporaryFile(mode="w+b")
+    spool = RedactedOutputSpool(stream, PassThroughRedactor())
+    spool.feed(b"recovered redacted output")
+    spool.finish()
+    stream.seek(0)
+    return stream
+
+
+def test_restart_reconciliation_discovers_journal_recovers_spool_and_persists_ack():
+    record = SupervisorJournalRecord(
+        execution_id=EXECUTION,
+        sequence=4,
+        previous_sha256="b" * 64,
+        state="terminal",
+    )
+    journal = FakeDiscoveredJournal(record)
+    store = object.__new__(PostgresSupervisorReconciliationStore)
+    calls = []
+    store.persist_terminal_ack = lambda **kwargs: calls.append(kwargs) or True
+    capability = b"c" * 32
+
+    with _completed_spool_stream() as stream:
+        recovered = reconcile_completed_supervisor_execution(
+            journal_store=journal,
+            reconciliation_store=store,
+            execution_id=EXECUTION,
+            capability=capability,
+            task_id=TASK,
+            attempt_id=ATTEMPT,
+            spool_stream=stream,
+        )
+
+        assert recovered.acknowledged is True
+        assert recovered.execution_id == EXECUTION
+        assert recovered.journal_sequence == 4
+        assert recovered.journal_sha256 == DIGEST
+        assert recovered.capture.terminal is True
+        assert recovered.capture.capture_sequence == 1
+        assert recovered.capture.read_after(0, max_bytes=1024).payload == b"recovered redacted output"
+        assert journal.calls == [
+            ("discover", EXECUTION, capability),
+            ("digest", EXECUTION, 4, capability),
+        ]
+        assert calls == [{
+            "execution_id": EXECUTION,
+            "task_id": TASK,
+            "attempt_id": ATTEMPT,
+            "journal_sequence": 4,
+            "journal_sha256": DIGEST,
+            "capture_sequence": 1,
+        }]
+
+
+def test_restart_reconciliation_rejects_nonterminal_journal_before_opening_spool():
+    record = SupervisorJournalRecord(
+        execution_id=EXECUTION,
+        sequence=3,
+        previous_sha256="b" * 64,
+        state="running",
+    )
+    journal = FakeDiscoveredJournal(record)
+    store = object.__new__(PostgresSupervisorReconciliationStore)
+    store.persist_terminal_ack = lambda **kwargs: pytest.fail("must not acknowledge")
+    with _completed_spool_stream() as stream:
+        with pytest.raises(SupervisorReconciliationError, match="not reached terminal"):
+            reconcile_completed_supervisor_execution(
+                journal_store=journal,
+                reconciliation_store=store,
+                execution_id=EXECUTION,
+                capability=b"c" * 32,
+                task_id=TASK,
+                attempt_id=ATTEMPT,
+                spool_stream=stream,
+            )
+    assert [call[0] for call in journal.calls] == ["discover"]
