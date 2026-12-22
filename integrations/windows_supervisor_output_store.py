@@ -58,6 +58,10 @@ class PostgresSupervisorOutputStore:
         with self._database.connect(purpose="supervisor.output_persist") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (self.execution_id,),
+                )
+                cursor.execute(
                     f"""SELECT payload_sha256, payload
                         FROM {self._table}
                         WHERE execution_id=%s AND through_sequence=%s
@@ -75,8 +79,7 @@ class PostgresSupervisorOutputStore:
                 cursor.execute(
                     f"""SELECT COALESCE(MAX(through_sequence), 0),
                                COALESCE(SUM(octet_length(payload)), 0)
-                        FROM {self._table} WHERE execution_id=%s
-                        FOR UPDATE""",
+                        FROM {self._table} WHERE execution_id=%s""",
                     (self.execution_id,),
                 )
                 last_sequence, total_bytes = cursor.fetchone()
