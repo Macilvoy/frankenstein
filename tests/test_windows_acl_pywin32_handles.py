@@ -32,7 +32,10 @@ class FakeWin32:
         self.info = (0x10, None, None, None, 0x1234, 0, 0, 1, 0x2, 0x3)
         self.security_reads = []
         self.security_writes = []
-        self.descriptor = SimpleNamespace(\n            GetSecurityDescriptorDacl=lambda: "DACL",\n            GetSecurityDescriptorControl=lambda: (self.descriptor_control, 1),\n        )
+        self.descriptor = SimpleNamespace(
+            GetSecurityDescriptorDacl=lambda: "DACL",
+            GetSecurityDescriptorControl=lambda: (self.descriptor_control, 1),
+        )
         self.descriptor_control = 0x1000
         self.security = SimpleNamespace(
             SE_FILE_OBJECT=1,
