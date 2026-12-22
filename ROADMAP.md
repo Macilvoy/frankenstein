@@ -1134,3 +1134,5 @@ and native execution state safely after an unexpected worker-process exit.
 
 
 - **SCM host test evidence:** Focused SCM configuration/host, worker-host, and worker-service suites: **35 passed, 1 skipped in 1.65s** (user-reported, 2026-12-22). This is unit-level lifecycle/configuration evidence only; no SCM installation or service-token claim is made.
+
+**M28.45 — Windows service provisioning layout: first slice verified.** The user-reported focused run `pytest tests/test_windows_service_provisioning.py tests/test_windows_scm_service.py -q` completed with 13 passed and 2 skipped. This verifies the side-effect-free machine-wide layout contract and existing SCM host regressions only. No directories or ACLs were provisioned, and no SCM service was installed or started. The next implementation gate is a separately authorized, fail-closed privileged installer with ACL read-back, virtual-account/service-SID configuration, recovery settings, and transaction-safe rollback; do not enable broker IPC or managed credential delivery as part of provisioning.
