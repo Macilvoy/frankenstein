@@ -1600,6 +1600,14 @@ bytes but does not yet provide restrictive file/directory DACLs, atomic
 protected storage, or supervision-root validation. It remains a protocol
 primitive, not named-pipe authentication or process reattachment.
 
+The storage work now adds a native parent-relative create-new file primitive
+to the existing handle ACL adapter. It uses `NtCreateFile(FILE_CREATE)`,
+does not follow reparse points, refuses existing names, and holds the new
+file exclusively while the creator owns its handle; the file inherits the
+verified parent DACL. This is not yet the capability store: DPAPI blob
+write/flush/read-back, inherited file-DACL verification, and crash-incomplete
+file handling remain outstanding. No path-based file creation is used.
+
 Implementation gates:
 - **M31.1:** strict manifest/IPC contracts, DPAPI-protected reconnect
   capability, protected path validation, and handle-derived Windows process
