@@ -1247,3 +1247,15 @@ handle-based read/append, ACL mutation, SCM operation, or automatic recovery.
 The existing journal remains path-based and must not be used for privileged
 provisioning. Next: implement durable lock/read/append operations on these
 handles and migrate the Windows journal path with no pathname fallback.
+
+
+## M28.58 — Handle-bound Windows provisioning journal I/O (verification pending)
+
+- [x] Open the lock and journal with role-specific least-privilege data access through the retained verified directory handle.
+- [x] Keep the original verified file handles in the lease; expose only short-lived descriptors duplicated from those handles.
+- [x] Route Windows byte-range locking, journal reads, append-only writes, and durable flushes through those descriptors. Fail closed if the journal is constructed without a verified store lease; no Windows pathname fallback or file creation.
+- [x] Preserve the POSIX journal implementation.
+- [x] Add tests for role-specific access masks, lease-only descriptors, missing lease rejection, and duplicated-handle descriptor creation.
+- [ ] Run the focused Windows provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites on the target Windows machine, including the opt-in real-handle read test.
+- **Security boundary:** hash chaining remains integrity detection, not authentication. No ACL mutation, SCM installation, privileged recovery, or automatic rollback is enabled.
+- **Architecture:** docs/architecture/WINDOWS_WORKER_SERVICE_IDENTITY.md.
