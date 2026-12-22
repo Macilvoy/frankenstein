@@ -22,12 +22,30 @@ class TaskExecutionRequestFactoryError(RuntimeError):
 class TaskExecutionRequestFactory:
     """Create deterministic harness requests from approved persisted state."""
 
-    def __init__(self, *, location_registry: ProjectLocationRegistry) -> None:
+    def __init__(
+        self,
+        *,
+        location_registry: ProjectLocationRegistry,
+        native_session_affinity_key: str | None = None,
+    ) -> None:
         if location_registry is None:
             raise ValueError("location_registry is required")
         if not callable(getattr(location_registry, "get_snapshot", None)):
             raise TypeError("location_registry must provide get_snapshot()")
+        if native_session_affinity_key is not None and (
+            not isinstance(native_session_affinity_key, str)
+            or not native_session_affinity_key.strip()
+            or len(native_session_affinity_key) > 256
+        ):
+            raise ValueError(
+                "native_session_affinity_key must be a non-empty string "
+                "of at most 256 characters, or None."
+            )
         self._locations = location_registry
+        self._native_session_affinity_key = (
+            native_session_affinity_key.strip()
+            if native_session_affinity_key is not None else None
+        )
 
     @staticmethod
     def approved_inputs(
@@ -211,6 +229,10 @@ class TaskExecutionRequestFactory:
             "harness_id": attempt.harness_id,
             "model": attempt.model_id,
         }
+        if self._native_session_affinity_key is not None:
+            metadata["native_session_affinity_key"] = (
+                self._native_session_affinity_key
+            )
         checkout_id = getattr(context_result, "checkout_location_id", None)
         if task.request.project_id is not None:
             if not isinstance(checkout_id, str) or not checkout_id.strip():
