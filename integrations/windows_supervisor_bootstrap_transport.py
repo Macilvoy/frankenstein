@@ -30,7 +30,7 @@ class SupervisorBootstrapTransportError(RuntimeError):
 class WindowsSupervisorBootstrapChannel:
     """One endpoint of a pair of anonymous byte pipes."""
 
-    def __init__(self, *, read_handle: int, write_handle: int, api: Any) -> None:
+    def __init__(self, *, read_handle: int, write_handle: int, role: str, api: Any) -> None:
         if type(read_handle) is not int or read_handle <= 0:
             raise ValueError("read_handle must be a valid native handle")
         if type(write_handle) is not int or write_handle <= 0:
