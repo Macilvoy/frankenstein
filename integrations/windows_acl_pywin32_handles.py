@@ -77,7 +77,6 @@ class PyWin32WindowsHandleAclAdapter(
             from integrations.windows_nt_relative_open import NativeWindowsRelativeDirectoryOpener
 
             relative_opener = NativeWindowsRelativeDirectoryOpener(
-                win32file=self._file,
                 win32con=win32con,
                 handle_factory=pywintypes.HANDLE,
             )
