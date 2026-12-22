@@ -104,5 +104,5 @@ def test_ready_channel_rejects_wrong_nonce_without_accepting_response():
         endpoint_id=str(uuid.uuid4()),
     )
     supervisor.send_ready(ready)
-    with pytest.raises(Exception, match="nonce"):
+    with pytest.raises(SupervisorBootstrapError, match="nonce"):
         parent.receive_ready(expected_nonce=request.nonce)
