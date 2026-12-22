@@ -71,6 +71,22 @@ class DetachedSupervisorLaunch:
             self.native_launch.close()
 
 
+def _abort_detached_launch(launch: DetachedSupervisorLaunch | None) -> None:
+    """Terminate an uncommitted detached launch and release its native handle."""
+    if launch is None or launch.native_launch is None:
+        return
+    terminate = getattr(launch.native_launch, "terminate", None)
+    if callable(terminate):
+        try:
+            terminate()
+        except Exception:
+            pass
+    try:
+        launch.close()
+    except Exception:
+        pass
+
+
 def complete_detached_supervisor_launch(
     process_launch: Any, *, timeout_seconds: float = 30.0, api_factory: Any | None = None,
 ) -> DetachedSupervisorLaunch:
@@ -150,6 +166,7 @@ class DetachedSupervisorAdapterBridge:
         cwd = request.metadata.get("cwd")
         if not cwd:
             raise DetachedSupervisorAdapterError("Harness working directory is required.")
+        launch: DetachedSupervisorLaunch | None = None
         try:
             launch = self._launch(request, command, cwd)
             if not isinstance(launch, DetachedSupervisorLaunch):
@@ -184,8 +201,10 @@ class DetachedSupervisorAdapterBridge:
                 },
             )
         except DetachedSupervisorAdapterError:
+            _abort_detached_launch(launch)
             raise
         except Exception as exc:
+            _abort_detached_launch(launch)
             raise DetachedSupervisorAdapterError(
                 f"Detached {self.identifier} launch failed: {type(exc).__name__}"
             ) from exc
