@@ -481,13 +481,22 @@ stream contract uses JSONL records with `system.session_id` and
 `result.session_id`; the adapter captures the ID from the structured event.
 Durable affinity and concurrency-safe lifecycle management are now
 implemented, including audited reconciliation and sequential worker-level
-PostgreSQL coverage. A separate opt-in target-Windows test now exercises two
-real tasks in one native conversation for Hermes or OMP: the first turn stores
-a random token and the second must recall it. It verifies the session ID
-injected into the second dispatch and the persisted second-turn result. This
-real two-task test is committed but remains unverified until run on the target
-machine. Worker-process restart recovery remains a separate outstanding
-runtime test. Official references: Hermes CLI commands
+PostgreSQL coverage. The opt-in target-Windows two-task test passed for both
+Hermes (487.90 seconds) and OMP (32.34 seconds): each second task received the
+first task's native session ID and recalled a random token from the same
+conversation.
+
+Restart safety is narrower than native process recovery. A live PostgreSQL
+test now models a replacement worker and confirms that the same stable
+worker/task/attempt can reacquire its own reservation, while a different task
+cannot steal or reuse it. However, `ProcessHarnessAdapter` intentionally
+declares no live-process-reattachment capability: its process handle and
+output reader are in memory. Hermes and OMP currently use this adapter.
+After a worker crash, recovery must therefore fail closed and preserve the
+affinity reservation; it must not claim that it can reattach to the old
+native process. A durable Windows process-supervision and output-capture
+protocol is required before either adapter can safely support real
+worker-process restart recovery. Official references: Hermes CLI commands
 (https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
 and Oh My Pi CLI reference
 (https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md).
