@@ -371,3 +371,24 @@ opened handle or SCM object. No automatic rollback, ACL mutation, filesystem
 mutation, credential operation, or SCM change is introduced.
 
 Target-Windows verification: 126 passed, 3 skipped in 1.78s (user-reported 2026-12-22).
+
+
+## M28.63 — Native handle-bound directory resource observation
+
+`WindowsDirectoryAclObservationSource` now collects a directory's stable
+volume/file identity and DACL from one native handle. It uses the anchored
+parent-relative traversal but opens the final target with a dedicated
+read-only access mask (READ_CONTROL plus required metadata/traversal rights,
+without WRITE_DAC). It rejects non-directory and reparse-point targets,
+samples identity before and after the DACL read, and closes the handle chain
+deterministically. The emitted observation uses the same immutable record
+consumed by the recovery coordinator and a fixed evidence-source label.
+
+The collector is intentionally limited to directory ACL resources. It does
+not query SCM, inspect arbitrary files, authenticate the expected-identity
+inventory, or authorize a restore. The expected identity must be independently
+reviewed and must match the volume serial/file index emitted by the collector.
+No ACL, filesystem, credential, or SCM mutation and no automatic rollback is
+enabled.
+
+Target-Windows verification pending.
