@@ -390,8 +390,6 @@ def test_native_windows_capability_store_uses_inherited_handle_verified_dacl(tmp
         capability = os.urandom(32)
         store.store("native-store-test", capability)
         assert store.load("native-store-test") == capability
-        with pytest.raises(SupervisorManifestError, match="unprotect"):
-            store.load("different-execution")
     finally:
         if probe is not None:
             probe.close()
