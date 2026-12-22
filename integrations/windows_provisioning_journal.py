@@ -120,7 +120,7 @@ class WindowsProvisioningJournal:
                     raise ValueError("Invalid transaction")
                 if item["event"] not in {
                     "started", "resource_intent", "resource_applied",
-                    "resource_verified", "resource_restored", "committed", "aborted",
+                    "resource_verified", "resource_restored", "committed", "rolled_back",
                 }:
                     raise ValueError("Invalid event")
                 for field in ("resource_id", "previous_value", "desired_value", "observed_value"):
@@ -181,7 +181,7 @@ class WindowsProvisioningJournal:
                         raise WindowsProvisioningJournalError("Verified value differs from desired value.")
                     state["verified"] = True
                 else:
-                    if not state["applied"] or state["restored"]:
+                    if state["restored"]:
                         raise WindowsProvisioningJournalError("Invalid resource restore transition.")
                     if item["observed_value"] != state["previous"]:
                         raise WindowsProvisioningJournalError("Restored value differs from previous value.")
@@ -190,7 +190,9 @@ class WindowsProvisioningJournal:
                 if not resources or any(not state["verified"] for state in resources.values()):
                     raise WindowsProvisioningJournalError("Cannot commit unverified resources.")
                 terminal = True
-            elif event == "aborted":
+            elif event == "rolled_back":
+                if any(not state["restored"] for state in resources.values()):
+                    raise WindowsProvisioningJournalError("Cannot close rollback with unrestored resources.")
                 terminal = True
             else:
                 raise WindowsProvisioningJournalError("Unexpected transaction event.")
@@ -204,7 +206,7 @@ class WindowsProvisioningJournal:
             raise WindowsProvisioningJournalError("Transaction is already started.")
         if not records and event == "started":
             pass
-        elif records and records[-1]["event"] in {"committed", "aborted"}:
+        elif records and records[-1]["event"] in {"committed", "rolled_back"}:
             raise WindowsProvisioningJournalError("Transaction is already terminal.")
         record = {
             "schema_version": 1, "transaction_id": self.transaction_id,
@@ -239,7 +241,7 @@ class WindowsProvisioningJournal:
 
     def append(self, event: str, **values) -> dict:
         if event not in {"started", "resource_intent", "resource_applied",
-                         "resource_verified", "resource_restored", "committed", "aborted"}:
+                         "resource_verified", "resource_restored", "committed", "rolled_back"}:
             raise WindowsProvisioningJournalError("Unsupported journal event.")
         with self._locked():
             return self._append_unlocked(event, **values)
@@ -256,7 +258,7 @@ class WindowsProvisioningJournal:
             records = self._read_unlocked()
         if not records:
             return ()
-        if records[-1]["event"] in {"committed", "aborted"}:
+        if records[-1]["event"] in {"committed", "rolled_back"}:
             return ()
         state: dict[str, dict] = {}
         for item in records[1:]:
