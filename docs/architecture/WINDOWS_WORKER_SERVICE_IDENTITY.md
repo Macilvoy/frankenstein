@@ -300,3 +300,6 @@ This is a lifecycle and capability-binding improvement only. It does not
 perform provisioning, mutate ACLs or SCM state, execute recovery, or authorize
 resource rollback. Windows journal I/O remains lease/handle-bound; the recovery
 planner remains read-only.
+
+
+**Target-Windows verification:** M28.59 passed the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites: **115 passed, 3 skipped**. The opt-in real-handle test was enabled for this run.
