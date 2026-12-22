@@ -386,3 +386,66 @@ class WindowsSupervisorPipeClient:
             return api.read_message(handle)
         finally:
             api.close(handle)
+
+
+class WindowsSupervisorPipeService:
+    """Keep one execution-scoped pipe endpoint available across worker reconnects.
+
+    Each request uses a fresh one-connection pipe instance with the same
+    execution endpoint and capability. The service remains alive until the
+    authenticated handler records terminal acknowledgement. It intentionally
+    has no idle timeout: a disconnected worker must be able to reconnect.
+    """
+
+    def __init__(
+        self,
+        *,
+        endpoint_id: str,
+        user_sid: str,
+        execution_id: str,
+        capability: bytes,
+        api_factory: Callable[[], Any] | None = None,
+    ) -> None:
+        # Reuse the server constructor's strict validation before entering the
+        # serving loop. No pipe is created by this validation instance.
+        WindowsSupervisorPipeServer(
+            endpoint_id=endpoint_id,
+            user_sid=user_sid,
+            execution_id=execution_id,
+            capability=capability,
+            api=object(),
+        )
+        self.endpoint_id = endpoint_id
+        self.user_sid = user_sid
+        self.execution_id = execution_id
+        self.capability = capability
+        self._api_factory = api_factory
+
+    def serve(
+        self,
+        handler: Callable[[SupervisorRequest], bytes],
+        *,
+        terminal_acknowledged: Callable[[], bool],
+    ) -> int:
+        """Serve authenticated requests until durable terminal acknowledgement.
+
+        The callback must become true only after the caller has durably
+        committed the terminal task/attempt/result state. A pipe disconnect
+        or malformed request raises and stops the service; callers must then
+        quarantine the execution rather than infer completion.
+        """
+        if not callable(handler) or not callable(terminal_acknowledged):
+            raise TypeError("handler and terminal_acknowledged must be callable")
+        served = 0
+        while not terminal_acknowledged():
+            api = self._api_factory() if self._api_factory is not None else None
+            endpoint = WindowsSupervisorPipeServer(
+                endpoint_id=self.endpoint_id,
+                user_sid=self.user_sid,
+                execution_id=self.execution_id,
+                capability=self.capability,
+                api=api,
+            )
+            endpoint.serve_once(handler)
+            served += 1
+        return served
