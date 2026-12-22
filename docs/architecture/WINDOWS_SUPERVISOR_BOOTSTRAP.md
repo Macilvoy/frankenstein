@@ -116,3 +116,8 @@ Remove-Item Env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_BOOTSTRAP_TESTS
 ```
 
 This native smoke test is present but has not yet been run. It does not replace the full detached lifecycle/restart acceptance test.
+
+
+### Slice 5–6 native smoke verification (2026-12-22)
+
+The opt-in native Windows smoke test passed, user-reported **1 passed, 5 deselected in 0.92s**. It exercises actual `CreateProcessW` restricted-handle inheritance, the inherited anonymous-pipe request/readiness exchange, and OS parent-PID validation through the supervisor entrypoint. The test invokes the base Python executable directly and supplies the active virtual environment's `site-packages` via `PYTHONPATH`; this avoids a Python execution-alias/venv redirector spawning a second process and making the ready PID differ from the process created by the launcher. The child uses a minimal fake lifecycle host, so this is transport/process-launch verification—not the production trusted-root, PostgreSQL reconciliation, redaction-provider composition, worker handoff, or worker-restart acceptance. The complete focused regression suite remains to be run.
