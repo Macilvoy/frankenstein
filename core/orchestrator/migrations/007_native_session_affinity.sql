@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS {{schema}}.frank_native_session_affinities (
     scope_hash TEXT PRIMARY KEY CHECK (scope_hash ~ '^[a-f0-9]{64}$'),
-    project_id TEXT,
+    project_id UUID,
     checkout_id UUID,
     harness_id TEXT NOT NULL CHECK (char_length(harness_id) BETWEEN 1 AND 128),
     model_id TEXT NOT NULL CHECK (char_length(model_id) BETWEEN 1 AND 255),
