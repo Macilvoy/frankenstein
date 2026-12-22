@@ -361,7 +361,11 @@ def test_verified_file_handle_can_be_duplicated_into_short_lived_descriptor(monk
         desired_access=0x00020000 | 0x80 | 0x00100000 | 0x1 | 0x4,
     )
     calls = []
-    duplicate = 9876
+    class Duplicate:
+        def Detach(self):
+            return 9876
+
+    duplicate = Duplicate()
     api = SimpleNamespace(
         GetCurrentProcess=lambda: "process",
         DuplicateHandle=lambda *args: calls.append(args) or duplicate,
@@ -373,7 +377,7 @@ def test_verified_file_handle_can_be_duplicated_into_short_lived_descriptor(monk
     descriptor = adapter.file_handle_open_fd(handle, os.O_RDONLY)
 
     assert descriptor[0] == duplicate
-    assert calls[0][0:3] == ("process", fake.handle, "process")
+    assert calls[0][0:3] == ("process", adapter._raw(handle), "process")
     assert calls[0][3:] == (0, False, 0x2)
     handle.close()
     root.close()
