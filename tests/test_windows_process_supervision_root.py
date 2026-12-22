@@ -175,6 +175,7 @@ def test_provisioner_rejects_policy_for_another_path_before_creation(tmp_path):
     reason="opt-in native Windows create-and-protect verification",
 )
 def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
+    from integrations.windows_acl import protected_dacl_sddl_matches
     from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
 
     adapter = PyWin32WindowsHandleAclAdapter(allow_mutation=True)
@@ -201,7 +202,10 @@ def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
         assert adapter.handle_is_directory(lease.directory_handle)
         assert not adapter.handle_is_reparse_point(lease.directory_handle)
         assert adapter.handle_identity(lease.directory_handle) == lease.attestation.identity
-        assert adapter.read_handle_dacl_sddl(lease.directory_handle) == lease.attestation.directory_dacl_sddl
+        assert protected_dacl_sddl_matches(
+            adapter.read_handle_dacl_sddl(lease.directory_handle),
+            lease.attestation.directory_dacl_sddl,
+        )
     finally:
         if lease is not None:
             lease.close()
