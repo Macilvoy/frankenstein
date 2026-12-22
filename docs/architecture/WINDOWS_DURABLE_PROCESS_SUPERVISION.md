@@ -267,3 +267,26 @@ This is only a safe file-creation primitive: the DPAPI capability store,
 write/flush/read-back lifecycle, inherited file-DACL verification, and
 crash-incomplete-file handling are not implemented yet. It does not use
 path-based file creation or replacement.
+
+
+## Protected reconnect-capability storage slice
+
+`WindowsReconnectCapabilityStore` now builds on the native parent-relative
+create-new file primitive. The caller must supply an already-open directory
+handle plus its expected file identity and exact protected DACL, and the
+expected inherited file DACL. The store revalidates the directory before each
+operation, creates a deterministic execution-scoped filename with
+`FILE_CREATE` (never overwriting an existing or incomplete file), writes only
+the DPAPI-protected blob, flushes it, closes and reopens it relative to the
+same trusted directory handle, and verifies regular-file type, non-reparse
+status, file identity, exact file DACL, and byte-for-byte read-back. Loading
+repeats the handle/type/DACL checks before DPAPI unprotection.
+
+This slice does not provision the supervision root or compile its DACL; it
+requires the provisioning transaction to supply verified handles, identities,
+and exact DACL policy values. An interrupted write intentionally leaves an
+unusable file that blocks retry for that execution; automatic cleanup or
+replacement is not attempted. The portable tests use a filesystem-backed
+adapter and fake DPAPI, so target-Windows DPAPI and native ACL inheritance
+still require opt-in verification. No process reattachment capability is
+enabled.
