@@ -338,6 +338,7 @@ class ApplicationRuntime:
         authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
         policy_context_provider: Any = None,
         startup_recovery=None,
+        recover_before_ready: bool = False,
     ) -> WorkerService:
         """Create an independently hosted worker process service.
 
@@ -364,6 +365,7 @@ class ApplicationRuntime:
             maximum_backoff_seconds=maximum_backoff_seconds,
             idle_timeout_seconds=idle_timeout_seconds,
             startup_recovery=startup_recovery,
+            recover_before_ready=recover_before_ready,
         )
 
     def close(self) -> None:
