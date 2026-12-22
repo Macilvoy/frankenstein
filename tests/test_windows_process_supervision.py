@@ -171,7 +171,8 @@ def test_ipc_request_rejects_oversized_message():
 
 class FakeDpapi:
     @staticmethod
-    def CryptProtectData(data, entropy, reserved, prompt, flags):
+    def CryptProtectData(data, description, entropy, reserved, prompt, flags):
+        assert description == "Frankenstein reconnect capability"
         assert reserved is None and prompt is None and flags == 0x1
         mask = bytes(value ^ entropy[index % len(entropy)] for index, value in enumerate(data))
         return hashlib.sha256(entropy).digest() + mask
