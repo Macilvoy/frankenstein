@@ -113,7 +113,7 @@ def test_close_job_precedes_wait_and_handle_release():
     assert names.index("wait") < names.index("close_handle")
 
 
-_NATIVE = os.name == "nt" and os.environ.get("FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_TESTS") == "1"
+_NATIVE = os.name == "nt" and os.environ.get("FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_ROOT_TESTS") == "1"
 
 
 @pytest.mark.skipif(not _NATIVE, reason="requires explicit native Windows supervisor test opt-in")
