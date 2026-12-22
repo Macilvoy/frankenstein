@@ -339,3 +339,8 @@ for file identity is the exact image section mapped by the process under all
 filesystem redirection/reparse scenarios, nor does it authenticate the
 supervisor record or named-pipe client. No process reattachment capability is
 enabled by this change.
+
+
+## Native process identity verification update
+
+The combined target-Windows focused suite now reports **137 passed and 4 skipped** (user-reported, 2026-12-22) across `test_windows_process_identity.py`, `test_windows_process_supervision.py`, `test_windows_nt_relative_open.py`, `test_windows_acl_pywin32_handles.py`, and `test_process_harness_adapters.py`. The native process identity inspector and its current-process verification passed together with the DPAPI capability-store and handle-relative file/ACL coverage. The four opt-in/environment-dependent skips remain skips; this result does not establish root provisioning, authenticated named-pipe IPC, supervisor hosting, or process reattachment.
