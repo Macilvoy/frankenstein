@@ -139,9 +139,12 @@ test documented in docs/architecture/INDEPENDENT_WORKER_SERVICE.md remain
 separate execution-boundary checks. M28.18 adds real PostgreSQL
 worker/authorization integration coverage with a deterministic adapter;
 installed-harness smoke remains a separate adapter-level diagnostic and does
-not yet prove the complete WorkerService-to-native-harness path. Installed
-process-manager integration and external identity attestation remain
-outstanding. M28.12 preparation creates a READY attempt; it does not
+not yet prove the complete WorkerService-to-native-harness path. Windows Task Scheduler process-manager integration is implemented and target-machine
+verified (M28.23/M28.24). External identity attestation remains outstanding.
+The optional SCM service installer is deferred: it is not a prerequisite for
+ordinary same-user worker execution and must not block real-harness end-to-end
+validation. The SCM identity is required only before enabling the trusted
+credential broker and managed credential delivery. M28.12 preparation creates a READY attempt; it does not
 dispatch or authorize execution. M28.13 request construction, M28.14
 foreground host/CLI wiring, M28.15 deployment-owned policy composition,
 M28.16 authorization operator controls, and M28.17 deterministic
@@ -1391,3 +1394,37 @@ Target-Windows verification: pending user run.
 
 
 M28.65 verification: target-Windows focused suite passed — 133 passed, 3 skipped (2026-12-22). This verifies journal-bound native directory observation and the legacy journal compatibility path covered by the suite.
+
+## M29 — Worker-to-native-harness end-to-end execution
+
+**Objective:** prove that a real task can travel through the existing worker
+runtime and execute through an installed native harness. This is the next
+priority; do not extend the Windows provisioning/recovery subsystem unless a
+concrete failure blocks this path.
+
+- Reuse the existing ApplicationRuntime, HarnessWorker, WorkerService,
+  WorkerHost, authorization policy, execution coordinator, and native
+  Hermes/Oh My Pi adapters. Do not create a parallel worker loop.
+- Add an opt-in integration path that uses an isolated PostgreSQL schema and
+  a real installed harness, with a harmless bounded marker task and no managed
+  credential delivery. Keep the existing deterministic PostgreSQL tests and
+  adapter-only smoke diagnostic as separate lower-level checks.
+- Verify the complete path: persisted task/attempt assignment, authorization,
+  worker claim and lease, native process launch, output capture/redaction,
+  terminal attempt/task state, and retrievable result. Capture a structured
+  diagnostic report with safe metadata only.
+- Exercise bounded timeout/cancellation and cleanup. Never redispatch an
+  ambiguous native execution. Keep the integration opt-in and isolated from
+  the user's configured application schema and real project data.
+- Run the end-to-end check on the target Windows machine through the existing
+  same-user Task Scheduler/foreground deployment. Do not require SCM service
+  installation, AppContainer compatibility, broker IPC, or managed credentials.
+
+**Exit criterion:** at least one supported installed harness completes a real
+worker-dispatched task and the persisted result is retrieved through the normal
+application boundary. Any unsupported harness/recovery behavior is reported
+explicitly; passing a direct adapter smoke test alone is insufficient.
+
+**Deferred:** M28.66 plan-to-journal resource binding and the privileged SCM
+installer. Revisit only if M29 exposes a concrete dependency or before enabling
+the trusted credential broker.
