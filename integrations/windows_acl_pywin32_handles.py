@@ -227,10 +227,16 @@ class PyWin32WindowsHandleAclAdapter(
             # Transfer ownership to the CRT descriptor explicitly; converting
             # with int() alone leaves the wrapper owning (and closing) it.
             detach = getattr(duplicate, "Detach", None)
-            duplicate_value = detach() if callable(detach) else int(duplicate)
-            return msvcrt.open_osfhandle(
-                int(duplicate_value), flags | getattr(os, "O_BINARY", 0)
-            )
+            if not callable(detach):
+                raise TypeError("DuplicateHandle did not return an owned PyHANDLE.")
+            duplicate_value = int(detach())
+            try:
+                return msvcrt.open_osfhandle(
+                    duplicate_value, flags | getattr(os, "O_BINARY", 0)
+                )
+            except Exception:
+                win32api.CloseHandle(duplicate_value)
+                raise
         except Exception as exc:
             raise WindowsAclError(
                 "Windows could not create a descriptor from the verified file handle."
