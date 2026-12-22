@@ -23,16 +23,18 @@ class OmpAdapter(ProcessHarnessAdapter):
         max_output_chars: int = 1_000_000,
         detached_launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch] | None = None,
         detached_persistence_factory: Callable[[str], Callable[[bytes, int], bool]] | None = None,
+        detached_terminal_commit: Callable[[HarnessExecutionRequest, HarnessExecutionResult], bool] | None = None,
     ) -> None:
         super().__init__(executable, data_dir=data_dir, max_output_chars=max_output_chars)
-        if (detached_launch is None) != (detached_persistence_factory is None):
-            raise ValueError("detached_launch and detached_persistence_factory must be configured together")
+        if (detached_launch is None) != (detached_persistence_factory is None) or (detached_launch is None) != (detached_terminal_commit is None):
+            raise ValueError("detached launch, output persistence, and terminal commit providers must be configured together")
         self._detached_bridge = (
             DetachedSupervisorAdapterBridge(
                 harness_id=self.identifier,
                 launch=detached_launch,
                 command_builder=lambda request: tuple(self._build_command(request)),
                 persistence_factory=detached_persistence_factory,
+                terminal_commit=detached_terminal_commit,
             )
             if detached_launch is not None else None
         )
