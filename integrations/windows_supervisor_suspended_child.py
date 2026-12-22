@@ -280,6 +280,7 @@ class _WindowsSuspendedChildBackend:
         self._bind("WaitForSingleObject", [ctypes.c_void_p, ctypes.c_ulong], ctypes.c_ulong)
         self._bind("TerminateProcess", [ctypes.c_void_p, ctypes.c_uint], ctypes.c_int)
         self._bind("CloseHandle", [ctypes.c_void_p], ctypes.c_int)
+        self._bind("DeleteProcThreadAttributeList", [ctypes.c_void_p], None)
         self._bind("OpenProcess", [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong], ctypes.c_void_p)
         self._bind("GetStdHandle", [ctypes.c_ulong], ctypes.c_void_p)
 
