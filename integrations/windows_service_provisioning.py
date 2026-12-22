@@ -123,7 +123,7 @@ class WindowsServiceProvisioningPlan:
             layout.service_host_root,
             layout.harness_root,
         )
-        principals = ("SYSTEM", "BUILTIN\\\\Administrators", SERVICE_ACCOUNT)
+        principals = ("SYSTEM", "BUILTIN\\Administrators", SERVICE_ACCOUNT)
         policies = tuple(
             ProvisioningAclPolicy(path, principals, "full-control")
             for path in private
