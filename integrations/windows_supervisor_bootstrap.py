@@ -5,6 +5,7 @@ It must never be written to disk, logged, or copied into a process command line.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import uuid
@@ -201,12 +202,13 @@ class SupervisorBootstrapRequest:
 
 @dataclass(frozen=True, slots=True)
 class SupervisorBootstrapReady:
-    """Non-secret acknowledgement returned after durable supervisor setup."""
+    """Nonce-bound readiness plus an ephemeral capability over inherited pipes."""
 
     nonce: str
     supervisor_pid: int
     execution_id: str
     endpoint_id: str
+    capability: bytes
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "nonce", _require_uuid(self.nonce, "nonce"))
@@ -214,6 +216,8 @@ class SupervisorBootstrapReady:
         object.__setattr__(self, "endpoint_id", _require_uuid(self.endpoint_id, "endpoint_id"))
         if type(self.supervisor_pid) is not int or self.supervisor_pid <= 0 or self.supervisor_pid > 0xFFFFFFFF:
             raise SupervisorBootstrapError("supervisor_pid must be a positive Windows PID.")
+        if not isinstance(self.capability, bytes) or len(self.capability) != 32:
+            raise SupervisorBootstrapError("Readiness capability must contain exactly 32 bytes.")
 
     def to_json(self) -> bytes:
         return _json_bytes({
@@ -223,6 +227,7 @@ class SupervisorBootstrapReady:
             "supervisor_pid": self.supervisor_pid,
             "execution_id": self.execution_id,
             "endpoint_id": self.endpoint_id,
+            "capability": base64.urlsafe_b64encode(self.capability).decode("ascii"),
         })
 
     @classmethod
@@ -233,14 +238,22 @@ class SupervisorBootstrapReady:
             payload = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_reject_duplicate_pairs)
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise SupervisorBootstrapError("Ready acknowledgement is invalid JSON.") from exc
-        expected = {"version", "kind", "nonce", "supervisor_pid", "execution_id", "endpoint_id"}
+        expected = {"version", "kind", "nonce", "supervisor_pid", "execution_id", "endpoint_id", "capability"}
         if not isinstance(payload, dict) or set(payload) != expected:
             raise SupervisorBootstrapError("Ready acknowledgement fields are invalid.")
         if type(payload["version"]) is not int or payload["version"] != BOOTSTRAP_VERSION or payload["kind"] != "ready":
             raise SupervisorBootstrapError("Ready acknowledgement version or kind is invalid.")
+        encoded = payload["capability"]
+        if not isinstance(encoded, str):
+            raise SupervisorBootstrapError("Readiness capability encoding is invalid.")
+        try:
+            capability = base64.b64decode(encoded.encode("ascii"), altchars=b"-_", validate=True)
+        except (ValueError, UnicodeError):
+            raise SupervisorBootstrapError("Readiness capability encoding is invalid.") from None
         ready = cls(
             nonce=payload["nonce"], supervisor_pid=payload["supervisor_pid"],
             execution_id=payload["execution_id"], endpoint_id=payload["endpoint_id"],
+            capability=capability,
         )
         if ready.nonce != _require_uuid(expected_nonce, "expected_nonce"):
             raise SupervisorBootstrapError("Ready acknowledgement nonce does not match this launch.")
