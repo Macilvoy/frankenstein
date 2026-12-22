@@ -821,9 +821,12 @@ def test_worker_service_executes_real_harness_and_persists_result(
     adapter.data_dir = tmp_path / "harness-executions"
 
     marker = f"FRANKENSTEIN_WORKER_E2E_{uuid4().hex.upper()}"
+    # Trusted dispatch intentionally fails closed for tasks with no
+    # explicit authorization requirements. Give this integration task one
+    # deployment-approved capability so it exercises the real authorized path.
     task_id, attempt_id = _insert_ready_task_with_attempt(
         live_database,
-        authorization_requirements=(),
+        authorization_requirements=("integration.execute",),
         harness_id=harness_id,
     )
     policy = JsonTaskAuthorizationPolicy(
@@ -831,7 +834,7 @@ def test_worker_service_executes_real_harness_and_persists_result(
         worker_id="live-native-harness-integration-worker",
         identity_id="integration-deployment",
         role="integration-worker",
-        satisfied=(),
+        satisfied=("integration.execute",),
         approval_required=(),
         denied=(),
     )
