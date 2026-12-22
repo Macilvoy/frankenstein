@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import os
-import struct
 import uuid
 
 import pytest
 
 from integrations.windows_supervisor_bootstrap import SupervisorBootstrapRequest
+from integrations.windows_supervisor_bootstrap_transport import WindowsSupervisorBootstrapChannel
 from integrations.windows_supervisor_process_launcher import (
     WindowsSupervisorLaunchError,
     WindowsSupervisorProcessLauncher,
@@ -76,10 +76,7 @@ def test_launcher_passes_only_supervisor_pipe_handles_and_no_payload_in_argv():
     pipes = FakePipeApi()
     backend = FakeProcessBackend()
     launcher = WindowsSupervisorProcessLauncher(backend=backend)
-    parent, child = __import__(
-        "integrations.windows_supervisor_bootstrap_transport",
-        fromlist=["WindowsSupervisorBootstrapChannel"],
-    ).WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+    parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
 
     launched = launcher.launch(
         make_request(),
@@ -107,7 +104,6 @@ def test_launcher_rejects_mismatched_os_parent_identity_and_terminates_child():
     pipes = FakePipeApi()
     backend = FakeProcessBackend(parent_pid=os.getpid() + 1)
     launcher = WindowsSupervisorProcessLauncher(backend=backend)
-    from integrations.windows_supervisor_bootstrap_transport import WindowsSupervisorBootstrapChannel
     parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
 
     with pytest.raises(WindowsSupervisorLaunchError, match="parent-process identity"):
