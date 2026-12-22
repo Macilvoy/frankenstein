@@ -228,3 +228,31 @@ def test_complete_launch_handshake_sends_request_waits_ready_and_returns_client(
     assert result.native_launch is native
     assert native.sent is True
     assert native.closed is False
+
+
+def test_bridge_terminates_and_closes_launch_when_startup_setup_fails(tmp_path, monkeypatch):
+    client_launch = make_launch(monkeypatch)
+    actions = []
+
+    class NativeLaunch:
+        def terminate(self):
+            actions.append("terminate")
+
+        def close(self):
+            actions.append("close")
+
+    launch = DetachedSupervisorLaunch(
+        client=client_launch.client, endpoint_id=client_launch.endpoint_id,
+        execution_id=client_launch.execution_id, supervisor_pid=client_launch.supervisor_pid,
+        native_launch=NativeLaunch(),
+    )
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes", launch=lambda *_: launch,
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: (_ for _ in ()).throw(RuntimeError("store unavailable")),
+    )
+
+    with pytest.raises(DetachedSupervisorAdapterError, match="launch failed"):
+        bridge.start(make_request(tmp_path))
+
+    assert actions == ["terminate", "close"]
