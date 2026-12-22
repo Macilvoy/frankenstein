@@ -623,3 +623,6 @@ is supplied by the caller from the separate DPAPI-backed capability store and
 is never embedded in the manifest envelope. This detects modification when
 the capability remains confidential, but does not defend against a malicious
 process running as the same Windows user that can retrieve the DPAPI secret.
+
+
+**M31.2 authenticated-manifest verification (2026-12-22):** The target-Windows focused supervision suite passed with **114 passed, 1 skipped** (user-reported). This includes create-once manifest persistence, HMAC-authenticated read-back, rejection with an incorrect execution capability, and the surrounding manifest-factory, IPC, runtime, child ownership, output capture, control-plane, and process-identity tests. Authentication is verified before parsing the embedded manifest. This detects modification when the execution capability remains confidential; it does not protect against a malicious same-user process that can retrieve the DPAPI-protected capability. The manifest remains immutable and does not provide lifecycle journaling, directory recovery scanning, spool-index recovery, detached bootstrap, or worker-restart reattachment. Hermes and OMP remain fail-closed without live-process reattachment.
