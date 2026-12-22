@@ -1345,3 +1345,23 @@ does not authenticate the expected-identity inventory or authorize mutation.
 No WRITE_DAC access is requested by the observation path; no ACL, filesystem,
 credential, or SCM mutation or automatic rollback is introduced. Target-Windows
 verification: **130 passed, 3 skipped in 1.83s** (target-Windows, user-reported 2026-12-22).
+
+
+## M28.64 — Coordinator-owned native directory observations
+
+The recovery coordinator can now be configured with a concrete
+`WindowsDirectoryAclObservationSource` and use `assess_directories()`.
+That entry point accepts only a mapping of journal resource IDs to
+`pathlib.Path` targets. It invokes the configured collector itself and feeds
+the resulting handle-derived identity, DACL, and fixed evidence-source label
+through the existing expected-identity comparison and read-only recovery
+snapshot. It does not accept caller-created observation records on this path.
+The lower-level `assess(observations)` remains available for explicit
+caller-asserted/test evidence and retains its weaker trust semantics.
+
+This is an integration boundary, not cryptographic attestation: Python callers
+that control construction can still supply an adapter to the collector, and
+the expected identity inventory remains separately reviewed input. The native
+entry point rejects lookalike source objects and requires the concrete
+collector type. No automatic recovery, ACL/filesystem mutation, credential
+operation, or SCM change is introduced. Target-Windows verification pending.
