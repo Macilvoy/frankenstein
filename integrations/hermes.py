@@ -65,7 +65,15 @@ class HermesAdapter(ProcessHarnessAdapter):
 
     def get_result(self, execution_id: str) -> HarnessExecutionResult:
         if self._detached_bridge is not None:
-            return self._detached_bridge.get_result(execution_id)
+            result = self._detached_bridge.get_result(execution_id)
+            if result.status != "running" and not result.metadata.get("native_session_id"):
+                session_id = self._native_session_id_from_output(result.output)
+                if session_id:
+                    return replace(
+                        result,
+                        metadata={**result.metadata, "native_session_id": session_id},
+                    )
+            return result
         return super().get_result(execution_id)
 
     def cancel(self, execution_id: str) -> None:
