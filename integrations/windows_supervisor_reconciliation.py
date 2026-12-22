@@ -8,7 +8,7 @@ from typing import Any, BinaryIO
 from uuid import UUID
 
 from core.orchestrator.database import DatabaseRuntime
-from integrations.windows_process_supervision import SupervisorJournalRecord
+from integrations.windows_process_supervision import SupervisorJournalRecord, SupervisorManifest
 from integrations.windows_supervisor_capture import RedactedOutputSpool
 
 
@@ -198,7 +198,9 @@ def reconcile_completed_supervisor_execution(
     capability: bytes,
     task_id: str,
     attempt_id: str,
-    spool_stream: BinaryIO,
+    spool_stream: BinaryIO | None = None,
+    spool_store: Any | None = None,
+    manifest: SupervisorManifest | None = None,
     max_output_bytes: int = 1_000_000,
 ) -> RecoveredSupervisorAcknowledgement:
     """Recover a completed supervisor and durably acknowledge its terminal state.
@@ -231,9 +233,27 @@ def reconcile_completed_supervisor_execution(
     if tail.state != "terminal":
         raise SupervisorReconciliationError("Supervisor journal has not reached terminal state.")
 
-    capture = RedactedOutputSpool.open_completed(
-        spool_stream, max_output_bytes=max_output_bytes,
-    )
+    if spool_store is not None:
+        if not isinstance(manifest, SupervisorManifest):
+            raise TypeError("manifest must be an authenticated SupervisorManifest when spool_store is supplied")
+        if (
+            manifest.execution_id != execution_id
+            or manifest.task_id != task_id
+            or manifest.attempt_id != attempt_id
+            or manifest.state != "terminal"
+        ):
+            raise SupervisorReconciliationError(
+                "Authenticated manifest does not match the terminal task, attempt, and execution."
+            )
+        if not callable(getattr(spool_store, "open_completed", None)):
+            raise TypeError("spool_store must provide open_completed()")
+        capture = spool_store.open_completed(manifest)
+    else:
+        if spool_stream is None:
+            raise ValueError("spool_stream or spool_store with an authenticated manifest is required")
+        capture = RedactedOutputSpool.open_completed(
+            spool_stream, max_output_bytes=max_output_bytes,
+        )
     journal_sha256 = journal_store.record_digest(
         execution_id, sequence=tail.sequence, capability=capability,
     )
@@ -254,4 +274,33 @@ def reconcile_completed_supervisor_execution(
         capture_sequence=capture.capture_sequence,
         capture=capture,
         acknowledged=True,
+    )
+
+
+def reconcile_completed_supervisor_from_root(
+    *,
+    journal_store: Any,
+    manifest_store: Any,
+    spool_store: Any,
+    reconciliation_store: PostgresSupervisorReconciliationStore,
+    execution_id: str,
+    capability: bytes,
+    task_id: str,
+    attempt_id: str,
+) -> RecoveredSupervisorAcknowledgement:
+    """Load an authenticated manifest and recover/acknowledge from trusted root stores."""
+    if not callable(getattr(manifest_store, "load", None)):
+        raise TypeError("manifest_store must provide load()")
+    manifest = manifest_store.load(execution_id, capability=capability)
+    if not isinstance(manifest, SupervisorManifest):
+        raise SupervisorReconciliationError("Manifest store returned an invalid manifest.")
+    return reconcile_completed_supervisor_execution(
+        journal_store=journal_store,
+        reconciliation_store=reconciliation_store,
+        execution_id=execution_id,
+        capability=capability,
+        task_id=task_id,
+        attempt_id=attempt_id,
+        spool_store=spool_store,
+        manifest=manifest,
     )
