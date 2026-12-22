@@ -337,6 +337,7 @@ class ApplicationRuntime:
         idle_timeout_seconds: float | None = None,
         authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
         policy_context_provider: Any = None,
+        startup_recovery=None,
     ) -> WorkerService:
         """Create an independently hosted worker process service.
 
@@ -362,6 +363,7 @@ class ApplicationRuntime:
             max_consecutive_failures=max_consecutive_failures,
             maximum_backoff_seconds=maximum_backoff_seconds,
             idle_timeout_seconds=idle_timeout_seconds,
+            startup_recovery=startup_recovery,
         )
 
     def close(self) -> None:
