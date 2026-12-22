@@ -132,7 +132,8 @@ class WorkerService:
             # authenticated live sessions and durable output cursors before
             # reporting readiness or permitting any new task claim.
             if self._recover_before_ready:
-                for _ in range(min(self._max_recoveries, self._max_active)):
+                remaining_slots = max(0, self._max_active - len(self._sessions))
+                for _ in range(min(self._max_recoveries, remaining_slots)):
                     session = self._worker.recover_next_execution()
                     if session is None:
                         # None can mean either an empty scan or a terminal item
