@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt
-from integrations.contracts import ExecutionRecoveryCapability
+from integrations.contracts import ExecutionRecoveryCapability, HarnessExecution, HarnessExecutionRequest
 from integrations.worker import HarnessWorker, HarnessWorkerError
 
 
@@ -523,3 +523,42 @@ def test_stale_session_cleanup_does_not_remove_newer_heartbeat_session():
     worker._forget_session(renewed)
 
     assert (original.task_id, original.attempt_id) not in worker._active_sessions
+
+
+def test_detached_recovery_rebuilds_request_and_restores_adapter_before_poll():
+    worker, repository, orchestration, worker_coordinator, executions, lease = make_worker()
+    task = repository.task
+    task.request = SimpleNamespace(project_id=None, checkout_id=None)
+    repository.list_events = lambda task_id: ()
+    events = []
+    worker._context_builder = lambda _task, events=None: SimpleNamespace(
+        project_id=None, checkout_location_id=None,
+    )
+    worker._request_factory = lambda current_task, current_attempt, **kwargs: HarnessExecutionRequest(
+        task_id=str(current_task.id), attempt_id=str(current_attempt.id),
+        role_id="implementer", prompt="resume existing work",
+        metadata={"harness_id": "codex"},
+    )
+
+    def restore(request, *, actor):
+        events.append(("restore", request.task_id, request.attempt_id, actor))
+        return HarnessExecution(
+            execution_id=EXECUTION_ID, harness_id="codex",
+            task_id=TASK_ID, attempt_id=ATTEMPT_ID, status="running",
+            native_session_id=SESSION_ID,
+        )
+
+    def poll(task_id, attempt_id, *, actor):
+        events.append(("poll", task_id, attempt_id, actor))
+        return SimpleNamespace(status="running")
+
+    executions.restore_existing = restore
+    executions.poll = poll
+
+    session = worker.recover_next_execution()
+
+    assert session is not None
+    assert session.execution_id == EXECUTION_ID
+    assert events[0] == ("restore", TASK_ID, ATTEMPT_ID, "recovery:recovery-test-worker")
+    assert events[1][0] == "poll"
+    assert executions.start_calls == []
