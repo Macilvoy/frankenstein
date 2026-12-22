@@ -18,6 +18,9 @@ class FakePipeApi:
         self.queues = {10: bytearray(), 11: bytearray()}
         self.closed = []
 
+    def create_pair(self):
+        return 1, 2, 3, 4
+
     def write(self, handle, payload):
         queue = self.queues[10 if handle == 2 else 11]
         count = min(7, len(payload))
