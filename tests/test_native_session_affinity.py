@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from integrations.contracts import HarnessExecutionRequest
-from integrations.worker import HarnessWorker
+from integrations.worker import HarnessWorker, HarnessWorkerError
 
 from core.orchestrator.bootstrap import create_local_database_runtime
 from core.orchestrator.database import DatabaseRuntime
@@ -319,7 +319,7 @@ def test_live_restarted_worker_preserves_affinity_owner_and_blocks_next_task(
     first_request = first_worker._prepare_native_session_request(
         request(task_id, attempt_id)
     )
-    assert first_request.metadata["native_session_id"] is None
+    assert "native_session_id" not in first_request.metadata
     first_repository.record_session_for_scope(
         scope_hash=scope_hash,
         worker_id=worker_id,
@@ -339,11 +339,10 @@ def test_live_restarted_worker_preserves_affinity_owner_and_blocks_next_task(
     assert resumed_request.metadata["native_session_id"] == native_session_id
     assert resumed_request.metadata["native_session_affinity_scope_hash"] == scope_hash
 
-    with pytest.raises(Exception) as error:
+    with pytest.raises(HarnessWorkerError, match="Native session affinity reservation failed"):
         restarted_worker._prepare_native_session_request(
             request(str(uuid4()), str(uuid4()))
         )
-    assert isinstance(error.value, NativeSessionAffinityConflict)
 
     affinity = restarted_repository.get(**scope)
     assert affinity.state == "reserved"
