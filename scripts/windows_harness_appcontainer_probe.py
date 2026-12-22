@@ -73,18 +73,18 @@ def _build_environment_block(system_directory: str) -> tuple[Any, list[str]]:
         "WINDIR": os.path.dirname(system_directory),
     }
     # CreateProcessW expects a sorted UTF-16 environment block terminated by
-    # two NUL characters. Assigning a string with embedded NULs through
-    # ctypes.create_unicode_buffer(initial_value) truncates at the first NUL,
-    # silently dropping every variable after PATH. Build the UTF-16 storage
-    # as raw code units so all entries and both terminators are preserved.
+    # two NUL characters. Do not pass the embedded-NUL string as the initial
+    # value to create_unicode_buffer: ctypes treats that as a C string and
+    # truncates it. Allocate the exact wchar array first, then assign every
+    # code unit (including both terminators) individually.
     environment_text = "\0".join(
         f"{key}={value}" for key, value in sorted(
             environment_values.items(), key=lambda item: item[0].casefold(),
         )
     ) + "\0\0"
-    encoded = environment_text.encode("utf-16-le")
-    environment = (ctypes.c_uint16 * (len(encoded) // 2))()
-    ctypes.memmove(ctypes.addressof(environment), encoded, len(encoded))
+    environment = ctypes.create_unicode_buffer(len(environment_text))
+    for index, character in enumerate(environment_text):
+        environment[index] = character
     return environment, sorted(environment_values)
 
 
