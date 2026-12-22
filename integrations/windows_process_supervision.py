@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
@@ -351,3 +352,166 @@ def unprotect_reconnect_capability(
     if not isinstance(capability, bytes) or len(capability) != 32:
         raise SupervisorManifestError("Unprotected reconnect capability has an invalid length.")
     return capability
+
+
+class WindowsReconnectCapabilityStore:
+    """Persist DPAPI blobs beneath a caller-verified, handle-anchored directory.
+
+    The caller supplies the expected directory identity and exact protected
+    DACL SDDL established by its provisioning transaction. Files are created
+    relative to that open directory handle, never by pathname. Existing or
+    incomplete files are never overwritten or silently repaired.
+    """
+
+    _GENERIC_READ = 0x80000000
+    _GENERIC_WRITE = 0x40000000
+    _READ_CONTROL = 0x00020000
+    _FILE_READ_ATTRIBUTES = 0x00000080
+    _SYNCHRONIZE = 0x00100000
+
+    def __init__(
+        self,
+        adapter: Any,
+        directory_handle: Any,
+        *,
+        expected_directory_identity: Any,
+        expected_directory_dacl_sddl: str,
+        expected_file_dacl_sddl: str,
+    ) -> None:
+        if not isinstance(expected_directory_dacl_sddl, str) or not expected_directory_dacl_sddl:
+            raise SupervisorManifestError("A verified protected directory DACL is required.")
+        if not isinstance(expected_file_dacl_sddl, str) or not expected_file_dacl_sddl:
+            raise SupervisorManifestError("A verified protected file DACL is required.")
+        self._adapter = adapter
+        self._directory = directory_handle
+        self._directory_identity = expected_directory_identity
+        self._directory_dacl = expected_directory_dacl_sddl
+        self._file_dacl = expected_file_dacl_sddl
+        self._verify_directory()
+
+    def _verify_directory(self) -> None:
+        adapter = self._adapter
+        if not adapter.handle_is_directory(self._directory):
+            raise SupervisorManifestError("Capability storage root is not a directory.")
+        if adapter.handle_is_reparse_point(self._directory):
+            raise SupervisorManifestError("Capability storage root cannot be a reparse point.")
+        if adapter.handle_identity(self._directory) != self._directory_identity:
+            raise SupervisorManifestError("Capability storage root identity changed.")
+        if adapter.read_handle_dacl_sddl(self._directory) != self._directory_dacl:
+            raise SupervisorManifestError("Capability storage root DACL does not match policy.")
+
+    @staticmethod
+    def _filename(execution_id: str) -> str:
+        _identifier(execution_id, "execution_id")
+        return "reconnect-" + hashlib.sha256(execution_id.encode("ascii")).hexdigest() + ".dpapi"
+
+    @staticmethod
+    def _write_all(fd: int, payload: bytes) -> None:
+        view = memoryview(payload)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("Capability blob write made no progress.")
+            view = view[written:]
+        os.fsync(fd)
+
+    @staticmethod
+    def _read_all(fd: int, limit: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = limit + 1
+        while remaining:
+            chunk = os.read(fd, min(remaining, 4096))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        result = b"".join(chunks)
+        if len(result) > limit:
+            raise SupervisorManifestError("Stored capability blob exceeds its size limit.")
+        return result
+
+    def store(self, execution_id: str, capability: bytes, *, win32crypt: Any | None = None) -> str:
+        """Create, flush, reopen, and verify one protected capability blob."""
+        self._verify_directory()
+        protected = protect_reconnect_capability(
+            capability, execution_id=execution_id, win32crypt=win32crypt
+        )
+        name = self._filename(execution_id)
+        access = (
+            self._GENERIC_READ | self._GENERIC_WRITE | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE
+        )
+        created = self._adapter.create_file_child(
+            self._directory, name, desired_access=access
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(created):
+                raise SupervisorManifestError("Created capability file is a reparse point.")
+            if not self._adapter.file_handle_is_regular(created):
+                raise SupervisorManifestError("Capability target is not a regular file.")
+            if self._adapter.read_file_handle_dacl_sddl(created) != self._file_dacl:
+                raise SupervisorManifestError("Capability file DACL does not match policy.")
+            created_identity = self._adapter.file_handle_identity(created)
+            fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
+            try:
+                self._write_all(fd, protected)
+            finally:
+                os.close(fd)
+        finally:
+            created.close()
+
+        # Reopen by the same trusted parent handle; no pathname resolution.
+        self._verify_directory()
+        reopened = self._adapter.open_file_child(
+            self._directory, name,
+            desired_access=self._GENERIC_READ | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE,
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(reopened):
+                raise SupervisorManifestError("Stored capability file became a reparse point.")
+            if not self._adapter.file_handle_is_regular(reopened):
+                raise SupervisorManifestError("Stored capability is not a regular file.")
+            if self._adapter.file_handle_identity(reopened) != created_identity:
+                raise SupervisorManifestError("Stored capability file identity changed.")
+            if self._adapter.read_file_handle_dacl_sddl(reopened) != self._file_dacl:
+                raise SupervisorManifestError("Stored capability file DACL does not match policy.")
+            fd = self._adapter.file_handle_open_fd(reopened, os.O_RDONLY)
+            try:
+                actual = self._read_all(fd, 64 * 1024)
+            finally:
+                os.close(fd)
+            if actual != protected:
+                raise SupervisorManifestError("Stored capability read-back verification failed.")
+        finally:
+            reopened.close()
+        return name
+
+    def load(self, execution_id: str, *, win32crypt: Any | None = None) -> bytes:
+        """Read only a verified regular file and DPAPI-unprotect for its execution."""
+        self._verify_directory()
+        name = self._filename(execution_id)
+        handle = self._adapter.open_file_child(
+            self._directory, name,
+            desired_access=self._GENERIC_READ | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE,
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(handle):
+                raise SupervisorManifestError("Stored capability is a reparse point.")
+            if not self._adapter.file_handle_is_regular(handle):
+                raise SupervisorManifestError("Stored capability is not a regular file.")
+            if self._adapter.read_file_handle_dacl_sddl(handle) != self._file_dacl:
+                raise SupervisorManifestError("Stored capability file DACL does not match policy.")
+            fd = self._adapter.file_handle_open_fd(handle, os.O_RDONLY)
+            try:
+                protected = self._read_all(fd, 64 * 1024)
+            finally:
+                os.close(fd)
+        finally:
+            handle.close()
+        if not protected:
+            raise SupervisorManifestError("Stored capability blob is empty or incomplete.")
+        return unprotect_reconnect_capability(
+            protected, execution_id=execution_id, win32crypt=win32crypt
+        )
