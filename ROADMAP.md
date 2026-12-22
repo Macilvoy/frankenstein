@@ -1270,3 +1270,21 @@ handles and migrate the Windows journal path with no pathname fallback.
 - [x] Run focused Windows provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites on the target Windows machine (**115 passed, 3 skipped**).
 - **Security boundary:** this milestone only binds session lifecycle to the verified lease. Recovery remains read-only; no ACL mutation, SCM installation, privileged recovery, or automatic rollback is enabled.
 - **Architecture:** docs/architecture/WINDOWS_WORKER_SERVICE_IDENTITY.md.
+
+
+## M28.60 — Plan-bound read-only provisioning transaction session
+
+The reviewed provisioning plan now opens a dedicated journal session through
+the verified store guard. The journal directory must be absolute and
+lexically separate from every managed data and binary directory; overlapping
+or ancestor locations are rejected before the guard is called. The facade
+exposes only validated event reads, read-only recovery planning, and
+deterministic close/context-manager lifecycle. It deliberately does not
+expose journal append or resource mutation operations.
+
+This is an integration boundary, not an installer or transaction executor.
+The journal store must already exist and pass the exact protected directory
+and file DACL checks. The hash chain is not authentication. No directories,
+ACLs, credentials, SCM configuration, or services are created or changed.
+Recovery remains advisory and read-only; no automatic rollback or privileged
+recovery is enabled. Target-Windows verification is pending.
