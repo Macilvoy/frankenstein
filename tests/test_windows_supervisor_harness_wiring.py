@@ -70,7 +70,6 @@ def test_native_harness_adapter_can_opt_into_detached_supervisor(
             launches.append((request, command, cwd)) or _launch()
         ),
         detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
-        detached_terminal_commit=lambda *_args: True,
     )
 
     execution = adapter.start(_request(tmp_path, metadata=metadata))
@@ -92,7 +91,6 @@ def test_omp_detached_path_generates_and_preserves_native_session_id(tmp_path):
             launches.append((request, command, cwd)) or _launch()
         ),
         detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
-        detached_terminal_commit=lambda *_args: True,
     )
 
     adapter.start(_request(tmp_path))
@@ -119,7 +117,6 @@ def test_harness_adapter_delegates_poll_and_cancel_to_detached_bridge(tmp_path, 
         r"C:\Tools\hermes.exe",
         detached_launch=lambda *_args: launch,
         detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
-        detached_terminal_commit=lambda *_args: True,
     )
     execution = adapter.start(_request(tmp_path))
     expected_result = HarnessExecutionResult(execution_id=execution.execution_id, status="running")
@@ -146,7 +143,6 @@ def test_hermes_detached_terminal_result_recovers_native_session_id(tmp_path, mo
         r"C:\Tools\hermes.exe",
         detached_launch=lambda *_args: _launch(),
         detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
-        detached_terminal_commit=lambda *_args: True,
     )
     execution = adapter.start(_request(tmp_path))
     raw_output = (
