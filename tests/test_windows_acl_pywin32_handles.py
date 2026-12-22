@@ -476,3 +476,15 @@ def test_descriptor_creation_closes_detached_handle_if_crt_adoption_fails(monkey
     assert closed == [9876]
     handle.close()
     root.close()
+
+
+def test_readonly_directory_child_open_does_not_request_write_dac():
+    adapter, fake = make_adapter()
+    root = adapter.open_directory_root("C:\\\\")
+    child = adapter.open_directory_child_readonly(root, "ProgramData")
+    desired = adapter._test_relative_opener.child_calls[-1][2]
+    assert desired & adapter._constants.READ_CONTROL
+    assert not desired & adapter._constants.WRITE_DAC
+    assert desired & 0x00000080
+    child.close()
+    root.close()
