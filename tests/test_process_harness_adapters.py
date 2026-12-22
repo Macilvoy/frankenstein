@@ -62,7 +62,6 @@ def test_hermes_command_uses_safe_one_shot_without_approval_bypass(tmp_path):
 
 def test_omp_command_uses_text_print_without_auto_approval(tmp_path):
     adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
-    command = adapter._build_command(request(tmp_path))
     command = adapter._build_command(
         request(tmp_path, native_session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
     )
