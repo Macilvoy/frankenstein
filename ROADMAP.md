@@ -1394,7 +1394,7 @@ Target-Windows verification: focused suite passed — 133 passed, 3 skipped (202
 
 ## M29 — Worker-to-native-harness end-to-end execution
 
-**Hermes path verified on target Windows machine (2026-12-22); OMP path remains unverified.**
+**Both Hermes and OMP paths verified on target Windows machine (2026-12-22).**
 
 An opt-in test now joins the existing live PostgreSQL worker path to the actual
 Hermes or Oh My Pi process adapter. It reuses ApplicationRuntime,
@@ -1414,10 +1414,12 @@ reconciliation before failing. The test is doubly opt-in and does not run in
 the ordinary suite.
 
 Target-machine verification: the opt-in Hermes run passed on Windows on
-2026-12-22 (`1 passed, 10 deselected` in 422.96 seconds). This confirms
-successful native Hermes execution, terminal task/attempt completion, persisted
-execution result, expected marker validation, and cleanup for the exercised
-path. This evidence does not verify the OMP path or production IPC mediation.
+2026-12-22 (`1 passed, 10 deselected` in 422.96 seconds); the OMP run also
+passed (`1 passed, 10 deselected` in 165.13 seconds). Both confirm successful
+native execution, terminal task/attempt completion, persisted execution
+results, expected marker validation, and cleanup for the exercised paths.
+This evidence does not verify production IPC mediation, helper-process policy,
+or cross-task native session reuse.
 
 Run on the target Windows machine after pulling:
 
@@ -1431,10 +1433,9 @@ Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_INTEGRATION
 Remove-Item Env:FRANKENSTEIN_REAL_HARNESS
 ```
 
-**Exit criterion: met for Hermes.** The target-Windows run completed a real
-worker-dispatched task and retrieved the persisted result through the normal
-application repository boundary. OMP remains an additional compatibility
-verification target, not a blocker for the stated M29 exit criterion.
+**Exit criterion: met for Hermes and OMP.** Both target-Windows runs completed
+real worker-dispatched tasks and retrieved persisted results through the normal
+application repository boundary.
 
 **Deferred:** M28.66 plan-to-journal resource binding and the privileged SCM
 installer. Revisit only if M29 exposes a concrete dependency or before enabling
