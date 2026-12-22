@@ -239,12 +239,20 @@ def test_opt_in_native_windows_named_pipe_round_trip_and_peer_authentication():
     assert ready.wait(5), "named-pipe server did not create its endpoint"
 
     client = WindowsSupervisorPipeClient(endpoint.pipe_name, api=native_api)
-    result = client.request(SupervisorRequest(
-        request_id="2" * 32,
-        execution_id="native-execution",
-        capability=base64.urlsafe_b64encode(capability).rstrip(b"=").decode("ascii"),
-        operation="status",
-    ))
+    try:
+        result = client.request(SupervisorRequest(
+            request_id="2" * 32,
+            execution_id="native-execution",
+            capability=base64.urlsafe_b64encode(capability).rstrip(b"=").decode("ascii"),
+            operation="status",
+        ))
+    except BaseException as exc:
+        thread.join(5)
+        if errors:
+            raise AssertionError(
+                f"named-pipe server failed before completing response: {errors[0]!r}"
+            ) from errors[0]
+        raise
     thread.join(5)
 
     assert result == b'{"status":"authenticated"}'
