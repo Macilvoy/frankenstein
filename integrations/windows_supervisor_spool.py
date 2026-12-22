@@ -11,7 +11,6 @@ from integrations.windows_process_supervision import (
 )
 from integrations.windows_supervisor_capture import (
     RedactedOutputSpool,
-    SupervisorCaptureError,
 )
 
 
