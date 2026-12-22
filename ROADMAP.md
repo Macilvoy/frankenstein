@@ -1344,4 +1344,4 @@ handle observation is stronger evidence of the object actually opened, but
 does not authenticate the expected-identity inventory or authorize mutation.
 No WRITE_DAC access is requested by the observation path; no ACL, filesystem,
 credential, or SCM mutation or automatic rollback is introduced. Target-Windows
-verification pending.
+verification: **130 passed, 3 skipped in 1.83s** (target-Windows, user-reported 2026-12-22).
