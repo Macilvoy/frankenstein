@@ -164,7 +164,9 @@ class WindowsSupervisorPendingAckRecovery:
             if not self._outbox.mark_acknowledged(item.execution_id):
                 raise SupervisorAckRecoveryError("Durable ACK outbox update was not confirmed.")
         finally:
-            if root_lease is not None:
-                root_lease.close()
-            if parent_handle is not None:
-                parent_handle.close()
+            try:
+                if root_lease is not None:
+                    root_lease.close()
+            finally:
+                if parent_handle is not None:
+                    parent_handle.close()
