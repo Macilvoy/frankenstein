@@ -105,3 +105,34 @@ def test_configured_factory_rejects_unconfigured_root_before_build(monkeypatch):
     )
     with pytest.raises(WindowsSupervisorCompositionError, match="root resolver"):
         factory(make_request())
+
+def test_configured_bootstrap_bridge_invokes_real_entrypoint_with_trusted_factory(monkeypatch):
+    import integrations.windows_supervisor_composition as composition
+
+    observed = {}
+    sentinel = object()
+
+    def fake_entrypoint(**kwargs):
+        observed.update(kwargs)
+        return sentinel
+
+    monkeypatch.setattr(
+        "integrations.windows_supervisor_entrypoint.run_supervisor_bootstrap",
+        fake_entrypoint,
+    )
+    result = composition.run_configured_supervisor_bootstrap(
+        root_trust_resolver=lambda _root_id: make_trust(),
+        database_factory=lambda: object.__new__(DatabaseRuntime),
+        user_sid_provider=lambda: "S-1-5-21-100",
+        redactor_factory_resolver=lambda *_args: lambda: object(),
+        environ={"BOOTSTRAP": "test"},
+        process_api="process-api",
+        pipe_api="pipe-api",
+    )
+
+    assert result is sentinel
+    assert callable(observed["lifecycle_factory"])
+    assert observed["environ"] == {"BOOTSTRAP": "test"}
+    assert observed["process_api"] == "process-api"
+    assert observed["pipe_api"] == "pipe-api"
+
