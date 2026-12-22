@@ -323,6 +323,11 @@ class WindowsSupervisorPipeServer:
         try:
             api.connect(handle)
             connected = True
+            # Windows associates the impersonation context with the last
+            # message read from the pipe. Read one strictly bounded frame
+            # before impersonating; do not parse or dispatch it until peer
+            # identity has been authenticated.
+            raw_request = api.read_message(handle)
             client_pid, client_sid = api.client_identity(handle)
             if type(client_pid) is not int or client_pid <= 0:
                 raise SupervisorIpcError("Named-pipe client PID is invalid.")
@@ -332,7 +337,7 @@ class WindowsSupervisorPipeServer:
             ):
                 raise SupervisorIpcError("Named-pipe client token belongs to another user.")
             self.authenticated_client_pid = client_pid
-            request = SupervisorRequest.from_json(api.read_message(handle))
+            request = SupervisorRequest.from_json(raw_request)
             if not hmac.compare_digest(request.execution_id, self.execution_id):
                 raise SupervisorIpcError("Request targets a different execution.")
             if not hmac.compare_digest(request.capability, self._capability):
