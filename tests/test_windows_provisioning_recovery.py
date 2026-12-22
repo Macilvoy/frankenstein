@@ -200,19 +200,24 @@ def test_directory_acl_observation_rejects_reparse_point_and_identity_change():
     from integrations.windows_provisioning_recovery import WindowsDirectoryAclObservationSource
 
     class Handle:
+        def __init__(self):
+            self.closed = False
         def close(self):
             self.closed = True
 
     class Adapter:
         def __init__(self, *, reparse=False, changing=False):
-            self.handle = Handle()
-            self.handle.closed = False
+            self.handles = []
             self.reparse = reparse
             self.changing = changing
             self.reads = 0
-        def open_directory_root(self, root): return self.handle
-        def open_directory_child(self, parent, name, *, final): return self.handle
-        def open_directory_child_readonly(self, parent, name): return self.handle
+        def new_handle(self):
+            handle = Handle()
+            self.handles.append(handle)
+            return handle
+        def open_directory_root(self, root): return self.new_handle()
+        def open_directory_child(self, parent, name, *, final): return self.new_handle()
+        def open_directory_child_readonly(self, parent, name): return self.new_handle()
         def handle_is_directory(self, handle): return True
         def handle_is_reparse_point(self, handle): return self.reparse
         def handle_identity(self, handle):
@@ -225,4 +230,4 @@ def test_directory_acl_observation_rejects_reparse_point_and_identity_change():
             WindowsDirectoryAclObservationSource(adapter).observe(
                 "config_acl", Path("C:/ProgramData/Frankenstein/config")
             )
-        assert adapter.handle.closed
+        assert all(handle.closed for handle in adapter.handles)
