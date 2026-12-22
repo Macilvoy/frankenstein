@@ -66,26 +66,32 @@ def _system_directory(kernel32: Any) -> str:
     return buffer.value
 
 
-def _build_environment_block(system_directory: str) -> tuple[Any, list[str]]:
-    environment_values = {
+def _build_environment_block(
+    system_directory: str,
+    keys: tuple[str, ...] | None = None,
+) -> tuple[Any, list[str]]:
+    all_values = {
         "PATH": system_directory,
         "SYSTEMROOT": os.path.dirname(system_directory),
         "WINDIR": os.path.dirname(system_directory),
     }
+    selected_keys = tuple(all_values) if keys is None else keys
+    environment_values = {
+        key: all_values[key] for key in selected_keys
+    }
     # CreateProcessW expects a sorted UTF-16 environment block terminated by
-    # two NUL characters. Do not pass the embedded-NUL string as the initial
-    # value to create_unicode_buffer: ctypes treats that as a C string and
-    # truncates it. Allocate the exact wchar array first, then assign every
-    # code unit (including both terminators) individually.
+    # two NUL characters. Allocate the wchar array first and assign every code
+    # unit individually; never pass an embedded-NUL string as the initializer.
+    entries = sorted(
+        environment_values.items(), key=lambda item: item[0].casefold(),
+    )
     environment_text = "\0".join(
-        f"{key}={value}" for key, value in sorted(
-            environment_values.items(), key=lambda item: item[0].casefold(),
-        )
+        f"{key}={value}" for key, value in entries
     ) + "\0\0"
     environment = ctypes.create_unicode_buffer(len(environment_text))
     for index, character in enumerate(environment_text):
         environment[index] = character
-    return environment, sorted(environment_values)
+    return environment, [key for key, _ in entries]
 
 
 def _job_process_ids(kernel32: Any, job: wintypes.HANDLE) -> list[int]:
@@ -136,6 +142,7 @@ def _run_one(
     use_environment: bool = True,
     use_working_directory: bool = True,
     create_no_window: bool = False,
+    environment_keys_to_include: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     arguments = ["--version"] if arguments is None else arguments
     result: dict[str, Any] = {
@@ -218,7 +225,9 @@ def _run_one(
         # USERPROFILE, APPDATA, provider variables, tokens, and API keys are
         # absent. The harness receives only Windows runtime discovery values.
         if use_environment:
-            environment, environment_keys = _build_environment_block(system_directory)
+            environment, environment_keys = _build_environment_block(
+                system_directory, environment_keys_to_include,
+            )
             environment_pointer = ctypes.cast(environment, ctypes.c_void_p)
         else:
             environment_pointer = None
@@ -391,6 +400,18 @@ def run_probe() -> dict[str, Any]:
         advapi32, system_directory, arguments=[], use_environment=False,
         use_working_directory=False, create_no_window=True,
     )
+    control_empty_environment = _run_one(
+        system_executable, "windows_control_empty_environment", kernel32,
+        userenv, advapi32, system_directory, arguments=[], use_environment=True,
+        use_working_directory=False, create_no_window=True,
+        environment_keys_to_include=(),
+    )
+    control_single_environment = _run_one(
+        system_executable, "windows_control_single_environment", kernel32,
+        userenv, advapi32, system_directory, arguments=[], use_environment=True,
+        use_working_directory=False, create_no_window=True,
+        environment_keys_to_include=("SYSTEMROOT",),
+    )
     control_environment = _run_one(
         system_executable, "windows_control_environment", kernel32, userenv,
         advapi32, system_directory, arguments=[], use_environment=True,
@@ -420,11 +441,15 @@ def run_probe() -> dict[str, Any]:
     return {
         "probe": "windows_harness_appcontainer_compatibility",
         "control_baseline": control_baseline,
+        "control_empty_environment": control_empty_environment,
+        "control_single_environment": control_single_environment,
         "control_environment": control_environment,
         "control": control,
         "results": results,
         "passed": (
             control_baseline["passed"]
+            and control_empty_environment["passed"]
+            and control_single_environment["passed"]
             and control_environment["passed"]
             and control["passed"]
             and all(item["passed"] for item in results)
