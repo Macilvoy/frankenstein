@@ -39,9 +39,16 @@ class WindowsProvisioningStoreLease:
     reopening lease.path discards the protection this lease provides.
     """
 
-    def __init__(self, adapter, handle, attestation: WindowsProvisioningStoreAttestation) -> None:
+    def __init__(
+        self, adapter, handle, attestation: WindowsProvisioningStoreAttestation,
+        policy: ProvisioningAclPolicy, expected_file_dacl_sddl: str,
+    ) -> None:
+        self._adapter = adapter
         self._handle = handle
         self.attestation = attestation
+        self._policy = policy
+        self._expected_file_dacl_sddl = expected_file_dacl_sddl
+        self._file_handles = {}
         self._closed = False
 
     @property
@@ -50,10 +57,54 @@ class WindowsProvisioningStoreLease:
             raise WindowsAclError("Provisioning store lease is closed.")
         return self._handle
 
+    @property
+    def file_handles(self) -> tuple[str, ...]:
+        if self._closed:
+            raise WindowsAclError("Provisioning store lease is closed.")
+        return tuple(self._file_handles)
+
+    def open_file(self, name: str):
+        """Open and verify one existing store file relative to the retained directory."""
+        if self._closed:
+            raise WindowsAclError("Provisioning store lease is closed.")
+        if name not in {"provisioning.lock", "provisioning.jsonl"}:
+            raise WindowsAclError("Only reviewed provisioning store files may be opened.")
+        if name in self._file_handles:
+            raise WindowsAclError("Provisioning store file is already open.")
+        adapter = self._adapter
+        handle = None
+        try:
+            access = 0x00020000 | 0x00000080 | 0x00100000
+            handle = adapter.open_file_child(self.directory_handle, name, desired_access=access)
+            if not adapter.file_handle_is_regular(handle):
+                raise WindowsAclError("Provisioning store child is not a regular file.")
+            if adapter.file_handle_is_reparse_point(handle):
+                raise WindowsAclError("Provisioning store child cannot be a reparse point.")
+            before = adapter.file_handle_identity(handle)
+            actual = adapter.read_file_handle_dacl_sddl(handle)
+            after = adapter.file_handle_identity(handle)
+            if before != after:
+                raise WindowsAclError("Provisioning store file identity changed during verification.")
+            if actual != self._expected_file_dacl_sddl:
+                raise WindowsAclError("Provisioning store file DACL does not match the reviewed protected policy.")
+            self._file_handles[name] = handle
+            handle = None
+            return self._file_handles[name]
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError("Provisioning store file could not be safely opened and verified.") from exc
+        finally:
+            if handle is not None:
+                handle.close()
+
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        for handle in reversed(tuple(self._file_handles.values())):
+            handle.close()
+        self._file_handles.clear()
         self._handle.close()
 
     def __enter__(self):
@@ -91,6 +142,8 @@ class WindowsProvisioningStoreGuard:
         if policy.inheritance != "protected" or policy.deny_unlisted_principals is not True:
             raise WindowsAclError("Journal store requires a protected allow-list DACL.")
         expected = compile_protected_directory_dacl(policy, self._adapter).sddl
+        # File ACEs use the same principals and rights without inheritance flags.
+        expected_file = expected.replace(";OICI;", ";;")
         handle = open_directory_anchored(policy.path, self._adapter)
         try:
             if not self._adapter.handle_is_directory(handle):
@@ -107,7 +160,9 @@ class WindowsProvisioningStoreGuard:
             attestation = WindowsProvisioningStoreAttestation(
                 path=str(policy.path), identity=before, expected_dacl_sddl=expected
             )
-            lease = WindowsProvisioningStoreLease(self._adapter, handle, attestation)
+            lease = WindowsProvisioningStoreLease(
+                self._adapter, handle, attestation, policy, expected_file
+            )
             handle = None
             return lease
         finally:
