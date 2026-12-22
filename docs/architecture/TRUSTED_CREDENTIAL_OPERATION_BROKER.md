@@ -409,10 +409,16 @@ to isolate the `CreateProcessW` inputs. `control_baseline` reproduces the
 already-passing primitive probe's launch inputs (inherited environment, null
 working directory, and `CREATE_NO_WINDOW`). `control_environment` adds only
 the explicit minimal environment block. `control` then adds the explicit
-System32 working directory. The harnesses are attempted only if the full
-control succeeds. Each control uses a fresh zero-capability AppContainer and
-the same suspended-launch/Job Object policy; no harness is started outside its
-container and no additional access is granted.
+System32 working directory. The target-machine run showed that
+`control_baseline` passes, while `control_environment` fails with WinError
+203; the full control consequently fails too. This isolates the error to the
+explicit environment block, not the AppContainer token, Job Object, executable,
+or working directory. The environment builder now allocates a native
+`ctypes.c_wchar` array and assigns each character individually, preserving
+embedded NUL separators and the final double-NUL without relying on a raw
+`c_uint16` buffer. Its regression test now asserts Windows' two-byte
+`wchar_t` storage as well as the complete block contents. This is a new
+candidate correction, not yet validated on the target machine.
 
 Run on the target Windows machine:
 `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
