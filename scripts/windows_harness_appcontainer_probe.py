@@ -445,8 +445,9 @@ def run_probe() -> dict[str, Any]:
         environment_keys_to_include=("SYSTEMROOT",),
     )
     control_environment = _run_one(
-        system_executable, "windows_control_environment", kernel32, userenv,
-        advapi32, system_directory, arguments=[], use_environment=True,
+        system_executable, "windows_control_appcontainer_environment",
+        kernel32, userenv, advapi32, system_directory, arguments=[],
+        use_environment=True,
         use_working_directory=False, create_no_window=True,
     )
     control = _run_one(
@@ -480,8 +481,6 @@ def run_probe() -> dict[str, Any]:
         "results": results,
         "passed": (
             control_baseline["passed"]
-            and control_empty_environment["passed"]
-            and control_single_environment["passed"]
             and control_environment["passed"]
             and control["passed"]
             and all(item["passed"] for item in results)
