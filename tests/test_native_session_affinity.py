@@ -120,6 +120,28 @@ def test_live_native_session_affinity_reserve_record_finish(live_database):
     __import__("os").environ.get("FRANKENSTEIN_POSTGRES_INTEGRATION") != "1",
     reason="Set FRANKENSTEIN_POSTGRES_INTEGRATION=1 to enable live PostgreSQL tests.",
 )
+def test_live_terminal_affinity_without_session_id_is_quarantined(live_database):
+    repository = NativeSessionAffinityRepository(live_database)
+    scope = _scope(affinity_key="missing-session-id", project_id="trendscope")
+    scope_hash = native_session_scope_hash(**scope)
+    worker_id, task_id, attempt_id = "worker-affinity-test", str(uuid4()), str(uuid4())
+    repository.reserve(
+        **scope, worker_id=worker_id, task_id=task_id, attempt_id=attempt_id
+    )
+
+    repository.finish_for_scope(
+        scope_hash=scope_hash, worker_id=worker_id, task_id=task_id,
+        attempt_id=attempt_id, terminal_confirmed=True,
+    )
+
+    assert repository.get(**scope).state == "uncertain"
+    with pytest.raises(NativeSessionAffinityConflict):
+        repository.reserve(
+            **scope, worker_id="worker-next", task_id=str(uuid4()),
+            attempt_id=str(uuid4())
+        )
+
+
 def test_live_native_session_affinity_uncertain_reservation_never_auto_reuses(live_database):
     repository = NativeSessionAffinityRepository(live_database)
     scope = _scope(affinity_key="uncertain-work")
