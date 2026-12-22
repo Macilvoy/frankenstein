@@ -101,3 +101,43 @@ def test_runtime_rejects_invalid_poll_interval():
             child=FakeChild(), output_pump=FakePump(), control_plane=FakeControl(),
             poll_interval=0,
         )
+
+
+def test_runtime_runs_start_barrier_only_after_capture_and_control_are_started():
+    events = []
+
+    class OrderedPump(FakePump):
+        def start(self):
+            super().start()
+            events.append("capture")
+
+    class OrderedControl(FakeControl):
+        def serve(self):
+            events.append("control")
+            super().serve()
+
+    child = FakeChild()
+    runtime = WindowsSupervisorExecutionRuntime(
+        child=child,
+        output_pump=OrderedPump(),
+        control_plane=OrderedControl(delay=0.02),
+        poll_interval=0.001,
+        on_started=lambda: events.append("resume-and-journal-running"),
+    )
+    assert runtime.run() == 0
+    assert events.index("capture") < events.index("resume-and-journal-running")
+    assert events.index("control") < events.index("resume-and-journal-running")
+
+
+def test_runtime_cancels_child_when_durable_start_barrier_fails():
+    child = FakeChild(exit_after=100)
+    runtime = WindowsSupervisorExecutionRuntime(
+        child=child,
+        output_pump=FakePump(),
+        control_plane=FakeControl(),
+        poll_interval=0.001,
+        on_started=lambda: (_ for _ in ()).throw(OSError("journal running write failed")),
+    )
+    with pytest.raises(WindowsSupervisorRuntimeError, match="durable start barrier"):
+        runtime.run()
+    assert child.cancelled
