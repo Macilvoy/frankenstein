@@ -390,3 +390,49 @@ This closes the native verification gap for the root-provisioning primitive.
 It does not select or provision the production root path/principal policy,
 provide crash-safe provisioning recovery, or implement authenticated IPC or
 the supervisor host. No live-process reattachment capability is enabled.
+
+
+## M31.2 — Authenticated named-pipe transport (initial slice)
+
+`integrations/windows_supervisor_ipc.py` provides a one-connection server
+and synchronous client. The endpoint name is execution-scoped and restricted
+to the private `\\\\.\\pipe\\frankenstein-supervisor-<uuid>` namespace.
+The server requests the first pipe instance, rejects remote clients, uses
+message mode, caps each framed message at 1 MiB, and applies a protected DACL
+for the expected current-user SID plus an explicit medium-integrity mandatory
+label. A client cannot dispatch merely by being the same user: the server
+obtains the kernel-reported pipe client PID and impersonates the connected
+client to read its actual thread token SID. This avoids reopening a PID to
+infer the connecting client's identity. The SID is compared to the expected
+user SID before parsing the request.
+
+The request is then decoded through the strict `SupervisorRequest` parser.
+The server verifies the execution ID and constant-time compares the
+execution-scoped reconnect capability before invoking the caller's handler.
+The request contract still limits operations to status, bounded output read,
+cancel, and terminal acknowledgement; no launch or arbitrary PID-control
+operation is exposed. The capability is supplied to the server as an
+in-memory value and is not serialized by this module.
+
+Portable fake-API tests cover accepted dispatch, wrong user, wrong execution,
+wrong capability, malformed duplicate-key requests, endpoint namespace
+validation, client framing handoff, and handle cleanup. An opt-in native
+Windows round-trip test obtains the current user SID, creates the real pipe,
+authenticates the client via impersonation, and exchanges one bounded
+request/response. Its local test command is:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_ipc.py tests\\test_windows_process_supervision.py
+$env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS = "1"
+.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_ipc.py
+Remove-Item Env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS
+```
+
+The native integration test is pending target-machine execution. This transport
+slice is not yet the supervisor host: it does not launch or detach a process,
+load the capability from the DPAPI store, own a native child, maintain a
+redacted output spool, implement cancellation, or demonstrate survival across
+worker exit. A future host must also define bounded connection/read deadlines
+and integrate the authenticated handler with durable lifecycle state. M31.2
+remains in progress, and Hermes/OMP continue to advertise no live-process
+reattachment capability.
