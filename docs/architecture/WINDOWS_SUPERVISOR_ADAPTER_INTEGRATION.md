@@ -1,0 +1,18 @@
+# Windows detached supervisor adapter integration
+
+This document describes the Windows-only detached supervisor boundary. The harness agent loops remain native; Frankenstein owns task/attempt state, routing, permissions, and durable result reconciliation.
+
+## Current adapter integration boundary
+
+Hermes and Oh My Pi now accept an explicit opt-in detached launch provider and per-execution persistence factory. When both are configured, their existing native command builders produce the child command and the process-local adapter path is bypassed in favor of the detached supervisor bridge for start, poll, and cancel. OMP still prepares and preserves its native UUID session ID; Hermes still uses stream-json and its native resume argument. With neither provider configured, both adapters retain their existing process-local execution path unchanged.
+
+The launch provider must return a DetachedSupervisorLaunch only after the restricted-handle bootstrap request, nonce/PID-verified readiness, and one-time capability transfer have completed. The persistence factory must atomically commit redacted output bytes and their through-sequence and return exactly True. Prepared credential deliveries are rejected by the bridge until an explicit deployment-owned credential/redaction transfer provider is implemented. The bridge does not advertise restart recovery, and this opt-in adapter wiring does not by itself establish durable task/attempt result commit ordering or production acceptance.
+
+## Security and lifecycle invariants
+
+- The supervisor is created with an explicit inherited-handle allow-list and receives bootstrap data only over the one-shot pipe.
+- The worker obtains the execution-scoped IPC capability only from nonce- and PID-verified readiness.
+- Output is persisted before sequence advancement and terminal acknowledgement.
+- The native supervisor process handle remains retained until terminal output acknowledgement; startup failures terminate and close an uncommitted launch.
+- No automatic approval or bypass flags are added to Hermes or OMP commands.
+- Windows-specific launch and ACL behavior stays isolated from harness orchestration and adapter command construction.
