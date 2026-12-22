@@ -1664,3 +1664,6 @@ handle closure. A native target-Windows test inspects the current process and
 checks both positive verification and a deliberately mismatched creation time.
 The primitive does not yet authenticate manifests or named-pipe clients and
 does not enable process reattachment.
+
+
+**M31.1 target-Windows verification update (2026-12-22):** The focused Windows process-supervision, native process-identity, handle-relative file, ACL-handle, and process-adapter suite passed on the target machine: **137 passed, 4 skipped**. This verifies the native process identity inspector alongside the previously verified DPAPI capability store and handle-relative file operations. Protected supervision-root provisioning, authenticated named-pipe IPC, the on-demand supervisor host, and worker-kill/restart acceptance remain open. Hermes and OMP do not advertise live-process reattachment.
