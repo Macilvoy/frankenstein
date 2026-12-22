@@ -230,7 +230,8 @@ def test_relative_root_and_child_opens_use_injected_native_opener():
     assert len(fake.open_calls) == 1
     root_open = fake.open_calls[0]
     assert root_open[0] == "C:\\"
-    assert root_open[1] == fake.con.READ_CONTROL | fake.con.WRITE_DAC | 0x80
+    # Root is only a traversal anchor; do not request WRITE_DAC on C:\.
+    assert root_open[1] == 0x80 | 0x20 | 0x00100000
     assert root_open[4] == fake.file.OPEN_EXISTING
     assert root_open[5] == (
         fake.file.FILE_FLAG_BACKUP_SEMANTICS
