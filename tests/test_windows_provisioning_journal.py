@@ -113,6 +113,7 @@ def test_journal_rejects_corrupt_hash_chain_and_incomplete_tail(tmp_path):
         log.read()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows journal access is lease-only; directory reparse checks belong to the handle guard.")
 def test_journal_rejects_symlinked_directory(tmp_path):
     target = tmp_path / "target"
     target.mkdir()
