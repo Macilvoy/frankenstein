@@ -32,7 +32,7 @@ class FakeWin32:
         self.info = (0x10, None, None, None, 0x1234, 0, 0, 1, 0x2, 0x3)
         self.security_reads = []
         self.security_writes = []
-        self.descriptor = SimpleNamespace(GetSecurityDescriptorDacl=lambda: "DACL")
+        self.descriptor = SimpleNamespace(\n            GetSecurityDescriptorDacl=lambda: "DACL",\n            GetSecurityDescriptorControl=lambda: (self.descriptor_control, 1),\n        )
         self.descriptor_control = 0x1000
         self.security = SimpleNamespace(
             SE_FILE_OBJECT=1,
@@ -71,10 +71,10 @@ class FakeWin32:
 
     def get_security_info(self, handle, object_type, information):
         self.security_reads.append((handle, object_type, information))
-        return "SECURITY_DESCRIPTOR"
+        return self.descriptor
 
     def to_sddl(self, descriptor, revision, information):
-        assert descriptor == "SECURITY_DESCRIPTOR"
+        assert descriptor is self.descriptor
         assert revision == 1
         assert information == 0x4
         return "D:(A;OICI;FA;;;S-1-5-18)"
