@@ -369,11 +369,20 @@ def test_bridge_restore_existing_uses_authenticated_provider_without_launch(tmp_
             return reconnected
 
     provider = ReconnectProvider()
+    class DurablePersistence:
+        next_sequence = 0
+
+        def __call__(self, _payload, _sequence):
+            return True
+
+        def output_bytes(self):
+            return b""
+
     bridge = DetachedSupervisorAdapterBridge(
         harness_id="hermes",
         launch=lambda *_: (_ for _ in ()).throw(AssertionError("restore must not launch")),
         command_builder=lambda _request: ("hermes", "chat"),
-        persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
+        persistence_factory=lambda _execution_id: DurablePersistence(),
         reconnect_provider=provider,
     )
 
@@ -383,3 +392,23 @@ def test_bridge_restore_existing_uses_authenticated_provider_without_launch(tmp_
     assert bridge.recovery_capabilities == frozenset({ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT})
     assert provider.calls == [(request.task_id, request.attempt_id)]
     assert execution.execution_id == launch.execution_id
+
+
+def test_bridge_refuses_live_restore_without_durable_cursor_reader(tmp_path, monkeypatch):
+    request = make_request(tmp_path)
+    launch = make_launch(monkeypatch)
+    identity = SimpleNamespace(
+        task_id=request.task_id, attempt_id=request.attempt_id,
+        harness_id="hermes", endpoint_id=launch.endpoint_id,
+        execution_id=launch.execution_id, supervisor_pid=launch.supervisor_pid,
+        root_id="trusted-root",
+    )
+    reconnected = SimpleNamespace(identity=identity, client=launch.client)
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes", launch=lambda *_: launch,
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
+    )
+
+    with pytest.raises(DetachedSupervisorAdapterError, match="durable output store"):
+        bridge.restore(request, reconnected)
