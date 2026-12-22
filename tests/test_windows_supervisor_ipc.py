@@ -87,6 +87,8 @@ def test_server_authenticates_user_execution_and_capability_before_dispatch():
     assert api.written == [b'{"ok":true}']
     assert api.disconnected == [17]
     assert api.closed == [17]
+    with pytest.raises(SupervisorIpcError, match="already consumed"):
+        endpoint.serve_once(lambda value: b"{}")
 
 
 @pytest.mark.parametrize(
@@ -149,6 +151,7 @@ def test_client_sends_strict_request_and_closes_pipe():
 
 @pytest.mark.parametrize("pipe_name", [
     r"\\.\pipe\other-service",
+    r"\\.\pipe\frankenstein-supervisor-../escape",
     r"\\server\pipe\frankenstein-supervisor-" + PIPE_ID,
     "not-a-pipe",
 ])
