@@ -1047,6 +1047,7 @@ class HarnessWorker:
                         "Reconcile task and lease state before continuing."
                     ) from exc
 
+            self._acknowledge_terminal_supervisor(renewed)
             self._finish_native_session_affinity(
                 renewed.task_id, renewed.attempt_id
             )
@@ -1170,6 +1171,7 @@ class HarnessWorker:
                 "Control request disappeared before acknowledgement."
             )
 
+        self._acknowledge_terminal_supervisor(renewed)
         self._finish_native_session_affinity(
             renewed.task_id, renewed.attempt_id
         )
@@ -1182,6 +1184,21 @@ class HarnessWorker:
             ),
             "execution_status": normalized,
         }
+
+    def _acknowledge_terminal_supervisor(
+        self, session: HarnessWorkerSession
+    ) -> None:
+        """Acknowledge detached capture only after task/lease finalization."""
+        acknowledge = getattr(self._executions, "acknowledge_terminal", None)
+        if not callable(acknowledge):
+            return
+        try:
+            acknowledge(session.task_id, session.attempt_id)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Task finalization succeeded but supervisor acknowledgement failed; "
+                "retain the terminal execution for reconciliation."
+            ) from exc
 
     def cancel(self, session: HarnessWorkerSession) -> Any:
         """Request native cancellation without releasing the lease."""
