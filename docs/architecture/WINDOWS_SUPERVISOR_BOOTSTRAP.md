@@ -2,7 +2,11 @@
 
 ## Status
 
-Design contract for M31.2 implementation. The native suspended-child primitive and in-process execution lifecycle composition are implemented and target-Windows verified. Detached launcher/bootstrap transport and worker-restart acceptance remain outstanding.
+Design contract for M31.2 implementation. The native suspended-child primitive and in-process execution lifecycle composition are implemented and target-Windows verified. Detached launcher/bootstrap transport is implemented. A trusted live reconnect provider now reopens the DPAPI capability and authenticated manifest, verifies the supervisor process creation identity, and confirms live IPC state. Durable output-cursor restoration, adapter reconstruction, worker-recovery wiring, and target-Windows worker-restart acceptance remain outstanding.
+
+## Live reconnect boundary
+
+`WindowsSupervisorLiveReconnectProvider` is a deployment-trusted primitive, not a complete worker-recovery implementation. It reloads the current running task/attempt identity, opens only the configured attested supervision root, retrieves the DPAPI-protected capability, authenticates the immutable manifest, verifies the supervisor PID creation time, and checks the remote endpoint is still live. It never launches a replacement process. The provider intentionally does not enable `LIVE_PROCESS_REATTACHMENT`: the adapter must additionally restore its durable output cursor and output-persistence reader, reconstruct the request/adapter record, and integrate with `HarnessWorker.recover_next_execution()` before a replacement worker can safely resume polling.
 
 ## Goals
 
