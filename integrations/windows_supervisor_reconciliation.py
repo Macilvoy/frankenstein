@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from typing import Any, BinaryIO
 from uuid import UUID
 
 from core.orchestrator.database import DatabaseRuntime
@@ -174,3 +176,82 @@ def build_supervisor_terminal_ack_callback(
         )
 
     return persist
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveredSupervisorAcknowledgement:
+    """Authenticated terminal state and read-only output recovered after restart."""
+
+    execution_id: str
+    journal_sequence: int
+    journal_sha256: str
+    capture_sequence: int
+    capture: RedactedOutputSpool
+    acknowledged: bool
+
+
+def reconcile_completed_supervisor_execution(
+    *,
+    journal_store: Any,
+    reconciliation_store: PostgresSupervisorReconciliationStore,
+    execution_id: str,
+    capability: bytes,
+    task_id: str,
+    attempt_id: str,
+    spool_stream: BinaryIO,
+    max_output_bytes: int = 1_000_000,
+) -> RecoveredSupervisorAcknowledgement:
+    """Recover a completed supervisor and durably acknowledge its terminal state.
+
+    The caller must open spool_stream through the already-verified
+    supervision-root directory handle and must have completed the worker's
+    normal terminal task/attempt transaction before calling this function.
+    This function authenticates the complete discovered journal, validates
+    the completed redacted spool, obtains the digest from the journal store,
+    and commits the idempotent PostgreSQL acknowledgement. It never resumes
+    an incomplete spool or launches/reattaches a native process.
+    """
+    if not callable(getattr(journal_store, "discover", None)) or not callable(
+        getattr(journal_store, "record_digest", None)
+    ):
+        raise TypeError("journal_store must provide discover() and record_digest()")
+    if not isinstance(reconciliation_store, PostgresSupervisorReconciliationStore):
+        raise TypeError("reconciliation_store must be a PostgresSupervisorReconciliationStore")
+    if not isinstance(execution_id, str) or not execution_id:
+        raise ValueError("execution_id is required")
+    if not isinstance(capability, bytes) or len(capability) != 32:
+        raise ValueError("A 256-bit execution capability is required.")
+
+    records = journal_store.discover(execution_id, capability=capability)
+    if not records:
+        raise SupervisorReconciliationError("No authenticated supervisor journal was discovered.")
+    tail = records[-1]
+    if not isinstance(tail, SupervisorJournalRecord) or tail.execution_id != execution_id:
+        raise SupervisorReconciliationError("Discovered journal tail has an invalid execution identity.")
+    if tail.state != "terminal":
+        raise SupervisorReconciliationError("Supervisor journal has not reached terminal state.")
+
+    capture = RedactedOutputSpool.open_completed(
+        spool_stream, max_output_bytes=max_output_bytes,
+    )
+    journal_sha256 = journal_store.record_digest(
+        execution_id, sequence=tail.sequence, capability=capability,
+    )
+    callback = build_supervisor_terminal_ack_callback(
+        reconciliation_store,
+        verified_journal_record=tail,
+        journal_sha256=journal_sha256,
+        task_id=task_id,
+        attempt_id=attempt_id,
+        capture=capture,
+    )
+    if callback() is not True:
+        raise SupervisorReconciliationError("PostgreSQL did not confirm durable supervisor acknowledgement.")
+    return RecoveredSupervisorAcknowledgement(
+        execution_id=execution_id,
+        journal_sequence=tail.sequence,
+        journal_sha256=journal_sha256,
+        capture_sequence=capture.capture_sequence,
+        capture=capture,
+        acknowledged=True,
+    )
