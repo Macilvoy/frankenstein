@@ -73,10 +73,6 @@ class WindowsSupervisorSpoolStore:
         file_handle = None
         stream = None
         try:
-            directory_access = (
-                self._GENERIC_READ | self._READ_CONTROL | self._FILE_READ_ATTRIBUTES
-                | self._FILE_TRAVERSE | self._SYNCHRONIZE
-            )
             for component in parts[:-1]:
                 child = self._adapter.open_directory_child_readonly(
                     parent, component,
