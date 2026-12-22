@@ -268,3 +268,24 @@ pending. This is a restart-recovery implementation slice, not the M31.4
 acceptance gate: the real Windows worker-kill/restart exercise with Hermes and
 OMP, including replacement-worker ACK and no-redispatch assertions, remains
 required before enabling live-process reattachment by default.
+
+
+### Durable output cursor and adapter restoration
+
+Migration 012 adds `frank_supervisor_output_batches`. The
+`PostgresSupervisorOutputStore` stores each redacted output batch with its
+capture sequence and SHA-256 digest in one transaction. A per-execution
+transaction advisory lock serializes concurrent writers. Replaying a committed
+sequence succeeds only when the bytes match; conflicting replay, backward
+sequence movement, payload corruption, and the configured total-byte quota
+fail closed. The recoverable cursor is derived from the highest committed
+batch, never stored ahead of its payload.
+
+The store is callable as the detached adapter's output persistence callback and
+also exposes the recovered cursor and concatenated redacted bytes. The bridge's
+`restore(request, reconnected)` path rebuilds its in-memory execution record
+using that durable state, then resumes IPC reads from the persisted cursor.
+This is the adapter reconstruction primitive; it does not itself select
+running tasks or run during worker startup. The worker recovery coordinator
+must still reconstruct a trusted request and invoke the live reconnect provider
+followed by the matching adapter's `restore` method before claiming new work.
