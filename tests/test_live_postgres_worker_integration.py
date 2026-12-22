@@ -65,21 +65,25 @@ def live_database():
         connection_factory=configured.connection_factory,
     )
 
+    schema_initialized = False
     try:
         apply_migrations(database)
+        schema_initialized = True
         yield database
     finally:
-        # The schema name is generated locally and is never derived from
-        # user input or configuration. Cleanup cannot target the app schema.
-        try:
-            with database.connect(purpose="orchestration.migrations") as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
-        except Exception as exc:
-            pytest.fail(
-                "Could not clean up the isolated PostgreSQL integration schema "
-                f"({type(exc).__name__})."
-            )
+        # Do not reconnect after setup itself failed: doing so would mask the
+        # original connection/migration error with a secondary cleanup error.
+        # A successfully initialized schema is still always cleaned up.
+        if schema_initialized:
+            try:
+                with database.connect(purpose="orchestration.migrations") as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            except Exception as exc:
+                pytest.fail(
+                    "Could not clean up the isolated PostgreSQL integration schema "
+                    f"({type(exc).__name__})."
+                )
 
 
 def _insert_task(database: DatabaseRuntime, *, status: str, attempt_id=None):
