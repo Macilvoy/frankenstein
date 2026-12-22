@@ -18,6 +18,8 @@ def build_windows_supervisor_harness_registry(
     omp_launch_provider: Callable[..., Any],
     hermes_persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
     omp_persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
+    hermes_reconnect_provider: Any | None = None,
+    omp_reconnect_provider: Any | None = None,
 ) -> HarnessRegistry:
     """Build the normal registry with detached supervision explicitly enabled.
 
@@ -46,11 +48,13 @@ def build_windows_supervisor_harness_registry(
                 hermes_executable,
                 detached_launch=hermes_launch_provider,
                 detached_persistence_factory=hermes_persistence_factory,
+                detached_reconnect_provider=hermes_reconnect_provider,
             ),
             OmpAdapter(
                 omp_executable,
                 detached_launch=omp_launch_provider,
                 detached_persistence_factory=omp_persistence_factory,
+                detached_reconnect_provider=omp_reconnect_provider,
             ),
         ),
     )
