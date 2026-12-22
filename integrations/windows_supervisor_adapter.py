@@ -39,6 +39,7 @@ class DetachedSupervisorLaunch:
     execution_id: str
     supervisor_pid: int
     native_launch: Any | None = None
+    root_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.client, WindowsSupervisorExecutionClient):
@@ -49,6 +50,8 @@ class DetachedSupervisorLaunch:
             raise ValueError("launch endpoint or supervisor process identity is invalid")
         if self.native_launch is not None and not callable(getattr(self.native_launch, "close", None)):
             raise TypeError("native_launch must provide close()")
+        if self.root_id is not None and (not isinstance(self.root_id, str) or not self.root_id.strip()):
+            raise ValueError("root_id must be a non-empty string when supplied")
 
     @classmethod
     def from_verified_ready(
@@ -199,6 +202,7 @@ class DetachedSupervisorAdapterBridge:
                     "dispatch_mode": "detached_windows_supervisor",
                     "supervisor_pid": str(launch.supervisor_pid),
                     "endpoint_id": launch.endpoint_id,
+                    "root_id": launch.root_id,
                 },
             )
         except DetachedSupervisorAdapterError:
