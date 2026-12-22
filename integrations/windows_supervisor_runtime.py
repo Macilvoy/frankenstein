@@ -41,8 +41,11 @@ class WindowsSupervisorExecutionRuntime:
             raise ValueError("poll_interval must be between 0 and 5 seconds")
         if on_started is not None and not callable(on_started):
             raise TypeError("on_started must be callable when supplied")
+        if on_ready is not None and not callable(on_ready):
+            raise TypeError("on_ready must be callable when supplied")
         self._child = child
         self._on_started = on_started
+        self._on_ready = on_ready
         self._pump = output_pump
         self._control = control_plane
         self._poll_interval = float(poll_interval)
@@ -84,7 +87,21 @@ class WindowsSupervisorExecutionRuntime:
         )
         self._serve_thread.start()
 
-        # Readiness is emitted only after capture and reconnect IPC are live.\n        # The host has already persisted capability, manifest, and starting journal.\n        if self._on_ready is not None:\n            try:\n                self._on_ready()\n            except Exception as exc:\n                try:\n                    self._child.cancel()\n                except Exception:\n                    pass\n                raise WindowsSupervisorRuntimeError(\n                    "Execution could not publish durable supervisor readiness."\n                ) from exc\n\n        # This hook is the launch barrier for suspended native children. The
+        # Readiness is emitted only after capture and reconnect IPC are live.\n        # The host has already persisted capability, manifest, and starting journal.\n        if self._on_ready is not None:\n            try:\n                self._on_ready()\n            except Exception as exc:\n                try:\n                    self._child.cancel()\n                except Exception:\n                    pass\n                raise WindowsSupervisorRuntimeError(\n                    "Execution could not publish durable supervisor readiness."\n                ) from exc\n\n        # Readiness is emitted only after capture and reconnect IPC are live.
+        # The host has already persisted capability, manifest, and starting journal.
+        if self._on_ready is not None:
+            try:
+                self._on_ready()
+            except Exception as exc:
+                try:
+                    self._child.cancel()
+                except Exception:
+                    pass
+                raise WindowsSupervisorRuntimeError(
+                    "Execution could not publish durable supervisor readiness."
+                ) from exc
+
+        # This hook is the launch barrier for suspended native children. The
         # caller persists the immutable manifest and initial journal record
         # before run(); capture and reconnect IPC are live before it resumes
         # the child and records the running transition.
