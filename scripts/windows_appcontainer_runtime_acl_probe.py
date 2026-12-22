@@ -63,6 +63,9 @@ def main() -> int:
         arguments=["--version"],
         temporary_read_execute_path=runtime,
         temporary_traverse_paths=(
+            os.path.dirname(os.path.dirname(os.path.dirname(local_app_data))),
+            os.path.dirname(os.path.dirname(local_app_data)),
+            os.path.dirname(local_app_data),
             os.path.join(local_app_data, "hermes"),
             os.path.join(local_app_data, "hermes", "tools"),
         ),
