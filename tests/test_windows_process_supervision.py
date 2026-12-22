@@ -97,3 +97,68 @@ def test_manifest_rejects_invalid_identity_and_state(changes):
 def test_manifest_rejects_oversized_input():
     with pytest.raises(SupervisorManifestError, match="size limit"):
         SupervisorManifest.from_json(b" " * (MAX_MANIFEST_BYTES + 1))
+
+
+
+from integrations.windows_process_supervision import (
+    MAX_OUTPUT_READ_BYTES,
+    SupervisorRequest,
+)
+
+
+def request(**changes):
+    values = {
+        "request_id": "0123456789abcdef0123456789abcdef",
+        "execution_id": "exec-1",
+        "capability": "A" * 43,
+        "operation": "status",
+    }
+    values.update(changes)
+    return SupervisorRequest(**values)
+
+
+@pytest.mark.parametrize("operation,extra", [
+    ("status", {}),
+    ("cancel", {}),
+    ("ack_terminal", {}),
+    ("read_output", {"after_sequence": 0, "max_bytes": 4096}),
+])
+def test_ipc_request_round_trip(operation, extra):
+    value = request(operation=operation, **extra)
+    assert SupervisorRequest.from_json(value.to_json()) == value
+
+
+def test_ipc_capability_is_not_part_of_durable_manifest():
+    encoded = manifest().to_json()
+    assert b"capability" not in encoded
+    assert b"A" * 43 not in encoded
+
+
+@pytest.mark.parametrize("changes", [
+    {"request_id": "not-a-uuid"},
+    {"capability": "short"},
+    {"operation": "execute"},
+    {"operation": "read_output"},
+    {"operation": "read_output", "after_sequence": -1, "max_bytes": 10},
+    {"operation": "read_output", "after_sequence": 0, "max_bytes": MAX_OUTPUT_READ_BYTES + 1},
+    {"operation": "cancel", "after_sequence": 0},
+    {"version": 2},
+])
+def test_ipc_request_rejects_invalid_fields(changes):
+    with pytest.raises(SupervisorManifestError):
+        request(**changes)
+
+
+def test_ipc_request_rejects_duplicate_and_unknown_fields():
+    encoded = request().to_json().decode()
+    with pytest.raises(SupervisorManifestError, match="duplicate"):
+        SupervisorRequest.from_json(encoded[:-1] + ',"operation":"cancel"}')
+    value = json.loads(encoded)
+    value["shell"] = "must not be accepted"
+    with pytest.raises(SupervisorManifestError, match="missing or unknown"):
+        SupervisorRequest.from_json(json.dumps(value))
+
+
+def test_ipc_request_rejects_oversized_message():
+    with pytest.raises(SupervisorManifestError, match="message-size"):
+        SupervisorRequest.from_json(b" " * (1024 * 1024 + 1))
