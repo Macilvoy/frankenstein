@@ -32,17 +32,42 @@ class ProvisioningRecoveryAction:
 class WindowsProvisioningJournal:
     """Append-only, hash-chained transaction log with conservative recovery plans."""
 
-    def __init__(self, directory: str | Path, transaction_id: str) -> None:
+    def __init__(self, directory: str | Path, transaction_id: str, *, store_lease=None) -> None:
         if not isinstance(transaction_id, str) or not transaction_id.strip():
             raise WindowsProvisioningJournalError("A transaction ID is required.")
         self.directory = Path(directory)
         self.path = self.directory / "provisioning.jsonl"
         self.lock_path = self.directory / "provisioning.lock"
         self.transaction_id = transaction_id
+        self.store_lease = store_lease
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
         try:
+            if os.name == "nt":
+                if self.store_lease is None:
+                    raise WindowsProvisioningJournalError(
+                        "Windows journal I/O requires a verified provisioning-store lease."
+                    )
+                self._ensure_windows_store_files()
+                import msvcrt
+                lock_fd = self.store_lease.open_file_descriptor(
+                    "provisioning.lock", os.O_RDWR
+                )
+                try:
+                    if os.fstat(lock_fd).st_size == 0:
+                        os.write(lock_fd, b"\\0")
+                        os.fsync(lock_fd)
+                    os.lseek(lock_fd, 0, os.SEEK_SET)
+                    msvcrt.locking(lock_fd, msvcrt.LK_LOCK, 1)
+                    try:
+                        yield
+                    finally:
+                        os.lseek(lock_fd, 0, os.SEEK_SET)
+                        msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+                finally:
+                    os.close(lock_fd)
+                return
             if not self.directory.is_dir() or self.directory.is_symlink():
                 raise WindowsProvisioningJournalError(
                     "Journal directory must already exist and cannot be a symlink."
@@ -50,31 +75,23 @@ class WindowsProvisioningJournal:
             if self.path.is_symlink() or self.lock_path.is_symlink():
                 raise WindowsProvisioningJournalError("Journal files cannot be symlinks.")
             with self.lock_path.open("a+b") as lock:
-                if os.name == "nt":
-                    import msvcrt
-                    lock.seek(0, os.SEEK_END)
-                    if lock.tell() == 0:
-                        lock.write(b"\0")
-                        lock.flush()
-                    lock.seek(0)
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-                    try:
-                        yield
-                    finally:
-                        lock.seek(0)
-                        msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    import fcntl
-                    os.chmod(self.lock_path, 0o600)
-                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-                    try:
-                        yield
-                    finally:
-                        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+                import fcntl
+                os.chmod(self.lock_path, 0o600)
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
         except WindowsProvisioningJournalError:
             raise
         except Exception:
             raise WindowsProvisioningJournalError("Journal lock is unavailable.") from None
+
+    def _ensure_windows_store_files(self) -> None:
+        opened = set(self.store_lease.file_handles)
+        for name in ("provisioning.lock", "provisioning.jsonl"):
+            if name not in opened:
+                self.store_lease.open_file(name)
 
     @staticmethod
     def _canonical(record: dict) -> bytes:
@@ -134,10 +151,32 @@ class WindowsProvisioningJournal:
         return records
 
     def _read_unlocked(self) -> list[dict]:
-        if self.path.is_symlink():
-            raise WindowsProvisioningJournalError("Journal cannot be a symlink.")
         try:
-            raw = self.path.read_bytes() if self.path.exists() else b""
+            if os.name == "nt":
+                if self.store_lease is None:
+                    raise WindowsProvisioningJournalError(
+                        "Windows journal reads require a verified provisioning-store lease."
+                    )
+                descriptor = self.store_lease.open_file_descriptor(
+                    "provisioning.jsonl", os.O_RDONLY
+                )
+                try:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    chunks = []
+                    while True:
+                        chunk = os.read(descriptor, 1024 * 1024)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                    raw = b"".join(chunks)
+                finally:
+                    os.close(descriptor)
+            else:
+                if self.path.is_symlink():
+                    raise WindowsProvisioningJournalError("Journal cannot be a symlink.")
+                raw = self.path.read_bytes() if self.path.exists() else b""
+        except WindowsProvisioningJournalError:
+            raise
         except OSError:
             raise WindowsProvisioningJournalError("Journal cannot be read.") from None
         records = self._decode(raw)
@@ -218,22 +257,42 @@ class WindowsProvisioningJournal:
         candidate = records + [record]
         self._validate_state(candidate)
         encoded = self._canonical(record) + b"\n"
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
-        if hasattr(os, "O_NOFOLLOW"):
-            flags |= os.O_NOFOLLOW
         try:
-            descriptor = os.open(self.path, flags, 0o600)
-            with os.fdopen(descriptor, "ab") as stream:
-                if stream.write(encoded) != len(encoded):
-                    raise OSError("Short journal write.")
-                stream.flush()
-                os.fsync(stream.fileno())
-            if os.name != "nt":
+            if os.name == "nt":
+                if self.store_lease is None:
+                    raise WindowsProvisioningJournalError(
+                        "Windows journal appends require a verified provisioning-store lease."
+                    )
+                descriptor = self.store_lease.open_file_descriptor(
+                    "provisioning.jsonl", os.O_WRONLY | os.O_APPEND
+                )
+                try:
+                    offset = 0
+                    while offset < len(encoded):
+                        written = os.write(descriptor, encoded[offset:])
+                        if written <= 0:
+                            raise OSError("Short journal write.")
+                        offset += written
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+            else:
+                flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+                if hasattr(os, "O_NOFOLLOW"):
+                    flags |= os.O_NOFOLLOW
+                descriptor = os.open(self.path, flags, 0o600)
+                with os.fdopen(descriptor, "ab") as stream:
+                    if stream.write(encoded) != len(encoded):
+                        raise OSError("Short journal write.")
+                    stream.flush()
+                    os.fsync(stream.fileno())
                 directory_fd = os.open(self.directory, os.O_RDONLY)
                 try:
                     os.fsync(directory_fd)
                 finally:
                     os.close(directory_fd)
+        except WindowsProvisioningJournalError:
+            raise
         except Exception:
             raise WindowsProvisioningJournalError("Journal event was not durably appended.") from None
         return record
