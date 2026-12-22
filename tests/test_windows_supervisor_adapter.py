@@ -262,3 +262,29 @@ def test_bridge_terminates_and_closes_launch_when_startup_setup_fails(tmp_path, 
         bridge.start(make_request(tmp_path))
 
     assert actions == ["terminate", "close"]
+
+
+def test_terminal_commit_precedes_supervisor_acknowledgement(tmp_path, monkeypatch):
+    launch = make_launch(monkeypatch, state="terminal", exit_code=0, terminal=True)
+    events = []
+    launch.client.status = lambda: SupervisorRemoteStatus("terminal", 0, 1, False)
+    launch.client.read_output = lambda after, **kwargs: SupervisorOutputBatch(
+        after, 1, b"final output", True,
+    )
+    launch.client.acknowledge_terminal = lambda: events.append("supervisor-ack")
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes",
+        launch=lambda *_args: launch,
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+        terminal_commit=lambda request, result: (
+            events.append(("task-attempt-commit", request.task_id, result.status)) or True
+        ),
+    )
+    execution = bridge.start(make_request(tmp_path))
+
+    result = bridge.get_result(execution.execution_id)
+
+    assert result.status == "succeeded"
+    assert events[0][0] == "task-attempt-commit"
+    assert events[1] == "supervisor-ack"
