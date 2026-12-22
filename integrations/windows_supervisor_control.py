@@ -120,11 +120,15 @@ class WindowsSupervisorControlPlane:
                         "Terminal acknowledgement requires a durable persistence callback."
                     )
                 try:
-                    self._persist_terminal_ack()
+                    persisted = self._persist_terminal_ack()
                 except Exception as exc:
                     raise SupervisorControlPlaneError(
                         "Could not persist terminal acknowledgement."
                     ) from exc
+                if persisted is not True:
+                    raise SupervisorControlPlaneError(
+                        "Durable acknowledgement callback did not confirm persistence."
+                    )
                 self._acknowledged = True
                 return self._encode({"acknowledged": True})
 
