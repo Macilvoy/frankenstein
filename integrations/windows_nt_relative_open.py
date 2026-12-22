@@ -151,7 +151,7 @@ class NativeWindowsRelativeDirectoryOpener:
         desired = (
             self._con.READ_CONTROL
             | self._con.WRITE_DAC
-            | self._con.FILE_READ_ATTRIBUTES
+            | self.FILE_READ_ATTRIBUTES
             | self.FILE_TRAVERSE
             | self.SYNCHRONIZE
         )
