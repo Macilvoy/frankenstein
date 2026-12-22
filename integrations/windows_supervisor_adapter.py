@@ -1,0 +1,181 @@
+"""Harness-facing bridge for executions owned by a detached supervisor.
+
+A deployment launcher supplies an already authenticated client after completing
+the inherited-pipe readiness handshake and loading the execution capability
+from the trusted DPAPI store. This module never accepts capability material
+from task metadata or a durable manifest.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from integrations.contracts import (
+    HarnessExecution,
+    HarnessExecutionError,
+    HarnessExecutionRequest,
+    HarnessExecutionResult,
+)
+from integrations.windows_supervisor_client import WindowsSupervisorExecutionClient
+from integrations.windows_supervisor_output_handoff import (
+    WindowsSupervisorOutputHandoff,
+    WindowsSupervisorOutputHandoffError,
+)
+
+
+class DetachedSupervisorAdapterError(HarnessExecutionError):
+    """The detached supervisor adapter bridge could not complete safely."""
+
+
+@dataclass(frozen=True, slots=True)
+class DetachedSupervisorLaunch:
+    """Trusted launch result; client is built only after capability retrieval."""
+
+    client: WindowsSupervisorExecutionClient
+    endpoint_id: str
+    execution_id: str
+    supervisor_pid: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.client, WindowsSupervisorExecutionClient):
+            raise TypeError("client must be an authenticated supervisor client")
+        if self.client.execution_id != self.execution_id:
+            raise ValueError("launch and client execution identities differ")
+        if len(self.endpoint_id) != 32 or type(self.supervisor_pid) is not int or self.supervisor_pid <= 0:
+            raise ValueError("launch endpoint or supervisor process identity is invalid")
+
+
+@dataclass(slots=True)
+class _DetachedRecord:
+    request: HarnessExecutionRequest
+    launch: DetachedSupervisorLaunch
+    handoff: WindowsSupervisorOutputHandoff
+    output: bytearray
+    cancelled: bool = False
+    terminal_result: HarnessExecutionResult | None = None
+
+
+class DetachedSupervisorAdapterBridge:
+    """Map HarnessAdapter start/poll/cancel onto a trusted launch provider.
+
+    The persistence callback must commit bytes and sequence atomically in the
+    caller's durable store and return exactly True. This bridge intentionally
+    advertises no restart-recovery capability until that store can reconstruct
+    a complete task/attempt execution record.
+    """
+
+    recovery_capabilities = frozenset()
+
+    def __init__(
+        self,
+        *,
+        harness_id: str,
+        launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch],
+        command_builder: Callable[[HarnessExecutionRequest], tuple[str, ...]],
+        persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
+    ) -> None:
+        if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory):
+            raise TypeError("harness_id and all bridge providers are required")
+        self.identifier = harness_id
+        self._launch = launch
+        self._command_builder = command_builder
+        self._persistence_factory = persistence_factory
+        self._records: dict[str, _DetachedRecord] = {}
+
+    def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
+        if request.prepared_credentials is not None:
+            request.prepared_credentials.close()
+            raise DetachedSupervisorAdapterError(
+                "Detached launch requires an explicit deployment credential/redaction provider."
+            )
+        command = self._command_builder(request)
+        if not isinstance(command, tuple) or not command or any(not isinstance(arg, str) or not arg for arg in command):
+            raise DetachedSupervisorAdapterError("Harness command builder returned an invalid command.")
+        cwd = request.metadata.get("cwd")
+        if not cwd:
+            raise DetachedSupervisorAdapterError("Harness working directory is required.")
+        try:
+            launch = self._launch(request, command, cwd)
+            if not isinstance(launch, DetachedSupervisorLaunch):
+                raise TypeError("launch provider returned an invalid detached launch")
+            output = bytearray()
+
+            def persist(payload: bytes, sequence: int) -> bool:
+                accepted = self._persistence_factory(launch.execution_id)(payload, sequence)
+                if accepted is True:
+                    output.extend(payload)
+                    return True
+                return False
+
+            handoff = WindowsSupervisorOutputHandoff(
+                launch.client, persist_batch=persist,
+            )
+            record = _DetachedRecord(request, launch, handoff, output)
+            self._records[launch.execution_id] = record
+            return HarnessExecution(
+                execution_id=launch.execution_id,
+                harness_id=self.identifier,
+                task_id=request.task_id,
+                attempt_id=request.attempt_id,
+                status="running",
+                metadata={
+                    "dispatch_mode": "detached_windows_supervisor",
+                    "supervisor_pid": str(launch.supervisor_pid),
+                    "endpoint_id": launch.endpoint_id,
+                },
+            )
+        except DetachedSupervisorAdapterError:
+            raise
+        except Exception as exc:
+            raise DetachedSupervisorAdapterError(
+                f"Detached {self.identifier} launch failed: {type(exc).__name__}"
+            ) from exc
+
+    def get_result(self, execution_id: str) -> HarnessExecutionResult:
+        record = self._records.get(execution_id)
+        if record is None:
+            raise DetachedSupervisorAdapterError(
+                "Unknown detached execution; restart recovery is not enabled."
+            )
+        if record.terminal_result is not None:
+            return record.terminal_result
+        try:
+            drained = record.handoff.drain_once()
+            status = record.launch.client.status()
+        except (WindowsSupervisorOutputHandoffError, Exception) as exc:
+            raise DetachedSupervisorAdapterError(
+                f"Detached supervisor polling failed: {type(exc).__name__}"
+            ) from exc
+        output = bytes(record.output).decode("utf-8", errors="replace")
+        if status.state != "terminal" or not drained.output_terminal or not drained.acknowledged:
+            return HarnessExecutionResult(
+                execution_id=execution_id, status="running", output=output,
+                metadata={"capture_sequence": str(record.handoff.next_sequence)},
+            )
+        if status.exit_code == 0 and not record.cancelled:
+            state, category, diagnostic = "succeeded", None, ""
+        elif record.cancelled:
+            state, category, diagnostic = "cancelled", "cancelled", "Harness execution was cancelled."
+        else:
+            state, category, diagnostic = "failed", "process-exit", f"Harness exited with code {status.exit_code}"
+        record.terminal_result = HarnessExecutionResult(
+            execution_id=execution_id, status=state, output=output,
+            error_category=category, diagnostic=diagnostic,
+            finished_at=datetime.now(timezone.utc),
+            metadata={"exit_code": str(status.exit_code), "capture_sequence": str(record.handoff.next_sequence)},
+        )
+        return record.terminal_result
+
+    def cancel(self, execution_id: str) -> None:
+        record = self._records.get(execution_id)
+        if record is None:
+            raise DetachedSupervisorAdapterError("Unknown detached execution ID.")
+        try:
+            response = record.launch.client.cancel()
+            if response["cancel_requested"]:
+                record.cancelled = True
+        except Exception as exc:
+            raise DetachedSupervisorAdapterError(
+                f"Detached supervisor cancellation failed: {type(exc).__name__}"
+            ) from exc
