@@ -86,7 +86,7 @@ class PyWin32WindowsHandleAclAdapter(
         file = self._file
         constants = self._constants
         desired_access = (
-            constants.READ_CONTROL | constants.WRITE_DAC | constants.FILE_READ_ATTRIBUTES
+            constants.READ_CONTROL | constants.WRITE_DAC | 0x00000080
         )
         share_mode = (
             file.FILE_SHARE_READ | file.FILE_SHARE_WRITE | file.FILE_SHARE_DELETE
