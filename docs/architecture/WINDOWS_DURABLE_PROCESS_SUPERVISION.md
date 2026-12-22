@@ -613,3 +613,13 @@ transition journal, directory enumeration/recovery scan, spool index recovery,
 or a detached supervisor bootstrap. The file's DACL protects it from other
 principals; this is not a claim of tamper resistance against a malicious
 process running as the same Windows user.
+
+
+Manifest persistence now uses a versioned HMAC-SHA256 envelope keyed by the
+32-byte execution-scoped reconnect capability. The execution ID is included
+in the domain-separated MAC input; load verifies the MAC in constant time
+before parsing and checking the embedded execution identity. The capability
+is supplied by the caller from the separate DPAPI-backed capability store and
+is never embedded in the manifest envelope. This detects modification when
+the capability remains confidential, but does not defend against a malicious
+process running as the same Windows user that can retrieve the DPAPI secret.
