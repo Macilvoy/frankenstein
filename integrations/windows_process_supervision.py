@@ -1,0 +1,191 @@
+"""Strict, non-secret records for the Windows native-process supervisor.
+
+This module is platform-neutral so its serialization contract can be tested
+without Windows. It does not launch, attach to, inspect, or terminate processes.
+Those operations require the native Windows supervisor implementation.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from pathlib import PurePath, PureWindowsPath
+from typing import Any
+
+MANIFEST_VERSION = 1
+MAX_MANIFEST_BYTES = 64 * 1024
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$")
+_STATES = frozenset({"starting", "running", "terminal", "uncertain"})
+
+
+class SupervisorManifestError(ValueError):
+    """A supervision record is malformed or unsafe to consume."""
+
+
+def _identifier(value: object, field: str) -> str:
+    if not isinstance(value, str) or not _IDENTIFIER_RE.fullmatch(value):
+        raise SupervisorManifestError(f"{field} is invalid.")
+    return value
+
+
+def _positive_int(value: object, field: str) -> int:
+    if type(value) is not int or value <= 0:
+        raise SupervisorManifestError(f"{field} must be a positive integer.")
+    return value
+
+
+def _digest(value: object, field: str) -> str:
+    if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
+        raise SupervisorManifestError(f"{field} must be a lowercase SHA-256 digest.")
+    return value
+
+
+def _absolute_windows_path(value: object, field: str) -> str:
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise SupervisorManifestError(f"{field} must be an absolute Windows path.")
+    path = PureWindowsPath(value)
+    if not path.is_absolute() or not path.drive:
+        raise SupervisorManifestError(f"{field} must be an absolute Windows path.")
+    return str(path)
+
+
+def _relative_spool_path(value: object) -> str:
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise SupervisorManifestError("output_relative_path is invalid.")
+    # Treat both slash styles as separators, regardless of host OS.
+    normalized = value.replace("\\", "/")
+    parts = normalized.split("/")
+    if normalized.startswith("/") or any(part in {"", ".", ".."} for part in parts):
+        raise SupervisorManifestError("output_relative_path must stay below the supervision root.")
+    if ":" in parts[0]:
+        raise SupervisorManifestError("output_relative_path cannot contain a drive.")
+    return normalized
+
+
+@dataclass(frozen=True, slots=True)
+class SupervisorManifest:
+    execution_id: str
+    supervisor_instance_id: str
+    endpoint_id: str
+    supervisor_pid: int
+    supervisor_created_at_ns: int
+    child_pid: int
+    child_created_at_ns: int
+    executable_path: str
+    executable_file_id: str
+    argv_sha256: str
+    working_directory_file_id: str
+    output_relative_path: str
+    output_limit_bytes: int
+    capture_sequence: int
+    task_id: str
+    attempt_id: str
+    harness_id: str
+    worker_id: str
+    state: str = "starting"
+    version: int = MANIFEST_VERSION
+
+    def __post_init__(self) -> None:
+        if type(self.version) is not int or self.version != MANIFEST_VERSION:
+            raise SupervisorManifestError("Unsupported supervisor manifest version.")
+        for field in (
+            "execution_id", "supervisor_instance_id", "endpoint_id",
+            "task_id", "attempt_id", "harness_id", "worker_id",
+        ):
+            _identifier(getattr(self, field), field)
+        for field in (
+            "supervisor_pid", "supervisor_created_at_ns", "child_pid",
+            "child_created_at_ns", "output_limit_bytes",
+        ):
+            _positive_int(getattr(self, field), field)
+        if type(self.capture_sequence) is not int or self.capture_sequence < 0:
+            raise SupervisorManifestError("capture_sequence must be a non-negative integer.")
+        _absolute_windows_path(self.executable_path, "executable_path")
+        _digest(self.executable_file_id, "executable_file_id")
+        _digest(self.argv_sha256, "argv_sha256")
+        _digest(self.working_directory_file_id, "working_directory_file_id")
+        _relative_spool_path(self.output_relative_path)
+        if self.state not in _STATES:
+            raise SupervisorManifestError("state is invalid.")
+
+    def to_json(self) -> bytes:
+        payload = {
+            "version": self.version,
+            "execution_id": self.execution_id,
+            "supervisor_instance_id": self.supervisor_instance_id,
+            "endpoint_id": self.endpoint_id,
+            "supervisor_pid": self.supervisor_pid,
+            "supervisor_created_at_ns": self.supervisor_created_at_ns,
+            "child_pid": self.child_pid,
+            "child_created_at_ns": self.child_created_at_ns,
+            "executable_path": self.executable_path,
+            "executable_file_id": self.executable_file_id,
+            "argv_sha256": self.argv_sha256,
+            "working_directory_file_id": self.working_directory_file_id,
+            "output_relative_path": self.output_relative_path,
+            "output_limit_bytes": self.output_limit_bytes,
+            "capture_sequence": self.capture_sequence,
+            "task_id": self.task_id,
+            "attempt_id": self.attempt_id,
+            "harness_id": self.harness_id,
+            "worker_id": self.worker_id,
+            "state": self.state,
+        }
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > MAX_MANIFEST_BYTES:
+            raise SupervisorManifestError("Supervisor manifest exceeds the size limit.")
+        return encoded
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> "SupervisorManifest":
+        if isinstance(raw, str):
+            try:
+                encoded = raw.encode("utf-8")
+            except UnicodeError as exc:
+                raise SupervisorManifestError("Manifest is not valid UTF-8.") from exc
+        elif isinstance(raw, bytes):
+            encoded = raw
+        else:
+            raise SupervisorManifestError("Manifest must be bytes or text.")
+        if len(encoded) > MAX_MANIFEST_BYTES:
+            raise SupervisorManifestError("Supervisor manifest exceeds the size limit.")
+
+        def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise SupervisorManifestError("Manifest contains duplicate fields.")
+                result[key] = value
+            return result
+
+        try:
+            value = json.loads(encoded.decode("utf-8"), object_pairs_hook=unique_object)
+        except SupervisorManifestError:
+            raise
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise SupervisorManifestError("Manifest is not valid UTF-8 JSON.") from exc
+        if not isinstance(value, dict):
+            raise SupervisorManifestError("Manifest must be a JSON object.")
+        expected = {
+            "version", "execution_id", "supervisor_instance_id", "endpoint_id",
+            "supervisor_pid", "supervisor_created_at_ns", "child_pid",
+            "child_created_at_ns", "executable_path", "executable_file_id",
+            "argv_sha256", "working_directory_file_id", "output_relative_path",
+            "output_limit_bytes", "capture_sequence", "task_id", "attempt_id",
+            "harness_id", "worker_id", "state",
+        }
+        if set(value) != expected:
+            raise SupervisorManifestError("Manifest has missing or unknown fields.")
+        try:
+            return cls(**value)
+        except TypeError as exc:
+            raise SupervisorManifestError("Manifest fields have invalid types.") from exc
+
+
+def sha256_identity(value: bytes) -> str:
+    """Return a stable digest for already-canonicalized, non-secret identity bytes."""
+    if not isinstance(value, bytes):
+        raise TypeError("value must be bytes")
+    return hashlib.sha256(value).hexdigest()
