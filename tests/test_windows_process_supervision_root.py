@@ -196,8 +196,11 @@ def test_attestation_store_rejects_dpapi_entropy_for_another_root(tmp_path):
         win32crypt=FakeDpapi,
     )
     store.store(root_path.name, root_path, attestation)
+    # Keep the basename stable so path/name validation passes and the
+    # alternate absolute path reaches DPAPI's path-bound entropy check.
+    other_root_path = tmp_path / "different-parent" / root_path.name
     with pytest.raises(WindowsAclError, match="DPAPI"):
-        store.load(root_path.name, tmp_path / "different-root")
+        store.load(root_path.name, other_root_path)
 
 
 def test_provisioner_creates_root_by_parent_handle_and_returns_verified_lease(tmp_path):
