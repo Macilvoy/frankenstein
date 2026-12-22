@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+import base64
+import io
+import tempfile
+import threading
+import time
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from integrations.windows_process_supervision import SupervisorJournalRecord, SupervisorRequest
+from integrations.windows_supervisor_capture import RedactedOutputSpool
+from integrations.windows_supervisor_lifecycle import (
+    WindowsSupervisorExecutionLifecycle,
+    WindowsSupervisorExecutionSpec,
+)
+from integrations.windows_supervisor_reconciliation import PostgresSupervisorReconciliationStore
+
+
+TASK = "11111111-1111-4111-8111-111111111111"
+ATTEMPT = "22222222-2222-4222-8222-222222222222"
+EXECUTION = "a" * 32
+CAPABILITY = b"c" * 32
+
+
+class FakeChild:
+    def __init__(self, events):
+        self.events = events
+        self.stdout = io.BytesIO(b"stdout\n")
+        self.stderr = io.BytesIO(b"stderr\n")
+        self.resumed = False
+        self.closed = False
+        self.exit_code = None
+
+    @property
+    def pid(self):
+        return 123
+
+    def resume(self):
+        self.events.append("resume")
+        self.resumed = True
+        self.exit_code = 0
+
+    def poll_exit_code(self):
+        return self.exit_code
+
+    def cancel(self):
+        self.events.append("cancel")
+        self.exit_code = 1
+        return 1
+
+    def close(self):
+        self.events.append("child-close")
+        self.closed = True
+
+
+class FakeCapabilityStore:
+    def __init__(self, events):
+        self.events = events
+
+    def store(self, execution_id, capability):
+        self.events.append("capability")
+        assert execution_id == EXECUTION
+        assert capability == CAPABILITY
+
+
+class FakeManifestStore:
+    def __init__(self, events, *, fail=False):
+        self.events = events
+        self.fail = fail
+
+    def store(self, manifest, *, capability):
+        self.events.append("manifest")
+        if self.fail:
+            raise OSError("manifest persistence failed")
+
+
+class FakeJournalStore:
+    def __init__(self, events):
+        self.events = events
+        self.records = []
+
+    def append(self, execution_id, *, sequence, state, capability):
+        self.events.append("journal-" + state)
+        previous = self.records[-1]
+        previous_digest = "0" * 64 if previous is None else "b" * 64
+        record = SupervisorJournalRecord(
+            execution_id=execution_id,
+            sequence=sequence,
+            previous_sha256=previous_digest,
+            state=state,
+        )
+        self.records.append(record)
+        return "journal"
+
+    def discover(self, execution_id, *, capability):
+        return tuple(self.records)
+
+    def record_digest(self, execution_id, *, sequence, capability):
+        return "d" * 64
+
+
+class PassThroughRedactor:
+    def feed_bytes(self, raw):
+        return raw.decode("utf-8")
+
+    def flush(self):
+        return ""
+
+    def abort(self):
+        pass
+
+
+class FakePipeService:
+    def __init__(self, child, events):
+        self.child = child
+        self.events = events
+
+    def serve(self, handler, *, terminal_acknowledged):
+        request = SupervisorRequest(
+            request_id=uuid.uuid4().hex,
+            execution_id=EXECUTION,
+            capability=base64.urlsafe_b64encode(CAPABILITY).rstrip(b"=").decode("ascii"),
+            operation="ack_terminal",
+        )
+        deadline = time.monotonic() + 3
+        while not terminal_acknowledged():
+            if self.child.poll_exit_code() is not None:
+                try:
+                    handler(request)
+                except Exception:
+                    time.sleep(0.01)
+            if time.monotonic() >= deadline:
+                raise TimeoutError("test pipe did not receive terminal acknowledgement")
+            time.sleep(0.005)
+        self.events.append("acknowledged")
+        return 1
+
+
+def make_lifecycle(tmp_path, *, manifest_fails=False):
+    events = []
+    child = FakeChild(events)
+    journal = FakeJournalStore(events)
+    reconciliation = object.__new__(PostgresSupervisorReconciliationStore)
+    reconciliation.persist_terminal_ack = lambda **kwargs: (
+        events.append("postgres-ack") or True
+    )
+    pipe = FakePipeService(child, events)
+    stream = tempfile.TemporaryFile(mode="w+b")
+    spec = WindowsSupervisorExecutionSpec(
+        command=("fake-harness", "--task"),
+        working_directory=tmp_path,
+        working_directory_identity=object(),
+        environment={"PATH": "C:\\Windows"},
+        task_id=TASK,
+        attempt_id=ATTEMPT,
+        harness_id="hermes",
+        worker_id="worker-1",
+        user_sid="S-1-5-21-100",
+    )
+    lifecycle = WindowsSupervisorExecutionLifecycle(
+        spec=spec,
+        execution_id=EXECUTION,
+        capability=CAPABILITY,
+        capability_store=FakeCapabilityStore(events),
+        manifest_store=FakeManifestStore(events, fail=manifest_fails),
+        journal_store=journal,
+        spool_store=object(),
+        reconciliation_store=reconciliation,
+        spool_stream_factory=lambda _path: stream,
+        manifest_factory=lambda _child, path, _endpoint: SimpleNamespace(
+            endpoint_id="pipe-endpoint", output_relative_path=path
+        ),
+        child_factory=lambda *_args, **_kwargs: child,
+        redactor_factory=PassThroughRedactor,
+        pipe_service_factory=lambda *_args: pipe,
+    )
+    return lifecycle, child, events, journal
+
+
+def test_lifecycle_persists_prerequisites_before_resume_and_waits_for_postgres_ack(tmp_path):
+    lifecycle, child, events, journal = make_lifecycle(tmp_path)
+
+    result = lifecycle.run()
+
+    assert result.acknowledged is True
+    assert result.exit_code == 0
+    assert result.journal_sequence == 3
+    assert [record.state for record in journal.records] == ["starting", "running", "terminal"]
+    assert events.index("capability") < events.index("resume")
+    assert events.index("manifest") < events.index("resume")
+    assert events.index("journal-starting") < events.index("resume")
+    assert events.index("resume") < events.index("journal-running")
+    assert events.index("postgres-ack") < events.index("acknowledged")
+    assert child.closed
+
+
+def test_lifecycle_manifest_failure_never_resumes_suspended_child(tmp_path):
+    lifecycle, child, events, journal = make_lifecycle(tmp_path, manifest_fails=True)
+
+    with pytest.raises(OSError, match="manifest persistence failed"):
+        lifecycle.run()
+
+    assert child.resumed is False
+    assert child.closed
+    assert journal.records == []
+    assert "resume" not in events
