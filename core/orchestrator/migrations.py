@@ -43,7 +43,7 @@ def _split_sql_statements(sql: str) -> list[str]:
     semicolons. Strip full-line SQL comments before splitting so punctuation
     in documentation comments cannot become executable statements.
     """
-    uncommented = re.sub(r"(?m)^\\s*--[^\\r\\n]*(?:\\r?\\n|$)", "", sql)
+    uncommented = re.sub(r"(?m)^[ \t]*--[^\r\n]*(?:\r?\n|$)", "", sql)
     return [
         statement.strip()
         for statement in uncommented.split(";")
