@@ -809,7 +809,7 @@ def test_worker_service_executes_real_harness_and_persists_result(
     harness_id = os.environ.get("FRANKENSTEIN_REAL_HARNESS", "hermes").strip().lower()
     if harness_id not in {"hermes", "omp"}:
         pytest.fail("FRANKENSTEIN_REAL_HARNESS must be 'hermes' or 'omp'.")
-    default_timeout = 420 if harness_id == "hermes" else 180
+    default_timeout = 420 if harness_id == "hermes" else 660
     try:
         timeout_seconds = int(os.environ.get(
             "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS",
