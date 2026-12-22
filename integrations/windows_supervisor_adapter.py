@@ -100,9 +100,12 @@ class DetachedSupervisorAdapterBridge:
             if not isinstance(launch, DetachedSupervisorLaunch):
                 raise TypeError("launch provider returned an invalid detached launch")
             output = bytearray()
+            persist_batch = self._persistence_factory(launch.execution_id)
+            if not callable(persist_batch):
+                raise TypeError("persistence factory must return a callable")
 
             def persist(payload: bytes, sequence: int) -> bool:
-                accepted = self._persistence_factory(launch.execution_id)(payload, sequence)
+                accepted = persist_batch(payload, sequence)
                 if accepted is True:
                     output.extend(payload)
                     return True
@@ -143,7 +146,7 @@ class DetachedSupervisorAdapterBridge:
         try:
             drained = record.handoff.drain_once()
             status = record.launch.client.status()
-        except (WindowsSupervisorOutputHandoffError, Exception) as exc:
+        except Exception as exc:
             raise DetachedSupervisorAdapterError(
                 f"Detached supervisor polling failed: {type(exc).__name__}"
             ) from exc
