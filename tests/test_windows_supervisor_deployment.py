@@ -88,7 +88,7 @@ def test_trusted_config_loader_uses_verified_directory_and_relative_file_handle(
     import integrations.windows_supervisor_deployment as deployment_module
 
     config_path = tmp_path / "windows-supervisor.json"
-    config_path.write_text(json.dumps(deployment_data()), encoding="utf-8")
+    config_path.write_text(json.dumps(deployment_data(config_root=str(tmp_path))), encoding="utf-8")
     directory_handle = type("Handle", (), {"closed": False, "close": lambda self: setattr(self, "closed", True)})()
     file_handle = type("Handle", (), {"closed": False, "close": lambda self: setattr(self, "closed", True)})()
     opened = {}
