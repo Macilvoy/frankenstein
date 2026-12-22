@@ -5,7 +5,7 @@ from integrations.windows_service_provisioning import SERVICE_ACCOUNT, WindowsSe
 
 def test_layout_separates_machine_data_and_binary_roots(tmp_path):
     data, binaries = tmp_path / "ProgramData", tmp_path / "ProgramFiles"
-    layout = WindowsServiceProvisioningLayout.from_machine_roots(data, binaries)
+    layout = WindowsServiceProvisioningLayout.from_machine_roots(data, binaries, user_profile_roots=())
     assert layout.service_data_root == data / "Frankenstein"
     assert layout.service_install_root == binaries / "Frankenstein"
     assert layout.credential_store_root == layout.service_data_root / "credential-store"
@@ -13,12 +13,12 @@ def test_layout_separates_machine_data_and_binary_roots(tmp_path):
 
 def test_layout_rejects_relative_roots(tmp_path):
     with pytest.raises(ValueError, match="absolute"):
-        WindowsServiceProvisioningLayout.from_machine_roots("relative", tmp_path / "ProgramFiles")
+        WindowsServiceProvisioningLayout.from_machine_roots("relative", tmp_path / "ProgramFiles", user_profile_roots=())
 
 def test_layout_rejects_nested_machine_roots(tmp_path):
     root = tmp_path / "ProgramData"
     with pytest.raises(ValueError, match="separate"):
-        WindowsServiceProvisioningLayout.from_machine_roots(root, root / "Binaries")
+        WindowsServiceProvisioningLayout.from_machine_roots(root, root / "Binaries", user_profile_roots=())
 
 def test_layout_rejects_user_profile_roots(tmp_path):
     profile = tmp_path / "Users" / "someone"
@@ -31,7 +31,7 @@ def test_layout_rejects_symlinked_root(tmp_path):
     try: link.symlink_to(real, target_is_directory=True)
     except (OSError, NotImplementedError): pytest.skip("Symlink creation unavailable.")
     with pytest.raises(ValueError, match="symbolic links"):
-        WindowsServiceProvisioningLayout.from_machine_roots(link, tmp_path / "ProgramFiles")
+        WindowsServiceProvisioningLayout.from_machine_roots(link, tmp_path / "ProgramFiles", user_profile_roots=())
 
 def test_manifest_is_non_secret_and_side_effect_free(tmp_path):
     layout = WindowsServiceProvisioningLayout.from_machine_roots(tmp_path / "ProgramData", tmp_path / "ProgramFiles", user_profile_roots=())
