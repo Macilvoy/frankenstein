@@ -79,6 +79,10 @@ class WindowsSupervisorDetachedExecutionHost:
     def manifest(self) -> Any:
         return self._lifecycle.manifest
 
+    @property
+    def bootstrap_capability(self) -> bytes:
+        return self._lifecycle.bootstrap_capability
+
     def run(self, *, on_ready: Callable[[], None] | None = None) -> Any:
         if self._closed:
             raise WindowsSupervisorCompositionError("Detached execution host is closed.")
