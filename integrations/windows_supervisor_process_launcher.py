@@ -137,7 +137,10 @@ class WindowsSupervisorLaunch:
             if ready.supervisor_pid != self.pid:
                 raise WindowsSupervisorLaunchError("Ready acknowledgement PID does not match the launched process.")
         except BaseException:
-            self.terminate()
+            try:
+                self.terminate()
+            except Exception:
+                pass
             raise
         self._ready = True
         return ready
