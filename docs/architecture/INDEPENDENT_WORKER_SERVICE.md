@@ -450,13 +450,22 @@ The adapter-level session protocol is:
   before the harness is called; only the SHA-256 scope digest is persisted
   with dispatch intent and confirmed execution metadata.
 - On terminal polling or terminal recovery reconciliation, the worker records
-  the adapter's native session ID and releases the reservation only when a
-  session ID exists. Missing IDs and ambiguous dispatch outcomes remain
-  quarantined. The worker's stable ID is part of reservation ownership, so
-  recovery must use the same configured worker identity.
-- Requests without an explicit affinity key continue to use the existing
-  one-shot behavior. Explicit administrative reconciliation and full
-  sequential cross-task reuse/restart verification remain to be completed.
+  the adapter's native session ID and releases the reservation only after task
+  finalization/control acknowledgement succeeds. Missing IDs and ambiguous
+  dispatch outcomes remain quarantined. The worker's stable ID is part of
+  reservation ownership, so automatic recovery must use the same configured
+  worker identity.
+- `NativeSessionAffinityRepository.reconcile_for_scope()` provides an
+  explicit compare-and-set operator reconciliation path for uncertain rows.
+  The operator must supply the observed session ID, choose `reuse` only
+  after independently verifying the native session, or choose `discard`
+  to clear it, and provide an identity and reason. Migration 009 records the
+  reconciliation actor, reason, and timestamp.
+- Live PostgreSQL tests now exercise the worker reservation/finalization path
+  across two sequential task IDs and both explicit reconciliation decisions.
+  Requests without an explicit affinity key continue to use one-shot behavior.
+  Actual multi-turn Hermes/OMP end-to-end continuity and worker-process restart
+  recovery still require runtime verification.
 - Keep one-shot execution as a fallback when the installed harness version
   does not expose the required session interface. Do not silently claim reuse.
 - Verify two sequential tasks with the same affinity reuse the same native
