@@ -375,7 +375,7 @@ def test_pre_readiness_recovery_restores_sessions_before_service_is_ready():
     assert snapshot["ready"] is True
     assert snapshot["active_execution_count"] == 1
     assert snapshot["active_task_ids"] == ["task-existing"]
-    assert snapshot["recovered"] == 0
+    assert snapshot["recovered"] == 1
 
 
 def test_pre_readiness_recovery_failure_keeps_service_unready():
