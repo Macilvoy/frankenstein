@@ -121,12 +121,18 @@ def test_spool_store_opens_manifest_relative_completed_spool_read_only(tmp_path)
     assert root_handle.closed is False
 
 
-def test_spool_store_rejects_capture_sequence_mismatch(tmp_path):
+def test_spool_store_recovers_final_sequence_from_footer_not_initial_manifest(tmp_path):
     write_completed_spool(tmp_path / "exec-1" / "output.redacted")
     store, _ = make_store(tmp_path)
 
-    with pytest.raises(Exception, match="sequence does not match"):
-        store.open_completed(make_manifest(capture_sequence=2))
+    # A create-once manifest is persisted before launch and cannot be rewritten
+    # with the final capture sequence after the child exits.
+    capture = store.open_completed(make_manifest(capture_sequence=0))
+    try:
+        assert capture.capture_sequence == 1
+        assert capture.read_after(0, max_bytes=1024).payload == b"redacted output"
+    finally:
+        capture.close()
 
 
 def test_spool_store_accepts_immutable_starting_manifest_for_completed_spool(tmp_path):
