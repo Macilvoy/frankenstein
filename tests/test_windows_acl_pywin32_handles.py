@@ -450,7 +450,7 @@ def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path
 
 def test_descriptor_creation_closes_detached_handle_if_crt_adoption_fails(monkeypatch):
     adapter, _fake = make_adapter()
-    root = adapter.open_directory_root("C:\\\\")
+    root = adapter.open_directory_root("C:\\")
     handle = adapter.open_file_child(
         root,
         "provisioning.jsonl",
