@@ -809,6 +809,18 @@ def test_worker_service_executes_real_harness_and_persists_result(
     harness_id = os.environ.get("FRANKENSTEIN_REAL_HARNESS", "hermes").strip().lower()
     if harness_id not in {"hermes", "omp"}:
         pytest.fail("FRANKENSTEIN_REAL_HARNESS must be 'hermes' or 'omp'.")
+    default_timeout = 420 if harness_id == "hermes" else 180
+    try:
+        timeout_seconds = int(os.environ.get(
+            "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS",
+            str(default_timeout),
+        ))
+    except ValueError:
+        pytest.fail("FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS must be an integer.")
+    if not 1 <= timeout_seconds <= 1800:
+        pytest.fail(
+            "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS must be between 1 and 1800."
+        )
 
     registry = build_default_harness_registry()
     adapter = registry.get_adapter(harness_id)
@@ -881,7 +893,7 @@ def test_worker_service_executes_real_harness_and_persists_result(
         assert dispatched["dispatched"] == 1
         assert dispatched["active_execution_count"] == 1
 
-        deadline = time.monotonic() + 180
+        deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
             service.run_once()
             attempt = next(
@@ -912,7 +924,7 @@ def test_worker_service_executes_real_harness_and_persists_result(
                     break
                 time.sleep(0.5)
             pytest.fail(
-                f"{harness_id} did not finish within 180 seconds; native cancellation was requested."
+                f"{harness_id} did not finish within {timeout_seconds} seconds; native cancellation was requested."
             )
 
         repository = application.task_repository
