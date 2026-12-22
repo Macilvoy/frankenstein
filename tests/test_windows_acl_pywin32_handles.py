@@ -480,7 +480,7 @@ def test_descriptor_creation_closes_detached_handle_if_crt_adoption_fails(monkey
 
 def test_readonly_directory_child_open_does_not_request_write_dac():
     adapter, fake = make_adapter()
-    root = adapter.open_directory_root("C:\\\\")
+    root = adapter.open_directory_root("C:\\")
     child = adapter.open_directory_child_readonly(root, "ProgramData")
     desired = adapter._test_relative_opener.child_calls[-1][2]
     assert desired & adapter._constants.READ_CONTROL
@@ -488,3 +488,23 @@ def test_readonly_directory_child_open_does_not_request_write_dac():
     assert desired & 0x00000080
     child.close()
     root.close()
+
+
+@pytest.mark.skipif(
+    os.name != "nt"
+    or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1"
+    or not _HAS_PYWIN32,
+    reason="opt-in, read-only native directory observation verification",
+)
+def test_opt_in_windows_directory_acl_observation_uses_readonly_handle(tmp_path):
+    from integrations.windows_provisioning_recovery import WindowsDirectoryAclObservationSource
+
+    directory = tmp_path / "native-observation"
+    directory.mkdir()
+    adapter = PyWin32WindowsHandleAclAdapter()
+    observation = WindowsDirectoryAclObservationSource(adapter).observe(
+        "test-directory", directory
+    )
+    assert observation.resource_identity.startswith("windows:")
+    assert observation.value.startswith("D:")
+    assert observation.evidence_source == "windows_directory_handle:dacl"
