@@ -417,8 +417,15 @@ or working directory. The environment builder now allocates a native
 `ctypes.c_wchar` array and assigns each character individually, preserving
 embedded NUL separators and the final double-NUL without relying on a raw
 `c_uint16` buffer. Its regression test now asserts Windows' two-byte
-`wchar_t` storage as well as the complete block contents. This is a new
-candidate correction, not yet validated on the target machine.
+`wchar_t` storage as well as the complete block contents. This native-wchar candidate also failed the target-machine test: the
+baseline control passed, but the explicit environment control still returned
+WinError 203. The next diagnostic decomposes the environment block itself:
+an explicit empty block, a single `SYSTEMROOT` entry, and the complete
+three-variable block are each tested independently (all with null working
+directory), followed by the full environment-plus-working-directory control.
+This identifies whether even an empty explicit block fails or whether a
+particular entry/shape is responsible. No environment values from the worker
+are exposed to the harness.
 
 Run on the target Windows machine:
 `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
