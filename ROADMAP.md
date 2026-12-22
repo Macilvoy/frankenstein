@@ -1796,3 +1796,6 @@ M31.2 implementation now includes an authenticated append-only lifecycle journal
 
 
 **M31.2 authenticated lifecycle journal verified (2026-12-22):** User-reported focused suite: **118 passed, 1 skipped**. The append-only authenticated journal and hash-chain verifier are verified with the broader M31 supervision primitives. Missing records, invalid transitions, tampering, and incorrect capabilities fail closed. This does not yet verify autonomous recovery or detect uncommitted trailing records without a trusted high-water mark.
+
+
+M31.2 now includes handle-anchored lifecycle-journal discovery. Native enumeration uses NtQueryDirectoryFile on the retained root handle; the root lease includes directory-list access. Discovery validates execution-scoped filenames, contiguous sequence numbers, record authentication, and the complete predecessor hash chain. Missing sequence numbers, malformed matching entries, partial/tampered records, and invalid transitions fail closed. A discovered valid tail still requires reconciliation with durable task/attempt state; this is not yet autonomous supervisor recovery. Native Windows enumeration verification is opt-in and pending user test results.
