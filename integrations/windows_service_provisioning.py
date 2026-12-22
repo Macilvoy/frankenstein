@@ -252,6 +252,10 @@ class WindowsServiceProvisioningTransaction:
         """Return events and assessments from one locked journal snapshot."""
         return self._journal.recovery_snapshot(observed_values)
 
+    def resource_definitions(self):
+        """Return resource paths from validated, hash-chained intent records."""
+        return self._journal.resource_definitions()
+
     def close(self) -> None:
         self._journal.close()
 
