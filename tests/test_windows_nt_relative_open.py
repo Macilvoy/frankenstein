@@ -265,15 +265,23 @@ def test_enumerate_child_names_uses_existing_directory_handle_and_parses_entries
         def __init__(self):
             self.restype = None
             self.argtypes = None
+            self.calls = 0
         def __call__(self, handle, event, apc, context, iosb, buffer, length,
                      info_class, single, filename, restart):
             assert handle.value == 0x9876
-            assert info_class == 12 and single == 0 and restart == 1
-            ctypes.memmove(buffer, payload, len(payload))
-            ctypes.cast(iosb, ctypes.POINTER(type("_Io", (), {}))) if False else None
-            # _IoStatusBlock.Information is pointer-sized at offset sizeof(void*).
-            ctypes.c_size_t.from_address(ctypes.addressof(ctypes.cast(iosb, ctypes.POINTER(_IoStatusBlock)).contents) + ctypes.sizeof(ctypes.c_void_p)).value = len(payload)
-            return 0
+            assert info_class == 12 and single == 0
+            self.calls += 1
+            if self.calls == 1:
+                assert restart == 1
+                ctypes.memmove(buffer, payload, len(payload))
+                # _IoStatusBlock.Information is pointer-sized at offset sizeof(void*).
+                ctypes.c_size_t.from_address(
+                    ctypes.addressof(ctypes.cast(iosb, ctypes.POINTER(_IoStatusBlock)).contents)
+                    + ctypes.sizeof(ctypes.c_void_p)
+                ).value = len(payload)
+                return 0
+            assert restart == 0
+            return -2147483642  # STATUS_NO_MORE_FILES
 
     opener._ntdll.NtQueryDirectoryFile = Query()
     assert opener.enumerate_child_names(0x9876) == ("alpha.json", "beta.json")
