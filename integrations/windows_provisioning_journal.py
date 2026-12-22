@@ -169,11 +169,13 @@ class WindowsProvisioningJournal:
                         result[key] = value
                     return result
                 item = json.loads(line.decode("utf-8"), object_pairs_hook=reject_duplicates)
-                if not isinstance(item, dict) or set(item) != {
+                legacy_fields = {
                     "schema_version", "transaction_id", "sequence", "event",
                     "resource_id", "previous_value", "desired_value",
-                    "observed_value", "resource_definition", "previous_hash", "event_hash",
-                }:
+                    "observed_value", "previous_hash", "event_hash",
+                }
+                current_fields = legacy_fields | {"resource_definition"}
+                if not isinstance(item, dict) or set(item) not in (legacy_fields, current_fields):
                     raise ValueError("Invalid fields")
                 if item["schema_version"] != 1 or item["sequence"] != index:
                     raise ValueError("Invalid schema or sequence")
@@ -184,6 +186,7 @@ class WindowsProvisioningJournal:
                 expected = hashlib.sha256(WindowsProvisioningJournal._canonical(digest_input)).hexdigest()
                 if item["event_hash"] != expected:
                     raise ValueError("Invalid digest")
+                item.setdefault("resource_definition", None)
                 if not isinstance(item["transaction_id"], str) or not item["transaction_id"]:
                     raise ValueError("Invalid transaction")
                 if item["event"] not in {
