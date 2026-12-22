@@ -11,7 +11,6 @@ import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 _DEFAULT_CONFIG = (
     Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
@@ -135,8 +134,6 @@ class WindowsScmWorkerConfig:
                 )
         if policy.is_symlink() or not policy.is_file():
             raise ValueError("authorization_policy must be an existing regular file.")
-        if not registry.is_dir():
-            raise ValueError("project_registry_dir must be an existing directory.")
         if runtime_root is not None and (runtime_root.is_symlink() or not runtime_root.is_dir()):
             raise ValueError("runtime_root must be an existing directory when supplied.")
         if global_root is not None and (global_root.is_symlink() or not global_root.is_dir()):
@@ -167,6 +164,7 @@ def _run_worker_service(
     config: WindowsScmWorkerConfig,
     *,
     stop_requested: threading.Event,
+    report_starting,
     report_running,
     report_stopping,
 ) -> int:
@@ -176,10 +174,12 @@ def _run_worker_service(
     from core.projects.location_registry import ProjectLocationRegistry
     from integrations.worker_host import WorkerHost
 
+    report_starting()
     policy = JsonTaskAuthorizationPolicy.from_file(
         config.authorization_policy,
         expected_worker_id=config.worker_id,
     )
+    report_starting()
     application = create_application(
         auto_activate_integrations=False,
         database_bootstrap_config_root=config.config_root,
@@ -193,6 +193,7 @@ def _run_worker_service(
     try:
         application.authorization_evaluator = policy
         application.policy_context_provider = policy.policy_context
+        report_starting()
         service = application.create_worker_service(
             worker_id=config.worker_id,
             poll_interval_seconds=config.poll_interval_seconds,
@@ -217,10 +218,23 @@ def _run_worker_service(
             application.close()
 
 
+def _token_has_enabled_sid(groups, expected_sid, enabled_attribute: int) -> bool:
+    return any(
+        sid == expected_sid and attributes & enabled_attribute
+        for sid, attributes in groups
+    )
+
+
 try:
+    import win32api
+    import win32con
+    import win32security
     import win32service
     import win32serviceutil
 except ImportError:  # Allows importing and testing config on non-Windows hosts.
+    win32api = None
+    win32con = None
+    win32security = None
     win32service = None
     win32serviceutil = None
 
@@ -259,12 +273,36 @@ if win32serviceutil is not None:
             self._report_pending(win32service.SERVICE_STOP_PENDING)
             self._stop_requested.set()
 
+        def _verify_service_sid(self) -> None:
+            expected_sid, _domain, _account_type = win32security.LookupAccountName(
+                None, r"NT SERVICE\\FrankensteinWorker"
+            )
+            token = win32security.OpenProcessToken(
+                win32api.GetCurrentProcess(), win32con.TOKEN_QUERY
+            )
+            try:
+                groups = win32security.GetTokenInformation(
+                    token, win32security.TokenGroups
+                )
+                enabled = win32security.SE_GROUP_ENABLED
+                if not _token_has_enabled_sid(groups, expected_sid, enabled):
+                    raise RuntimeError(
+                        "The FrankensteinWorker service SID is not enabled in the process token."
+                    )
+            finally:
+                win32api.CloseHandle(token)
+
         def SvcDoRun(self):
             try:
+                self._report_pending(win32service.SERVICE_START_PENDING)
+                self._verify_service_sid()
                 config = WindowsScmWorkerConfig.from_file()
                 exit_code = _run_worker_service(
                     config,
                     stop_requested=self._stop_requested,
+                    report_starting=lambda: self._report_pending(
+                        win32service.SERVICE_START_PENDING
+                    ),
                     report_running=lambda: self.ReportServiceStatus(
                         win32service.SERVICE_RUNNING
                     ),
