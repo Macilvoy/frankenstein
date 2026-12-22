@@ -97,12 +97,29 @@ def test_provisioning_plan_opens_plan_bound_verified_journal_session(tmp_path):
     plan = WindowsServiceProvisioningPlan.from_layout(layout)
     journal_directory = tmp_path / "dedicated-journal"
     journal_directory.mkdir()
+    (journal_directory / "provisioning.lock").write_bytes(b"")
     (journal_directory / "provisioning.jsonl").write_bytes(b"")
 
     class Lease:
         def __init__(self):
             self.attestation = SimpleNamespace(path=str(journal_directory))
             self.closed = False
+            self.opened = set()
+
+        @property
+        def file_handles(self):
+            return tuple(self.opened)
+
+        def open_file(self, name):
+            assert name in {"provisioning.lock", "provisioning.jsonl"}
+            self.opened.add(name)
+
+        def open_file_descriptor(self, name, flags):
+            assert name in self.opened
+            return __import__("os").open(
+                journal_directory / name,
+                flags | getattr(__import__("os"), "O_BINARY", 0),
+            )
 
         def close(self):
             self.closed = True
@@ -173,10 +190,22 @@ def test_provisioning_transaction_facade_does_not_expose_journal_append(tmp_path
     plan = WindowsServiceProvisioningPlan.from_layout(layout)
     journal_directory = tmp_path / "dedicated-journal"
     journal_directory.mkdir()
+    (journal_directory / "provisioning.lock").write_bytes(b"")
     (journal_directory / "provisioning.jsonl").write_bytes(b"")
 
     class Lease:
         attestation = type("Attestation", (), {"path": str(journal_directory)})()
+
+        @property
+        def file_handles(self):
+            return ("provisioning.lock", "provisioning.jsonl")
+
+        def open_file_descriptor(self, name, flags):
+            import os
+            return os.open(
+                journal_directory / name,
+                flags | getattr(os, "O_BINARY", 0),
+            )
 
         def close(self):
             pass
