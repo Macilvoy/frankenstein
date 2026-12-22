@@ -1773,3 +1773,6 @@ Focused tests are committed; target-Windows verification is pending.
 
 
 M31.2 now includes a native child-process ownership primitive in `integrations/windows_supervisor_child.py`. It retains the `Popen` process handle in the supervisor, exposes distinct output pipes, and performs cancellation through the owned process object rather than reopening a PID. The primitive does not yet contain descendants, launch the supervisor host, persist the complete manifest, or enable restart reattachment. Focused fake-process tests cover lifecycle and cancellation; target-Windows verification is pending.
+
+
+M31.2 adds `WindowsSupervisorExecutionRuntime`, which composes child-handle monitoring, concurrent redacted output draining, and authenticated worker reconnect service. It does not yet implement detached host bootstrap, protected manifest persistence/recovery, or durable database acknowledgement coupling. Target-Windows worker-kill/reconnect acceptance remains outstanding.
