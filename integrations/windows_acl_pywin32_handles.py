@@ -52,6 +52,7 @@ class PyWin32WindowsHandleAclAdapter(
         win32security: Any | None = None,
         win32file: Any | None = None,
         win32con: Any | None = None,
+        relative_opener: Any | None = None,
     ) -> None:
         super().__init__(
             allow_mutation=allow_mutation,
@@ -69,6 +70,18 @@ class PyWin32WindowsHandleAclAdapter(
                 ) from exc
             win32con = _win32con
         self._constants = win32con
+        if relative_opener is None:
+            if os.name != "nt":
+                raise OSError("A native relative opener is required outside Windows.")
+            import pywintypes
+            from integrations.windows_nt_relative_open import NativeWindowsRelativeDirectoryOpener
+
+            relative_opener = NativeWindowsRelativeDirectoryOpener(
+                win32file=self._file,
+                win32con=win32con,
+                handle_factory=pywintypes.HANDLE,
+            )
+        self._relative_opener = relative_opener
 
     def open_directory(self, path: Path) -> WindowsDirectoryHandle:
         file = self._file
@@ -113,16 +126,26 @@ class PyWin32WindowsHandleAclAdapter(
             ) from exc
 
     def open_directory_root(self, root: str) -> WindowsDirectoryHandle:
-        raise WindowsAclError(
-            "Trusted-parent native relative opens are not implemented; refusing full-path fallback."
-        )
+        try:
+            return _PyWin32DirectoryHandle(self._relative_opener.open_root(root))
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not open the trusted filesystem root."
+            ) from exc
 
     def open_directory_child(
         self, parent: WindowsDirectoryHandle, name: str
     ) -> WindowsDirectoryHandle:
-        raise WindowsAclError(
-            "Trusted-parent native relative opens are not implemented; refusing full-path fallback."
-        )
+        try:
+            raw_parent = self._raw(parent)
+            child = self._relative_opener.open_child(raw_parent, name)
+            return _PyWin32DirectoryHandle(child)
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not open a child relative to its trusted parent handle."
+            ) from exc
 
     def handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity:
         info = self._handle_information(handle)
