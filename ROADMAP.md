@@ -1748,3 +1748,16 @@ not yet load the capability from the DPAPI store, launch/detach a supervisor,
 own a child process, implement redacted output capture or cancellation, or
 survive worker exit. M31.2 remains in progress; no adapter advertises live
 process reattachment.
+
+
+**M31.2 control-plane composition (implementation, verification pending):**
+Added `WindowsSupervisorControlPlane` to compose authenticated IPC requests
+with the redacted output spool and a narrow child-process backend. It serves
+status, bounded sequence-based output, cancellation, and terminal
+acknowledgement. Acknowledgement requires child exit plus finalized successful
+capture; after acknowledgement the control plane rejects further requests.
+This is the in-process runtime intended to run inside the on-demand supervisor,
+not the supervisor launcher itself. Protected launch/bootstrap, native child
+ownership, manifest persistence, pipe-reader lifecycle, and worker
+kill/reconnect acceptance remain open. No live-process reattachment capability
+is enabled. Focused tests are committed but user verification is pending.
