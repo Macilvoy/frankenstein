@@ -736,7 +736,4 @@ class WindowsSupervisorManifestStore:
                 os.close(fd)
         finally:
             handle.close()
-        manifest = SupervisorManifest.from_json(payload)
-        if manifest.execution_id != execution_id:
-            raise SupervisorManifestError("Manifest execution identity does not match its lookup key.")
-        return manifest
+        return self._decode_authenticated_payload(payload, execution_id, capability)
