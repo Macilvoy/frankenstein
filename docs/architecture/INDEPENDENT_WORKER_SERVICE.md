@@ -25,7 +25,8 @@ M29 is end-to-end execution through the existing worker runtime and a real
 installed native harness. An opt-in test now exercises the real PostgreSQL
 worker path with the actual Hermes or Oh My Pi process adapter. It verifies
 durable dispatch, native process completion, terminal task/attempt state, and
-retrieval of the marker-bearing result from PostgreSQL.
+retrieval of the marker-bearing result from PostgreSQL. A bounded timeout
+requests native cancellation and waits for terminal reconciliation.
 
 Run it on Windows with FRANKENSTEIN_POSTGRES_INTEGRATION=1,
 FRANKENSTEIN_REAL_HARNESS_INTEGRATION=1, and
