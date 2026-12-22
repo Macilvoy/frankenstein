@@ -297,3 +297,13 @@ actual argument contract: description, execution-bound optional entropy,
 reserved value, prompt structure, and flags. The injected test backend now
 requires that exact signature. This correction is necessary but is not a
 substitute for running the DPAPI round-trip against native Windows pywin32.
+
+
+A native Windows integration test now exercises the capability store through
+the concrete pywin32 handle adapter. It observes the actual temporary storage
+directory identity and DACL, creates a probe file relative to that open
+directory handle to observe the inherited file DACL, and then verifies a real
+DPAPI store/load round-trip plus rejection under a different execution ID.
+This validates the handle-backed storage path and observed inheritance on the
+test directory; it does not itself provision or certify the production root's
+restrictive DACL.
