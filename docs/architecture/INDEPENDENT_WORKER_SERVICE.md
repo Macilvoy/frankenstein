@@ -134,6 +134,18 @@ A deployment must wire it into the WorkerService constructor. A process that
 does not configure startup_recovery does not perform detached-supervisor
 outbox recovery and must not be treated as restart-recovery enabled.
 
+For an installed detached-supervisor worker, pass the explicitly composed
+`build_windows_supervisor_harness_registry(...)` result as
+`harness_registry` to `create_application()`. The application factory now
+accepts that registry and uses it for the execution coordinator; it continues
+to use the ordinary registry when the argument is omitted. Bind Hermes and OMP
+launch providers to the same verified deployment and worker identity, and
+supply durable output persistence factories. Separately construct
+`create_installed_supervisor_ack_recovery(deployment=...)` from the same
+installer-verified deployment object and pass its `recover_pending` method
+as `startup_recovery` to `ApplicationRuntime.create_worker_service()`.
+Neither detached execution nor restart recovery is enabled implicitly.
+
 The application factory exposes the same explicit barrier: callers may
 supply `startup_recovery` to `ApplicationRuntime.create_worker_service()`,
 which forwards it unchanged to `WorkerService`. For detached Windows
