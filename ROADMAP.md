@@ -1576,6 +1576,14 @@ A missing supervisor, identity mismatch, corrupt record, redaction failure,
 or ambiguous child state remains quarantined for explicit reconciliation.
 Supervisor restart is not assumed to be recoverable.
 
+M31.1 has begun with a strict, platform-neutral version-1 manifest
+contract in `integrations/windows_process_supervision.py` and focused
+validation tests in `tests/test_windows_process_supervision.py`. This first
+slice validates exact fields, duplicate JSON keys, bounded size, process
+identity fields, executable path shape, relative spool path containment, and
+explicit states. It is not yet protected storage or native process
+supervision; no adapter recovery capability is enabled.
+
 Implementation gates:
 - **M31.1:** strict manifest/IPC contracts, DPAPI-protected reconnect
   capability, protected path validation, and handle-derived Windows process
