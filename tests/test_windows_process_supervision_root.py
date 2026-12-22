@@ -261,6 +261,15 @@ def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
             adapter.read_handle_dacl_sddl(lease.directory_handle),
             lease.attestation.directory_dacl_sddl,
         )
+        reopened = WindowsSupervisionRootProvisioner(adapter).open_existing(
+            parent_handle=parent,
+            parent_identity=parent_identity,
+            root_name=path.name,
+            root_path=path,
+            attestation=lease.attestation,
+        )
+        assert adapter.handle_identity(reopened.directory_handle) == lease.attestation.identity
+        reopened.close()
         marker = adapter.create_file_child(
             lease.directory_handle, "enumeration-probe.tmp",
             desired_access=0x00000001 | 0x00000002 | 0x00020000 | 0x00000080 | 0x00100000,
