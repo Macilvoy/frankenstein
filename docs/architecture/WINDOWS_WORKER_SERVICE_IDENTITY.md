@@ -323,3 +323,25 @@ remains integrity detection rather than authentication. This milestone does
 not authorize privileged recovery or live provisioning.
 
 Target-Windows verification: the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with **119 passed, 3 skipped**. The opt-in real-handle test was enabled.
+
+
+## M28.61 — Read-only provisioning recovery coordinator
+
+The journal exposes `recovery_snapshot()`, which reads and validates the
+journal and derives compare-before-restore actions while holding one journal
+lock. This ensures the event list and derived actions in a recovery report
+refer to the same journal snapshot.
+
+`WindowsProvisioningRecoveryCoordinator` accepts only a transaction-session
+object exposing this snapshot capability. It returns an immutable report
+with transaction status and per-resource evidence: prior and desired values,
+caller-observed value, durable apply/verification/restoration records, and
+the conservative recovery classification. Missing observations, intents
+without an apply record, and unexpected values require manual reconciliation.
+A desired-state match is merely a proposed restore candidate, never an
+instruction to mutate.
+
+The coordinator has no resource adapter or mutation API. Reports explicitly
+mark automatic recovery as false and mutation authorization as false. No
+ACL, filesystem, credential, or SCM changes are performed. Target-Windows
+verification is pending.
