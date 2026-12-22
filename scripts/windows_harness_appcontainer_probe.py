@@ -130,11 +130,13 @@ def _run_one(
     userenv: Any,
     advapi32: Any,
     system_directory: str,
+    arguments: list[str] | None = None,
 ) -> dict[str, Any]:
+    arguments = ["--version"] if arguments is None else arguments
     result: dict[str, Any] = {
         "harness": label,
         "executable": executable,
-        "arguments": ["--version"],
+        "arguments": arguments,
         "launch_created": False,
         "token_verified": False,
         "exit_code": None,
@@ -214,7 +216,7 @@ def _run_one(
         result["environment_keys"] = environment_keys
 
         command_line = ctypes.create_unicode_buffer(
-            subprocess.list2cmdline([executable, "--version"]),
+            subprocess.list2cmdline([executable, *arguments]),
         )
         startup = primitive.STARTUPINFOEXW()
         startup.StartupInfo.cb = ctypes.sizeof(primitive.STARTUPINFOEXW)
@@ -360,6 +362,16 @@ def run_probe() -> dict[str, Any]:
     if not local_app_data:
         raise RuntimeError("LOCALAPPDATA is unavailable to the diagnostic parent")
 
+    # Use a Windows-owned executable as a control. It receives the same
+    # explicit environment block, working directory, AppContainer token, and
+    # Job Object policy as the harnesses. A successful control launch isolates
+    # a subsequent failure to the harness executable/runtime rather than the
+    # shared CreateProcessW/environment setup.
+    system_executable = os.path.join(system_directory, "whoami.exe")
+    control = _run_one(
+        system_executable, "windows_control", kernel32, userenv, advapi32,
+        system_directory, arguments=[],
+    )
     targets = [
         (
             "hermes",
@@ -376,8 +388,9 @@ def run_probe() -> dict[str, Any]:
     ]
     return {
         "probe": "windows_harness_appcontainer_compatibility",
+        "control": control,
         "results": results,
-        "passed": all(item["passed"] for item in results),
+        "passed": control["passed"] and all(item["passed"] for item in results),
         "scope": (
             "Version-command launch diagnostic only. Uses fresh zero-capability "
             "AppContainers, minimal explicit environment, suspended launch, and "
