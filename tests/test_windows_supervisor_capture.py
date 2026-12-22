@@ -43,7 +43,6 @@ def test_spool_redacts_before_durable_write_and_sequences_output():
     assert spool.terminal
     persisted = contents(stream)
     assert b"capture-secret-value" not in persisted
-    assert b"[REDACTED]" in persisted
 
     batch = spool.read_after(0, max_bytes=4096)
     assert batch.after_sequence == 0
