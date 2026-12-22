@@ -163,3 +163,102 @@ def test_open_verified_context_manager_closes_handle_on_exit(tmp_path):
         assert not handle.closed
 
     assert handle.closed
+
+
+
+class FileAdapter(Adapter):
+    def __init__(self):
+        super().__init__()
+        self.file_handles = []
+        self.file_regular = True
+        self.file_reparse = False
+        self.file_dacl = ""
+        self.file_identity_changes = False
+
+    def open_file_child(self, parent, name, *, desired_access):
+        assert not parent.closed
+        assert desired_access == 0x00020000 | 0x80 | 0x00100000
+        handle = Handle(name)
+        self.file_handles.append(handle)
+        return handle
+
+    def file_handle_is_regular(self, handle):
+        return self.file_regular
+
+    def file_handle_is_reparse_point(self, handle):
+        return self.file_reparse
+
+    def file_handle_identity(self, handle):
+        if self.file_identity_changes:
+            self.file_identity_changes = False
+            return WindowsDirectoryIdentity(11, 23)
+        return self.identity
+
+    def read_file_handle_dacl_sddl(self, handle):
+        return self.file_dacl
+
+
+def make_file_store(tmp_path):
+    target = tmp_path / "store"
+    target.mkdir()
+    adapter = FileAdapter()
+    reviewed = policy(target)
+    adapter.dacl = compile_protected_directory_dacl(reviewed, adapter).sddl
+    adapter.file_dacl = adapter.dacl.replace(";OICI;", ";;")
+    lease = WindowsProvisioningStoreGuard(adapter).open_verified(reviewed)
+    return adapter, lease
+
+
+def test_store_lease_opens_only_reviewed_files_relative_to_retained_directory(tmp_path):
+    adapter, lease = make_file_store(tmp_path)
+    lock = lease.open_file("provisioning.lock")
+    journal = lease.open_file("provisioning.jsonl")
+
+    assert lease.file_handles == ("provisioning.lock", "provisioning.jsonl")
+    assert not lock.closed and not journal.closed
+    with pytest.raises(WindowsAclError, match="reviewed"):
+        lease.open_file("other.txt")
+    with pytest.raises(WindowsAclError, match="already open"):
+        lease.open_file("provisioning.lock")
+
+    lease.close()
+    assert lock.closed and journal.closed
+    assert adapter.handles[-1].closed
+
+
+@pytest.mark.parametrize(
+    ("regular", "reparse", "bad_dacl", "identity_change", "message"),
+    [
+        (False, False, False, False, "regular file"),
+        (True, True, False, False, "reparse point"),
+        (True, False, True, False, "file DACL"),
+        (True, False, False, True, "identity changed"),
+    ],
+)
+def test_store_lease_rejects_unsafe_file_handles(
+    tmp_path, regular, reparse, bad_dacl, identity_change, message
+):
+    adapter, lease = make_file_store(tmp_path)
+    adapter.file_regular = regular
+    adapter.file_reparse = reparse
+    adapter.file_identity_changes = identity_change
+    if bad_dacl:
+        adapter.file_dacl = "D:P(A;;FA;;;S-1-1-0)"
+
+    with pytest.raises(WindowsAclError, match=message):
+        lease.open_file("provisioning.jsonl")
+    assert adapter.file_handles[-1].closed
+    lease.close()
+
+
+def test_store_lease_closes_open_files_before_directory_handle(tmp_path):
+    adapter, lease = make_file_store(tmp_path)
+    file_handle = lease.open_file("provisioning.lock")
+    directory_handle = lease.directory_handle
+
+    lease.close()
+
+    assert file_handle.closed
+    assert directory_handle.closed
+    with pytest.raises(WindowsAclError, match="closed"):
+        lease.open_file("provisioning.jsonl")
