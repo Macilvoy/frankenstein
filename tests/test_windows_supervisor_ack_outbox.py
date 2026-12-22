@@ -31,6 +31,8 @@ class _Cursor:
         elif normalized.startswith("insert into") and "terminal_ack_outbox" in normalized:
             self.db.inserted = tuple(params)
             self.rowcount = 1
+        elif normalized.startswith("select execution_id") and "where state='pending'" in normalized:
+            self._all = [self.db.saved_row]
         elif normalized.startswith("select execution_id"):
             self._one = self.db.saved_row
         elif normalized.startswith("select state"):
@@ -133,3 +135,16 @@ def test_outbox_acknowledgement_is_idempotent():
     store = PostgresSupervisorAckOutbox(_Database(_valid_identity()).runtime)
 
     assert store.mark_acknowledged("execution-1") is True
+
+
+
+def test_outbox_lists_only_pending_records_with_bounded_limit():
+    db = _Database(_valid_identity())
+    store = PostgresSupervisorAckOutbox(db.runtime)
+
+    pending = store.list_pending(limit=25)
+
+    assert len(pending) == 1
+    assert pending[0].execution_id == "execution-1"
+    with pytest.raises(ValueError):
+        store.list_pending(limit=0)
