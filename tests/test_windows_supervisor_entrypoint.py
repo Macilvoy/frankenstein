@@ -53,6 +53,7 @@ class FakeLifecycle:
     def __init__(self, request):
         self.execution_id = str(uuid.uuid4())
         self.manifest = type("Manifest", (), {"endpoint_id": str(uuid.uuid4())})()
+        self.bootstrap_capability = b"c" * 32
         self.request = request
         self.ready_published = False
 
