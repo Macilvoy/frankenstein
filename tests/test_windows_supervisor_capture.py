@@ -72,6 +72,57 @@ def test_spool_reads_bounded_whole_records_and_resumes_by_sequence():
     assert second.terminal
 
 
+def test_completed_spool_can_be_reopened_read_only_and_rebuild_its_index():
+    stream = make_stream()
+    spool = RedactedOutputSpool(
+        stream, SecretRedactor(), max_output_bytes=4096, record_chunk_bytes=3
+    )
+    spool.feed("snowman ☃ and café".encode("utf-8"))
+    final_sequence = spool.finish()
+
+    recovered = RedactedOutputSpool.open_completed(stream, max_output_bytes=4096)
+    assert recovered.terminal
+    assert not recovered.failed
+    assert recovered.capture_sequence == final_sequence
+    batch = recovered.read_after(0, max_bytes=4096)
+    assert batch.payload == "snowman ☃ and café".encode("utf-8")
+    assert batch.terminal
+    with pytest.raises(SupervisorCaptureError, match="read-only"):
+        recovered.feed(b"cannot append")
+
+
+def test_completed_spool_recovery_rejects_missing_footer_and_partial_record():
+    stream = make_stream()
+    spool = RedactedOutputSpool(stream, SecretRedactor())
+    spool.feed(b"complete-record")
+    spool.finish()
+    valid = contents(stream)
+
+    truncated_footer = make_stream(valid[:-1])
+    with pytest.raises(SupervisorCaptureError, match="footer"):
+        RedactedOutputSpool.open_completed(truncated_footer)
+
+    interrupted = make_stream()
+    fresh = RedactedOutputSpool(interrupted, SecretRedactor())
+    fresh.feed(b"not-finalized")
+    with pytest.raises(SupervisorCaptureError, match="footer"):
+        RedactedOutputSpool.open_completed(interrupted)
+
+
+def test_completed_spool_recovery_rejects_tampering_and_counter_mismatch():
+    stream = make_stream()
+    spool = RedactedOutputSpool(stream, SecretRedactor())
+    spool.feed(b"safe")
+    spool.finish()
+    valid = contents(stream)
+
+    tampered = bytearray(valid)
+    tampered[len(b"FRANKOUT1") + 12] ^= 1
+    altered = make_stream(bytes(tampered))
+    with pytest.raises(SupervisorCaptureError, match="integrity"):
+        RedactedOutputSpool.open_completed(altered)
+
+
 def test_spool_rejects_nonempty_file_instead_of_reusing_ambiguous_state():
     stream = make_stream(b"old output")
     with pytest.raises(SupervisorCaptureError, match="newly created"):
