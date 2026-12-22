@@ -18,6 +18,7 @@ from integrations.contracts import (
     HarnessExecutionResult,
 )
 from integrations.windows_supervisor_client import WindowsSupervisorExecutionClient
+from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
 from integrations.windows_supervisor_output_handoff import (
     WindowsSupervisorOutputHandoff,
     WindowsSupervisorOutputHandoffError,
@@ -36,6 +37,7 @@ class DetachedSupervisorLaunch:
     endpoint_id: str
     execution_id: str
     supervisor_pid: int
+    native_launch: Any | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.client, WindowsSupervisorExecutionClient):
@@ -168,6 +170,7 @@ class DetachedSupervisorAdapterBridge:
             finished_at=datetime.now(timezone.utc),
             metadata={"exit_code": str(status.exit_code), "capture_sequence": str(record.handoff.next_sequence)},
         )
+        record.launch.close()
         return record.terminal_result
 
     def cancel(self, execution_id: str) -> None:
