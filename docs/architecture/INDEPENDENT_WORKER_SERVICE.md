@@ -22,11 +22,23 @@ steps.
 ## Current priority
 
 M29 is end-to-end execution through the existing worker runtime and a real
-installed native harness. Use the verified same-user Task Scheduler or
-foreground host; do not block this work on SCM service installation, broker
-IPC, or managed credential delivery. The adapter-only smoke diagnostic and
-deterministic PostgreSQL worker tests remain useful component checks, but do
-not prove the complete worker-to-native-harness path.
+installed native harness. An opt-in test now exercises the real PostgreSQL
+worker path with the actual Hermes or Oh My Pi process adapter. It verifies
+durable dispatch, native process completion, terminal task/attempt state, and
+retrieval of the marker-bearing result from PostgreSQL.
+
+Run it on Windows with FRANKENSTEIN_POSTGRES_INTEGRATION=1,
+FRANKENSTEIN_REAL_HARNESS_INTEGRATION=1, and
+FRANKENSTEIN_REAL_HARNESS=hermes or omp, then select
+tests/test_live_postgres_worker_integration.py -k real_harness. This check is
+doubly opt-in; ordinary tests do not launch a model or harness process. The
+live target-machine run is still required before claiming end-to-end success.
+
+Use the verified same-user Task Scheduler or foreground host; do not block
+this work on SCM service installation, broker IPC, or managed credential
+delivery. The adapter-only smoke diagnostic and deterministic PostgreSQL
+worker tests remain useful component checks, but do not prove the complete
+worker-to-native-harness path.
 
 ## Ownership
 
