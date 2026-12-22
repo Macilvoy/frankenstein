@@ -116,11 +116,8 @@ class WindowsSupervisorBootstrapChannel:
             self._ensure_open()
             if self._sent:
                 raise SupervisorBootstrapTransportError("Bootstrap request can be sent only once.")
-            try:
-                self._write_frame(request.to_json(), maximum=MAX_BOOTSTRAP_BYTES)
-            except Exception:
-                raise
             self._sent = True
+            self._write_frame(request.to_json(), maximum=MAX_BOOTSTRAP_BYTES)
 
     def receive_request(self) -> SupervisorBootstrapRequest:
         if self._role != "supervisor":
@@ -129,9 +126,9 @@ class WindowsSupervisorBootstrapChannel:
             self._ensure_open()
             if self._received:
                 raise SupervisorBootstrapTransportError("Bootstrap request can be received only once.")
+            self._received = True
             raw = self._read_frame(maximum=MAX_BOOTSTRAP_BYTES)
             request = SupervisorBootstrapRequest.from_json(raw)
-            self._received = True
             return request
 
     def send_ready(self, ready: SupervisorBootstrapReady) -> None:
@@ -143,8 +140,8 @@ class WindowsSupervisorBootstrapChannel:
             self._ensure_open()
             if self._sent:
                 raise SupervisorBootstrapTransportError("Bootstrap response can be sent only once.")
-            self._write_frame(ready.to_json(), maximum=_MAX_READY_BYTES)
             self._sent = True
+            self._write_frame(ready.to_json(), maximum=_MAX_READY_BYTES)
 
     def receive_ready(self, *, expected_nonce: str) -> SupervisorBootstrapReady:
         if self._role != "parent":
@@ -153,9 +150,9 @@ class WindowsSupervisorBootstrapChannel:
             self._ensure_open()
             if self._received:
                 raise SupervisorBootstrapTransportError("Bootstrap response can be received only once.")
+            self._received = True
             raw = self._read_frame(maximum=_MAX_READY_BYTES)
             ready = SupervisorBootstrapReady.from_json(raw, expected_nonce=expected_nonce)
-            self._received = True
             return ready
 
     def close(self) -> None:
