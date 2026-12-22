@@ -419,7 +419,7 @@ wrong capability, malformed duplicate-key requests, endpoint namespace
 validation, client framing handoff, and handle cleanup. An opt-in native
 Windows round-trip test obtains the current user SID, creates the real pipe,
 authenticates the client via impersonation, and exchanges one bounded
-request/response. Its local test command is:
+request/response. Its opt-in native Windows round-trip test passed with **15 passed** (user-reported, 2026-12-22). The native run exposed and resolved an important Win32 ordering requirement: the server must read the client's first message before calling `ImpersonateNamedPipeClient`, otherwise Windows returns `ERROR_CANNOT_IMPERSONATE` (1368). After authenticating the token SID and validating the request, the server flushes the response before disconnecting so the client consumes the queued message. The test now surfaces server-thread exceptions directly. The focused test commands are:
 
 ```powershell
 .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_ipc.py tests\\test_windows_process_supervision.py
@@ -428,7 +428,7 @@ $env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS = "1"
 Remove-Item Env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS
 ```
 
-The native integration test is pending target-machine execution. This transport
+The native integration test is verified on the target Windows machine. This transport
 slice is not yet the supervisor host: it does not launch or detach a process,
 load the capability from the DPAPI store, own a native child, maintain a
 redacted output spool, implement cancellation, or demonstrate survival across
