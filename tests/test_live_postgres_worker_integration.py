@@ -217,7 +217,7 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
     )
     coordinator = WorkerCoordinator(live_database)
 
-    candidate = coordinator.peek_recoverable_task()
+    candidate = coordinator.peek_recoverable_task(task_id=task_id)
     if candidate is None:
         schema = live_database.settings.schema
         with live_database.connect(purpose="worker.recovery") as connection:
