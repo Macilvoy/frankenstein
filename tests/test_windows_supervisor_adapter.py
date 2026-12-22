@@ -1,4 +1,5 @@
 from uuid import uuid4
+from types import SimpleNamespace
 
 import pytest
 
@@ -295,3 +296,54 @@ def test_terminal_acknowledgement_waits_for_worker_owned_task_finalization(tmp_p
 
     assert events[-1] == "supervisor-ack"
     assert closed == [True]
+
+def test_bridge_restores_live_execution_from_durable_output_cursor(tmp_path, monkeypatch):
+    request = make_request(tmp_path)
+    client = WindowsSupervisorExecutionClient(
+        endpoint_id=uuid4().hex, execution_id=uuid4().hex, capability=b"x" * 32,
+        api_factory=lambda: object(),
+    )
+    monkeypatch.setattr(client, "status", lambda: SupervisorRemoteStatus(
+        "running", None, 8, False,
+    ))
+    monkeypatch.setattr(client, "read_output", lambda after, **kwargs: SupervisorOutputBatch(
+        after, 8, b"new output", False,
+    ))
+    stored = [(3, b"old output"), (6, b"middle output")]
+
+    class DurablePersistence:
+        def __call__(self, payload, sequence):
+            stored.append((sequence, payload))
+            return True
+
+        @property
+        def next_sequence(self):
+            return stored[-1][0]
+
+        def output_bytes(self):
+            return b"".join(payload for _sequence, payload in stored)
+
+    persistence = DurablePersistence()
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes",
+        launch=lambda *_args: (_ for _ in ()).throw(AssertionError("restore must not launch")),
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: persistence,
+    )
+    identity = SimpleNamespace(
+        task_id=request.task_id,
+        attempt_id=request.attempt_id,
+        harness_id="hermes",
+        endpoint_id=client.endpoint_id,
+        execution_id=client.execution_id,
+        supervisor_pid=1234,
+        root_id="trusted-root",
+    )
+    reconnected = SimpleNamespace(identity=identity, client=client)
+
+    execution = bridge.restore(request, reconnected)
+    result = bridge.get_result(execution.execution_id)
+
+    assert execution.metadata["capture_sequence"] == "6"
+    assert result.output == "old outputmiddle outputnew output"
+    assert persistence.next_sequence == 8
