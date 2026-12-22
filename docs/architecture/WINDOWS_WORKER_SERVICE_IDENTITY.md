@@ -283,3 +283,20 @@ the reviewed directory/file DACL checks.
 
 
 **Target-Windows verification:** M28.58 passed the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM test suites: **112 passed, 3 skipped**. The opt-in real-handle descriptor test was enabled for this run.
+
+
+## M28.59 — Verified journal session ownership
+
+The journal now provides `open_verified_store()`, which obtains a retained
+store lease from the reviewed guard and binds the journal session to the same
+normalized directory identified by both the policy and the lease attestation.
+The returned journal owns that lease and closes it on explicit `close()` or
+context-manager exit. Construction failures close the newly acquired lease,
+and closed journal sessions reject further operations. Direct constructor
+injection remains available for controlled integrations and tests; ownership
+stays with the caller in that case.
+
+This is a lifecycle and capability-binding improvement only. It does not
+perform provisioning, mutate ACLs or SCM state, execute recovery, or authorize
+resource rollback. Windows journal I/O remains lease/handle-bound; the recovery
+planner remains read-only.
