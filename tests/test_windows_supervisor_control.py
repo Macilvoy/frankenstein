@@ -111,7 +111,7 @@ def test_terminal_ack_requires_child_exit_and_finalized_capture():
     child = Child()
     plane = WindowsSupervisorControlPlane(
         pipe_service=PipeService(), child=child, capture=capture,
-        persist_terminal_ack=lambda: None,
+        persist_terminal_ack=lambda: True,
     )
     with pytest.raises(SupervisorControlPlaneError, match="Terminal acknowledgement"):
         plane.handle(make_request("ack_terminal"))
@@ -171,5 +171,18 @@ def test_terminal_ack_persistence_failure_does_not_acknowledge_execution():
     with pytest.raises(SupervisorControlPlaneError, match="Could not persist"):
         plane.handle(make_request("ack_terminal"))
     assert calls == [True]
+    assert not plane.terminal_acknowledged
+    stream.close()
+
+
+def test_terminal_ack_rejects_callback_without_durable_confirmation():
+    stream, capture = make_capture()
+    capture.finish()
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=Child(exit_code=0), capture=capture,
+        persist_terminal_ack=lambda: None,
+    )
+    with pytest.raises(SupervisorControlPlaneError, match="did not confirm persistence"):
+        plane.handle(make_request("ack_terminal"))
     assert not plane.terminal_acknowledged
     stream.close()
