@@ -41,7 +41,7 @@ class Adapter:
     def write_dacl_sddl(self, path, sddl): self.current = sddl; self.writes.append(sddl)
     def open_directory(self, path): return self.handle
     def open_directory_root(self, root): return self.handle
-    def open_directory_child(self, parent, name):
+    def open_directory_child(self, parent, name, *, final):
         assert not parent.closed
         self.child_names.append(name)
         child = Handle()
