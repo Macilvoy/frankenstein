@@ -1,0 +1,116 @@
+# Windows Worker Service Identity
+
+**Status:** Deployment architecture decision; current interactive-token diagnostic completed; pywin32 SCM lifecycle host and strict service-config loader implemented. Focused verification: 35 passed, 1 skipped (user-reported 2026-12-22). M28.45 provisioning-layout and SCM regression tests: 13 passed, 2 skipped (user-reported 2026-12-22). Privileged installer and service-profile provisioning remain outstanding; M28.46 adds an ordered, side-effect-free ACL/provisioning plan.  
+**Milestone:** M28.44 prerequisite.
+
+## Current deployment fact
+
+The implemented Windows worker integration uses Task Scheduler with the current user's interactive logon token. The task action enters the normal `frank worker run` CLI and selects persistent mode. This is useful for unattended same-user orchestration, but it does not create a Windows service SID and does not establish a distinct security principal for the trusted broker.
+
+Therefore, the restricted-token candidate in `WINDOWS_RESTRICTED_TOKEN_HARNESS_BOUNDARY.md` cannot be enabled by the current deployment. Do not infer a service SID from the worker ID, task name, executable path, or user SID.
+
+## Required trusted-host model
+
+The broker-owning worker must run as a Windows Service Control Manager (SCM) service with a dedicated virtual service account, for example `NT SERVICE\\FrankensteinWorker`, and the service SID must be enabled in its process token. The service SID—not the interactive user SID, task name, or process metadata—is the trusted broker principal.
+
+The service host must:
+
+- Use a dedicated, stable service name and configure the service SID as unrestricted for the trusted worker process (the harness receives a separately derived restricted token with that service SID disabled).
+- Run under a least-privilege virtual service account; do not use LocalSystem or an administrator account by default.
+- Keep the existing `ApplicationRuntime`, `WorkerService`, and `WorkerHost` lifecycle ownership. SCM start/stop callbacks adapt to the existing start, request-shutdown, drain, and stopped barrier rather than reimplementing task orchestration.
+- Preserve the current Task Scheduler mode as an explicitly lower-trust development/on-demand mode. It must not start the credential broker or managed credential delivery.
+- Protect service configuration, executable, Python environment, policy, and working directories from modification by the harness identity.
+- Install, update, stop, and uninstall only through explicit administrator-approved operations. Never silently elevate or change the user's existing scheduled task.
+
+## Selected host and implementation
+
+Select the maintained optional Python SCM integration: `pywin32`, exposed as the `windows-service` extra. The service handler runs in the service process and delegates startup, supervision, graceful drain, and stopped-state ownership to the existing `ApplicationRuntime`, `WorkerService`, and `WorkerHost`; it does not create a second worker process or reimplement task orchestration. The SCM stop/shutdown callbacks only signal the host, which performs the existing shutdown barrier. The implementation is in `integrations/windows_scm_service.py`; it does not start unless pywin32 is installed and a strict, versioned service configuration exists under the machine-wide service configuration root.
+
+The SCM host deliberately does not install itself or change service accounts. A separate administrator-approved installer is still required to create the service under its virtual service account, set and verify the service SID type, provision protected machine-wide configuration, and configure service recovery. The service configuration uses explicit machine-wide paths rather than inheriting `%LOCALAPPDATA%` from the interactive user.
+
+**Provisioning blocker before installation:** the virtual service account has a distinct profile and Windows Credential Manager context. Existing user-scoped credential references, local harness installations, project registry, and project checkouts must not be assumed to be available to it. The installer/provisioning milestone must explicitly migrate or provision the database credential into a service-accessible protected store, provision the project registry and resource roots, and establish narrowly scoped read/execute access to approved harness binaries and project checkouts. Do not copy credential values into JSON configuration or grant recursive access to the interactive user's profile. Until those prerequisites are implemented and verified, do not install or start the SCM service.
+
+## Service wrapper implementation gate
+
+The selected pywin32 host must correctly implement SCM service status transitions, startup failure reporting, stop controls, bounded graceful drain reporting, crash recovery configuration, and service SID verification. A console process launched by SCM without a real service control handler is not an acceptable service implementation.
+
+## Required identity proof
+
+`scripts/windows_worker_token_identity.py` reports the current process token's user SID, enabled and deny-only group SIDs, restricted SIDs, integrity SID, service SIDs, and privileges. It is read-only and does not create processes, accounts, services, or ACL changes. Run it once in the current worker context; repeat only after an SCM service exists. In the installed service deployment it must confirm the exact service SID is present and enabled. In the Task Scheduler deployment it must explicitly report that no Frankenstein service SID is available.
+
+The diagnostic was run successfully in the current Task Scheduler/interactive context on 2026-12-22. It reported no service SIDs, no restricted SIDs, and Medium integrity (`S-1-16-8192`). The Administrators group (`S-1-5-32-544`) was deny-only, consistent with a filtered non-elevated interactive token. The report contained five privileges, only `SeChangeNotifyPrivilege` enabled. The user SID is intentionally not copied into this architecture document. This confirms that the current process is not the trusted service host; it does not indicate a worker failure. Do not repeat this diagnostic in Task Scheduler mode.
+
+After a real SCM service is installed, run the diagnostic once in that service context and verify its exact enabled service SID. The restricted harness launch prototype must then prove, using the launched process handle, that the service SID is disabled/deny-only and that the per-execution restricting SID is present. It must also prove the broker pipe is inaccessible to the harness and an ordinary same-user peer, while the trusted service process can connect. No request bytes may be read before peer verification.
+
+## Non-goals and safety
+
+- Do not convert the current Task Scheduler task in place.
+- Do not create a local user or store a service password.
+- Do not grant recursive access to the user profile, repository, or harness installation.
+- Do not enable broker IPC, harness operation registration, or managed credential delivery as a side effect of installing the service host.
+- Do not treat a service SID's presence alone as proof of the complete harness isolation boundary.
+
+
+## M28.45 — Provisioning layout contract (first implementation slice)
+
+`integrations/windows_service_provisioning.py` defines a deterministic, side-effect-free machine-wide layout and reviewable manifest. Mutable service data is separated under the supplied ProgramData root from installed service binaries under ProgramFiles. The layout includes configuration, project registry, runtime, global resources, a service-identity credential-store location, service host files, and a dedicated harness installation root.
+
+The manifest records the intended virtual service account (`NT SERVICE\\FrankensteinWorker`), unrestricted service SID, protected private-data ACL intent, read/execute-only service access to installed binaries, and no interactive-user access by default. Project checkout access remains a separate per-project approval; it is not inferred from the user's profile or granted recursively.
+
+This first slice is planning only. Constructing a layout or rendering its manifest does not create directories, set ACLs, install/configure/start a service, or provision credentials. It rejects relative/nested roots, roots inside explicitly known user profiles, and existing symbolic-link components. A later privileged installer must independently verify Windows reparse points, apply and read back ACLs, configure SCM service SID/recovery settings, and prove rollback. Existing interactive-user credentials are not copied or assumed available.
+
+
+## M28.46 — Ordered provisioning and ACL plan (no machine changes)
+
+`WindowsServiceProvisioningPlan` expands the layout into an explicit parent-before-child directory sequence and per-directory protected ACL intent. Private service data grants SYSTEM, Administrators, and the virtual service account full control; installed service and harness binaries grant the same principals with service read/execute rights. Unlisted principals are denied by policy, and inheritance is marked protected at each managed boundary. The plan contains no interactive-user or harness-writable grant.
+
+The plan is review data, not an executable installer. It explicitly records no service password, demand start, unrestricted service SID intent, and `service_installation_enabled=false`. Its manifest lists the outstanding gates: a packaged pywin32 executable/registration contract, Windows ACL application and read-back, SCM SID/recovery configuration, a durable transaction journal with verified rollback, and service-profile/credential provisioning.
+
+**No privileged operations are implemented by this milestone.** In particular, no directory creation, ACL mutation, SCM operation, service start, credential migration, or project-checkout grant occurs. Do not interpret mocked/unit-level plan tests as Windows ACL or SCM verification. The real installer remains blocked until each backend can inspect pre-existing state, record exactly what it changes, verify postconditions, and restore only resources it created or security descriptors it replaced.
+
+**Verification (user-reported, 2026-12-22):** `pytest tests/test_windows_service_provisioning.py tests/test_windows_scm_service.py -q` — **14 passed, 2 skipped in 0.62s**. This is focused unit-test evidence for the provisioning plan and SCM regression suite; it does not verify live ACL application, service installation, service identity, or rollback on Windows.
+
+## M28.47 — Protected DACL compiler and adapter boundary (no live Windows changes)
+
+`integrations/windows_acl.py` adds a narrow compiler and apply/read-back boundary for the provisioning ACL policies. It compiles only the two reviewed rights profiles (full control for private data; read/execute for installed binaries) into protected directory DACL SDDL, resolving each named principal to a SID through an injected adapter. ACEs are inheritable by child files and directories; the DACL is protected from parent inheritance, so unlisted inherited principals are not silently retained.
+
+The backend refuses to modify a target unless the caller explicitly asserts that the directory was created by the active transaction. It also requires an existing directory and rejects reparse points. It snapshots the prior DACL, applies the requested DACL, reads it back for exact equality, and restores/verifies the prior DACL if application or verification fails. If restoration cannot be verified, it raises a distinct rollback error. It never creates directories and never recursively traverses descendants.
+
+**Important limitation:** this milestone supplies the descriptor compiler and an injectable adapter contract, plus mocked tests. It does not yet include a concrete pywin32 adapter, Windows SID lookup, actual security-descriptor API calls, transaction journal, or machine-level verification. The caller's transaction-ownership assertion is a trust boundary and must only be supplied by a future installer that records successful creation itself. Do not use a caller-provided boolean from untrusted input. Existing/pre-existing directories remain ineligible for ACL replacement. SCM installation and service start remain disabled; broker IPC and managed credential delivery remain disabled.
+
+**M28.47 verification (user-reported, 2026-12-22):** `pytest tests/test_windows_acl.py tests/test_windows_service_provisioning.py tests/test_windows_scm_service.py -q` — **24 passed, 2 skipped in 1.08s**. This verifies the injected/mock ACL boundary and existing provisioning/SCM unit tests. It does not verify concrete Windows API calls, live ACL changes, transaction journaling, SCM installation, or service identity on the target machine.
+
+## M28.48 — Concrete pywin32 ACL adapter (mutation gated)
+
+`integrations/windows_acl_pywin32.py` adds a lazily imported pywin32 adapter for the tested ACL boundary. It resolves account names with `LookupAccountName`, converts SIDs to their canonical string form, inspects directory/reparse attributes with `win32file.GetFileAttributes`, reads DACL security descriptors with `GetFileSecurity`, and converts descriptors to/from SDDL. The write path uses `SetFileSecurity` with DACL and protected-DACL security-information flags.
+
+The adapter is not automatically selected by the provisioning plan. Its mutation switch defaults to disabled, and the backend remains read-capable by default. **Do not enable mutation for machine provisioning yet:** the current path-based SetFileSecurity operation has a path re-resolution/TOCTOU window between eligibility checks and the security change. A handle-anchored implementation, durable transaction journal, ownership proof, and Windows target-machine tests are still required before enabling it. Mocked tests validate the pywin32 call contract only; they do not exercise Windows APIs.
+
+The virtual service-account SID may not resolve until SCM has registered the service. Principal resolution must fail closed if Windows cannot resolve it; do not substitute a guessed or derived SID. Service registration, service SID configuration, recovery settings, and credential provisioning remain separate blocked gates.
+
+
+## M28.49 — Handle-anchored ACL contract and transaction receipts (prototype)
+
+Added `integrations/windows_acl_handles.py` with a handle-oriented adapter contract and `WindowsHandleDirectoryAclBackend`. The backend opens the target once, checks directory/reparse attributes and file identity through that handle, validates a transaction receipt against the same handle identity, and performs DACL snapshot/write/read-back/restore through handle methods before closing the handle. It never calls the path-based mutation adapter. Tests cover receipt ownership, transaction invalidation, identity replacement, reparse/non-directory rejection, handle closure, and restoration after verification failure.
+
+**Important limitation:** this milestone supplies the handle-based boundary and a process-local transaction authority prototype, not a concrete pywin32 handle adapter or durable transaction journal. The authority can only provide in-process receipt binding; it is not crash-safe or independently authenticated against arbitrary in-process callers. The existing pywin32 adapter remains path-based and mutation-disabled. Do not enable live ACL mutation or provisioning. Next gates are a concrete pywin32 handle implementation using Windows handle security APIs, an ACL-protected durable transaction journal with recovery semantics, and target-Windows verification. No machine ACLs or services were changed.
+
+
+**M28.49 verification (user-reported, 2026-12-22):** `pytest tests/test_windows_acl_handles.py tests/test_windows_acl_pywin32.py tests/test_windows_acl.py tests/test_windows_service_provisioning.py tests/test_windows_scm_service.py -q` — **37 passed, 2 skipped in 0.82s**. The rollback test injects a mismatched read-back after the write, proving the backend restores and verifies the prior DACL. This is mock/interface-level verification; it does not establish concrete Windows handle API behavior or live ACL safety.
+
+
+## M28.50 — Concrete pywin32 handle ACL adapter
+
+Added `integrations/windows_acl_pywin32_handles.py` implementing the M28.49 handle contract. It opens the final directory component with `CreateFile` using `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`, requests `READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES`, and obtains directory/reparse attributes plus volume/file identity from `GetFileInformationByHandle`. DACL reads use `GetSecurityInfo`; DACL writes use `SetSecurityInfo` against the same handle and set the protected-DACL information flag. A NULL DACL is rejected. The wrapper owns and closes its pywin32 handle. The no-follow flag applies to the final path component; Windows still resolves intermediate path components while opening the full path. Therefore this does not yet establish trusted-parent ancestry against concurrent ancestor replacement/reparse changes. A hardened implementation must anchor traversal from a trusted directory handle (or otherwise prove and hold the complete parent chain) before live provisioning.
+
+The handle adapter's mutation flag defaults to false. The existing path-based adapter remains separately mutation-disabled. A read-only Windows integration test is available only when explicitly opted in with `FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS=1`; ordinary tests use injected API doubles. **This is not approval for live provisioning:** the receipt authority remains process-local, there is no durable ACL-protected transaction journal/recovery, and target-Windows API verification has not yet been reported. No ACL or service changes are performed by this milestone.
+
+
+**M28.50 focused verification (user-reported, 2026-12-22):** `pytest tests/test_windows_acl_pywin32_handles.py tests/test_windows_acl_handles.py tests/test_windows_acl_pywin32.py tests/test_windows_acl.py tests/test_windows_service_provisioning.py tests/test_windows_scm_service.py -q` — **44 passed, 3 skipped in 0.84s**. This verifies the mocked pywin32 handle API contract and related ACL/provisioning/SCM unit tests. The opt-in real-Windows read-only integration test was not established by this result; target-Windows API behavior, trusted-parent ancestry, durable transaction journaling/recovery, and live ACL mutation remain unverified and disabled.
+
+
+## M28.51 — Trusted-parent traversal contract
+
+The handle ACL backend now traverses an absolute target path component-by-component through `open_directory_root` and `open_directory_child` adapter operations. Each component is opened relative to the previously validated open parent handle; the parent remains open until the child has been checked as a directory and rejected if it is a reparse point. Only then is the parent handle closed. The final ACL snapshot, write, read-back, and rollback continue to use the final returned handle. Relative paths are rejected and there is no full-path fallback in the backend.
+
+This milestone establishes and tests the traversal contract, not the native Windows implementation. `PyWin32WindowsHandleAclAdapter` deliberately rejects the new root-relative operations until they are implemented using a supported native Windows relative-open primitive. Its existing `open_directory(path)` remains a final-component-only operation and is not used by the backend. Therefore the concrete adapter cannot yet be used for ACL application through this backend. The native relative-open implementation must validate the volume root, use parent-relative opens for every component, request no-follow semantics for each child, verify directory/reparse attributes from each returned handle, and fail closed for unsupported path forms. Mutation remains disabled; no ACL or SCM changes were made.
