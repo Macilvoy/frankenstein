@@ -85,6 +85,8 @@ def open_directory_anchored(
         if adapter.handle_is_reparse_point(current):
             raise WindowsAclError("Filesystem root handle cannot be a reparse point.")
         components = parts[1:]
+        if read_only and not components:
+            raise WindowsAclError("Read-only observation requires a directory below the volume root.")
         for index, component in enumerate(components):
             if read_only and index == len(components) - 1:
                 child = adapter.open_directory_child_readonly(current, component)
