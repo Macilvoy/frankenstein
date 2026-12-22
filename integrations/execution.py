@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from core.orchestrator.models import AttemptStatus
+from core.orchestrator.models import AttemptStatus, TaskStatus
 from core.credentials.redaction import SecretRedactor
 from .contracts import ExecutionRecoveryCapability, HarnessExecutionRequest
 from .artifacts import (
@@ -708,6 +708,23 @@ class HarnessExecutionCoordinator:
         acknowledge = getattr(adapter, "acknowledge_terminal", None)
         if not callable(acknowledge):
             return False
+        task_reader = getattr(self._repository, "get_task", None)
+        if not callable(task_reader):
+            raise HarnessExecutionCoordinatorError(
+                "Task repository cannot verify worker-owned task finalization."
+            )
+        task = task_reader(task_id)
+        if (
+            task is None
+            or str(getattr(task, "current_attempt_id", "")) != str(attempt_id)
+            or getattr(task, "status", None) not in {
+                TaskStatus.COMPLETED, TaskStatus.FAILED,
+                TaskStatus.CANCELLED, TaskStatus.WAITING,
+            }
+        ):
+            raise HarnessExecutionCoordinatorError(
+                "Supervisor acknowledgement requires the matching task to be finalized."
+            )
         try:
             acknowledge(execution_id)
         except Exception as exc:
