@@ -150,6 +150,7 @@ class HarnessWorker:
         self._shutdown_requested = False
         self._active_sessions = {}
         self._terminal_ack_pending: set[tuple[str, str]] = set()
+        self._terminal_affinity_finished: set[tuple[str, str]] = set()
 
     def _build_auth_context(
         self,
@@ -1052,9 +1053,7 @@ class HarnessWorker:
                     ) from exc
 
             self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
-            self._finish_native_session_affinity(
-                renewed.task_id, renewed.attempt_id
-            )
+            self._finish_terminal_affinity_once(renewed)
             self._acknowledge_terminal_supervisor(renewed)
 
         if normalized in terminal:
@@ -1211,9 +1210,7 @@ class HarnessWorker:
             result = self._executions.poll(
                 session.task_id, session.attempt_id, actor=self._worker_id,
             )
-            self._finish_native_session_affinity(
-                session.task_id, session.attempt_id
-            )
+            self._finish_terminal_affinity_once(session)
             self._acknowledge_terminal_supervisor(session)
             self._forget_session(session)
             return result
@@ -1222,6 +1219,20 @@ class HarnessWorker:
                 "Task finalization is durable but supervisor acknowledgement remains pending; "
                 "retry reconciliation without releasing or reacquiring the task lease."
             ) from exc
+
+    def _finish_terminal_affinity_once(
+        self, session: HarnessWorkerSession
+    ) -> None:
+        key = (session.task_id, session.attempt_id)
+        finished = getattr(self, "_terminal_affinity_finished", None)
+        if finished is None:
+            finished = set()
+            self._terminal_affinity_finished = finished
+        if key not in finished:
+            self._finish_native_session_affinity(
+                session.task_id, session.attempt_id
+            )
+            finished.add(key)
 
     def _acknowledge_terminal_supervisor(
         self, session: HarnessWorkerSession
@@ -1232,10 +1243,16 @@ class HarnessWorker:
             getattr(self, "_terminal_ack_pending", set()).discard(
                 (session.task_id, session.attempt_id)
             )
+            getattr(self, "_terminal_affinity_finished", set()).discard(
+                (session.task_id, session.attempt_id)
+            )
             return
         try:
             acknowledge(session.task_id, session.attempt_id)
             getattr(self, "_terminal_ack_pending", set()).discard(
+                (session.task_id, session.attempt_id)
+            )
+            getattr(self, "_terminal_affinity_finished", set()).discard(
                 (session.task_id, session.attempt_id)
             )
         except Exception as exc:
