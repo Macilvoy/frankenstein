@@ -240,7 +240,7 @@ class WindowsSupervisorLiveReconnectProvider:
 
     def _load_running_identity(self, task_id: str, attempt_id: str) -> SupervisorLiveExecutionIdentity:
         schema = self._database.settings.schema
-        if not isinstance(schema, str) or not __import__("re").fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
+        if not isinstance(schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
             raise SupervisorAckRecoveryError("Invalid database schema.")
         tasks = '"' + schema + '".frank_tasks'
         attempts = '"' + schema + '".frank_execution_attempts'
@@ -320,7 +320,6 @@ class WindowsSupervisorLiveReconnectProvider:
                 or manifest.task_id != identity.task_id
                 or manifest.attempt_id != identity.attempt_id
                 or manifest.harness_id != identity.harness_id
-                or manifest.worker_id != trust.root_id and not manifest.worker_id
             ):
                 raise SupervisorAckRecoveryError("Authenticated manifest does not match the running execution.")
             process = self._inspector.inspect(identity.supervisor_pid)
