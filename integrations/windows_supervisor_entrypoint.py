@@ -121,6 +121,7 @@ def run_supervisor_bootstrap(
                 supervisor_pid=os.getpid(),
                 execution_id=execution_id,
                 endpoint_id=endpoint_id,
+                capability=getattr(lifecycle, "bootstrap_capability", None),
             )
             channel.send_ready(ready)
             published = True
