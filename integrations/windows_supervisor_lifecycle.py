@@ -206,20 +206,20 @@ class WindowsSupervisorExecutionLifecycle:
 
         def create_manifest(child: Any, _path: str, _endpoint: str):
             return build_supervisor_manifest(
-                    inspector=process_inspector,
-                    supervisor_pid=os.getpid(),
-                    child_pid=child.pid,
-                    command=spec.command,
-                    working_directory=spec.working_directory,
+                inspector=process_inspector,
+                supervisor_pid=os.getpid(),
+                child_pid=child.pid,
+                command=spec.command,
+                working_directory=spec.working_directory,
                 working_directory_identity=spec.working_directory_identity,
-                    execution_id=execution_id,
-                    supervisor_instance_id=supervisor_instance_id,
-                    endpoint_id=endpoint_id,
-                    output_relative_path=output_relative_path,
-                    output_limit_bytes=spec.output_limit_bytes,
-                    task_id=spec.task_id,
-                    attempt_id=spec.attempt_id,
-                    harness_id=spec.harness_id,
+                execution_id=execution_id,
+                supervisor_instance_id=supervisor_instance_id,
+                endpoint_id=endpoint_id,
+                output_relative_path=output_relative_path,
+                output_limit_bytes=spec.output_limit_bytes,
+                task_id=spec.task_id,
+                attempt_id=spec.attempt_id,
+                harness_id=spec.harness_id,
                 worker_id=spec.worker_id,
             )
 
