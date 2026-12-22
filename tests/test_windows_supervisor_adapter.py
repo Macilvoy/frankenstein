@@ -270,6 +270,18 @@ def test_terminal_acknowledgement_waits_for_worker_owned_task_finalization(tmp_p
             events.append(("output-persist", payload, seq)) or True
         ),
     )
+    closed = []
+
+    class NativeLaunch:
+        def close(self):
+            closed.append(True)
+
+    launch = DetachedSupervisorLaunch(
+        client=launch.client, endpoint_id=launch.endpoint_id,
+        execution_id=launch.execution_id, supervisor_pid=launch.supervisor_pid,
+        native_launch=NativeLaunch(),
+    )
+    bridge._launch = lambda *_args: launch
     execution = bridge.start(make_request(tmp_path))
 
     result = bridge.get_result(execution.execution_id)
@@ -277,7 +289,9 @@ def test_terminal_acknowledgement_waits_for_worker_owned_task_finalization(tmp_p
     assert result.status == "succeeded"
     assert events == [("output-persist", b"redacted output", 1)]
     assert bridge._records[execution.execution_id].terminal_result is result
+    assert closed == []
 
     bridge.acknowledge_terminal(execution.execution_id)
 
     assert events[-1] == "supervisor-ack"
+    assert closed == [True]
