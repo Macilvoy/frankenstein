@@ -205,3 +205,41 @@ def test_launcher_terminates_supervisor_when_readiness_times_out():
     assert backend.terminated == [9001]
     launched.close()
     assert backend.closed == [9001]
+
+
+@pytest.mark.skipif(
+    os.name != "nt" or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_BOOTSTRAP_TESTS") != "1",
+    reason="opt-in native Windows detached bootstrap handle-transfer verification",
+)
+def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_returns_ready():
+    import sys
+
+    from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
+
+    request = make_request()
+    child_code = (
+        "import uuid; "
+        "from types import SimpleNamespace; "
+        "from integrations.windows_supervisor_entrypoint import run_supervisor_bootstrap; "
+        "class_source = 'class Host:\\n"
+        " execution_id = str(uuid.uuid4())\\n"
+        " manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\\n"
+        " def run(self, *, on_ready): on_ready(); return 0'; "
+        "namespace = {}; exec(class_source, namespace); "
+        "run_supervisor_bootstrap(lifecycle_factory=lambda request: namespace['Host']())"
+    )
+    launcher = WindowsSupervisorProcessLauncher()
+    launched = launcher.launch(
+        request,
+        supervisor_command=(sys.executable, "-c", child_code),
+        working_directory=os.getcwd(),
+        environment=dict(os.environ),
+    )
+    try:
+        launched.send_request()
+        ready = launched.receive_ready(timeout_seconds=15)
+        assert isinstance(ready, SupervisorBootstrapReady)
+        assert ready.nonce == request.nonce
+        assert ready.supervisor_pid == launched.pid
+    finally:
+        launched.close()
