@@ -369,7 +369,7 @@ worker-to-Hermes or OMP path. Set
 integration flag, then select `-k real_harness`. The selected native CLI
 must be installed and configured with a working model provider. Hermes can take
 several minutes to return even a short response on a slower model provider, so
-its default completion timeout is 420 seconds; OMP retains a 180-second default.
+its default completion timeout is 420 seconds; OMP receives a 660-second default to accommodate the configured Qwen provider's 5–9 minute response time.
 Override either default with `FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS` (valid
 range: 1–1800 seconds). Timeout still requests native cancellation and waits
 for bounded terminal reconciliation before failing. This check persists the
