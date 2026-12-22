@@ -1166,3 +1166,6 @@ and native execution state safely after an unexpected worker-process exit.
 
 
 **M28.52 verification correction:** The first focused Windows run exposed two test issues (the embedded-NUL validator compared against the four-character escape spelling, and the NTSTATUS test expected a different sanitized error string); both are corrected. The two opt-in real-Windows ACL tests now skip when the optional `windows-service` extra (`pywin32`) is not installed. To execute those real Windows reads, install with `python -m pip install -e ".[windows-service,dev]"` and set `FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS=1`. No ACL mutation is enabled.
+
+
+**M28.52 Windows API constant correction:** The target-machine opt-in run showed that pywin32's `win32con` module does not expose `FILE_READ_ATTRIBUTES`. The access mask is now defined from the Windows SDK value `0x00000080` in the native opener and used directly by the pywin32 handle adapter. Regression coverage deliberately omits the optional symbol from the fake `win32con` object. This corrects the API constant dependency; the read-only target-machine tests must be rerun before marking native traversal verified.
