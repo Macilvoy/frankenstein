@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 
-_DRIVE_ROOT = re.compile(r"^[A-Za-z]:\\?$")
+_DRIVE_ROOT = re.compile(r"^[A-Za-z]:\\$")
 
 
 class _UnicodeString(ctypes.Structure):
