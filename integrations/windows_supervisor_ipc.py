@@ -100,10 +100,6 @@ class WindowsNamedPipeApi:
         k.WaitNamedPipeW.restype = wintypes.BOOL
         k.GetCurrentThread.argtypes = []
         k.GetCurrentThread.restype = wintypes.HANDLE
-        k.ImpersonateNamedPipeClient.argtypes = [wintypes.HANDLE]
-        k.ImpersonateNamedPipeClient.restype = wintypes.BOOL
-        k.RevertToSelf.argtypes = []
-        k.RevertToSelf.restype = wintypes.BOOL
         k.GetNamedPipeClientProcessId.argtypes = [
             wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG),
         ]
@@ -117,6 +113,10 @@ class WindowsNamedPipeApi:
             ctypes.POINTER(wintypes.DWORD),
         ]
         a.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+        a.ImpersonateNamedPipeClient.argtypes = [wintypes.HANDLE]
+        a.ImpersonateNamedPipeClient.restype = wintypes.BOOL
+        a.RevertToSelf.argtypes = []
+        a.RevertToSelf.restype = wintypes.BOOL
         a.OpenThreadToken.argtypes = [
             wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL,
             ctypes.POINTER(wintypes.HANDLE),
@@ -200,7 +200,7 @@ class WindowsNamedPipeApi:
         pid = wintypes.ULONG()
         if not self.kernel32.GetNamedPipeClientProcessId(pipe_handle, ctypes.byref(pid)):
             raise self._error("GetNamedPipeClientProcessId")
-        if not self.kernel32.ImpersonateNamedPipeClient(pipe_handle):
+        if not self.advapi32.ImpersonateNamedPipeClient(pipe_handle):
             raise self._error("ImpersonateNamedPipeClient")
         token = wintypes.HANDLE()
         try:
@@ -236,7 +236,7 @@ class WindowsNamedPipeApi:
             finally:
                 self.kernel32.CloseHandle(token)
         finally:
-            if not self.kernel32.RevertToSelf():
+            if not self.advapi32.RevertToSelf():
                 raise self._error("RevertToSelf")
 
     def read_message(self, handle: int) -> bytes:
