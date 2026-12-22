@@ -498,3 +498,34 @@ the existing M31.2 transport and capture suites after pulling the branch:
 ```
 
 The implementation is committed but awaits target-repository test verification.
+
+
+## M31.2 — Bounded child-output pump (implementation slice)
+
+Added `integrations/windows_supervisor_output.py` to drain stdout and stderr
+concurrently while serializing all chunks through one redaction-first spool
+writer. Each pipe has a dedicated reader thread; a bounded queue transfers
+chunks to the single coordinator, which is the only caller of the streaming
+redactor. Queue capacity and chunk size provide an explicit upper bound on
+transient raw output held in memory. When the durable spool is slower than the
+child, readers block on the bounded queue and pipe backpressure propagates
+instead of accumulating unbounded buffers.
+
+A pipe read error, spool write/redaction failure, or finalization error aborts
+capture and invokes the caller-supplied child-cancellation callback. The pump
+does not log raw output or exception details. The caller retains ownership of
+the pipe streams and spool file; the cancellation callback must terminate the
+owned child so blocked pipe reads can complete. This primitive does not launch
+or own a process, persist a pump cursor, or recover a spool after supervisor
+restart.
+
+Focused tests are in `tests/test_windows_supervisor_output.py`. They cover
+concurrent stream draining, configured memory bounds, single-start lifecycle,
+pipe-read failure, and fail-closed cancellation on capture failure. Run with
+the other M31.2 suites after pulling the branch:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_output.py tests\\test_windows_supervisor_control.py tests\\test_windows_supervisor_capture.py tests\\test_windows_supervisor_ipc.py tests\\test_windows_process_supervision.py
+```
+
+The new pump tests are committed and await target-Windows verification.
