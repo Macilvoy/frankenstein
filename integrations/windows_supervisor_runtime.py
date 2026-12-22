@@ -83,6 +83,19 @@ class WindowsSupervisorExecutionRuntime:
         )
         self._serve_thread.start()
 
+        wait_until_listening = getattr(self._control, "wait_until_listening", None)
+        if callable(wait_until_listening):
+            try:
+                wait_until_listening()
+            except Exception as exc:
+                try:
+                    self._child.cancel()
+                except Exception:
+                    pass
+                raise WindowsSupervisorRuntimeError(
+                    "Supervisor named-pipe endpoint did not become ready."
+                ) from exc
+
         # The lifecycle has already persisted the capability, immutable
         # manifest, and starting journal record before entering this runtime.
         # Readiness is emitted only after output capture and reconnect IPC start.
