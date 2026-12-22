@@ -392,3 +392,26 @@ No ACL, filesystem, credential, or SCM mutation and no automatic rollback is
 enabled.
 
 Target-Windows verification: **130 passed, 3 skipped in 1.83s** (user-reported 2026-12-22).
+
+
+## M28.64 — Coordinator-owned native directory observations
+
+The recovery coordinator accepts an optional concrete
+`WindowsDirectoryAclObservationSource`. When configured,
+`assess_directories()` accepts only resource-ID-to-`pathlib.Path` mappings
+and performs the native observation itself. Callers do not pass identity,
+DACL, or evidence-source strings to this entry point; those values are
+produced by the configured handle collector and then checked against the
+reviewed expected-identity inventory. The coordinator rejects duck-typed
+lookalike source objects. The lower-level `assess(observations)` remains
+available for caller-asserted evidence and tests, and must not be confused
+with the native collection path.
+
+This narrows accidental evidence substitution but is not a security boundary
+against arbitrary in-process Python code: the caller still controls object
+construction and can inject an adapter when constructing the concrete source.
+The expected identity inventory must remain independently reviewed. No
+automatic rollback, ACL/filesystem mutation, credential operation, or SCM
+change is enabled.
+
+Target-Windows verification pending.
