@@ -353,3 +353,24 @@ integrations/windows_process_supervision_root.py adds WindowsSupervisionRootProv
 It does not create or validate parent directories, choose the production supervision-root location or principal set, or provide a durable transaction journal. A failed DACL application/read-back closes the handle and leaves the new directory untrusted; the implementation deliberately does not delete, reuse, or repair it. This prevents a later run from treating an ambiguous partial root as secure. Fake-adapter tests cover parent identity changes, wrong policy paths, reparse/non-directory results, and DACL mismatch. An opt-in native Windows test exercises actual parent-relative directory creation and handle-based DACL application/read-back under a temporary test directory. No process reattachment capability is enabled.
 
 The combined focused target-Windows suite subsequently passed with 147 passed, 4 skipped (user-reported, 2026-12-22) after adding the parent-relative create-new directory primitive. This count predates the supervision-root provisioner tests added in the same development slice; those new tests still require local execution.
+
+
+## Protected-DACL semantic read-back verification
+
+Windows may format the same security descriptor with well-known SID aliases
+(for example, SYSTEM as `SY`) and may report the auto-inherited descriptor
+control marker `AI`. Raw SDDL string equality therefore rejects valid
+read-back despite an unchanged allow-list. The shared
+`protected_dacl_sddl_matches` comparison canonicalizes only these formatting
+differences. It requires the DACL to remain protected (`P`) and compares
+every ordered ACE's type, inheritance flags, rights, object/inherited-object
+GUID fields, and resolved SID. It rejects unprotected descriptors, extra or
+missing ACEs, changed principals, rights, inheritance, and unsupported DACL
+control flags. The comparison is used by both the handle-based ACL backend
+and supervision-root provisioner.
+
+The focused ACL, supervision-root, and pywin32 handle tests passed with
+**42 passed, 5 skipped** (user-reported, 2026-12-22). The opt-in native
+supervision-root integration test was skipped in this run; its actual
+Windows create-and-protect verification remains outstanding. This result
+does not enable process reattachment.
