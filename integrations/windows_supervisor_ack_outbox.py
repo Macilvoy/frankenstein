@@ -105,6 +105,39 @@ class PostgresSupervisorAckOutbox:
                     supervisor_pid=saved[6], state=saved[7], created_at=saved[8],
                 )
 
+    def is_task_attempt_terminal(self, item: PendingSupervisorAck) -> bool:
+        """Recheck current task/attempt identity and finalized state before ACK."""
+        if not isinstance(item, PendingSupervisorAck):
+            raise TypeError("item must be a PendingSupervisorAck")
+        tasks = self._prefix + "frank_tasks"
+        attempts = self._prefix + "frank_execution_attempts"
+        with self.database.connect(purpose="supervisor.terminal_ack") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT t.status, t.current_attempt_id, a.status,
+                               a.harness_id, a.metadata->>'harness_execution_id',
+                               a.metadata->>'supervisor_root_id',
+                               a.metadata->>'supervisor_endpoint_id',
+                               a.metadata->>'supervisor_pid'
+                        FROM {tasks} t JOIN {attempts} a ON a.task_id=t.id
+                        WHERE t.id=%s AND a.id=%s""",
+                    (item.task_id, item.attempt_id),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            return False
+        task_status, current_attempt, attempt_status, harness_id, execution_id, root_id, endpoint_id, pid = row
+        return bool(
+            str(current_attempt) == item.attempt_id
+            and task_status in {"completed", "failed", "cancelled", "waiting"}
+            and attempt_status in {"succeeded", "failed", "interrupted", "cancelled"}
+            and harness_id == item.harness_id
+            and execution_id == item.execution_id
+            and root_id == item.root_id
+            and isinstance(endpoint_id, str) and endpoint_id.strip() == item.endpoint_id
+            and str(pid) == str(item.supervisor_pid)
+        )
+
     def list_pending(self, *, limit: int = 100) -> tuple[PendingSupervisorAck, ...]:
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
