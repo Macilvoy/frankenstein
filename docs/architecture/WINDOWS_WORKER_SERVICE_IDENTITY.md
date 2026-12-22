@@ -183,3 +183,24 @@ The concrete adapter preserves `final=True` as the default for direct
 for callers that explicitly open a target child. The anchored path walker passes
 `final=False` for intermediate components and `final=True` only for the
 requested target, so traversal ancestors do not receive unnecessary DACL rights.
+
+
+## M28.55 — Retained verified provisioning-store handle
+
+The store guard now offers open_verified(), returning a
+process-local lease that owns the exact directory handle used for the
+trusted-parent walk, identity checks, and protected-DACL comparison. The
+handle remains open for the lease lifetime and is exposed as the parent
+anchor for future child-relative file operations. verify() remains
+backward-compatible: it returns the immutable attestation and closes the
+temporary handle. The lease is context-manageable and closes idempotently.
+
+**Security boundary:** retaining the handle prevents a future implementation
+from having to resolve the directory path again between preflight and file
+access, but this milestone does not yet implement those relative file
+operations. The current journal still uses path-based lock and JSONL opens.
+Do not treat the lease or attestation as authorization for recovery or
+privileged mutation. The next implementation must open the lock and journal
+relative to lease.directory_handle, reject reparse points, verify stable
+file identities and protected file DACLs, and keep all reads/appends/locking
+on those handles. No machine changes are made.
