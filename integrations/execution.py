@@ -343,7 +343,7 @@ class HarnessExecutionCoordinator:
                 )
             raise HarnessExecutionCoordinatorError(message)
 
-        metadata = dict(attempt.metadata or {})
+        metadata = dict(dispatch_intent.metadata or {})
         metadata["harness_execution_id"] = execution_id
         metadata["managed_secret_artifact_redaction_required"] = delivery is not None
         metadata["dispatch_state"] = "started"
