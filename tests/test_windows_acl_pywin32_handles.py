@@ -91,6 +91,11 @@ class FakeRelativeOpener:
         self.root_calls = []
         self.child_calls = []
         self.file_calls = []
+        self.create_calls = []
+
+    def create_file_child(self, parent, name, desired_access):
+        self.create_calls.append((parent, name, desired_access))
+        return RawHandle()
 
     def open_file_child(self, parent, name, desired_access):
         self.file_calls.append((parent, name, desired_access))
@@ -508,3 +513,17 @@ def test_opt_in_windows_directory_acl_observation_uses_readonly_handle(tmp_path)
     assert observation.resource_identity.startswith("windows:")
     assert observation.value.startswith("D:")
     assert observation.evidence_source == "windows_directory_handle:dacl"
+
+
+
+def test_relative_create_file_child_uses_injected_parent_relative_opener():
+    adapter, fake = make_adapter()
+    root = adapter.open_directory_root("C:\\\\")
+    opener = adapter._test_relative_opener
+
+    handle = adapter.create_file_child(root, "reconnect.dpapi", desired_access=0x123)
+
+    assert opener.create_calls == [(fake.handle, "reconnect.dpapi", 0x123)]
+    assert isinstance(handle, type(adapter.open_file_child(root, "existing", desired_access=0x123)))
+    handle.close()
+    root.close()
