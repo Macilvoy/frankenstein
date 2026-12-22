@@ -1592,8 +1592,13 @@ capability, 1 MiB message cap, 256 KiB output-read cap, exact fields, and
 duplicate-key rejection. The reconnect capability is present only in the
 transient IPC request and remains absent from the durable manifest. Focused
 round-trip and negative tests cover these bounds and operation constraints.
-This is still a protocol serialization layer, not named-pipe authentication,
-DPAPI protection, or process reattachment.
+Current-user DPAPI helpers now protect and unprotect exactly 32-byte
+reconnect capabilities, using the execution ID as optional entropy. They fail
+closed on invalid inputs and DPAPI errors; injected-backend tests cover
+round-trip, execution mismatch, and malformed blobs. This protects capability
+bytes but does not yet provide restrictive file/directory DACLs, atomic
+protected storage, or supervision-root validation. It remains a protocol
+primitive, not named-pipe authentication or process reattachment.
 
 Implementation gates:
 - **M31.1:** strict manifest/IPC contracts, DPAPI-protected reconnect
