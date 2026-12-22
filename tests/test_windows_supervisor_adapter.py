@@ -256,7 +256,6 @@ def test_bridge_terminates_and_closes_launch_when_startup_setup_fails(tmp_path, 
         command_builder=lambda _request: ("hermes", "chat"),
         persistence_factory=lambda _execution_id: (_ for _ in ()).throw(RuntimeError("store unavailable")),
         terminal_commit=lambda *_args: True,
-        terminal_commit=lambda *_args: True,
     )
 
     with pytest.raises(DetachedSupervisorAdapterError, match="launch failed"):
