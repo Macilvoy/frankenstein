@@ -315,3 +315,27 @@ probe file inherited from the same verified directory. The focused suite
 reported 124 passed and 4 skipped (user-reported, 2026-12-22). This does not
 close M31.1: native process identity inspection and protected supervision-root
 provisioning remain outstanding.
+
+## Native process identity primitive
+
+`integrations/windows_process_identity.py` now provides a read-only,
+handle-bound Windows process identity inspector. It opens the requested PID
+with `PROCESS_QUERY_LIMITED_INFORMATION`, reads the process creation
+FILETIME and image path from that same process handle, then opens the reported
+image with `FILE_FLAG_OPEN_REPARSE_POINT` and derives volume serial/file index
+from the file handle. Reparse-point image targets are rejected. The process
+handle is closed on every success and failure path.
+
+The immutable identity record contains PID, creation time, normalized image
+path, image volume serial, and image file index. Verification compares every
+field, so a recycled PID or changed executable object is rejected. The
+inspector does not terminate, attach to, or otherwise control processes.
+Portable fake-backend tests cover creation-time/PID-reuse changes, image path
+and file identity changes, reparse points, invalid PIDs, and handle closure.
+A target-Windows integration test inspects and re-verifies the current process.
+
+This is an identity primitive only. It does not yet prove that the path opened
+for file identity is the exact image section mapped by the process under all
+filesystem redirection/reparse scenarios, nor does it authenticate the
+supervisor record or named-pipe client. No process reattachment capability is
+enabled by this change.
