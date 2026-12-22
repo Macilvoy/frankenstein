@@ -158,7 +158,7 @@ def test_restart_recovery_reopens_trusted_root_and_acknowledges_existing_supervi
 
     monkeypatch.setattr(recovery, "protected_dacl_sddl_matches", lambda *_args: True)
     monkeypatch.setattr(recovery, "WindowsSupervisionRootAttestationStore", AttestationStore)
-    monkeypatch.setattr(recovery, "WindowsSupervisorRootProvisioner", RootProvisioner)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootProvisioner", RootProvisioner)
     monkeypatch.setattr(recovery, "WindowsReconnectCapabilityStore", CapabilityStore)
     monkeypatch.setattr(recovery, "WindowsSupervisorManifestStore", ManifestStore)
     monkeypatch.setattr(recovery, "WindowsSupervisorExecutionClient", Client)
@@ -232,7 +232,7 @@ def test_restart_recovery_leaves_ack_pending_when_supervisor_pid_was_reused(monk
 
     monkeypatch.setattr(recovery, "protected_dacl_sddl_matches", lambda *_args: True)
     monkeypatch.setattr(recovery, "WindowsSupervisionRootAttestationStore", AttestationStore)
-    monkeypatch.setattr(recovery, "WindowsSupervisorRootProvisioner", RootProvisioner)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootProvisioner", RootProvisioner)
     monkeypatch.setattr(recovery, "WindowsReconnectCapabilityStore", CapabilityStore)
     monkeypatch.setattr(recovery, "WindowsSupervisorManifestStore", ManifestStore)
 
