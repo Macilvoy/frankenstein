@@ -1272,7 +1272,7 @@ handles and migrate the Windows journal path with no pathname fallback.
 - **Architecture:** docs/architecture/WINDOWS_WORKER_SERVICE_IDENTITY.md.
 
 
-## M28.60 — Plan-bound read-only provisioning transaction session
+## M28.60 — Plan-bound read-only provisioning transaction session (verified)
 
 The reviewed provisioning plan now opens a dedicated journal session through
 the verified store guard. The journal directory must be absolute and
@@ -1287,4 +1287,4 @@ The journal store must already exist and pass the exact protected directory
 and file DACL checks. The hash chain is not authentication. No directories,
 ACLs, credentials, SCM configuration, or services are created or changed.
 Recovery remains advisory and read-only; no automatic rollback or privileged
-recovery is enabled. Target-Windows verification is pending.
+recovery is enabled. Target-Windows verification: **119 passed, 3 skipped** in the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites. The opt-in real-handle test was enabled.
