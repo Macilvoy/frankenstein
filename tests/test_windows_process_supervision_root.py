@@ -139,7 +139,7 @@ def test_provisioner_rejects_existing_root_identity_or_dacl_mismatch(tmp_path):
             file_dacl_sddl=adapter.dacl,
         )
         with pytest.raises(WindowsAclError):
-            WindowsSupervisorRootProvisioner(adapter).open_existing(
+            WindowsSupervisionRootProvisioner(adapter).open_existing(
                 parent_handle=adapter.parent,
                 parent_identity=adapter.parent.identity,
                 root_name=path.name,
