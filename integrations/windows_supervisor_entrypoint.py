@@ -102,7 +102,9 @@ def run_supervisor_bootstrap(
         request = channel.receive_request()
         if request.parent_pid != actual_parent_pid:
             raise WindowsSupervisorEntrypointError(
-                "Bootstrap request parent PID does not match the OS-reported parent process."
+                "Bootstrap request parent PID does not match the OS-reported parent process "
+                f"(request={request.parent_pid}, os_parent={actual_parent_pid}, "
+                f"child={os.getpid()})."
             )
 
         lifecycle = lifecycle_factory(request)
