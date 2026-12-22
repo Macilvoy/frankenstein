@@ -1716,7 +1716,7 @@ Portable tests cover successful dispatch, wrong user SID, wrong execution,
 wrong capability, duplicate JSON keys, endpoint validation, client namespace,
 and handle cleanup. An opt-in native Windows round-trip test exercises the
 actual named-pipe ACL, client impersonation token, bounded framing, and
-request/response path. The native test has not yet been run. Run:
+request/response path. The opt-in native Windows round-trip test has now passed with **15 passed** (user-reported, 2026-12-22), exercising the actual pipe ACL, client impersonation token, bounded framing, and request/response exchange. During verification, the server sequence was corrected to read the client's first message before calling `ImpersonateNamedPipeClient` (Windows error 1368); it now flushes the response before disconnecting. The test also reports server-thread exceptions rather than masking them as client disconnects. Run the focused portable suite with:
 
 ```powershell
 .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_ipc.py tests\\test_windows_process_supervision.py
