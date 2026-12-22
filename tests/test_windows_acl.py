@@ -55,7 +55,7 @@ class FakeAclAdapter:
 def policy(path: Path, rights: str = "full-control") -> ProvisioningAclPolicy:
     return ProvisioningAclPolicy(
         path=path,
-        principals=("SYSTEM", "BUILTIN\\Administrators", r"NT SERVICE\\FrankensteinWorker"),
+        principals=("SYSTEM", "BUILTIN\\Administrators", r"NT SERVICE\FrankensteinWorker"),
         service_rights=rights,
     )
 
