@@ -877,8 +877,24 @@ def test_worker_service_executes_real_harness_and_persists_result(
                 break
             time.sleep(0.5)
         else:
+            # Stop the actual native process before failing; never leave a
+            # timed-out harness running after the integration schema is dropped.
+            application.harness_execution_coordinator.cancel(task_id, attempt_id)
+            cleanup_deadline = time.monotonic() + 20
+            while time.monotonic() < cleanup_deadline:
+                service.run_once()
+                current = next(
+                    item for item in application.task_repository.get_attempts(task_id)
+                    if str(item.id) == attempt_id
+                )
+                if current.status in {
+                    AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+                    AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
+                }:
+                    break
+                time.sleep(0.5)
             pytest.fail(
-                f"{harness_id} did not finish the worker-dispatched task within 180 seconds."
+                f"{harness_id} did not finish within 180 seconds; native cancellation was requested."
             )
 
         repository = application.task_repository
