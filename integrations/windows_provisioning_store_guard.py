@@ -74,7 +74,12 @@ class WindowsProvisioningStoreLease:
         adapter = self._adapter
         handle = None
         try:
-            access = 0x00020000 | 0x00000080 | 0x00100000
+            # Lock needs read/write data for the byte-range lock. The journal
+            # needs read-data plus append-data, never arbitrary overwrite access.
+            if name == "provisioning.lock":
+                access = 0x00020000 | 0x00000080 | 0x00100000 | 0x00000001 | 0x00000002
+            else:
+                access = 0x00020000 | 0x00000080 | 0x00100000 | 0x00000001 | 0x00000004
             handle = adapter.open_file_child(self.directory_handle, name, desired_access=access)
             if not adapter.file_handle_is_regular(handle):
                 raise WindowsAclError("Provisioning store child is not a regular file.")
@@ -97,6 +102,15 @@ class WindowsProvisioningStoreLease:
         finally:
             if handle is not None:
                 handle.close()
+
+    def open_file_descriptor(self, name: str, flags: int) -> int:
+        """Duplicate a verified file handle into a short-lived CRT descriptor."""
+        if self._closed or name not in self._file_handles:
+            raise WindowsAclError("Provisioning store file is not open in this lease.")
+        try:
+            return self._adapter.file_handle_open_fd(self._file_handles[name], flags)
+        except Exception as exc:
+            raise WindowsAclError("Provisioning store file descriptor could not be created.") from exc
 
     def close(self) -> None:
         if self._closed:
