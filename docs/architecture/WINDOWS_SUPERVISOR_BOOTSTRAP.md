@@ -231,3 +231,36 @@ If acknowledgement fails after the task lease has been released, the worker keep
 Migration 011 adds `frank_supervisor_terminal_ack_outbox`. The worker writes a pending intent before invoking the existing task-finalization or terminal control handoff. The outbox validates the persisted current attempt, terminal attempt status, execution ID, harness, configured supervisor root, endpoint ID, and supervisor PID. It stores no IPC capability, credentials, command, output, or redaction material. Once the worker's authenticated remote ACK succeeds, the row is marked acknowledged. The store also exposes bounded enumeration of pending rows.
 
 This establishes a durable recovery record even if the worker exits after task finalization but before remote acknowledgement. It deliberately does not claim restart recovery yet: a subsequent consumer must load the configured trusted root, retrieve the DPAPI-protected capability, re-open the authenticated endpoint, re-check task/attempt terminal state, and then send the idempotent ACK. Until that consumer and target-Windows acceptance are implemented, pending rows remain safely visible and unacknowledged rather than being silently discarded.
+
+### Slice 20 — restart-time pending terminal-ACK recovery (implementation added; verification pending)
+
+`integrations/windows_supervisor_ack_recovery.py` adds
+`WindowsSupervisorPendingAckRecovery`. It enumerates bounded pending outbox
+rows, rechecks that the row still identifies the task's current terminal
+attempt and that task finalization has completed, resolves the root only from
+the verified deployment configuration, and reopens the parent/root through
+the existing handle-anchored identity and protected-DACL checks. It then
+loads the execution-scoped DPAPI capability and HMAC-authenticated manifest,
+checks task/attempt/harness/endpoint/PID bindings, and compares the live
+supervisor process creation time with the manifest before constructing the
+authenticated IPC client. It sends only the idempotent terminal ACK; it does
+not launch or terminate a harness process. A failed or ambiguous item remains
+pending for retry or operator investigation.
+
+`WorkerService` now accepts an optional `startup_recovery` callback and
+runs it before setting the service ready. If the callback raises, the service
+remains in its created/unready state and startup can be retried. The installed
+composition can construct `WindowsSupervisorPendingAckRecovery` from its
+verified `WindowsSupervisorDeploymentConfig` and database runtime, then pass
+`recovery.recover_pending` as this callback. The normal default worker path
+is unchanged unless the application explicitly supplies the recovery hook.
+
+The outbox now exposes a second terminal-state check used by the recovery
+consumer; it rejects stale task attempts, incomplete identity, and tasks that
+have not reached a finalized state. Tests cover successful reattachment,
+PID-reuse rejection, root/handle cleanup, task-finalization revalidation, and
+the worker startup readiness barrier. Focused target-Windows verification is
+pending. This is a restart-recovery implementation slice, not the M31.4
+acceptance gate: the real Windows worker-kill/restart exercise with Hermes and
+OMP, including replacement-worker ACK and no-redispatch assertions, remains
+required before enabling live-process reattachment by default.
