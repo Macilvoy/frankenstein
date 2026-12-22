@@ -253,7 +253,17 @@ on the file/directory that will hold the protected blob. Atomic protected
 storage and supervision-root validation remain outstanding.
 
 This is only the serialization/validation contract. It does not yet provide
-atomic protected storage, DPAPI, manifest integrity authentication, native
-process identity inspection, named-pipe IPC, a supervisor host, output
-redaction, or process reattachment. No adapter recovery capability is enabled
-by this slice.
+atomic protected storage, manifest integrity authentication, native process
+identity inspection, named-pipe IPC, a supervisor host, output redaction, or
+process reattachment. No adapter recovery capability is enabled by this slice.
+
+
+The next storage foundation extends the existing handle-anchored Windows
+file adapter with parent-relative, create-new file creation. It uses native
+`NtCreateFile` with `FILE_CREATE` (so an existing name is never overwritten),
+`FILE_OPEN_REPARSE_POINT`, and zero share access while the creator owns the
+handle. The new file inherits the already-verified parent directory DACL.
+This is only a safe file-creation primitive: the DPAPI capability store,
+write/flush/read-back lifecycle, inherited file-DACL verification, and
+crash-incomplete-file handling are not implemented yet. It does not use
+path-based file creation or replacement.
