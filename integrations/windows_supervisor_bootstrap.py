@@ -9,7 +9,7 @@ import base64
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 
@@ -215,7 +215,7 @@ class SupervisorBootstrapReady:
     supervisor_pid: int
     execution_id: str
     endpoint_id: str
-    capability: bytes
+    capability: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "nonce", _require_uuid(self.nonce, "nonce"))
