@@ -827,12 +827,12 @@ class HarnessWorker:
                     )
 
                 try:
-                    self._finish_native_session_affinity(task_id, attempt_id)
                     self._orchestration.finalize_execution(
                         lease,
                         attempt_id,
                         actor=f"recovery:{self._worker_id}",
                     )
+                    self._finish_native_session_affinity(task_id, attempt_id)
                 except Exception as finalize_exc:
                     raise HarnessWorkerError(
                         "Terminal recovery finalization failed; reconciliation "
