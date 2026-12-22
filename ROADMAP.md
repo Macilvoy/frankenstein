@@ -1110,3 +1110,18 @@ and native execution state safely after an unexpected worker-process exit.
 - **Architecture:** `docs/architecture/TRUSTED_CREDENTIAL_OPERATION_BROKER.md` §6.8.
 - **Current adapter baseline:** `integrations/process_adapter.py` uses ordinary `subprocess.Popen`; Hermes and Oh My Pi adapters are one-shot command wrappers. No AppContainer launch integration is enabled.
 - **Security gate:** No production listener, harness credential channel, or managed credential delivery until the applicable process boundary and end-to-end gates are verified.
+
+
+## M28.44 — Windows restricted-token harness boundary feasibility
+
+- [x] Close M28.43 and record the Hermes AppContainer rejection; do not repeat its ACL, tracing, or compatibility diagnostics.
+- [x] Define a Windows restricted-primary-token fallback candidate: disable the trusted worker service SID in the harness token, add a per-execution restricting SID, keep the broker pipe ACL exclusive to the worker service SID, and grant project access only to the restricting SID.
+- [x] Specify fail-closed process creation: create suspended, verify the actual process token, assign to a kill-on-close Job Object before resume, and reject ordinary-launch fallback.
+- [x] Document token/access-check requirements, same-user negative tests, cleanup boundaries, and production enablement gates in `docs/architecture/WINDOWS_RESTRICTED_TOKEN_HARNESS_BOUNDARY.md`.
+- [ ] Inspect the actual installed-worker token model and determine how a stable service SID is provisioned; do not assume the existing Task Scheduler worker has one.
+- [ ] Implement one opt-in, no-credential Windows primitive probe for restricted-token semantics, broker-pipe denial, restricting-SID filesystem access, and Job Object membership. Use only disposable resources; do not modify persistent user/repository/harness ACLs.
+- [ ] Run the primitive probe on the target Windows machine. Reject the candidate if the broker pipe or user-SID-only test resource is accessible to the restricted harness.
+- [ ] Only after the primitive passes, test a harmless real-harness version command under the restricted token. This does not enable production broker IPC or credential delivery.
+- **Architecture:** `docs/architecture/TRUSTED_CREDENTIAL_OPERATION_BROKER.md` §6.9.
+- **Security gate:** Production broker IPC, harness operation registration, and managed credential delivery remain disabled until the full end-to-end enablement gates pass.
+
