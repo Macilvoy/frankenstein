@@ -827,12 +827,12 @@ class HarnessWorker:
                     )
 
                 try:
+                    self._finish_native_session_affinity(task_id, attempt_id)
                     self._orchestration.finalize_execution(
                         lease,
                         attempt_id,
                         actor=f"recovery:{self._worker_id}",
                     )
-                    self._finish_native_session_affinity(task_id, attempt_id)
                 except Exception as finalize_exc:
                     raise HarnessWorkerError(
                         "Terminal recovery finalization failed; reconciliation "
@@ -1008,6 +1008,9 @@ class HarnessWorker:
         }
 
         if normalized in terminal:
+            self._finish_native_session_affinity(
+                renewed.task_id, renewed.attempt_id
+            )
             try:
                 pending = (
                     control_reader(renewed.lease)
@@ -1048,9 +1051,6 @@ class HarnessWorker:
                     ) from exc
 
         if normalized in terminal:
-            self._finish_native_session_affinity(
-                renewed.task_id, renewed.attempt_id
-            )
             self._forget_session(renewed)
         return renewed, result
 
@@ -1154,6 +1154,9 @@ class HarnessWorker:
                 ),
             }
 
+        self._finish_native_session_affinity(
+            renewed.task_id, renewed.attempt_id
+        )
         try:
             acknowledged = self._orchestration.apply_worker_control(
                 renewed.lease
@@ -1169,9 +1172,6 @@ class HarnessWorker:
                 "Control request disappeared before acknowledgement."
             )
 
-        self._finish_native_session_affinity(
-            renewed.task_id, renewed.attempt_id
-        )
         self._forget_session(renewed)
         return renewed, {
             "action": action,
