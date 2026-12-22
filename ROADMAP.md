@@ -1440,3 +1440,22 @@ application repository boundary.
 **Deferred:** M28.66 plan-to-journal resource binding and the privileged SCM
 installer. Revisit only if M29 exposes a concrete dependency or before enabling
 the trusted credential broker.
+
+
+## M30 — Native harness session continuity
+
+M30 begins by switching the Hermes adapter from legacy `-z` execution to
+`hermes chat -q ... --format stream-json`. It can resume an explicitly
+supplied native session with `--resume SESSION_ID` and extracts the session
+identity from structured `system` / `result` JSONL events. The OMP adapter
+now creates or validates a lowercase UUID and passes it with
+`--session-id=UUID` on every print-mode invocation. The process supervisor
+returns native session identity in execution/result metadata, and the
+execution coordinator persists a Hermes session ID when the terminal result
+reveals it. Neither adapter keeps an interactive CLI process alive.
+
+This is the adapter protocol foundation, not complete cross-task continuity.
+Durable affinity records, project/checkout/harness/model/role isolation,
+exclusive session ownership, safe worker-restart behavior, and ambiguous
+dispatch handling remain outstanding. The adapter changes have not yet been
+run against the installed Hermes and OMP CLIs or the local test suite.
