@@ -571,6 +571,10 @@ def test_detached_recovery_rebuilds_request_and_restores_adapter_before_poll():
 
     assert session is not None
     assert session.execution_id == EXECUTION_ID
+    assert session.execution.native_session_id == SESSION_ID
+    assert session.execution.metadata["recovered"] == "true"
+    assert "process_id" not in session.execution.metadata
+    assert "manifest_path" not in session.execution.metadata
     assert events[0] == ("restore", TASK_ID, ATTEMPT_ID, "recovery:recovery-test-worker")
     assert events[1][0] == "poll"
     assert executions.start_calls == []
