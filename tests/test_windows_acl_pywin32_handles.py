@@ -94,8 +94,8 @@ class FakeRelativeOpener:
         self.root_calls.append(root)
         return self.fake.handle
 
-    def open_child(self, parent, name):
-        self.child_calls.append((parent, name))
+    def open_child(self, parent, name, desired_access=None):
+        self.child_calls.append((parent, name, desired_access))
         return RawHandle()
 
 
@@ -226,7 +226,12 @@ def test_relative_root_and_child_opens_use_injected_native_opener():
     child = adapter.open_directory_child(root, "ProgramData")
 
     assert opener.root_calls == []
-    assert opener.child_calls == [(fake.handle, "ProgramData")]
+    assert opener.child_calls == [(
+        fake.handle,
+        "ProgramData",
+        adapter._constants.READ_CONTROL | adapter._constants.WRITE_DAC
+        | 0x80 | 0x20 | 0x00100000,
+    )]
     assert len(fake.open_calls) == 1
     root_open = fake.open_calls[0]
     assert root_open[0] == "C:\\"
