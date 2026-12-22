@@ -9,8 +9,9 @@ from integrations.windows_supervisor_reconciliation import (
     SupervisorReconciliationError,
     build_supervisor_terminal_ack_callback,
     reconcile_completed_supervisor_execution,
+    reconcile_completed_supervisor_from_root,
 )
-from integrations.windows_process_supervision import SupervisorJournalRecord
+from integrations.windows_process_supervision import SupervisorJournalRecord, SupervisorManifest
 from integrations.windows_supervisor_capture import RedactedOutputSpool
 import tempfile
 
@@ -315,3 +316,108 @@ def test_restart_reconciliation_rejects_nonterminal_journal_before_opening_spool
                 spool_stream=stream,
             )
     assert [call[0] for call in journal.calls] == ["discover"]
+
+
+class FakeManifestStore:
+    def __init__(self, manifest):
+        self.manifest = manifest
+        self.calls = []
+
+    def load(self, execution_id, *, capability):
+        self.calls.append((execution_id, capability))
+        return self.manifest
+
+
+class FakeSpoolStore:
+    def __init__(self):
+        self.streams = []
+        self.opened = []
+
+    def open_completed(self, manifest):
+        self.opened.append(manifest)
+        stream = _completed_spool_stream()
+        self.streams.append(stream)
+        return RedactedOutputSpool.open_completed(stream)
+
+
+def _terminal_manifest():
+    return SupervisorManifest(
+        execution_id=EXECUTION,
+        supervisor_instance_id="supervisor-1",
+        endpoint_id="pipe-1",
+        supervisor_pid=100,
+        supervisor_created_at_ns=1000,
+        child_pid=200,
+        child_created_at_ns=2000,
+        executable_path=r"C:\\Program Files\\Hermes\\hermes.exe",
+        executable_file_id="a" * 64,
+        argv_sha256="b" * 64,
+        working_directory_file_id="c" * 64,
+        output_relative_path="exec-1/output.redacted",
+        output_limit_bytes=4096,
+        capture_sequence=1,
+        task_id=TASK,
+        attempt_id=ATTEMPT,
+        harness_id="hermes",
+        worker_id="worker-1",
+        state="terminal",
+    )
+
+
+def test_root_reconciliation_loads_authenticated_manifest_and_opens_trusted_spool():
+    record = SupervisorJournalRecord(
+        execution_id=EXECUTION, sequence=4,
+        previous_sha256="b" * 64, state="terminal",
+    )
+    journal = FakeDiscoveredJournal(record)
+    manifest = _terminal_manifest()
+    manifest_store = FakeManifestStore(manifest)
+    spool_store = FakeSpoolStore()
+    store = object.__new__(PostgresSupervisorReconciliationStore)
+    calls = []
+    store.persist_terminal_ack = lambda **kwargs: calls.append(kwargs) or True
+    capability = b"c" * 32
+
+    recovered = reconcile_completed_supervisor_from_root(
+        journal_store=journal,
+        manifest_store=manifest_store,
+        spool_store=spool_store,
+        reconciliation_store=store,
+        execution_id=EXECUTION,
+        capability=capability,
+        task_id=TASK,
+        attempt_id=ATTEMPT,
+    )
+    try:
+        assert recovered.acknowledged
+        assert manifest_store.calls == [(EXECUTION, capability)]
+        assert spool_store.opened == [manifest]
+        assert recovered.capture.capture_sequence == 1
+        assert len(calls) == 1
+    finally:
+        recovered.capture.close()
+
+
+def test_root_reconciliation_rejects_manifest_task_binding_before_spool_open():
+    manifest = _terminal_manifest()
+    manifest_store = FakeManifestStore(manifest)
+    spool_store = FakeSpoolStore()
+    journal = FakeDiscoveredJournal(SupervisorJournalRecord(
+        execution_id=EXECUTION, sequence=4,
+        previous_sha256="b" * 64, state="terminal",
+    ))
+    store = object.__new__(PostgresSupervisorReconciliationStore)
+    store.persist_terminal_ack = lambda **kwargs: pytest.fail("must not acknowledge")
+
+    with pytest.raises(SupervisorReconciliationError, match="does not match"):
+        reconcile_completed_supervisor_from_root(
+            journal_store=journal,
+            manifest_store=manifest_store,
+            spool_store=spool_store,
+            reconciliation_store=store,
+            execution_id=EXECUTION,
+            capability=b"c" * 32,
+            task_id="33333333-3333-4333-8333-333333333333",
+            attempt_id=ATTEMPT,
+        )
+    assert spool_store.opened == []
