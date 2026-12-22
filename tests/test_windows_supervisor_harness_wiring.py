@@ -108,3 +108,30 @@ def test_detached_configuration_requires_both_launch_and_persistence_providers()
 def test_default_harness_adapters_remain_process_local_when_not_configured():
     assert HermesAdapter(r"C:\Tools\hermes.exe")._detached_bridge is None
     assert OmpAdapter(r"C:\Tools\omp.exe")._detached_bridge is None
+
+
+def test_harness_adapter_delegates_poll_and_cancel_to_detached_bridge(tmp_path, monkeypatch):
+    launch = _launch()
+    adapter = HermesAdapter(
+        r"C:\\Tools\\hermes.exe",
+        detached_launch=lambda *_args: launch,
+        detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
+    )
+    execution = adapter.start(_request(tmp_path))
+    expected_result = object()
+    calls = []
+    monkeypatch.setattr(
+        adapter._detached_bridge, "get_result",
+        lambda execution_id: calls.append(("poll", execution_id)) or expected_result,
+    )
+    monkeypatch.setattr(
+        adapter._detached_bridge, "cancel",
+        lambda execution_id: calls.append(("cancel", execution_id)),
+    )
+
+    assert adapter.get_result(execution.execution_id) is expected_result
+    adapter.cancel(execution.execution_id)
+    assert calls == [
+        ("poll", execution.execution_id),
+        ("cancel", execution.execution_id),
+    ]
