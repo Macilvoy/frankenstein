@@ -38,8 +38,7 @@ class Adapter:
     def read_handle_dacl_sddl(self, handle):
         return handle.dacl
 
-    def open_child(self, parent, name, *, desired_access):
-        assert desired_access > 0
+    def open_directory_child_readonly(self, parent, name):
         return Handle(parent.path / name, parent.dacl)
 
     def open_file_child(self, parent, name, *, desired_access):
