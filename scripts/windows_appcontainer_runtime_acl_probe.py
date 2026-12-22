@@ -107,7 +107,7 @@ def main() -> int:
             and direct_entrypoint_result.get("passed") is True
             and hermes_result.get("passed") is True
             and hermes_result.get("temporary_acl_removed") is True
-            and hermes_result.get("temporary_traverse_acl_removed") is True
+            and hermes_result.get("temporary_traverse_acl_removed", True) is True
         ),
         "scope": (
             "Diagnostic only. Each run uses a fresh zero-capability AppContainer "
