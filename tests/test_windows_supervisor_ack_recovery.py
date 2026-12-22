@@ -5,7 +5,11 @@ from types import SimpleNamespace
 from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_supervisor_ack_outbox import PendingSupervisorAck
-from integrations.windows_supervisor_ack_recovery import (\n    WindowsSupervisorPendingAckRecovery,\n    WindowsSupervisorLiveReconnectProvider,\n    SupervisorLiveExecutionIdentity,\n)
+from integrations.windows_supervisor_ack_recovery import (
+    WindowsSupervisorPendingAckRecovery,
+    WindowsSupervisorLiveReconnectProvider,
+    SupervisorLiveExecutionIdentity,
+)
 from integrations.windows_supervisor_composition import WindowsSupervisorRootTrust
 from integrations.windows_supervisor_deployment import WindowsSupervisorDeploymentConfig
 
