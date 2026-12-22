@@ -72,6 +72,7 @@ def test_inherited_pipe_pair_transfers_request_and_nonce_bound_ready():
         supervisor_pid=4321,
         execution_id=str(uuid.uuid4()),
         endpoint_id=str(uuid.uuid4()),
+        capability=b"c" * 32,
     )
     supervisor.send_ready(ready)
     assert parent.receive_ready(expected_nonce=request.nonce) == ready
@@ -103,6 +104,7 @@ def test_ready_channel_rejects_wrong_nonce_without_accepting_response():
         supervisor_pid=4321,
         execution_id=str(uuid.uuid4()),
         endpoint_id=str(uuid.uuid4()),
+        capability=b"c" * 32,
     )
     supervisor.send_ready(ready)
     with pytest.raises(SupervisorBootstrapError, match="nonce"):
