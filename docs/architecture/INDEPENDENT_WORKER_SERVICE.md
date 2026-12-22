@@ -479,8 +479,15 @@ output confirmed the required Hermes `--format stream-json` / `--resume`
 options and OMP `--session-id` / `--print` options. The documented Hermes
 stream contract uses JSONL records with `system.session_id` and
 `result.session_id`; the adapter captures the ID from the structured event.
-The remaining M30 work is durable affinity and concurrency-safe lifecycle
-management, followed by sequential-task and restart verification. Official references: Hermes CLI commands
+Durable affinity and concurrency-safe lifecycle management are now
+implemented, including audited reconciliation and sequential worker-level
+PostgreSQL coverage. A separate opt-in target-Windows test now exercises two
+real tasks in one native conversation for Hermes or OMP: the first turn stores
+a random token and the second must recall it. It verifies the session ID
+injected into the second dispatch and the persisted second-turn result. This
+real two-task test is committed but remains unverified until run on the target
+machine. Worker-process restart recovery remains a separate outstanding
+runtime test. Official references: Hermes CLI commands
 (https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
 and Oh My Pi CLI reference
 (https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md).
