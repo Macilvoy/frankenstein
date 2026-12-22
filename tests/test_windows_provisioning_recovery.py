@@ -138,3 +138,84 @@ def test_coordinator_requires_verified_session_and_reviewed_identity_bindings():
         )
     with pytest.raises(ValueError, match="expected resource identities"):
         WindowsProvisioningRecoveryCoordinator(FakeSession((), ()), expected_identities={})
+
+
+def test_directory_acl_observation_source_uses_handle_identity_and_dacl():
+    from pathlib import Path
+    from integrations.windows_acl_handles import WindowsDirectoryIdentity
+    from integrations.windows_provisioning_recovery import WindowsDirectoryAclObservationSource
+
+    class Handle:
+        def __init__(self):
+            self.closed = False
+        def close(self):
+            self.closed = True
+
+    class Adapter:
+        def __init__(self):
+            self.handle = Handle()
+            self.identity_reads = 0
+            self.dacl_reads = 0
+        def open_directory_root(self, root):
+            return self.handle
+        def open_directory_child(self, parent, name, *, final):
+            return self.handle
+        def open_directory_child_readonly(self, parent, name):
+            return self.handle
+        def handle_is_directory(self, handle):
+            return True
+        def handle_is_reparse_point(self, handle):
+            return False
+        def handle_identity(self, handle):
+            self.identity_reads += 1
+            return WindowsDirectoryIdentity(0x1234, 0x5678)
+        def read_handle_dacl_sddl(self, handle):
+            self.dacl_reads += 1
+            return "D:P(A;;FA;;;SY)"
+
+    adapter = Adapter()
+    observation = WindowsDirectoryAclObservationSource(adapter).observe(
+        "config_acl", Path("C:/ProgramData/Frankenstein/config")
+    )
+    assert observation.resource_id == "config_acl"
+    assert observation.resource_identity == "windows:00001234:0000000000005678"
+    assert observation.value == "D:P(A;;FA;;;SY)"
+    assert observation.evidence_source == "windows_directory_handle:dacl"
+    assert adapter.identity_reads == 2
+    assert adapter.dacl_reads == 1
+    assert adapter.handle.closed
+
+
+def test_directory_acl_observation_rejects_reparse_point_and_identity_change():
+    from pathlib import Path
+    from integrations.windows_acl import WindowsAclError
+    from integrations.windows_acl_handles import WindowsDirectoryIdentity
+    from integrations.windows_provisioning_recovery import WindowsDirectoryAclObservationSource
+
+    class Handle:
+        def close(self):
+            self.closed = True
+
+    class Adapter:
+        def __init__(self, *, reparse=False, changing=False):
+            self.handle = Handle()
+            self.handle.closed = False
+            self.reparse = reparse
+            self.changing = changing
+            self.reads = 0
+        def open_directory_root(self, root): return self.handle
+        def open_directory_child(self, parent, name, *, final): return self.handle
+        def open_directory_child_readonly(self, parent, name): return self.handle
+        def handle_is_directory(self, handle): return True
+        def handle_is_reparse_point(self, handle): return self.reparse
+        def handle_identity(self, handle):
+            self.reads += 1
+            return WindowsDirectoryIdentity(1, self.reads if self.changing else 7)
+        def read_handle_dacl_sddl(self, handle): return "D:P"
+
+    for adapter in (Adapter(reparse=True), Adapter(changing=True)):
+        with pytest.raises(WindowsAclError):
+            WindowsDirectoryAclObservationSource(adapter).observe(
+                "config_acl", Path("C:/ProgramData/Frankenstein/config")
+            )
+        assert adapter.handle.closed
