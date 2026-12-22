@@ -21,7 +21,7 @@ class WindowsSupervisorExecutionRuntime:
     """Run one child while servicing authenticated worker reconnects."""
 
     def __init__(self, *, child: Any, output_pump: Any, control_plane: Any,
-                 poll_interval: float = 0.05) -> None:
+                 poll_interval: float = 0.05, on_started: Any | None = None) -> None:
         if not callable(getattr(child, "poll_exit_code", None)) or not callable(
             getattr(child, "cancel", None)
         ):
@@ -39,7 +39,10 @@ class WindowsSupervisorExecutionRuntime:
             or poll_interval > 5
         ):
             raise ValueError("poll_interval must be between 0 and 5 seconds")
+        if on_started is not None and not callable(on_started):
+            raise TypeError("on_started must be callable when supplied")
         self._child = child
+        self._on_started = on_started
         self._pump = output_pump
         self._control = control_plane
         self._poll_interval = float(poll_interval)
@@ -80,6 +83,22 @@ class WindowsSupervisorExecutionRuntime:
             daemon=False,
         )
         self._serve_thread.start()
+
+        # This hook is the launch barrier for suspended native children. The
+        # caller persists the immutable manifest and initial journal record
+        # before run(); capture and reconnect IPC are live before it resumes
+        # the child and records the running transition.
+        if self._on_started is not None:
+            try:
+                self._on_started()
+            except Exception as exc:
+                try:
+                    self._child.cancel()
+                except Exception:
+                    pass
+                raise WindowsSupervisorRuntimeError(
+                    "Execution could not cross the durable start barrier."
+                ) from exc
 
         exit_code: int | None = None
         while exit_code is None:
