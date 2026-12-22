@@ -6,7 +6,6 @@ from integrations.contracts import HarnessExecutionRequest
 from integrations.windows_supervisor_adapter import (
     DetachedSupervisorAdapterBridge,
     DetachedSupervisorAdapterError,
-    DetachedSupervisorAdapterError,
     DetachedSupervisorLaunch,
 )
 from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
