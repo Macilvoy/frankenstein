@@ -310,3 +310,35 @@ def test_win32con_does_not_need_file_read_attributes_constant():
     handle = adapter.open_directory(Path("C:/private"))
     assert fake.open_calls[0][1] == 0x00020000 | 0x00040000 | 0x80
     handle.close()
+
+
+
+def test_relative_file_open_and_file_metadata_stay_on_open_handle():
+    adapter, fake = make_adapter()
+    opener = adapter._test_relative_opener
+    root = adapter.open_directory_root("C:\\")
+    file_handle = adapter.open_file_child(
+        root, "provisioning.jsonl", desired_access=0x1 | 0x80 | 0x00100000
+    )
+
+    assert opener.child_calls == []
+    assert fake.open_calls  # only the trusted volume root used Win32 CreateFile
+    assert adapter.file_handle_identity(file_handle).volume_serial == 0x1234
+    assert adapter.file_handle_is_regular(file_handle)
+    assert not adapter.file_handle_is_reparse_point(file_handle)
+    assert adapter.read_file_handle_dacl_sddl(file_handle).startswith("D:")
+
+    file_handle.close()
+    root.close()
+
+
+def test_relative_file_open_rejects_directory_and_reparse_metadata():
+    adapter, fake = make_adapter()
+    root = adapter.open_directory_root("C:\\")
+    file_handle = adapter.open_file_child(root, "journal", desired_access=1)
+    fake.info = (0x10, None, None, None, 0x1234, 0, 0, 1, 0x2, 0x3)
+    assert not adapter.file_handle_is_regular(file_handle)
+    fake.info = (0x400, None, None, None, 0x1234, 0, 0, 1, 0x2, 0x3)
+    assert adapter.file_handle_is_reparse_point(file_handle)
+    file_handle.close()
+    root.close()
