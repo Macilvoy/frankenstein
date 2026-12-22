@@ -61,8 +61,11 @@ class WindowsSupervisorSpoolStore:
         """Open and validate the terminal spool named by an authenticated manifest."""
         if not isinstance(manifest, SupervisorManifest):
             raise TypeError("manifest must be a SupervisorManifest")
-        if manifest.state != "terminal":
-            raise SupervisorManifestError("Only a terminal supervisor manifest can recover output.")
+        # The manifest is create-once and therefore records the initial
+        # execution identity (normally state="starting"). Terminal state is
+        # established independently by the authenticated append-only journal.
+        # Requiring a terminal manifest here would make immutable manifests
+        # impossible to reconcile after a successful execution.
         self._verify_root()
         parts = manifest.output_relative_path.split("/")
         if not parts or any(not part or part in {".", ".."} or ":" in part for part in parts):
