@@ -295,8 +295,10 @@ class WindowsSupervisorExecutionLifecycle:
             # condition. Never replace it with an inferred state.
             pass
 
-    def run(self) -> WindowsSupervisorExecutionResult:
-        """Persist all launch prerequisites, run, and wait for durable DB ack."""
+    def run(self, *, on_ready: Callable[[], None] | None = None) -> WindowsSupervisorExecutionResult:
+        """Persist launch prerequisites, publish readiness, then await durable DB ack."""
+        if on_ready is not None and not callable(on_ready):
+            raise TypeError("on_ready must be callable when supplied")
         child = None
         capture = None
         stream = None
@@ -347,6 +349,7 @@ class WindowsSupervisorExecutionLifecycle:
             runtime = WindowsSupervisorExecutionRuntime(
                 child=child, output_pump=pump, control_plane=control,
                 on_started=started,
+                on_ready=on_ready,
             )
             exit_code = runtime.run()
             records = self._journal_store.discover(self.execution_id, capability=self._capability)
