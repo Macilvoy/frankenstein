@@ -574,3 +574,26 @@ def test_detached_recovery_rebuilds_request_and_restores_adapter_before_poll():
     assert events[0] == ("restore", TASK_ID, ATTEMPT_ID, "recovery:recovery-test-worker")
     assert events[1][0] == "poll"
     assert executions.start_calls == []
+
+
+def test_detached_recovery_rejects_missing_supervisor_identity_before_restore():
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": EXECUTION_ID,
+        "native_dispatch_mode": "detached_windows_supervisor",
+        "supervisor_root_id": "trusted-root",
+        "supervisor_endpoint_id": "a" * 32,
+        # Missing supervisor_pid must fail closed.
+    }
+    worker, repository, orchestration, worker_coordinator, executions, lease = make_worker(
+        attempt=make_attempt(metadata),
+    )
+    executions.restore_existing = lambda *_args, **_kwargs: pytest.fail(
+        "An incomplete detached identity must not reach the adapter."
+    )
+
+    with pytest.raises(HarnessWorkerError, match="Persisted execution identity is incomplete"):
+        worker.recover_next_execution()
+
+    assert executions.poll_calls == []
+    assert executions.start_calls == []
