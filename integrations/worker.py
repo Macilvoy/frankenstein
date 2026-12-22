@@ -1008,9 +1008,6 @@ class HarnessWorker:
         }
 
         if normalized in terminal:
-            self._finish_native_session_affinity(
-                renewed.task_id, renewed.attempt_id
-            )
             try:
                 pending = (
                     control_reader(renewed.lease)
@@ -1049,6 +1046,10 @@ class HarnessWorker:
                         "Terminal execution could not be finalized. "
                         "Reconcile task and lease state before continuing."
                     ) from exc
+
+            self._finish_native_session_affinity(
+                renewed.task_id, renewed.attempt_id
+            )
 
         if normalized in terminal:
             self._forget_session(renewed)
@@ -1154,9 +1155,6 @@ class HarnessWorker:
                 ),
             }
 
-        self._finish_native_session_affinity(
-            renewed.task_id, renewed.attempt_id
-        )
         try:
             acknowledged = self._orchestration.apply_worker_control(
                 renewed.lease
@@ -1172,6 +1170,9 @@ class HarnessWorker:
                 "Control request disappeared before acknowledgement."
             )
 
+        self._finish_native_session_affinity(
+            renewed.task_id, renewed.attempt_id
+        )
         self._forget_session(renewed)
         return renewed, {
             "action": action,
