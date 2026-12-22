@@ -153,3 +153,68 @@ def test_application_worker_service_forwards_startup_recovery(monkeypatch):
     assert isinstance(service, Service)
     assert captured["worker"] is worker
     assert captured["startup_recovery"] is recovery
+
+def test_create_application_accepts_explicit_detached_harness_registry(monkeypatch):
+    import core.application as application_module
+
+    registry = HarnessRegistry(
+        specs=(HarnessSpec("omp", "Oh My Pi"),),
+        adapters=(_Adapter(),),
+    )
+
+    class Environment:
+        def __init__(self, **_kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    class Context:
+        def __init__(self, **_kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(application_module, "EnvironmentManager", Environment)
+    monkeypatch.setattr(application_module, "ContextEngine", Context)
+
+    runtime = application_module.create_application(
+        auto_activate_integrations=False,
+        harness_registry=registry,
+    )
+    try:
+        assert runtime.harness_registry is registry
+    finally:
+        runtime.close()
+
+
+def test_create_application_rejects_invalid_harness_registry(monkeypatch):
+    import core.application as application_module
+
+    class Environment:
+        def __init__(self, **_kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    class Context:
+        def __init__(self, **_kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(application_module, "EnvironmentManager", Environment)
+    monkeypatch.setattr(application_module, "ContextEngine", Context)
+
+    try:
+        application_module.create_application(
+            auto_activate_integrations=False,
+            harness_registry=object(),
+        )
+    except TypeError as exc:
+        assert "HarnessRegistry" in str(exc)
+    else:
+        raise AssertionError("invalid harness registry must be rejected")
