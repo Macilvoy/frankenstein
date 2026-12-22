@@ -1,0 +1,290 @@
+"""Authenticated, bounded same-user named-pipe transport for Windows supervision.
+
+The transport is intentionally execution-scoped: one endpoint accepts one
+request stream for one execution and validates both the connecting process
+token and the DPAPI-restored reconnect capability before dispatch. It exposes
+no process-launch or PID-control operation.
+"""
+from __future__ import annotations
+
+import base64
+import ctypes
+import hmac
+import os
+import re
+import struct
+from ctypes import wintypes
+from typing import Any, Callable
+
+from integrations.windows_process_supervision import (
+    MAX_IPC_MESSAGE_BYTES,
+    SupervisorRequest,
+)
+
+ERROR_PIPE_CONNECTED = 535
+ERROR_MORE_DATA = 234
+ERROR_BROKEN_PIPE = 109
+ERROR_NO_DATA = 232
+PIPE_ACCESS_DUPLEX = 0x00000003
+FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+PIPE_TYPE_MESSAGE = 0x00000004
+PIPE_READMODE_MESSAGE = 0x00000002
+PIPE_WAIT = 0x00000000
+PIPE_REJECT_REMOTE_CLIENTS = 0x00000008
+OPEN_EXISTING = 3
+GENERIC_READ = 0x80000000
+GENERIC_WRITE = 0x40000000
+TOKEN_QUERY = 0x0008
+TOKEN_USER = 1
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+_ENDPOINT_RE = re.compile(r"^[0-9a-f]{32}$")
+_SID_RE = re.compile(r"^S-1-(?:[0-9]+-){1,14}[0-9]+$")
+
+
+class SupervisorIpcError(RuntimeError):
+    """A named-pipe operation or peer authentication failed."""
+
+
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [
+        ("nLength", wintypes.DWORD),
+        ("lpSecurityDescriptor", ctypes.c_void_p),
+        ("bInheritHandle", wintypes.BOOL),
+    ]
+
+
+class WindowsNamedPipeApi:
+    """Small ctypes wrapper; injectable API objects keep protocol tests portable."""
+
+    def __init__(self) -> None:
+        if os.name != "nt":
+            raise OSError("Windows named-pipe IPC is available only on Windows.")
+        self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        self._configure()
+
+    def _configure(self) -> None:
+        k, a = self.kernel32, self.advapi32
+        k.CreateNamedPipeW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+            wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+            ctypes.POINTER(_SecurityAttributes),
+        ]
+        k.CreateNamedPipeW.restype = wintypes.HANDLE
+        k.ConnectNamedPipe.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        k.ConnectNamedPipe.restype = wintypes.BOOL
+        k.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
+        k.DisconnectNamedPipe.restype = wintypes.BOOL
+        k.ReadFile.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+        ]
+        k.ReadFile.restype = wintypes.BOOL
+        k.WriteFile.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+        ]
+        k.WriteFile.restype = wintypes.BOOL
+        k.CreateFileW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        ]
+        k.CreateFileW.restype = wintypes.HANDLE
+        k.SetNamedPipeHandleState.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD),
+            ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD),
+        ]
+        k.SetNamedPipeHandleState.restype = wintypes.BOOL
+        k.GetNamedPipeClientProcessId.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG),
+        ]
+        k.GetNamedPipeClientProcessId.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        k.CloseHandle.restype = wintypes.BOOL
+        k.LocalFree.argtypes = [ctypes.c_void_p]
+        k.LocalFree.restype = ctypes.c_void_p
+        a.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        a.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+        a.OpenProcessToken.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE),
+        ]
+        a.OpenProcessToken.restype = wintypes.BOOL
+        a.GetTokenInformation.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        a.GetTokenInformation.restype = wintypes.BOOL
+        a.ConvertSidToStringSidW.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR),
+        ]
+        a.ConvertSidToStringSidW.restype = wintypes.BOOL
+
+    @staticmethod
+    def _error(operation: str) -> SupervisorIpcError:
+        return SupervisorIpcError(f"{operation} failed (Windows error {ctypes.get_last_error()}).")
+
+    def create_server(self, pipe_name: str, user_sid: str) -> int:
+        descriptor = ctypes.c_void_p()
+        size = wintypes.DWORD()
+        sddl = f"D:P(A;;GA;;;{user_sid})"
+        if not self.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl, 1, ctypes.byref(descriptor), ctypes.byref(size),
+        ):
+            raise self._error("Build named-pipe security descriptor")
+        try:
+            attributes = _SecurityAttributes(
+                ctypes.sizeof(_SecurityAttributes), descriptor, False,
+            )
+            handle = self.kernel32.CreateNamedPipeW(
+                pipe_name,
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT
+                | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                MAX_IPC_MESSAGE_BYTES + 4,
+                MAX_IPC_MESSAGE_BYTES + 4,
+                0,
+                ctypes.byref(attributes),
+            )
+            if handle == INVALID_HANDLE_VALUE:
+                raise self._error("CreateNamedPipeW")
+            return int(handle)
+        finally:
+            self.kernel32.LocalFree(descriptor)
+
+    def connect(self, handle: int) -> None:
+        if not self.kernel32.ConnectNamedPipe(handle, None):
+            error = ctypes.get_last_error()
+            if error != ERROR_PIPE_CONNECTED:
+                raise SupervisorIpcError(f"ConnectNamedPipe failed (Windows error {error}).")
+
+    def client_identity(self, pipe_handle: int) -> tuple[int, str]:
+        pid = wintypes.ULONG()
+        if not self.kernel32.GetNamedPipeClientProcessId(pipe_handle, ctypes.byref(pid)):
+            raise self._error("GetNamedPipeClientProcessId")
+        process = self.kernel32.OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value,
+        )
+        if not process:
+            raise self._error("OpenProcess(pipe client)")
+        token = wintypes.HANDLE()
+        try:
+            if not self.advapi32.OpenProcessToken(process, TOKEN_QUERY, ctypes.byref(token)):
+                raise self._error("OpenProcessToken(pipe client)")
+            try:
+                needed = wintypes.DWORD()
+                self.advapi32.GetTokenInformation(token, TOKEN_USER, None, 0, ctypes.byref(needed))
+                if not needed.value:
+                    raise self._error("GetTokenInformation(TokenUser size)")
+                buffer = ctypes.create_string_buffer(needed.value)
+                if not self.advapi32.GetTokenInformation(
+                    token, TOKEN_USER, buffer, needed.value, ctypes.byref(needed),
+                ):
+                    raise self._error("GetTokenInformation(TokenUser)")
+                sid_pointer = ctypes.cast(
+                    buffer, ctypes.POINTER(ctypes.c_void_p),
+                ).contents.value
+                sid_text = wintypes.LPWSTR()
+                if not self.advapi32.ConvertSidToStringSidW(
+                    sid_pointer, ctypes.byref(sid_text),
+                ):
+                    raise self._error("ConvertSidToStringSidW")
+                try:
+                    return int(pid.value), sid_text.value
+                finally:
+                    self.kernel32.LocalFree(ctypes.cast(sid_text, ctypes.c_void_p))
+            finally:
+                self.kernel32.CloseHandle(token)
+        finally:
+            self.kernel32.CloseHandle(process)
+
+    def read_message(self, handle: int) -> bytes:
+        buffer = ctypes.create_string_buffer(MAX_IPC_MESSAGE_BYTES + 4)
+        returned = wintypes.DWORD()
+        if not self.kernel32.ReadFile(
+            handle, buffer, len(buffer), ctypes.byref(returned), None,
+        ):
+            error = ctypes.get_last_error()
+            if error == ERROR_MORE_DATA:
+                raise SupervisorIpcError("Named-pipe request exceeds the message limit.")
+            if error in (ERROR_BROKEN_PIPE, ERROR_NO_DATA):
+                raise SupervisorIpcError("Named-pipe client disconnected.")
+            raise SupervisorIpcError(f"ReadFile failed (Windows error {error}).")
+        raw = buffer.raw[:returned.value]
+        if len(raw) < 4:
+            raise SupervisorIpcError("Named-pipe frame is truncated.")
+        length = struct.unpack("!I", raw[:4])[0]
+        if length <= 0 or length > MAX_IPC_MESSAGE_BYTES or length != len(raw) - 4:
+            raise SupervisorIpcError("Named-pipe frame length is invalid.")
+        return raw[4:]
+
+    def write_message(self, handle: int, payload: bytes) -> None:
+        if not isinstance(payload, bytes) or not payload or len(payload) > MAX_IPC_MESSAGE_BYTES:
+            raise SupervisorIpcError("Named-pipe response is empty or exceeds the message limit.")
+        framed = struct.pack("!I", len(payload)) + payload
+        buffer = ctypes.create_string_buffer(framed)
+        returned = wintypes.DWORD()
+        if not self.kernel32.WriteFile(
+            handle, buffer, len(framed), ctypes.byref(returned), None,
+        ) or returned.value != len(framed):
+            raise self._error("WriteFile")
+
+    def close(self, handle: int) -> None:
+        if handle and not self.kernel32.CloseHandle(handle):
+            raise self._error("CloseHandle")
+
+
+class WindowsSupervisorPipeServer:
+    """One-connection endpoint bound to one execution and one capability."""
+
+    def __init__(
+        self,
+        *,
+        endpoint_id: str,
+        user_sid: str,
+        execution_id: str,
+        capability: bytes,
+        api: Any | None = None,
+    ) -> None:
+        if not isinstance(endpoint_id, str) or not _ENDPOINT_RE.fullmatch(endpoint_id):
+            raise SupervisorIpcError("endpoint_id must be a lowercase UUID hex string.")
+        if not isinstance(user_sid, str) or not _SID_RE.fullmatch(user_sid):
+            raise SupervisorIpcError("user_sid is invalid.")
+        if not isinstance(execution_id, str) or not execution_id:
+            raise SupervisorIpcError("execution_id is invalid.")
+        if not isinstance(capability, bytes) or len(capability) != 32:
+            raise SupervisorIpcError("capability must contain exactly 256 bits.")
+        self.endpoint_id = endpoint_id
+        self.user_sid = user_sid
+        self.execution_id = execution_id
+        self._capability = base64.urlsafe_b64encode(capability).rstrip(b"=").decode("ascii")
+        self.pipe_name = rf"\\.\pipe\frankenstein-supervisor-{endpoint_id}"
+        self._api = api
+
+    def serve_once(self, handler: Callable[[SupervisorRequest], bytes]) -> None:
+        api = self._api or WindowsNamedPipeApi()
+        handle = api.create_server(self.pipe_name, self.user_sid)
+        connected = False
+        try:
+            api.connect(handle)
+            connected = True
+            _pid, client_sid = api.client_identity(handle)
+            if not hmac.compare_digest(client_sid.upper(), self.user_sid.upper()):
+                raise SupervisorIpcError("Named-pipe client token belongs to another user.")
+            request = SupervisorRequest.from_json(api.read_message(handle))
+            if not hmac.compare_digest(request.execution_id, self.execution_id):
+                raise SupervisorIpcError("Request targets a different execution.")
+            if not hmac.compare_digest(request.capability, self._capability):
+                raise SupervisorIpcError("Reconnect capability is invalid.")
+            response = handler(request)
+            api.write_message(handle, response)
+        finally:
+            if connected:
+                disconnect = getattr(api, "disconnect", None)
+                if disconnect is not None:
+                    disconnect(handle)
+            api.close(handle)
