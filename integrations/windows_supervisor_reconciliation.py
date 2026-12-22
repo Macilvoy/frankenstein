@@ -1,0 +1,130 @@
+"""Durable PostgreSQL reconciliation for authenticated Windows supervisors."""
+
+from __future__ import annotations
+
+import re
+from uuid import UUID
+
+from core.orchestrator.database import DatabaseRuntime
+
+
+class SupervisorReconciliationError(RuntimeError):
+    """Supervisor lifecycle cannot be reconciled with durable task state."""
+
+
+class PostgresSupervisorReconciliationStore:
+    """Persist an idempotent acknowledgement only for the matching terminal attempt.
+
+    The caller must first authenticate/discover the journal chain and finalize
+    the task and attempt through the normal worker transaction. This store
+    verifies that the execution ID is still attached to that current attempt,
+    then durably binds the authenticated journal tail and captured output
+    sequence to the terminal database state.
+    """
+
+    _TERMINAL_TASKS = frozenset({"completed", "failed", "cancelled"})
+    _TERMINAL_ATTEMPTS = frozenset({"succeeded", "failed", "interrupted", "cancelled"})
+    _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+    def __init__(self, database: DatabaseRuntime) -> None:
+        if not isinstance(database, DatabaseRuntime):
+            raise TypeError("database must be a DatabaseRuntime")
+        schema = database.settings.schema
+        if not isinstance(schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
+            raise ValueError("Invalid PostgreSQL schema identifier.")
+        self.database = database
+        self._table_prefix = '"' + schema + '".'
+
+    def persist_terminal_ack(
+        self,
+        *,
+        execution_id: str,
+        task_id: str,
+        attempt_id: str,
+        journal_sequence: int,
+        journal_sha256: str,
+        capture_sequence: int,
+    ) -> bool:
+        if not isinstance(execution_id, str) or not execution_id or len(execution_id) > 128:
+            raise ValueError("Invalid execution ID.")
+        try:
+            task_uuid = UUID(str(task_id))
+            attempt_uuid = UUID(str(attempt_id))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError("Task and attempt IDs must be UUIDs.") from exc
+        if type(journal_sequence) is not int or journal_sequence <= 0:
+            raise ValueError("Journal sequence must be positive.")
+        if not isinstance(journal_sha256, str) or not self._SHA256.fullmatch(journal_sha256):
+            raise ValueError("Journal digest must be lowercase SHA-256.")
+        if type(capture_sequence) is not int or capture_sequence < 0:
+            raise ValueError("Capture sequence must be non-negative.")
+
+        tasks = self._table_prefix + "frank_tasks"
+        attempts = self._table_prefix + "frank_execution_attempts"
+        acks = self._table_prefix + "frank_supervisor_reconciliations"
+        with self.database.connect(purpose="supervisor.terminal_ack") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""
+                    SELECT t.status, t.current_attempt_id, a.status,
+                           a.metadata->>'harness_execution_id'
+                    FROM {tasks} AS t
+                    JOIN {attempts} AS a ON a.task_id = t.id
+                    WHERE t.id = %s AND a.id = %s
+                    FOR UPDATE OF t, a
+                    """,
+                    (str(task_uuid), str(attempt_uuid)),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise SupervisorReconciliationError(
+                        "Task/attempt identity does not exist."
+                    )
+                task_status, current_attempt_id, attempt_status, persisted_execution_id = row
+                if str(current_attempt_id) != str(attempt_uuid):
+                    raise SupervisorReconciliationError(
+                        "Attempt is no longer the task's current attempt."
+                    )
+                if task_status not in self._TERMINAL_TASKS or attempt_status not in self._TERMINAL_ATTEMPTS:
+                    raise SupervisorReconciliationError(
+                        "Task and attempt must both be terminal before supervisor acknowledgement."
+                    )
+                if persisted_execution_id != execution_id:
+                    raise SupervisorReconciliationError(
+                        "Execution ID does not match persisted attempt identity."
+                    )
+
+                cursor.execute(
+                    f"""
+                    INSERT INTO {acks} (
+                        execution_id, task_id, attempt_id, journal_sequence,
+                        journal_sha256, capture_sequence
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (execution_id) DO NOTHING
+                    """,
+                    (
+                        execution_id, str(task_uuid), str(attempt_uuid),
+                        journal_sequence, journal_sha256, capture_sequence,
+                    ),
+                )
+                cursor.execute(
+                    f"""
+                    SELECT task_id, attempt_id, journal_sequence,
+                           journal_sha256, capture_sequence
+                    FROM {acks}
+                    WHERE execution_id = %s
+                    """,
+                    (execution_id,),
+                )
+                stored = cursor.fetchone()
+                expected = (
+                    str(task_uuid), str(attempt_uuid), journal_sequence,
+                    journal_sha256, capture_sequence,
+                )
+                if stored is None or (
+                    str(stored[0]), str(stored[1]), stored[2], stored[3].strip(), stored[4]
+                ) != expected:
+                    raise SupervisorReconciliationError(
+                        "Conflicting durable acknowledgement already exists."
+                    )
+        return True
