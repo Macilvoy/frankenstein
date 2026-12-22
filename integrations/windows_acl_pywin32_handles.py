@@ -125,8 +125,22 @@ class PyWin32WindowsHandleAclAdapter(
             ) from exc
 
     def open_directory_root(self, root: str) -> WindowsDirectoryHandle:
+        # Open the volume root with Win32; descendants use native relative opens.
+        import re
+        if not isinstance(root, str) or re.fullmatch(r"[A-Za-z]:\\\\", root) is None:
+            raise WindowsAclError("Only local drive-letter filesystem roots are supported.")
+        file = self._file
         try:
-            return _PyWin32DirectoryHandle(self._relative_opener.open_root(root))
+            raw = file.CreateFile(
+                root,
+                self._constants.READ_CONTROL | self._constants.WRITE_DAC | 0x00000080,
+                file.FILE_SHARE_READ | file.FILE_SHARE_WRITE | file.FILE_SHARE_DELETE,
+                None,
+                file.OPEN_EXISTING,
+                file.FILE_FLAG_BACKUP_SEMANTICS | file.FILE_FLAG_OPEN_REPARSE_POINT,
+                None,
+            )
+            return _PyWin32DirectoryHandle(raw)
         except Exception as exc:
             raise WindowsAclError(
                 "Windows could not open the trusted filesystem root."
@@ -161,7 +175,7 @@ class PyWin32WindowsHandleAclAdapter(
 
     def handle_is_reparse_point(self, handle: WindowsDirectoryHandle) -> bool:
         attributes = int(self._handle_information(handle)[0])
-        return bool(attributes & self._file.FILE_ATTRIBUTE_REPARSE_POINT)
+        return bool(attributes & 0x00000400)
 
     def read_handle_dacl_sddl(self, handle: WindowsDirectoryHandle) -> str:
         security = self._security
