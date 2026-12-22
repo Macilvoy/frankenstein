@@ -111,3 +111,14 @@ def test_ready_ack_requires_matching_launch_nonce():
         SupervisorBootstrapReady.from_json(
             ready.to_json(), expected_nonce=str(uuid.uuid4()),
         )
+
+
+
+def test_ready_rejects_capability_with_wrong_length():
+    nonce = str(uuid.uuid4())
+    with pytest.raises(SupervisorBootstrapError, match="32 bytes"):
+        SupervisorBootstrapReady(
+            nonce=nonce, supervisor_pid=4321,
+            execution_id=str(uuid.uuid4()), endpoint_id=str(uuid.uuid4()),
+            capability=b"short",
+        )
