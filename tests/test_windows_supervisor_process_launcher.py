@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import os
+import struct
+import uuid
+
+import pytest
+
+from integrations.windows_supervisor_bootstrap import SupervisorBootstrapRequest
+from integrations.windows_supervisor_process_launcher import (
+    WindowsSupervisorLaunchError,
+    WindowsSupervisorProcessLauncher,
+)
+
+
+class FakePipeApi:
+    def __init__(self):
+        self.closed = []
+        self.writes = []
+
+    def create_pair(self):
+        return 101, 102, 103, 104
+
+    def write(self, handle, payload):
+        self.writes.append((handle, payload))
+        return len(payload)
+
+    def read(self, handle, size):
+        return b""
+
+    def close(self, handle):
+        self.closed.append(handle)
+
+
+class FakeProcessBackend:
+    def __init__(self, *, parent_pid=None):
+        self.parent = os.getpid() if parent_pid is None else parent_pid
+        self.calls = []
+        self.terminated = []
+        self.closed = []
+
+    def create_process(self, command, cwd, env, handles):
+        self.calls.append((command, cwd, dict(env), handles))
+        return 9001, 9002
+
+    def parent_pid(self, process_handle):
+        assert process_handle == 9001
+        return self.parent
+
+    def terminate(self, process_handle):
+        self.terminated.append(process_handle)
+
+    def close_process(self, process_handle):
+        self.closed.append(process_handle)
+
+
+def make_request(parent_pid=None):
+    return SupervisorBootstrapRequest(
+        nonce=str(uuid.uuid4()),
+        parent_pid=os.getpid() if parent_pid is None else parent_pid,
+        task_id="11111111-1111-4111-8111-111111111111",
+        attempt_id="22222222-2222-4222-8222-222222222222",
+        harness_id="hermes",
+        worker_id="frankenstein-worker-01",
+        root_id="worker-supervision-root",
+        command=(r"C:\Tools\hermes.exe", "--version"),
+        working_directory=r"C:\Projects\TrendScope",
+        environment={"PATH": r"C:\Windows"},
+        output_limit_bytes=1_000_000,
+        redaction_profile="hermes-default",
+        redaction_material={"token": "ephemeral"},
+    )
+
+
+def test_launcher_passes_only_supervisor_pipe_handles_and_no_payload_in_argv():
+    pipes = FakePipeApi()
+    backend = FakeProcessBackend()
+    launcher = WindowsSupervisorProcessLauncher(backend=backend)
+    parent, child = __import__(
+        "integrations.windows_supervisor_bootstrap_transport",
+        fromlist=["WindowsSupervisorBootstrapChannel"],
+    ).WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+
+    launched = launcher.launch(
+        make_request(),
+        supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+        working_directory=r"C:\Projects\frankenstein",
+        environment={"PATH": r"C:\Python"},
+        channel_factory=lambda: (parent, child),
+    )
+
+    command, cwd, env, inherited = backend.calls[0]
+    assert command == [r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"]
+    assert cwd == r"C:\Projects\frankenstein"
+    assert inherited == (101, 104)
+    assert env["FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_READ_HANDLE"] == "101"
+    assert env["FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_WRITE_HANDLE"] == "104"
+    assert "ephemeral" not in repr((command, env))
+    assert sorted(pipes.closed) == [101, 104]
+    assert launched.pid == 9002
+    launched.close()
+    assert sorted(pipes.closed) == [101, 102, 103, 104]
+    assert backend.closed == [9001]
+
+
+def test_launcher_rejects_mismatched_os_parent_identity_and_terminates_child():
+    pipes = FakePipeApi()
+    backend = FakeProcessBackend(parent_pid=os.getpid() + 1)
+    launcher = WindowsSupervisorProcessLauncher(backend=backend)
+    from integrations.windows_supervisor_bootstrap_transport import WindowsSupervisorBootstrapChannel
+    parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+
+    with pytest.raises(WindowsSupervisorLaunchError, match="parent-process identity"):
+        launcher.launch(
+            make_request(),
+            supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+            working_directory=r"C:\Projects\frankenstein",
+            environment={"PATH": r"C:\Python"},
+            channel_factory=lambda: (parent, child),
+        )
+    assert backend.terminated == [9001]
+    assert backend.closed == [9001]
+    assert sorted(pipes.closed) == [101, 102, 103, 104]
+
+
+def test_launcher_rejects_request_bound_to_another_parent_before_creating_process():
+    backend = FakeProcessBackend()
+    launcher = WindowsSupervisorProcessLauncher(backend=backend)
+    with pytest.raises(WindowsSupervisorLaunchError, match="not this process"):
+        launcher.launch(
+            make_request(parent_pid=os.getpid() + 1),
+            supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+            working_directory=r"C:\Projects\frankenstein",
+            environment={"PATH": r"C:\Python"},
+        )
+    assert backend.calls == []
