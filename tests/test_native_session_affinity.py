@@ -280,3 +280,75 @@ def test_live_native_session_affinity_uncertain_reservation_never_auto_reuses(li
             **scope, worker_id="worker-next", task_id=str(uuid4()),
             attempt_id=str(uuid4())
         )
+
+
+@pytest.mark.skipif(
+    os.environ.get("FRANKENSTEIN_POSTGRES_INTEGRATION") != "1",
+    reason="Set FRANKENSTEIN_POSTGRES_INTEGRATION=1 to enable live PostgreSQL tests.",
+)
+def test_live_restarted_worker_preserves_affinity_owner_and_blocks_next_task(
+    live_database,
+):
+    scope = _scope(affinity_key="worker-restart", project_id="trendscope")
+    scope_hash = native_session_scope_hash(**scope)
+    worker_id = "stable-worker-after-restart"
+    task_id, attempt_id = str(uuid4()), str(uuid4())
+    native_session_id = "hermes-session-before-restart"
+
+    def request(request_task_id, request_attempt_id):
+        return HarnessExecutionRequest(
+            task_id=request_task_id,
+            attempt_id=request_attempt_id,
+            role_id=scope["role_id"],
+            prompt="Continue the existing session.",
+            model_id=scope["model_id"],
+            project_id=scope["project_id"],
+            checkout_id=scope["checkout_id"],
+            metadata={
+                "harness_id": scope["harness_id"],
+                "model": scope["model_id"],
+                "native_session_affinity_key": scope["affinity_key"],
+            },
+        )
+
+    first_repository = NativeSessionAffinityRepository(live_database)
+    first_worker = object.__new__(HarnessWorker)
+    first_worker._worker_id = worker_id
+    first_worker._native_session_affinities = first_repository
+
+    first_request = first_worker._prepare_native_session_request(
+        request(task_id, attempt_id)
+    )
+    assert first_request.metadata["native_session_id"] is None
+    first_repository.record_session_for_scope(
+        scope_hash=scope_hash,
+        worker_id=worker_id,
+        task_id=task_id,
+        attempt_id=attempt_id,
+        native_session_id=native_session_id,
+    )
+
+    restarted_repository = NativeSessionAffinityRepository(live_database)
+    restarted_worker = object.__new__(HarnessWorker)
+    restarted_worker._worker_id = worker_id
+    restarted_worker._native_session_affinities = restarted_repository
+
+    resumed_request = restarted_worker._prepare_native_session_request(
+        request(task_id, attempt_id)
+    )
+    assert resumed_request.metadata["native_session_id"] == native_session_id
+    assert resumed_request.metadata["native_session_affinity_scope_hash"] == scope_hash
+
+    with pytest.raises(Exception) as error:
+        restarted_worker._prepare_native_session_request(
+            request(str(uuid4()), str(uuid4()))
+        )
+    assert isinstance(error.value, NativeSessionAffinityConflict)
+
+    affinity = restarted_repository.get(**scope)
+    assert affinity.state == "reserved"
+    assert affinity.native_session_id == native_session_id
+    assert affinity.owner_worker_id == worker_id
+    assert affinity.owner_task_id == task_id
+    assert affinity.owner_attempt_id == attempt_id
+
