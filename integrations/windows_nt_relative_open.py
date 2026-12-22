@@ -52,14 +52,12 @@ class NativeWindowsRelativeDirectoryOpener:
     def __init__(
         self,
         *,
-        win32file: Any,
         win32con: Any,
         handle_factory: Any,
         ntdll: Any | None = None,
     ) -> None:
         if os.name != "nt" and ntdll is None:
             raise OSError("Native Windows relative opens are available only on Windows.")
-        self._file = win32file
         self._con = win32con
         self._handle_factory = handle_factory
         if ntdll is None:
@@ -84,45 +82,11 @@ class NativeWindowsRelativeDirectoryOpener:
             ctypes.c_ulong,
         ]
 
-    def open_root(self, root: str) -> Any:
-        if not isinstance(root, str) or not _DRIVE_ROOT.fullmatch(root):
-            raise ValueError("Only local drive-letter volume roots are supported.")
-        desired = (
-            self._con.READ_CONTROL
-            | self._con.WRITE_DAC
-            | self._con.FILE_READ_ATTRIBUTES
-            | self.FILE_TRAVERSE
-        )
-        flags = (
-            self._file.FILE_FLAG_BACKUP_SEMANTICS
-            | self._file.FILE_FLAG_OPEN_REPARSE_POINT
-        )
-        return self._file.CreateFile(
-            root,
-            desired,
-            self._file.FILE_SHARE_READ
-            | self._file.FILE_SHARE_WRITE
-            | self._file.FILE_SHARE_DELETE,
-            None,
-            self._file.OPEN_EXISTING,
-            flags,
-            None,
-        )
-
-    def open_child(self, parent: Any, name: str) -> Any:
-        if (
-            not isinstance(name, str)
-            or not name
-            or name in (".", "..")
-            or any(char in name for char in ("/", "\\\\", ":", "\\x00"))
-            or name.endswith((" ", "."))
-        ):
-            raise ValueError("A single safe directory component is required.")
-
+    def _nt_open(self, root_directory: int | None, name: str, desired: int) -> Any:
         buffer = ctypes.create_unicode_buffer(name)
         encoded_length = len(name.encode("utf-16-le"))
         if encoded_length > 0xFFFC:
-            raise ValueError("Directory component is too long.")
+            raise ValueError("Directory name is too long.")
         unicode_name = _UnicodeString(
             encoded_length,
             encoded_length + 2,
@@ -130,7 +94,7 @@ class NativeWindowsRelativeDirectoryOpener:
         )
         attributes = _ObjectAttributes(
             ctypes.sizeof(_ObjectAttributes),
-            ctypes.c_void_p(int(parent)),
+            ctypes.c_void_p(root_directory) if root_directory is not None else None,
             ctypes.pointer(unicode_name),
             self.OBJ_CASE_INSENSITIVE,
             None,
@@ -138,13 +102,6 @@ class NativeWindowsRelativeDirectoryOpener:
         )
         io_status = _IoStatusBlock()
         result = ctypes.c_void_p()
-        desired = (
-            self._con.READ_CONTROL
-            | self._con.WRITE_DAC
-            | self._con.FILE_READ_ATTRIBUTES
-            | self.FILE_TRAVERSE
-            | self.SYNCHRONIZE
-        )
         options = (
             self.FILE_DIRECTORY_FILE
             | self.FILE_OPEN_REPARSE_POINT
@@ -164,7 +121,37 @@ class NativeWindowsRelativeDirectoryOpener:
             0,
         )
         if status < 0:
-            raise OSError("NtCreateFile could not open the child relative to its parent.")
+            raise OSError("NtCreateFile could not open the requested directory.")
         if not result.value:
             raise OSError("NtCreateFile returned an invalid directory handle.")
         return self._handle_factory(int(result.value))
+
+    def open_root(self, root: str) -> Any:
+        if not isinstance(root, str) or not _DRIVE_ROOT.fullmatch(root):
+            raise ValueError("Only local drive-letter volume roots are supported.")
+        desired = (
+            self._con.READ_CONTROL
+            | self._con.WRITE_DAC
+            | self._con.FILE_READ_ATTRIBUTES
+            | self.FILE_TRAVERSE
+            | self.SYNCHRONIZE
+        )
+        return self._nt_open(None, "\\??\\" + root, desired)
+
+    def open_child(self, parent: Any, name: str) -> Any:
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in (".", "..")
+            or any(char in name for char in ("/", "\\\\", ":", "\\x00"))
+            or name.endswith((" ", "."))
+        ):
+            raise ValueError("A single safe directory component is required.")
+        desired = (
+            self._con.READ_CONTROL
+            | self._con.WRITE_DAC
+            | self._con.FILE_READ_ATTRIBUTES
+            | self.FILE_TRAVERSE
+            | self.SYNCHRONIZE
+        )
+        return self._nt_open(int(parent), name, desired)
