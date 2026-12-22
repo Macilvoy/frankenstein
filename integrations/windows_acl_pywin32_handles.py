@@ -214,6 +214,23 @@ class PyWin32WindowsHandleAclAdapter(
                 "Windows could not open a file relative to its trusted parent handle."
             ) from exc
 
+    def create_file_child(
+        self, parent: WindowsDirectoryHandle, name: str, *, desired_access: int
+    ) -> WindowsDirectoryHandle:
+        """Create a new file relative to the verified directory handle."""
+        try:
+            raw_parent = self._raw(parent)
+            child = self._relative_opener.create_file_child(
+                raw_parent, name, desired_access=desired_access
+            )
+            return _PyWin32DirectoryHandle(child)
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not create a file relative to its trusted parent handle."
+            ) from exc
+
     def file_handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity:
         """Return volume/file identity from the already-open file handle."""
         return self.handle_identity(handle)
