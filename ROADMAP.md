@@ -1323,3 +1323,25 @@ resource inspection or cryptographic attestation. The expected identity mapping
 must come from a separately reviewed inventory, and callers remain responsible
 for obtaining evidence from the correct handle or SCM query. No automatic
 recovery or resource mutation is enabled. Target-Windows verification: 126 passed, 3 skipped in 1.78s (user-reported 2026-12-22).
+
+
+## M28.63 — Native handle-bound directory resource observation
+
+Added a read-only directory ACL observation source. It traverses the target from
+a local volume root using parent-relative, no-follow opens, then opens the
+final directory with READ_CONTROL and metadata/traversal rights but without
+WRITE_DAC. The source verifies directory/non-reparse metadata, samples the
+volume serial and file index from the open handle before and after reading the
+DACL through that same handle, and rejects identity changes. It emits the
+standard recovery observation with a deterministic Windows volume/file
+identity and a fixed evidence-source label. All handles are closed on success
+and failure.
+
+This slice observes directory DACL state only; it does not inspect SCM
+configuration or arbitrary files. The expected identity must still be
+independently reviewed and supplied to the recovery coordinator. A native
+handle observation is stronger evidence of the object actually opened, but
+does not authenticate the expected-identity inventory or authorize mutation.
+No WRITE_DAC access is requested by the observation path; no ACL, filesystem,
+credential, or SCM mutation or automatic rollback is introduced. Target-Windows
+verification pending.
