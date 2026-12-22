@@ -404,13 +404,15 @@ AppContainer harness compatibility result has yet been established.
 
 A subsequent target-machine run at commit `7246958` still returned WinError
 203 for both harnesses. Because the corrected buffer is present in that
-checkout, the cause remains unresolved. The diagnostic now launches a
-Windows-owned `System32\\whoami.exe` control process first, using the exact
-same explicit environment block, working directory, AppContainer security
-attribute, and Job Object policy. Its result is reported separately as
-`control`. This distinguishes a shared AppContainer/CreateProcess setup
-failure from a harness-image/runtime-specific launch failure without starting
-either harness outside its container or granting additional access.
+checkout, the cause remains unresolved. The diagnostic now uses Windows-owned `System32\\whoami.exe` controls
+to isolate the `CreateProcessW` inputs. `control_baseline` reproduces the
+already-passing primitive probe's launch inputs (inherited environment, null
+working directory, and `CREATE_NO_WINDOW`). `control_environment` adds only
+the explicit minimal environment block. `control` then adds the explicit
+System32 working directory. The harnesses are attempted only if the full
+control succeeds. Each control uses a fresh zero-capability AppContainer and
+the same suspended-launch/Job Object policy; no harness is started outside its
+container and no additional access is granted.
 
 Run on the target Windows machine:
 `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
