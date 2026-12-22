@@ -82,3 +82,89 @@ def test_duplicate_json_fields_are_rejected():
 
     with pytest.raises(ValueError, match="Duplicate"):
         json.loads('{"version":1,"version":1}', object_pairs_hook=_reject_duplicate_pairs)
+
+def test_trusted_config_loader_uses_verified_directory_and_relative_file_handle(tmp_path, monkeypatch):
+    import os
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    config_path = tmp_path / "windows-supervisor.json"
+    config_path.write_text(json.dumps(deployment_data()), encoding="utf-8")
+    directory_handle = type("Handle", (), {"closed": False, "close": lambda self: setattr(self, "closed", True)})()
+    file_handle = type("Handle", (), {"closed": False, "close": lambda self: setattr(self, "closed", True)})()
+    opened = {}
+
+    def anchored(path, adapter, *, read_only):
+        opened["directory"] = path
+        opened["read_only"] = read_only
+        return directory_handle
+
+    class Adapter:
+        def handle_is_directory(self, handle):
+            return handle is directory_handle
+
+        def handle_is_reparse_point(self, handle):
+            return False
+
+        def handle_identity(self, handle):
+            return WindowsDirectoryIdentity(9, 99)
+
+        def read_handle_dacl_sddl(self, handle):
+            return "D:P(A;;FA;;;S-1-5-18)"
+
+        def open_file_child(self, parent, name, *, desired_access):
+            assert parent is directory_handle
+            assert name == config_path.name
+            opened["access"] = desired_access
+            return file_handle
+
+        def file_handle_is_reparse_point(self, handle):
+            return False
+
+        def file_handle_is_regular(self, handle):
+            return True
+
+        def read_file_handle_dacl_sddl(self, handle):
+            return "D:P(A;;FA;;;S-1-5-18)"
+
+        def file_handle_open_fd(self, handle, flags):
+            return os.open(config_path, flags)
+
+    monkeypatch.setattr(deployment_module, "open_directory_anchored", anchored)
+    config = deployment_module.load_trusted_deployment_config(
+        config_path,
+        trusted_directory_identity=WindowsDirectoryIdentity(9, 99),
+        trusted_directory_dacl_sddl="D:P(A;;FA;;;S-1-5-18)",
+        trusted_file_dacl_sddl="D:P(A;;FA;;;S-1-5-18)",
+        adapter=Adapter(),
+    )
+
+    assert config.resolve_root("worker-supervision-root") is not None
+    assert opened["directory"] == tmp_path
+    assert opened["read_only"] is True
+    assert opened["access"] & 0x80000000
+    assert directory_handle.closed and file_handle.closed
+
+
+def test_trusted_config_loader_rejects_changed_directory_identity(tmp_path, monkeypatch):
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    config_path = tmp_path / "windows-supervisor.json"
+    config_path.write_text(json.dumps(deployment_data()), encoding="utf-8")
+    handle = type("Handle", (), {"close": lambda self: None})()
+    monkeypatch.setattr(deployment_module, "open_directory_anchored", lambda *_a, **_k: handle)
+
+    class Adapter:
+        def handle_is_directory(self, _handle): return True
+        def handle_is_reparse_point(self, _handle): return False
+        def handle_identity(self, _handle): return WindowsDirectoryIdentity(1, 2)
+        def read_handle_dacl_sddl(self, _handle): return "D:P(A;;FA;;;S-1-5-18)"
+
+    with pytest.raises(WindowsSupervisorDeploymentError, match="identity changed"):
+        deployment_module.load_trusted_deployment_config(
+            config_path,
+            trusted_directory_identity=WindowsDirectoryIdentity(9, 99),
+            trusted_directory_dacl_sddl="D:P(A;;FA;;;S-1-5-18)",
+            trusted_file_dacl_sddl="D:P(A;;FA;;;S-1-5-18)",
+            adapter=Adapter(),
+        )
+
