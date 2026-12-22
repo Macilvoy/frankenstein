@@ -39,7 +39,6 @@ def test_scm_config_loads_explicit_service_owned_paths(tmp_path):
     assert config.worker_id == "frankenstein-worker-01"
     assert config.config_root == tmp_path / "config"
     assert config.project_registry_dir == tmp_path / "registry"
-    assert config.idle_timeout_seconds if hasattr(config, "idle_timeout_seconds") else True
     assert config.poll_interval_seconds == 1.0
 
 
@@ -80,3 +79,24 @@ def test_scm_config_rejects_symlinked_config_file(tmp_path):
         pytest.skip("Symlink creation is unavailable.")
     with pytest.raises(ValueError, match="regular file"):
         WindowsScmWorkerConfig.from_file(link)
+
+
+def test_scm_config_rejects_duplicate_json_keys(tmp_path):
+    path = _valid_config(tmp_path)
+    text = path.read_text(encoding="utf-8")
+    text = text.replace('"version": 1,', '"version": 1, "version": 1,')
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="cannot be read"):
+        WindowsScmWorkerConfig.from_file(path)
+
+
+def test_scm_config_rejects_backoff_below_poll_interval(tmp_path):
+    path = _valid_config(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["poll_interval_seconds"] = 5
+    payload["maximum_backoff_seconds"] = 2
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="maximum_backoff_seconds must be >="):
+        WindowsScmWorkerConfig.from_file(path)

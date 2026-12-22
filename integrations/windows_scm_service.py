@@ -6,6 +6,7 @@ Task Scheduler remains a separate, lower-trust deployment mode.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 from dataclasses import dataclass
@@ -68,9 +69,20 @@ class WindowsScmWorkerConfig:
             raise ValueError("SCM service configuration path must be absolute.")
         if config_path.is_symlink() or not config_path.is_file():
             raise ValueError("SCM service configuration must be an existing regular file.")
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate JSON configuration key.")
+                result[key] = value
+            return result
+
         try:
-            raw = json.loads(config_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raw = json.loads(
+                config_path.read_text(encoding="utf-8"),
+                object_pairs_hook=unique_object,
+            )
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             raise ValueError("SCM service configuration cannot be read.") from exc
         if not isinstance(raw, dict):
             raise ValueError("SCM service configuration must be a JSON object.")
@@ -89,8 +101,8 @@ class WindowsScmWorkerConfig:
             value = raw.get(name, default)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"{name} must be a positive number.")
-            if value <= 0:
-                raise ValueError(f"{name} must be a positive number.")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be a finite positive number.")
             return float(value)
 
         def positive_integer(name: str, default: int) -> int:
@@ -107,6 +119,10 @@ class WindowsScmWorkerConfig:
             raw.get("global_resource_root"), "global_resource_root", required=False
         )
         assert config_root is not None and policy is not None and registry is not None
+        if config_root.is_symlink() or not config_root.is_dir():
+            raise ValueError("config_root must be an existing real directory.")
+        if registry.is_symlink() or not registry.is_dir():
+            raise ValueError("project_registry_dir must be an existing real directory.")
         for filename in (
             "orchestration-database.json",
             "credential-references.json",
@@ -126,6 +142,11 @@ class WindowsScmWorkerConfig:
         if global_root is not None and (global_root.is_symlink() or not global_root.is_dir()):
             raise ValueError("global_resource_root must be an existing directory when supplied.")
 
+        poll_interval = positive_number("poll_interval_seconds", 1.0)
+        maximum_backoff = positive_number("maximum_backoff_seconds", 30.0)
+        if maximum_backoff < poll_interval:
+            raise ValueError("maximum_backoff_seconds must be >= poll_interval_seconds.")
+
         return cls(
             worker_id=worker_id,
             config_root=config_root,
@@ -133,11 +154,11 @@ class WindowsScmWorkerConfig:
             project_registry_dir=registry,
             runtime_root=runtime_root,
             global_resource_root=global_root,
-            poll_interval_seconds=positive_number("poll_interval_seconds", 1.0),
+            poll_interval_seconds=poll_interval,
             max_active_executions=positive_integer("max_active_executions", 1),
             max_recoveries_per_cycle=positive_integer("max_recoveries_per_cycle", 2),
             max_consecutive_failures=positive_integer("max_consecutive_failures", 5),
-            maximum_backoff_seconds=positive_number("maximum_backoff_seconds", 30.0),
+            maximum_backoff_seconds=maximum_backoff,
             shutdown_timeout_seconds=positive_number("shutdown_timeout_seconds", 60.0),
         )
 
