@@ -134,17 +134,34 @@ def _insert_task(database: DatabaseRuntime, *, status: str, attempt_id=None):
     return task_id
 
 
-def _insert_recoverable_execution(database: DatabaseRuntime):
+def _insert_recoverable_execution(
+    database: DatabaseRuntime,
+    *,
+    harness_id: str = "codex",
+    detached_supervisor: bool = False,
+):
     task_id = uuid4()
     attempt_id = uuid4()
     now = datetime.now(timezone.utc)
     metadata = {
         "dispatch_state": "started",
         "harness_execution_id": str(uuid4()),
-        "native_process_id": "integration-test-process",
-        "native_manifest_path": "C:/frankenstein-integration/manifest.json",
-        "native_session_id": f"integration-{uuid4()}",
     }
+    if detached_supervisor:
+        metadata.update({
+            "native_dispatch_mode": "detached_windows_supervisor",
+            "supervisor_root_id": "integration-trusted-root",
+            "supervisor_endpoint_id": uuid4().hex,
+            "supervisor_pid": "12345",
+        })
+        if harness_id == "omp":
+            metadata["native_session_id"] = str(uuid4())
+    else:
+        metadata.update({
+            "native_process_id": "integration-test-process",
+            "native_manifest_path": "C:/frankenstein-integration/manifest.json",
+            "native_session_id": f"integration-{uuid4()}",
+        })
     request = {
         "request": "existing execution recovery integration test",
         "intended_outcome": "",
@@ -172,10 +189,10 @@ def _insert_recoverable_execution(database: DatabaseRuntime):
                 INSERT INTO "{database.settings.schema}".frank_execution_attempts (
                     id, task_id, attempt_number, status, role_id, harness_id,
                     model_id, metadata, started_at, created_at
-                ) VALUES (%s, %s, 1, 'running', 'integration', 'codex',
+                ) VALUES (%s, %s, 1, 'running', 'integration', %s,
                           'integration-model', %s::jsonb, %s, %s)
                 """,
-                (str(attempt_id), str(task_id), json.dumps(metadata), now, now),
+                (str(attempt_id), str(task_id), harness_id, json.dumps(metadata), now, now),
             )
             cursor.execute(
                 f"""
@@ -189,6 +206,61 @@ def _insert_recoverable_execution(database: DatabaseRuntime):
                 (str(task_id), str(uuid4()), now, now),
             )
     return task_id, attempt_id, metadata
+
+
+@pytest.mark.parametrize("harness_id", ["hermes", "omp"])
+def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
+    live_database, harness_id,
+):
+    task_id, attempt_id, metadata = _insert_recoverable_execution(
+        live_database, harness_id=harness_id, detached_supervisor=True,
+    )
+    coordinator = WorkerCoordinator(live_database)
+
+    candidate = coordinator.peek_recoverable_task()
+    assert candidate is not None
+    assert str(candidate.id) == str(task_id)
+
+    cleaned = coordinator.recover_expired_leases()
+    assert task_id not in cleaned
+
+    with live_database.connect(purpose="worker.recovery") as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT payload
+                FROM "{live_database.settings.schema}".frank_task_events
+                WHERE task_id = %s
+                  AND event_type = 'worker.lease_expiry_recovery_deferred'
+                """,
+                (str(task_id),),
+            )
+            payload = cursor.fetchone()[0]
+    assert payload["classification"] == "existing_detached_supervisor_execution"
+    assert payload["recovery_action"] == "claim_existing_execution"
+    assert payload["new_dispatch"] is False
+
+    lease = coordinator.claim_recoverable_task(
+        "detached-recovery-worker", lease_seconds=30, task_id=task_id,
+    )
+    assert lease is not None
+    assert lease.task_id == task_id
+    assert lease.worker_id == "detached-recovery-worker"
+    assert str(metadata["harness_execution_id"])
+
+
+def test_process_local_hermes_execution_is_not_eligible_for_detached_recovery(
+    live_database,
+):
+    task_id, _, _ = _insert_recoverable_execution(
+        live_database, harness_id="hermes", detached_supervisor=False,
+    )
+    coordinator = WorkerCoordinator(live_database)
+
+    assert coordinator.peek_recoverable_task() is None
+    assert coordinator.claim_recoverable_task(
+        "detached-recovery-worker", lease_seconds=30, task_id=task_id,
+    ) is None
 
 
 def _read_lease(database: DatabaseRuntime, task_id):
