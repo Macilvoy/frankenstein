@@ -100,7 +100,7 @@ def test_open_child_uses_parent_handle_and_no_follow_directory_options():
     }]
 
 
-@pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\\\\b", "C:", "bad.", "bad "])
+@pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\\b", "a\\\\b", "C:", "bad.", "bad "])
 def test_open_child_rejects_non_component_names(name):
     opener, nt = make_opener()
 
@@ -117,6 +117,12 @@ def test_open_child_fails_closed_on_ntcreatefile_error():
         opener.open_child(0x9876, "child")
 
     assert len(nt.calls) == 1
+
+
+def test_open_child_accepts_explicit_traversal_only_access_mask():
+    opener, nt = make_opener()
+    opener.open_child(0x9876, "Users", desired_access=0x80 | 0x20 | 0x00100000)
+    assert nt.calls[0]["desired"] == 0x80 | 0x20 | 0x00100000
 
 
 def test_native_structures_use_pointer_sized_handle_fields():
