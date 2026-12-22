@@ -217,6 +217,9 @@ def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
         if lease is not None:
             lease.close()
         parent.close()
+        marker_path = path / "enumeration-probe.tmp"
+        if marker_path.exists():
+            marker_path.unlink()
         if path.exists():
             path.rmdir()
 
