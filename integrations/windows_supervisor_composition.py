@@ -223,3 +223,47 @@ def build_detached_supervisor_host(
             root_lease.close()
         if parent_handle is not None:
             parent_handle.close()
+
+def configured_lifecycle_factory(
+    *,
+    root_trust_resolver: Callable[[str], WindowsSupervisorRootTrust],
+    database_factory: Callable[[], DatabaseRuntime],
+    user_sid_provider: Callable[[], str],
+    redactor_factory_resolver: Callable[[str, Mapping[str, str]], Callable[[], Any]],
+    adapter_factory: Callable[[], Any] | None = None,
+    api_factory: Callable[[], Any] | None = None,
+) -> Callable[[SupervisorBootstrapRequest], WindowsSupervisorDetachedExecutionHost]:
+    """Create the lifecycle_factory callback consumed by run_supervisor_bootstrap.
+
+    Resolvers are deployment-owned: they select a pre-provisioned trust record,
+    open the configured database runtime, obtain the current user's SID, and
+    instantiate only an allow-listed redaction profile. None of these trust
+    anchors or providers can be selected by arbitrary bootstrap payload fields.
+    """
+    for name, callback in (
+        ("root_trust_resolver", root_trust_resolver),
+        ("database_factory", database_factory),
+        ("user_sid_provider", user_sid_provider),
+        ("redactor_factory_resolver", redactor_factory_resolver),
+    ):
+        if not callable(callback):
+            raise TypeError(f"{name} must be callable")
+
+    def create(request: SupervisorBootstrapRequest) -> WindowsSupervisorDetachedExecutionHost:
+        trust = root_trust_resolver(request.root_id)
+        if not isinstance(trust, WindowsSupervisorRootTrust) or trust.root_id != request.root_id:
+            raise WindowsSupervisorCompositionError(
+                "Configured root resolver did not return the selected trusted root."
+            )
+        return build_detached_supervisor_host(
+            request,
+            root_trust=trust,
+            database=database_factory(),
+            user_sid=user_sid_provider(),
+            redactor_factory_resolver=redactor_factory_resolver,
+            adapter=adapter_factory() if adapter_factory is not None else None,
+            api_factory=api_factory,
+        )
+
+    return create
+
