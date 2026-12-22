@@ -85,8 +85,7 @@ class FakeJournalStore:
 
     def append(self, execution_id, *, sequence, state, capability):
         self.events.append("journal-" + state)
-        previous = self.records[-1]
-        previous_digest = "0" * 64 if previous is None else "b" * 64
+        previous_digest = "0" * 64 if not self.records else "b" * 64
         record = SupervisorJournalRecord(
             execution_id=execution_id,
             sequence=sequence,
