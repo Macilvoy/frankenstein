@@ -31,6 +31,11 @@ def test_local_database_runtime_allows_every_implemented_repository_operation():
         "task.control.poll",
         "task.control.acknowledge",
         "task.resume",
+        "execution_artifact.list",
+        "execution_artifact.read",
+        "execution_artifact.save",
+        "execution_result.read",
+        "execution_result.save",
     }
 
     assert required <= _ALLOWED_OPERATIONS
