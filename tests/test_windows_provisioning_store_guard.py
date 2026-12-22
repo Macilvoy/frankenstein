@@ -38,7 +38,7 @@ class Adapter:
         handle = Handle(root)
         self.handles.append(handle)
         return handle
-    def open_directory_child(self, parent, name):
+    def open_directory_child(self, parent, name, *, final):
         assert not parent.closed
         self.children.append(name)
         handle = Handle(name)
