@@ -159,10 +159,10 @@ def test_persist_terminal_ack_validates_durable_identity_fields(overrides):
 
 class PassThroughRedactor:
     def feed_bytes(self, value):
-        return value
+        return value.decode("utf-8")
 
     def flush(self):
-        return b""
+        return ""
 
     def abort(self):
         pass
