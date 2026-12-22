@@ -113,8 +113,11 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
         def kill(self):
             self.returncode = -9
 
+    commands = []
+
     def fake_popen(command, **kwargs):
         assert kwargs["stdout"] == subprocess.PIPE
+        commands.append(command)
         return FakeProcess()
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
@@ -123,6 +126,11 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
         data_dir=tmp_path / "runs",
     )
     execution = adapter.start(request(tmp_path))
+    if adapter_type is OmpAdapter:
+        assert execution.native_session_id
+        assert f"--session-id={execution.native_session_id}" in commands[0]
+    else:
+        assert execution.native_session_id is None
     record = adapter._executions[execution.execution_id]
     assert record.process.stdout.waiting.wait(timeout=1)
     result = adapter.get_result(execution.execution_id)
@@ -340,3 +348,27 @@ def test_omp_prepares_and_validates_stable_lowercase_uuid(tmp_path):
     assert adapter._build_command(prepared)[3] == f"--session-id={session_id}"
     with pytest.raises(HarnessExecutionError, match="lowercase UUID"):
         adapter._prepare_request(request(tmp_path, native_session_id="NOT-A-UUID"))
+
+
+def test_hermes_terminal_result_exposes_structured_session_id(tmp_path, monkeypatch):
+    payload = (
+        b'{"type":"system","session_id":"hermes-session-1"}\\n'
+        b'{"type":"result","session_id":"hermes-session-1","exit_code":0}\\n'
+    )
+
+    class FakeProcess:
+        pid = 76543
+        returncode = 0
+        def __init__(self):
+            self.stdout = io.BytesIO(payload)
+        def poll(self):
+            return self.returncode
+        def wait(self, timeout=None):
+            return self.returncode
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: FakeProcess())
+    adapter = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "runs")
+    execution = adapter.start(request(tmp_path))
+    result = adapter.get_result(execution.execution_id)
+    assert result.status == "succeeded"
+    assert result.metadata["native_session_id"] == "hermes-session-1"
