@@ -1,0 +1,134 @@
+from uuid import uuid4
+
+import pytest
+
+from integrations.contracts import HarnessExecutionRequest
+from integrations.windows_supervisor_adapter import (
+    DetachedSupervisorAdapterBridge,
+    DetachedSupervisorAdapterError,
+    DetachedSupervisorLaunch,
+)
+from integrations.windows_supervisor_client import (
+    SupervisorOutputBatch,
+    SupervisorRemoteStatus,
+    WindowsSupervisorExecutionClient,
+)
+
+
+def make_request(tmp_path):
+    return HarnessExecutionRequest(
+        task_id=str(uuid4()), attempt_id=str(uuid4()), role_id="implementer",
+        prompt="run task", metadata={"cwd": str(tmp_path)},
+    )
+
+
+def make_launch(monkeypatch, *, state="running", exit_code=None, terminal=False):
+    client = WindowsSupervisorExecutionClient(
+        endpoint_id=uuid4().hex, execution_id=uuid4().hex, capability=b"x" * 32,
+        api_factory=lambda: object(),
+    )
+    monkeypatch.setattr(client, "status", lambda: SupervisorRemoteStatus(
+        state, exit_code, 1, False,
+    ))
+    monkeypatch.setattr(client, "read_output", lambda after, **kwargs: SupervisorOutputBatch(
+        after, 1, b"redacted output", terminal,
+    ))
+    monkeypatch.setattr(client, "acknowledge_terminal", lambda: None)
+    monkeypatch.setattr(client, "cancel", lambda: {"cancel_requested": True, "state": "cancelling"})
+    launch = DetachedSupervisorLaunch(client, client.endpoint_id, client.execution_id, 1234)
+    return launch
+
+
+def test_bridge_starts_with_trusted_launch_and_returns_supervisor_metadata(tmp_path, monkeypatch):
+    launch = make_launch(monkeypatch)
+    committed = []
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes",
+        launch=lambda request, command, cwd: launch,
+        command_builder=lambda request: ("hermes", "chat", "-q", request.prompt),
+        persistence_factory=lambda execution_id: lambda payload, seq: committed.append(
+            (execution_id, payload, seq)
+        ) or True,
+    )
+
+    execution = bridge.start(make_request(tmp_path))
+
+    assert execution.execution_id == launch.execution_id
+    assert execution.status == "running"
+    assert execution.metadata["dispatch_mode"] == "detached_windows_supervisor"
+    assert execution.metadata["supervisor_pid"] == "1234"
+    assert bridge.recovery_capabilities == frozenset()
+
+
+def test_bridge_rejects_invalid_command_and_missing_cwd(tmp_path, monkeypatch):
+    launch = make_launch(monkeypatch)
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="omp", launch=lambda *_: launch,
+        command_builder=lambda _request: [],
+        persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+    )
+    with pytest.raises(DetachedSupervisorAdapterError, match="command"):
+        bridge.start(make_request(tmp_path))
+
+    request = make_request(tmp_path)
+    request = HarnessExecutionRequest(
+        task_id=request.task_id, attempt_id=request.attempt_id, role_id=request.role_id,
+        prompt=request.prompt,
+    )
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="omp", launch=lambda *_: launch,
+        command_builder=lambda _request: ("omp", "--print"),
+        persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+    )
+    with pytest.raises(DetachedSupervisorAdapterError, match="working directory"):
+        bridge.start(request)
+
+
+def test_bridge_persists_output_before_reporting_running(tmp_path, monkeypatch):
+    launch = make_launch(monkeypatch)
+    committed = []
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes", launch=lambda *_: launch,
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: lambda payload, seq: committed.append(
+            (payload, seq)
+        ) or True,
+    )
+    execution = bridge.start(make_request(tmp_path))
+
+    result = bridge.get_result(execution.execution_id)
+
+    assert result.status == "running"
+    assert result.output == "redacted output"
+    assert committed == [(b"redacted output", 1)]
+
+
+def test_bridge_cancel_uses_supervisor_control_not_local_process(tmp_path, monkeypatch):
+    launch = make_launch(monkeypatch)
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="omp", launch=lambda *_: launch,
+        command_builder=lambda _request: ("omp", "--print"),
+        persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+    )
+    execution = bridge.start(make_request(tmp_path))
+
+    bridge.cancel(execution.execution_id)
+
+    assert bridge._records[execution.execution_id].cancelled is True
+
+
+def test_bridge_does_not_accept_task_metadata_as_capability(tmp_path, monkeypatch):
+    launch = make_launch(monkeypatch)
+    request = make_request(tmp_path)
+    request = HarnessExecutionRequest(
+        task_id=request.task_id, attempt_id=request.attempt_id, role_id=request.role_id,
+        prompt=request.prompt, metadata={**request.metadata, "supervisor_capability": "x" * 32},
+    )
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes", launch=lambda *_: launch,
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+    )
+
+    execution = bridge.start(request)
+    assert execution.execution_id == launch.execution_id
