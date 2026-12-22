@@ -223,3 +223,29 @@ Before journal use, a store layer must validate both file handles against
 the reviewed protected DACL, enforce stable identity, and implement
 inter-process locking plus durable append/read operations on those handles.
 No ACL or SCM mutation is enabled.
+
+
+## M28.57 — Verified parent-relative provisioning store files
+The provisioning-store lease now opens the existing `provisioning.lock` and
+`provisioning.jsonl` files relative to its retained verified directory handle.
+Only those two reviewed single-component names are accepted. File opens request
+read-only inspection access (READ_CONTROL, FILE_READ_ATTRIBUTES, SYNCHRONIZE)
+and use the native no-follow, non-directory `FILE_OPEN` primitive; missing
+files fail closed and are never created.
+
+Each returned handle is checked as a regular non-reparse file. The lease reads
+the file DACL through that same handle and requires exact equality with the
+reviewed protected principal/rights policy, using non-inheriting file ACEs.
+Volume/file identity is sampled before and after DACL inspection and must remain
+stable. Verified file handles remain owned by the lease and are closed before
+the retained directory handle. Duplicate opens and unreviewed filenames are
+rejected.
+
+**Important limitation:** this is a read-only handle-bound open and inspection
+layer, not yet the journal store. The journal still performs its actual locking,
+reads, and appends through path-based Python file operations. No native file
+locking, handle-based reads/appends, file creation, ACL mutation, SCM operation,
+or automatic recovery is enabled. The next gate is to implement durable
+locking/read/append directly on these retained handles and integrate the
+journal without any Windows pathname fallback. The directory and file DACL
+policy must be provisioned by a trusted installer before these checks can pass.
