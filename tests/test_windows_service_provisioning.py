@@ -44,3 +44,40 @@ def test_manifest_is_non_secret_and_side_effect_free(tmp_path):
     assert manifest["execution"] == {"creates_directories": False, "changes_acls": False, "creates_or_changes_service": False, "starts_service": False}
     rendered = json.dumps(manifest).casefold()
     assert '"password"' not in rendered and '"value"' not in rendered
+
+
+def test_provisioning_plan_is_ordered_and_side_effect_free(tmp_path):
+    from integrations.windows_service_provisioning import WindowsServiceProvisioningPlan
+
+    layout = WindowsServiceProvisioningLayout.from_machine_roots(
+        tmp_path / "ProgramData", tmp_path / "ProgramFiles", user_profile_roots=()
+    )
+    plan = WindowsServiceProvisioningPlan.from_layout(layout)
+    manifest = plan.to_manifest()
+
+    assert plan.directories[:6] == (
+        layout.service_data_root,
+        layout.config_root,
+        layout.project_registry_root,
+        layout.runtime_root,
+        layout.global_resource_root,
+        layout.credential_store_root,
+    )
+    assert len(plan.directories) == len(plan.acl_policies) == 9
+    assert all(policy.inheritance == "protected" for policy in plan.acl_policies)
+    assert all(policy.deny_unlisted_principals for policy in plan.acl_policies)
+    assert all("BUILTIN\\Administrators" in policy.principals for policy in plan.acl_policies)
+    assert all(policy.service_rights == "full-control" for policy in plan.acl_policies[:6])
+    assert all(policy.service_rights == "read-execute" for policy in plan.acl_policies[6:])
+    assert plan.service_account == SERVICE_ACCOUNT
+    assert plan.service_password is None
+    assert plan.service_installation_enabled is False
+    assert manifest["execution"] == {
+        "creates_directories": False,
+        "changes_acls": False,
+        "creates_or_changes_service": False,
+        "starts_service": False,
+    }
+    assert len(manifest["blocked_gates"]) == 5
+    assert not layout.service_data_root.exists()
+    assert not layout.service_install_root.exists()
