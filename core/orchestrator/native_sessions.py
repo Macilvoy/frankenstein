@@ -341,6 +341,66 @@ class NativeSessionAffinityRepository:
                         (digest,),
                     )
 
+    def reconcile_for_scope(
+        self, *, scope_hash: str, expected_native_session_id: str | None,
+        decision: str, reconciled_by: str, reason: str,
+    ) -> None:
+        """Explicitly resolve an uncertain affinity after operator verification.
+
+        The reuse decision asserts that the native session was independently
+        verified as resumable. Discard clears its ID and makes the scope
+        available for a fresh native session. This never reclaims a live
+        reservation and uses compare-and-set semantics on the observed ID.
+        """
+        digest = _required_text(scope_hash, "scope_hash", 64)
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("scope_hash must be a SHA-256 hex digest.")
+        if decision not in {"reuse", "discard"}:
+            raise ValueError("decision must be 'reuse' or 'discard'.")
+        operator = _required_text(reconciled_by, "reconciled_by", 255)
+        explanation = _required_text(reason, "reason", 2048)
+        if expected_native_session_id is not None:
+            expected_native_session_id = _required_text(
+                expected_native_session_id, "expected_native_session_id", 512
+            )
+        if decision == "reuse" and expected_native_session_id is None:
+            raise ValueError("A session ID is required when decision='reuse'.")
+        replacement = (
+            expected_native_session_id if decision == "reuse" else None
+        )
+        with self.database.connect(
+            purpose="native_session_affinity.finish"
+        ) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT native_session_id FROM {self._table} "
+                    "WHERE scope_hash = %s AND state = 'uncertain' FOR UPDATE",
+                    (digest,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise NativeSessionAffinityConflict(
+                        "Only an uncertain affinity can be explicitly reconciled."
+                    )
+                if row[0] != expected_native_session_id:
+                    raise NativeSessionAffinityConflict(
+                        "Native session identity changed; refresh before reconciling."
+                    )
+                cursor.execute(
+                    f"UPDATE {self._table} SET native_session_id = %s, "
+                    "state = 'available', owner_worker_id = NULL, "
+                    "owner_task_id = NULL, owner_attempt_id = NULL, "
+                    "reserved_at = NULL, updated_at = NOW(), "
+                    "reconciled_at = NOW(), reconciled_by = %s, "
+                    "reconciliation_reason = %s WHERE scope_hash = %s "
+                    "AND state = 'uncertain'",
+                    (replacement, operator, explanation, digest),
+                )
+                if cursor.rowcount != 1:
+                    raise NativeSessionAffinityConflict(
+                        "Affinity changed during explicit reconciliation."
+                    )
+
     def get(
         self, *, affinity_key: str, project_id: str | None,
         checkout_id: str | None, harness_id: str, model_id: str,
