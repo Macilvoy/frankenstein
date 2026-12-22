@@ -950,7 +950,15 @@ class WindowsSupervisorJournalStore:
             if state != "starting":
                 raise SupervisorManifestError("The first journal transition must be starting.")
         else:
+            # Never extend a locally plausible tail while an earlier link is
+            # missing or corrupt. Validate the complete authenticated prefix
+            # before deriving the next transition.
+            verified_prefix = self.verify_through(
+                execution_id, sequence=sequence - 1, capability=capability,
+            )
             previous, previous_envelope = self._read(execution_id, sequence - 1, capability)
+            if not verified_prefix or verified_prefix[-1] != previous:
+                raise SupervisorManifestError("Journal predecessor changed during append.")
             previous_digest = hashlib.sha256(previous_envelope).hexdigest()
             previous_state = previous.state
             if state not in self._TRANSITIONS[previous_state]:
