@@ -294,7 +294,9 @@ class WindowsSupervisorPipeServer:
             raise SupervisorIpcError("endpoint_id must be a lowercase UUID hex string.")
         if not isinstance(user_sid, str) or not _SID_RE.fullmatch(user_sid):
             raise SupervisorIpcError("user_sid is invalid.")
-        if not isinstance(execution_id, str) or not execution_id:
+        if not isinstance(execution_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}", execution_id,
+        ):
             raise SupervisorIpcError("execution_id is invalid.")
         if not isinstance(capability, bytes) or len(capability) != 32:
             raise SupervisorIpcError("capability must contain exactly 256 bits.")
@@ -305,8 +307,12 @@ class WindowsSupervisorPipeServer:
         self.pipe_name = rf"\\.\pipe\frankenstein-supervisor-{endpoint_id}"
         self._api = api
         self.authenticated_client_pid: int | None = None
+        self._served = False
 
     def serve_once(self, handler: Callable[[SupervisorRequest], bytes]) -> None:
+        if self._served:
+            raise SupervisorIpcError("This execution-scoped pipe endpoint is already consumed.")
+        self._served = True
         api = self._api or WindowsNamedPipeApi()
         handle = api.create_server(self.pipe_name, self.user_sid)
         connected = False
@@ -341,7 +347,12 @@ class WindowsSupervisorPipeClient:
     """Synchronous one-request client for an execution-scoped supervisor pipe."""
 
     def __init__(self, pipe_name: str, *, api: Any | None = None) -> None:
-        if not isinstance(pipe_name, str) or not pipe_name.startswith(r"\\.\pipe\frankenstein-supervisor-"):
+        prefix = r"\\.\pipe\frankenstein-supervisor-"
+        if (
+            not isinstance(pipe_name, str)
+            or not pipe_name.startswith(prefix)
+            or not _ENDPOINT_RE.fullmatch(pipe_name[len(prefix):])
+        ):
             raise SupervisorIpcError("Pipe name is outside the Frankenstein supervisor namespace.")
         self.pipe_name = pipe_name
         self._api = api
