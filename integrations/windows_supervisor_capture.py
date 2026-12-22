@@ -52,7 +52,7 @@ class RedactedOutputSpool:
         record_chunk_bytes: int = _RECORD_CHUNK_BYTES,
     ) -> None:
         if stream is None or not all(callable(getattr(stream, name, None)) for name in (
-            "read", "seek", "tell", "flush", "fileno"
+            "read", "write", "seek", "tell", "flush", "fileno"
         )):
             raise TypeError("stream must be a seekable binary read/write file")
         if redactor is None or not all(callable(getattr(redactor, name, None)) for name in (
@@ -104,7 +104,7 @@ class RedactedOutputSpool:
         The stream must already have been opened through the trusted root handle.
         """
         if stream is None or not all(callable(getattr(stream, name, None)) for name in (
-            "read", "write", "seek", "tell", "flush", "fileno"
+            "read", "seek", "tell", "flush", "fileno"
         )):
             raise TypeError("stream must be a seekable binary read/write file")
         if type(max_output_bytes) is not int or max_output_bytes < 1:
