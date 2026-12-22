@@ -377,6 +377,12 @@ redacted terminal output in `frank_execution_results`; it does not require an
 Unsloth server unless the selected harness is configured to use one. The result
 table is part of the repository's explicit table allowlist.
 
+Target-Windows verification: the Hermes variant passed on 2026-12-22
+(`1 passed, 10 deselected` in 422.96 seconds). The successful run exercised
+native Hermes execution through the worker, terminal task/attempt state, and
+persisted marker-bearing execution output. The OMP variant remains separately
+unverified.
+
 The installed Hermes/OMP process smoke test is separate:
 
 ```powershell
