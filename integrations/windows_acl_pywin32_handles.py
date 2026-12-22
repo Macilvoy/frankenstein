@@ -326,10 +326,16 @@ class PyWin32WindowsHandleAclAdapter(
                 security.SE_FILE_OBJECT,
                 security.DACL_SECURITY_INFORMATION,
             )
+            # Include the protected-DACL control bit in the textual read-back.
+            # Omitting it makes a protected DACL serialize as an unprotected one,
+            # causing exact policy verification to fail on native Windows.
             return security.ConvertSecurityDescriptorToStringSecurityDescriptor(
                 descriptor,
                 security.SDDL_REVISION_1,
-                security.DACL_SECURITY_INFORMATION,
+                (
+                    security.DACL_SECURITY_INFORMATION
+                    | security.PROTECTED_DACL_SECURITY_INFORMATION
+                ),
             )
         except Exception as exc:
             raise WindowsAclError(
