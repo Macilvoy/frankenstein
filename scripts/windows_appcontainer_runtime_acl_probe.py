@@ -46,7 +46,14 @@ def main() -> int:
         userenv,
         advapi32,
         system_directory,
-        arguments=["-I", "-c", "import sys; print(sys.executable); print(sys.version)"],
+        arguments=[
+            "-I", "-c",
+            "import subprocess,sys; print(sys.executable); print(sys.version); "
+            "child=subprocess.run([sys.executable, '-I', '-c', "
+            "'print(\\\"AppContainer child process passed\\\")'], check=False); "
+            "print('CHILD_EXIT_CODE=' + str(child.returncode)); "
+            "raise SystemExit(child.returncode)",
+        ],
         temporary_read_execute_path=runtime,
     )
 
@@ -62,18 +69,11 @@ def main() -> int:
         system_directory,
         arguments=["--version"],
         temporary_read_execute_path=runtime,
-        temporary_traverse_paths=(
-            os.path.dirname(os.path.dirname(local_app_data)),
-            os.path.dirname(local_app_data),
-            local_app_data,
-            os.path.join(local_app_data, "hermes"),
-            os.path.join(local_app_data, "hermes", "tools"),
-        ),
     )
 
     result = {
         "probe": "windows_appcontainer_runtime_acl",
-        "python_runtime": python_result,
+        "python_runtime_and_child_process": python_result,
         "hermes_launcher": hermes_result,
         "passed": (
             python_result.get("passed") is True
@@ -86,7 +86,7 @@ def main() -> int:
             "Diagnostic only. Each run uses a fresh zero-capability AppContainer "
             "and kill-on-close Job Object. Grants read/execute only to the exact "
             "temporary package SID on the bundled Python runtime directory, then "
-            "removes those grants. Ancestor grants are non-inheriting traverse-only grants. Does not grant "
+            "removes those grants. Does not grant "
         "access to the Hermes checkout, "
             "project files, network, MCP/tools, or credentials."
         ),
