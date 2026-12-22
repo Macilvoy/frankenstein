@@ -39,6 +39,7 @@ class WorkerService:
         maximum_backoff_seconds: float = 30.0,
         idle_timeout_seconds: float | None = None,
         startup_recovery: Callable[[], Any] | None = None,
+        recover_before_ready: bool = False,
     ) -> None:
         if worker is None:
             raise ValueError("worker is required")
@@ -81,6 +82,9 @@ class WorkerService:
             raise ValueError("idle_timeout_seconds must be positive when supplied")
 
         self._worker = worker
+        if type(recover_before_ready) is not bool:
+            raise TypeError("recover_before_ready must be a bool")
+        self._recover_before_ready = recover_before_ready
         self._startup_recovery = startup_recovery
         self._startup_recovery_complete = False
         self._poll_interval = float(poll_interval_seconds)
@@ -124,6 +128,18 @@ class WorkerService:
             if self._startup_recovery is not None and not self._startup_recovery_complete:
                 self._startup_recovery()
                 self._startup_recovery_complete = True
+            # Installed detached deployments opt into this barrier: restore
+            # authenticated live sessions and durable output cursors before
+            # reporting readiness or permitting any new task claim.
+            if self._recover_before_ready:
+                for _ in range(self._max_recoveries):
+                    session = self._worker.recover_next_execution()
+                    if session is None:
+                        break
+                    key = (session.task_id, session.attempt_id)
+                    if key in self._sessions:
+                        raise WorkerServiceError("Startup recovery returned a duplicate execution session.")
+                    self._sessions[key] = session
             self._state = "running"
             self._ready = True
             self._last_activity_at = time.monotonic()
