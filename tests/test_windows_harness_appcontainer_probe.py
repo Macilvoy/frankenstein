@@ -24,3 +24,24 @@ def test_environment_block_preserves_all_entries_and_double_nul_terminator():
         "\0\0"
     )
     assert raw.endswith(b"\0\0\0\0")
+
+
+
+def test_environment_block_supports_empty_explicit_environment():
+    block, keys = _build_environment_block(r"C:\\Windows\\System32", ())
+    raw = ctypes.string_at(ctypes.addressof(block), ctypes.sizeof(block))
+
+    assert keys == []
+    assert raw == b"\\0\\0\\0\\0"
+
+
+def test_environment_block_supports_single_systemroot_entry():
+    block, keys = _build_environment_block(
+        r"C:\\Windows\\System32", ("SYSTEMROOT",),
+    )
+    raw = ctypes.string_at(ctypes.addressof(block), ctypes.sizeof(block))
+    text = raw.decode("utf-16-le")
+
+    assert keys == ["SYSTEMROOT"]
+    assert text == "SYSTEMROOT=C:\\\\Windows\\0\\0"
+    assert raw.endswith(b"\\0\\0\\0\\0")
