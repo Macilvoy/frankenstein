@@ -50,6 +50,12 @@ def _optional_uuid(value: Any, name: str) -> str | None:
         raise ValueError(f"{name} must be a UUID or None.") from exc
 
 
+def _optional_identifier(value: Any, name: str, maximum: int) -> str | None:
+    if value is None:
+        return None
+    return _required_text(value, name, maximum)
+
+
 def native_session_scope_hash(
     *,
     affinity_key: str,
@@ -63,7 +69,7 @@ def native_session_scope_hash(
     key = _required_text(affinity_key, "affinity_key", 256)
     payload = {
         "affinity_key": key,
-        "project_id": _optional_uuid(project_id, "project_id"),
+        "project_id": _optional_identifier(project_id, "project_id", 255),
         "checkout_id": _optional_uuid(checkout_id, "checkout_id"),
         "harness_id": _required_text(harness_id, "harness_id", 128),
         "model_id": _required_text(model_id, "model_id", 255),
@@ -94,7 +100,7 @@ class NativeSessionAffinityRepository:
                 checkout_id=checkout_id, harness_id=harness_id,
                 model_id=model_id, role_id=role_id,
             ),
-            _optional_uuid(project_id, "project_id"),
+            _optional_identifier(project_id, "project_id", 255),
             _optional_uuid(checkout_id, "checkout_id"),
             _required_text(harness_id, "harness_id", 128),
             _required_text(model_id, "model_id", 255),
