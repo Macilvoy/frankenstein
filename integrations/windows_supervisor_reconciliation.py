@@ -240,7 +240,6 @@ def reconcile_completed_supervisor_execution(
             manifest.execution_id != execution_id
             or manifest.task_id != task_id
             or manifest.attempt_id != attempt_id
-            or manifest.state != "terminal"
         ):
             raise SupervisorReconciliationError(
                 "Authenticated manifest does not match the terminal task, attempt, and execution."
