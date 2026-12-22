@@ -1093,7 +1093,9 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add a Windows-owned `System32\\whoami.exe` control launch using the same AppContainer attribute and Job Object policy.
 - [x] Record that the full control also fails with WinError 203, proving the failure is shared and occurs before process creation.
 - [x] Add staged controls that reproduce the passing primitive launch inputs, then add the explicit environment block, then the explicit working directory; skip harness launches unless the full control succeeds.
-- [ ] Run the staged-control diagnostic on the target Windows machine; compare `control_baseline`, `control_environment`, and `control` to identify which changed `CreateProcessW` input triggers failure.
+- [x] Run staged controls on the target Windows machine: `control_baseline` passed with token and Job verification; `control_environment` failed with WinError 203; the full control failed too. This isolates the failure to the explicit environment block.
+- [x] Replace raw `c_uint16` storage with a native `ctypes.c_wchar` array populated character-by-character, and strengthen the regression test to assert two-byte wchar storage and the exact double-NUL-terminated block.
+- [ ] Re-run the staged-control diagnostic after the wchar-buffer correction; do not treat the correction as verified until the environment and full controls pass.
 - [ ] Re-run the harness diagnostic and record each harness's launch error or exit result, token identity, observed process tree, and cleanup.
 - [ ] Determine filesystem ACL and network capability requirements without broad recursive ACL changes or speculative AppContainer capabilities.
 - [ ] Analyze sampled helper-process IDs/images and verify Job Object containment, including behavior when the parent exits or is cancelled; the diagnostic samples Job membership while the command runss and is not a complete long-running process-tree monitor.
