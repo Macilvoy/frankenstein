@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SERVICE_NAME = "FrankensteinWorker"
-SERVICE_ACCOUNT = r"NT SERVICE\\FrankensteinWorker"
+SERVICE_ACCOUNT = r"NT SERVICE\FrankensteinWorker"
 SERVICE_SID_TYPE = "unrestricted"
 
 def _within(path: Path, root: Path) -> bool:

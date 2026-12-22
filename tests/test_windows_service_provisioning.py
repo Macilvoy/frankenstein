@@ -36,6 +36,7 @@ def test_layout_rejects_symlinked_root(tmp_path):
 def test_manifest_is_non_secret_and_side_effect_free(tmp_path):
     layout = WindowsServiceProvisioningLayout.from_machine_roots(tmp_path / "ProgramData", tmp_path / "ProgramFiles", user_profile_roots=())
     manifest = layout.to_manifest()
+    assert SERVICE_ACCOUNT == r"NT SERVICE\FrankensteinWorker"
     assert manifest["service"]["account"] == SERVICE_ACCOUNT
     assert manifest["credentials"]["backend"] == "service-identity-windows-credential-manager"
     assert manifest["credentials"]["interactive_user_credentials_migrated"] is False
