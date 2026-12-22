@@ -167,3 +167,39 @@ def test_provisioner_rejects_policy_for_another_path_before_creation(tmp_path):
         )
 
     assert adapter.created == []
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "nt"
+    or __import__("os").environ.get("FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_ROOT_TESTS") != "1",
+    reason="opt-in native Windows create-and-protect verification",
+)
+def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
+    from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
+
+    adapter = PyWin32WindowsHandleAclAdapter(allow_mutation=True)
+    path = tmp_path / "native-supervision-root"
+    policy = ProvisioningAclPolicy(
+        path, ("SYSTEM", "BUILTIN\\Administrators"), "full-control"
+    )
+    parent = adapter.open_directory(tmp_path)
+    parent_identity = adapter.handle_identity(parent)
+    lease = None
+    try:
+        lease = WindowsSupervisionRootProvisioner(adapter).create(
+            parent_handle=parent,
+            parent_identity=parent_identity,
+            root_name=path.name,
+            root_path=path,
+            policy=policy,
+        )
+        assert adapter.handle_is_directory(lease.directory_handle)
+        assert not adapter.handle_is_reparse_point(lease.directory_handle)
+        assert adapter.handle_identity(lease.directory_handle) == lease.attestation.identity
+        assert adapter.read_handle_dacl_sddl(lease.directory_handle) == lease.attestation.directory_dacl_sddl
+    finally:
+        if lease is not None:
+            lease.close()
+        parent.close()
+        if path.exists():
+            path.rmdir()
