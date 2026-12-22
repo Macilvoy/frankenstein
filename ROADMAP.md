@@ -1696,3 +1696,37 @@ verification gates are now covered. This does not establish a production
 root location/principal policy, crash-safe provisioning journal, authenticated
 named-pipe IPC, supervisor host, or worker restart. Live-process reattachment
 remains disabled.
+
+
+### M31.2 — First authenticated IPC transport slice
+
+Added `integrations/windows_supervisor_ipc.py` with a one-connection
+Windows named-pipe server/client transport. The server creates a first-instance
+local pipe with remote-client rejection, a protected DACL granting the
+execution's current user SID, and an explicit medium-integrity mandatory
+label. It uses message mode and a strict 1 MiB framed-message ceiling.
+The kernel-reported client PID is retained; the client user SID is obtained
+from the impersonated named-pipe client thread token (not by reopening a PID),
+then compared to the expected user SID. Before dispatch, the server parses the
+strict versioned `SupervisorRequest`, checks the execution ID, and compares
+the execution-scoped reconnect capability in constant time. Only the existing
+allow-listed operations can reach the handler.
+
+Portable tests cover successful dispatch, wrong user SID, wrong execution,
+wrong capability, duplicate JSON keys, endpoint validation, client namespace,
+and handle cleanup. An opt-in native Windows round-trip test exercises the
+actual named-pipe ACL, client impersonation token, bounded framing, and
+request/response path. The native test has not yet been run. Run:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_ipc.py tests\\test_windows_process_supervision.py
+$env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS = "1"
+.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_ipc.py
+Remove-Item Env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS
+```
+
+This is a transport primitive, not the on-demand supervisor host. It does
+not yet load the capability from the DPAPI store, launch/detach a supervisor,
+own a child process, implement redacted output capture or cancellation, or
+survive worker exit. M31.2 remains in progress; no adapter advertises live
+process reattachment.
