@@ -17,6 +17,7 @@ from integrations.contracts import (
     HarnessExecutionError,
     HarnessExecutionRequest,
     HarnessExecutionResult,
+    ExecutionRecoveryCapability,
 )
 from integrations.windows_supervisor_client import WindowsSupervisorExecutionClient
 from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
@@ -139,7 +140,11 @@ class DetachedSupervisorAdapterBridge:
     a complete task/attempt execution record.
     """
 
-    recovery_capabilities = frozenset()
+    @property
+    def recovery_capabilities(self):
+        if self._reconnect_provider is None:
+            return frozenset()
+        return frozenset({ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT})
 
     def __init__(
         self,
@@ -148,12 +153,16 @@ class DetachedSupervisorAdapterBridge:
         launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch],
         command_builder: Callable[[HarnessExecutionRequest], tuple[str, ...]],
         persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
+        reconnect_provider: Any | None = None,
     ) -> None:
         if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory):
             raise TypeError("harness_id and all bridge providers are required")
         self.identifier = harness_id
         self._launch = launch
         self._command_builder = command_builder
+        if reconnect_provider is not None and not callable(getattr(reconnect_provider, "reconnect", None)):
+            raise TypeError("reconnect_provider must provide reconnect()")
+        self._reconnect_provider = reconnect_provider
         self._persistence_factory = persistence_factory
         self._records: dict[str, _DetachedRecord] = {}
 
@@ -234,6 +243,23 @@ class DetachedSupervisorAdapterBridge:
                 "capture_sequence": str(next_sequence),
             },
         )
+
+    def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
+        """Authenticate and restore an existing supervisor; never launch a process."""
+        if self._reconnect_provider is None:
+            raise DetachedSupervisorAdapterError("Live supervisor reconnect is not configured.")
+        if request.prepared_credentials is not None:
+            request.prepared_credentials.close()
+            raise DetachedSupervisorAdapterError("Restart recovery cannot reuse ephemeral prepared credentials.")
+        try:
+            reconnected = self._reconnect_provider.reconnect(
+                task_id=request.task_id, attempt_id=request.attempt_id,
+            )
+            return self.restore(request, reconnected)
+        except Exception as exc:
+            raise DetachedSupervisorAdapterError(
+                f"Existing {self.identifier} supervisor could not be restored: {type(exc).__name__}"
+            ) from exc
 
     def restore(
         self,
