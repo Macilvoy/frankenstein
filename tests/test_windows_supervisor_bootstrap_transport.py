@@ -136,7 +136,7 @@ def test_bootstrap_pipe_never_retries_after_partial_write_or_read_failure():
         def read(self, handle, size):
             self.calls += 1
             if self.calls == 1:
-                return b"\\x00"
+                return b"\x00"
             return b""
 
     read_api = PartialReadApi()
