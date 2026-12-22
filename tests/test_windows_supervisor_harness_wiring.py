@@ -76,6 +76,7 @@ def test_native_harness_adapter_can_opt_into_detached_supervisor(
 
     assert execution.status == "running"
     assert execution.metadata["dispatch_mode"] == "detached_windows_supervisor"
+    assert execution.native_session_id == metadata.get("native_session_id")
     request, command, cwd = launches[0]
     assert list(command) == expected
     assert cwd == str(tmp_path.resolve())
