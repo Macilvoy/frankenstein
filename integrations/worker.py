@@ -967,18 +967,27 @@ class HarnessWorker:
                 actor=f"recovery:{self._worker_id}",
             )
 
+            recovered_metadata = {
+                **dict(getattr(execution, "metadata", {}) or {}),
+                "recovered": "true",
+            }
+            if not detached_supervisor:
+                recovered_metadata.update({
+                    "process_id": str(metadata["native_process_id"]),
+                    "manifest_path": str(metadata["native_manifest_path"]),
+                    "event_log_path": str(metadata.get("native_event_log_path", "")),
+                })
+            recovered_session_id = metadata.get("native_session_id")
+            if not isinstance(recovered_session_id, str) or not recovered_session_id:
+                recovered_session_id = getattr(execution, "native_session_id", None)
             execution = replace(
                 execution,
                 status=str(result.status),
                 started_at=attempt.started_at,
-                native_session_id=str(metadata["native_session_id"]),
-                metadata={
-                    **dict(getattr(execution, "metadata", {}) or {}),
-                    "recovered": "true",
-                    "process_id": str(metadata["native_process_id"]),
-                    "manifest_path": str(metadata["native_manifest_path"]),
-                    "event_log_path": str(metadata.get("native_event_log_path", "")),
-                },
+                native_session_id=(
+                    str(recovered_session_id) if recovered_session_id else None
+                ),
+                metadata=recovered_metadata,
             )
 
             return self._remember_session(HarnessWorkerSession(
