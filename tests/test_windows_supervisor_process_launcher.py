@@ -224,21 +224,21 @@ def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_retu
         script_path = Path(temp_dir) / "bootstrap_child.py"
         diagnostic_path = Path(temp_dir) / "bootstrap_child_error.txt"
         script_path.write_text(
-            "import os, sys, uuid, traceback\\n"
-            f"sys.path.insert(0, {repo_root!r})\\n"
-            "from types import SimpleNamespace\\n"
-            "from integrations.windows_supervisor_entrypoint import run_supervisor_bootstrap\\n"
-            "try:\\n"
-            "    class Host:\\n"
-            "        execution_id = str(uuid.uuid4())\\n"
-            "        manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\\n"
-            "        def run(self, *, on_ready):\\n"
-            "            on_ready()\\n"
-            "            return 0\\n"
-            "    run_supervisor_bootstrap(lifecycle_factory=lambda request: Host())\\n"
-            "except BaseException:\\n"
-            f"    open({str(diagnostic_path)!r}, 'w', encoding='utf-8').write(traceback.format_exc())\\n"
-            "    raise\\n",
+            "import os, sys, uuid, traceback\n"
+            f"sys.path.insert(0, {repo_root!r})\n"
+            "from types import SimpleNamespace\n"
+            "from integrations.windows_supervisor_entrypoint import run_supervisor_bootstrap\n"
+            "try:\n"
+            "    class Host:\n"
+            "        execution_id = str(uuid.uuid4())\n"
+            "        manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\n"
+            "        def run(self, *, on_ready):\n"
+            "            on_ready()\n"
+            "            return 0\n"
+            "    run_supervisor_bootstrap(lifecycle_factory=lambda request: Host())\n"
+            "except BaseException:\n"
+            f"    open({str(diagnostic_path)!r}, 'w', encoding='utf-8').write(traceback.format_exc())\n"
+            "    raise\n",
             encoding="utf-8",
         )
         launcher = WindowsSupervisorProcessLauncher()
