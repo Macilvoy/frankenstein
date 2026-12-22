@@ -370,4 +370,4 @@ reviewed, and a future native collector must bind observations to the actual
 opened handle or SCM object. No automatic rollback, ACL mutation, filesystem
 mutation, credential operation, or SCM change is introduced.
 
-Target-Windows verification pending.
+Target-Windows verification: 126 passed, 3 skipped in 1.78s (user-reported 2026-12-22).
