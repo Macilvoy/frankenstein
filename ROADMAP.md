@@ -1305,4 +1305,4 @@ observed values remain manual-reconciliation outcomes. A value still equal
 to the recorded desired state is only marked as a proposed restore candidate;
 the coordinator does not restore it. Reports explicitly state that automatic
 recovery was not performed and mutation is not authorized. No ACL, filesystem,
-credential, or SCM operation is performed. Target-Windows verification pending.
+credential, or SCM operation is performed. Target-Windows verification: focused provisioning-store, journal, recovery coordinator, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with **124 passed, 3 skipped** (user-reported, 2026-12-22). The opt-in real-handle test was enabled.
