@@ -221,7 +221,7 @@ class PyWin32WindowsHandleAclAdapter(
             process = win32api.GetCurrentProcess()
             duplicate = win32api.DuplicateHandle(
                 process, raw, process, 0, False,
-                self._constants.DUPLICATE_SAME_ACCESS,
+                0x00000002,
             )
             return msvcrt.open_osfhandle(
                 int(duplicate), flags | getattr(os, "O_BINARY", 0)
