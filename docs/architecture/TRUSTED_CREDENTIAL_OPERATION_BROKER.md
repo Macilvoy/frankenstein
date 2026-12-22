@@ -391,7 +391,7 @@ execution. A successful version command is only a narrow launch check; sampled
 process information is not a complete long-running process-tree monitor.
 
 Run on the target Windows machine:
-` .\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
+`.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
 
 An access-denied launch or runtime failure is recorded as a failed compatibility
 attempt. Do not respond by granting broad access. Determine the exact file or
