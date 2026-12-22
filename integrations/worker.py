@@ -235,12 +235,13 @@ class HarnessWorker:
         self, request: HarnessExecutionRequest
     ) -> HarnessExecutionRequest:
         """Reserve an explicitly requested native session before dispatch."""
-        affinity_key = request.metadata.get("native_session_affinity_key")
+        request_metadata = getattr(request, "metadata", {})
+        affinity_key = request_metadata.get("native_session_affinity_key")
         if affinity_key is None:
             return request
         if not isinstance(affinity_key, str) or not affinity_key.strip():
             raise HarnessWorkerError("Native session affinity key is invalid.")
-        repository = self._native_session_affinities
+        repository = getattr(self, "_native_session_affinities", None)
         if repository is None:
             raise HarnessWorkerError(
                 "Native session affinity was requested but durable PostgreSQL "
@@ -272,7 +273,7 @@ class HarnessWorker:
             raise HarnessWorkerError(
                 f"Native session affinity reservation failed: {type(exc).__name__}"
             ) from exc
-        metadata = dict(request.metadata)
+        metadata = dict(request_metadata)
         metadata.pop("native_session_affinity_key", None)
         metadata["native_session_affinity_scope_hash"] = scope_hash
         if session_id:
@@ -283,7 +284,7 @@ class HarnessWorker:
         self, task_id: str, attempt_id: str
     ) -> None:
         """Release a terminal session, or quarantine missing/uncertain identity."""
-        repository = self._native_session_affinities
+        repository = getattr(self, "_native_session_affinities", None)
         if repository is None:
             return
         attempts = self._repository.get_attempts(task_id)
@@ -325,13 +326,16 @@ class HarnessWorker:
     def _quarantine_native_session_affinity(
         self, request: HarnessExecutionRequest | None
     ) -> None:
-        if request is None or self._native_session_affinities is None:
+        repository = getattr(self, "_native_session_affinities", None)
+        if request is None or repository is None:
             return
-        scope_hash = request.metadata.get("native_session_affinity_scope_hash")
+        scope_hash = getattr(request, "metadata", {}).get(
+            "native_session_affinity_scope_hash"
+        )
         if not isinstance(scope_hash, str) or not scope_hash:
             return
         try:
-            self._native_session_affinities.finish_for_scope(
+            repository.finish_for_scope(
                 scope_hash=scope_hash,
                 worker_id=self._worker_id,
                 task_id=request.task_id,
