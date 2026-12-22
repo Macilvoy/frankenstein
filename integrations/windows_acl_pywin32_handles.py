@@ -105,6 +105,8 @@ class PyWin32WindowsHandleAclAdapter(
     def _handle_information(self, handle: WindowsDirectoryHandle) -> tuple[Any, ...]:
         try:
             return self._file.GetFileInformationByHandle(self._raw(handle))
+        except WindowsAclError:
+            raise
         except Exception as exc:
             raise WindowsAclError(
                 "Windows could not inspect the open directory handle."
