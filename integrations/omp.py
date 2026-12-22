@@ -82,6 +82,10 @@ class OmpAdapter(ProcessHarnessAdapter):
             return self._detached_bridge.get_result(execution_id)
         return super().get_result(execution_id)
 
+    def acknowledge_terminal(self, execution_id: str) -> None:
+        if self._detached_bridge is not None:
+            self._detached_bridge.acknowledge_terminal(execution_id)
+
     def cancel(self, execution_id: str) -> None:
         if self._detached_bridge is not None:
             self._detached_bridge.cancel(execution_id)
