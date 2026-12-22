@@ -367,7 +367,7 @@ def test_pre_readiness_recovery_restores_sessions_before_service_is_ready():
     service = WorkerService(
         worker, recover_before_ready=True,
         startup_recovery=lambda: events.append("ack-recovery"),
-        max_recoveries_per_cycle=2,
+        max_recoveries_per_cycle=2, max_active_executions=2,
     )
     snapshot = service.start()
 
