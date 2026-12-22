@@ -1,6 +1,6 @@
 # Windows Worker Service Identity
 
-**Status:** Deployment architecture decision; current interactive-token diagnostic completed; pywin32 SCM lifecycle host and strict service-config loader implemented. Focused verification: 35 passed, 1 skipped (user-reported 2026-12-22). M28.45 provisioning-layout and SCM regression tests: 13 passed, 2 skipped (user-reported 2026-12-22). Privileged installer and service-profile provisioning remain outstanding.  
+**Status:** Deployment architecture decision; current interactive-token diagnostic completed; pywin32 SCM lifecycle host and strict service-config loader implemented. Focused verification: 35 passed, 1 skipped (user-reported 2026-12-22). M28.45 provisioning-layout and SCM regression tests: 13 passed, 2 skipped (user-reported 2026-12-22). Privileged installer and service-profile provisioning remain outstanding; M28.46 adds an ordered, side-effect-free ACL/provisioning plan.  
 **Milestone:** M28.44 prerequisite.
 
 ## Current deployment fact
@@ -58,3 +58,12 @@ After a real SCM service is installed, run the diagnostic once in that service c
 The manifest records the intended virtual service account (`NT SERVICE\\FrankensteinWorker`), unrestricted service SID, protected private-data ACL intent, read/execute-only service access to installed binaries, and no interactive-user access by default. Project checkout access remains a separate per-project approval; it is not inferred from the user's profile or granted recursively.
 
 This first slice is planning only. Constructing a layout or rendering its manifest does not create directories, set ACLs, install/configure/start a service, or provision credentials. It rejects relative/nested roots, roots inside explicitly known user profiles, and existing symbolic-link components. A later privileged installer must independently verify Windows reparse points, apply and read back ACLs, configure SCM service SID/recovery settings, and prove rollback. Existing interactive-user credentials are not copied or assumed available.
+
+
+## M28.46 — Ordered provisioning and ACL plan (no machine changes)
+
+`WindowsServiceProvisioningPlan` expands the layout into an explicit parent-before-child directory sequence and per-directory protected ACL intent. Private service data grants SYSTEM, Administrators, and the virtual service account full control; installed service and harness binaries grant the same principals with service read/execute rights. Unlisted principals are denied by policy, and inheritance is marked protected at each managed boundary. The plan contains no interactive-user or harness-writable grant.
+
+The plan is review data, not an executable installer. It explicitly records no service password, demand start, unrestricted service SID intent, and `service_installation_enabled=false`. Its manifest lists the outstanding gates: a packaged pywin32 executable/registration contract, Windows ACL application and read-back, SCM SID/recovery configuration, a durable transaction journal with verified rollback, and service-profile/credential provisioning.
+
+**No privileged operations are implemented by this milestone.** In particular, no directory creation, ACL mutation, SCM operation, service start, credential migration, or project-checkout grant occurs. Do not interpret mocked/unit-level plan tests as Windows ACL or SCM verification. The real installer remains blocked until each backend can inspect pre-existing state, record exactly what it changes, verify postconditions, and restore only resources it created or security descriptors it replaced.
