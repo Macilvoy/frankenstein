@@ -1,0 +1,48 @@
+# Windows Supervisor Bootstrap and Launch Ordering
+
+## Status
+
+Design contract for M31.2 implementation. This document does not claim that a detached launcher, suspended-process creation, Job Object containment, or end-to-end bootstrap is implemented. The existing runtime still accepts an already-created child, capture spool, and control plane from its host.
+
+## Goals
+
+- Start one same-user supervisor process on demand for one execution.
+- Keep the supervisor independent of the worker process lifetime.
+- Ensure no native child can execute before its immutable identity manifest and recovery metadata are durable.
+- Ensure a supervisor crash cannot leave an untracked child running.
+- Keep command arguments, environment values, redaction material, and reconnect capability out of command lines, manifests, journals, task metadata, and logs.
+- Reconcile only authenticated terminal journal state and a fully finalized redacted spool. Never infer success from process absence or a partial capture.
+
+## Required launch protocol
+
+The supervisor must receive its launch request over a one-shot inherited IPC channel, not through command-line arguments or a persisted request file. The detached process command line may contain only non-secret bootstrap selectors and inherited-handle values. The channel must be explicitly allow-listed for inheritance, bounded, consumed once, and closed before the native harness child is created. The supervisor validates the complete request schema and rejects duplicate, unknown, or oversized fields. The worker must not report launch acceptance until the supervisor has acknowledged durable initialization.
+
+The request carries the ephemeral command vector, working directory, child environment, task/attempt/execution identity, harness/worker identity, output quota, and the redaction context needed by the supervisor. These values remain in process memory and are never copied into the manifest or journal. The raw credential-delivery boundary remains disabled; this protocol is not authorization to pass managed credentials to a harness.
+
+## Mandatory ordering
+
+1. The worker validates task/attempt ownership and authorization before requesting a supervisor.
+2. The worker starts a dedicated supervisor process with a single explicitly inherited bootstrap channel. No harness child is launched by the worker.
+3. The supervisor validates the request, establishes its execution-scoped endpoint identity, generates a fresh 256-bit reconnect capability, and persists the DPAPI-protected capability under the verified supervision root.
+4. The supervisor creates the native harness child **suspended**, with stdout/stderr redirected to supervisor-owned handles. It immediately assigns the process to a Job Object configured with kill-on-job-close and without breakaway. The supervisor retains the process, primary-thread, and Job Object handles.
+5. While the child is still suspended, the supervisor inspects the process identity from the retained process handle, creates the bounded output spool, and writes the authenticated create-once manifest containing the now-known child PID, creation time, executable file identity, argv digest, task/attempt binding, endpoint, and spool path.
+6. The supervisor appends and flushes the authenticated `starting` journal record. It starts output readers and the IPC service, then resumes the primary thread.
+7. Only after successful resume does it append and flush the authenticated `running` journal transition. If resume or the transition fails, it terminates the child through the retained handle and records `uncertain` when possible. Failure to establish trustworthy state quarantines the execution; it is never reported as a normal completed run.
+8. On child exit, the supervisor drains both output streams, finalizes and flushes the redacted spool footer, then appends and flushes the authenticated `terminal` journal transition. The worker independently commits its terminal task/attempt/result transaction before sending `ack_terminal`.
+9. The supervisor exits only after the PostgreSQL reconciliation acknowledgement is durable. A worker disconnect does not end the supervisor or release the child.
+10. After a supervisor crash, recovery authenticates the immutable manifest and complete journal chain, opens the spool relative to the retained trusted root, validates its footer, and reconciles against the current terminal task/attempt in PostgreSQL. An incomplete spool or nonterminal journal is quarantined, not resumed or acknowledged.
+
+## Crash-safety rationale
+
+The manifest schema includes the child PID and creation identity, so it cannot be written before process creation. Conversely, writing it after an ordinary running process has started creates an untracked-child crash window. Suspended creation resolves that ordering conflict: the child exists and has a stable inspectable identity, but cannot execute until the manifest and initial journal record are durable. The Job Object is assigned before resume and configured to terminate the child if the supervisor process exits unexpectedly, including a crash before manifest persistence. This requires a native launcher that retains the primary thread and Job Object handles; ordinary `subprocess.Popen` with `CREATE_NEW_PROCESS_GROUP` is not an equivalent guarantee.
+
+A crash after resume but before the `running` journal transition may leave only a `starting` record. The Job Object prevents continued orphan execution if the supervisor process has died; recovery must treat the execution as uncertain unless a fully authenticated terminal journal and valid spool prove completion. A crash before spool finalization cannot be converted into a completed result.
+
+## Implementation slices and acceptance gates
+
+1. **Native suspended child primitive:** create redirected pipes, create the child suspended, assign a kill-on-close Job Object before resume, retain process/thread/job handles, inspect identity from the owned handle, and provide terminate/resume/close semantics. Native Windows tests must prove the child does not execute before resume and is terminated when the owning Job Object closes.
+2. **One-shot bootstrap transport:** start a distinct supervisor process with a restricted inherited-handle list; send one bounded launch request; validate peer/process identity and close the channel. Prove no request secrets appear in process command lines or durable files.
+3. **Lifecycle composition:** wire root lease, capability store, manifest store, journal, spool, redactor, pipe service, child launcher, output pump, control plane, and PostgreSQL acknowledgement into one owner. Persist all preconditions before resuming the child.
+4. **Failure and restart acceptance:** inject failures at each ordering boundary; verify no child executes before durable metadata, no orphan survives supervisor death, terminal recovery is idempotent, and incomplete output is quarantined. Then run the real Windows worker/supervisor restart test while Hermes and OMP are executing.
+
+Until these gates pass, M31.2 must not advertise detached supervisor startup or process reattachment. The current verified recovery composition covers only completed executions whose journal and spool were already finalized.
