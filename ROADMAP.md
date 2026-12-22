@@ -1793,3 +1793,6 @@ Manifest snapshots are now authenticated with HMAC-SHA256 using the execution-sc
 
 
 M31.2 implementation now includes an authenticated append-only lifecycle journal. Every transition is a separate create-new record, HMAC-authenticated with the execution capability and linked to its predecessor by digest. The recovery verifier checks a contiguous sequence through a caller-provided durable high-water mark and rejects missing records, tampering, wrong capabilities, and invalid state transitions. Directory enumeration, autonomous discovery of trailing records, and supervisor restart recovery are not yet implemented. Focused tests are committed; user verification is pending.
+
+
+**M31.2 authenticated lifecycle journal verified (2026-12-22):** User-reported focused suite: **118 passed, 1 skipped**. The append-only authenticated journal and hash-chain verifier are verified with the broader M31 supervision primitives. Missing records, invalid transitions, tampering, and incorrect capabilities fail closed. This does not yet verify autonomous recovery or detect uncommitted trailing records without a trusted high-water mark.
