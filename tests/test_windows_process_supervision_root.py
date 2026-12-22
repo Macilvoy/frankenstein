@@ -7,6 +7,7 @@ import pytest
 from integrations.windows_acl import WindowsAclError
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_process_supervision_root import (
+    WindowsSupervisionRootAttestation,
     WindowsSupervisionRootProvisioner,
 )
 from integrations.windows_service_provisioning import ProvisioningAclPolicy
@@ -52,6 +53,11 @@ class Adapter:
         self.created.append((name, desired_access))
         return self.child
 
+    def open_directory_child(self, parent, name, *, final):
+        assert parent is self.parent
+        assert final is True
+        return self.child
+
     def write_handle_dacl_sddl(self, handle, sddl):
         assert handle is self.child
         self.dacl = sddl
@@ -93,6 +99,55 @@ def test_provisioner_creates_root_by_parent_handle_and_returns_verified_lease(tm
     assert not adapter.child.closed
     lease.close()
     assert adapter.child.closed
+
+
+
+def test_provisioner_reopens_existing_root_only_when_identity_and_dacl_match(tmp_path):
+    adapter = Adapter()
+    path, _policy = make_inputs(tmp_path)
+    attestation = WindowsSupervisionRootAttestation(
+        path=str(path),
+        identity=adapter.child.identity,
+        directory_dacl_sddl=adapter.dacl,
+        file_dacl_sddl=adapter.dacl,
+    )
+
+    lease = WindowsSupervisionRootProvisioner(adapter).open_existing(
+        parent_handle=adapter.parent,
+        parent_identity=adapter.parent.identity,
+        root_name=path.name,
+        root_path=path,
+        attestation=attestation,
+    )
+
+    assert lease.directory_handle is adapter.child
+    assert lease.attestation is attestation
+    assert adapter.writes == []
+    assert adapter.created == []
+    lease.close()
+    assert adapter.child.closed
+
+
+def test_provisioner_rejects_existing_root_identity_or_dacl_mismatch(tmp_path):
+    for mismatch in ("identity", "dacl"):
+        adapter = Adapter()
+        path, _policy = make_inputs(tmp_path)
+        attestation = WindowsSupervisionRootAttestation(
+            path=str(path),
+            identity=WindowsDirectoryIdentity(1, 999) if mismatch == "identity" else adapter.child.identity,
+            directory_dacl_sddl="D:P(A;;FA;;;S-1-5-19)" if mismatch == "dacl" else adapter.dacl,
+            file_dacl_sddl=adapter.dacl,
+        )
+        with pytest.raises(WindowsAclError):
+            WindowsSupervisorRootProvisioner(adapter).open_existing(
+                parent_handle=adapter.parent,
+                parent_identity=adapter.parent.identity,
+                root_name=path.name,
+                root_path=path,
+                attestation=attestation,
+            )
+        assert adapter.child.closed
+        assert adapter.writes == []
 
 
 def test_provisioner_rejects_changed_parent_identity_before_creation(tmp_path):
