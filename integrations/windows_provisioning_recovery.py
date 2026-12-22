@@ -122,29 +122,33 @@ class WindowsProvisioningRecoveryCoordinator:
         self._expected_identities = dict(expected_identities)
         self._directory_observation_source = directory_observation_source
 
-    def assess_directories(self, resource_paths: Mapping[str, Path]) -> ProvisioningRecoveryReport:
-        """Collect native observations internally, then assess the same snapshot.
+    def assess_directories(self) -> ProvisioningRecoveryReport:
+        """Observe only absolute directory paths recorded in journal intents.
 
-        Callers provide only journal resource IDs and target paths. Identity,
-        observed DACL, and evidence-source labels come from the configured
-        WindowsDirectoryAclObservationSource, not caller-created records.
+        Resource IDs and paths are recovered from the validated hash-chained
+        transaction. Callers cannot substitute a path mapping at assessment time.
         """
         if self._directory_observation_source is None:
             raise ValueError("A native Windows directory observation source is required.")
-        if not isinstance(resource_paths, Mapping):
-            raise ValueError("Directory resource paths must be supplied as a mapping.")
+        definitions_reader = getattr(self._session, "resource_definitions", None)
+        events_reader = getattr(self._session, "read_events", None)
+        if not callable(definitions_reader) or not callable(events_reader):
+            raise ValueError("A transaction session exposing validated resource definitions is required.")
+        definitions = definitions_reader()
+        if not isinstance(definitions, Mapping) or not definitions:
+            raise ValueError("Journal contains no recorded directory resource definitions.")
         observations = {}
-        for resource_id, path in resource_paths.items():
-            if (
-                not isinstance(resource_id, str)
-                or not resource_id.strip()
-                or not isinstance(path, Path)
-            ):
-                raise ValueError("Each directory observation requires a resource ID and pathlib.Path.")
-            observations[resource_id] = self._directory_observation_source.observe(
-                resource_id, path
-            )
-        return self.assess(observations)
+        for resource_id, raw_path in definitions.items():
+            if not isinstance(resource_id, str) or not resource_id.strip() or not isinstance(raw_path, str):
+                raise ValueError("Journal resource definitions are malformed.")
+            path = Path(raw_path)
+            if not path.is_absolute():
+                raise ValueError("Journal resource definitions must be absolute paths.")
+            observations[resource_id] = self._directory_observation_source.observe(resource_id, path)
+        report = self.assess(observations)
+        if tuple(events_reader()) != tuple(self._last_assessed_records):
+            raise ValueError("Provisioning journal changed during native resource observation.")
+        return report
 
     def assess(
         self, observations: Mapping[str, ProvisioningResourceObservation]
@@ -171,6 +175,7 @@ class WindowsProvisioningRecoveryCoordinator:
             if self._expected_identities.get(key) == observation.resource_identity
         }
         records, actions = self._session.recovery_snapshot(trusted_values)
+        self._last_assessed_records = records
         if not records:
             transaction_status = "empty"
         elif records[-1]["event"] == "committed":
