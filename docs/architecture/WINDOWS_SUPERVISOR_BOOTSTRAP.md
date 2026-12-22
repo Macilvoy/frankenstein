@@ -121,3 +121,8 @@ This native smoke test is present but has not yet been run. It does not replace 
 ### Slice 5–6 native smoke verification (2026-12-22)
 
 The opt-in native Windows smoke test passed, user-reported **1 passed, 5 deselected in 0.92s**. It exercises actual `CreateProcessW` restricted-handle inheritance, the inherited anonymous-pipe request/readiness exchange, and OS parent-PID validation through the supervisor entrypoint. The test invokes the base Python executable directly and supplies the active virtual environment's `site-packages` via `PYTHONPATH`; this avoids a Python execution-alias/venv redirector spawning a second process and making the ready PID differ from the process created by the launcher. The child uses a minimal fake lifecycle host, so this is transport/process-launch verification—not the production trusted-root, PostgreSQL reconciliation, redaction-provider composition, worker handoff, or worker-restart acceptance. The complete focused regression suite remains to be run.
+
+
+### Slice 5–6 focused regression verification (2026-12-22)
+
+The user-reported target-Windows focused regression suite passed: **58 passed, 2 skipped in 1.27s** across bootstrap request validation, inherited-pipe transport, detached process launcher, supervisor entrypoint, runtime, lifecycle, authenticated IPC, and control-plane tests. Combined with the opt-in native launcher smoke (**1 passed, 5 deselected in 0.92s**), this verifies the detached bootstrap primitives and focused regressions. It does not verify the production trusted-root/PostgreSQL/redactor composition, worker handoff, or worker-restart recovery. M31.2 remains open until those integration steps are implemented and verified.
