@@ -54,11 +54,16 @@ class WindowsSupervisorOutputHandoff:
         self._max_bytes = max_bytes
         self._acknowledged = False
 
+    def acknowledge_terminal(self) -> None:
+        if not self._acknowledged:
+            self._client.acknowledge_terminal()
+            self._acknowledged = True
+
     @property
     def next_sequence(self) -> int:
         return self._next_sequence
 
-    def drain_once(self) -> SupervisorDrainResult:
+    def drain_once(self, *, acknowledge_terminal: bool = True) -> SupervisorDrainResult:
         status = self._client.status()
         if status.state == "uncertain":
             raise WindowsSupervisorOutputHandoffError(
@@ -101,9 +106,8 @@ class WindowsSupervisorOutputHandoff:
                 raise WindowsSupervisorOutputHandoffError(
                     "Supervisor is terminal but its output capture is not finalized."
                 )
-            if not self._acknowledged:
-                self._client.acknowledge_terminal()
-                self._acknowledged = True
+            if acknowledge_terminal and not self._acknowledged:
+                self.acknowledge_terminal()
                 acknowledged = True
         return SupervisorDrainResult(
             next_sequence=self._next_sequence,
