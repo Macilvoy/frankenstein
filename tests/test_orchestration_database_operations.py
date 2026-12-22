@@ -44,3 +44,39 @@ def test_local_database_runtime_allows_every_implemented_repository_operation():
 def test_local_database_runtime_does_not_allow_arbitrary_database_operations():
     assert "task.raw_sql" not in _ALLOWED_OPERATIONS
     assert "credential.export" not in _ALLOWED_OPERATIONS
+
+
+def test_execution_storage_operations_are_authorized_by_all_credential_policy_layers(tmp_path):
+    import json
+    from pathlib import Path
+
+    from core.credentials.authorization import CredentialAuthorizationRequest
+    from core.credentials.policy_config import credential_policies_from_data
+
+    config_path = Path(__file__).resolve().parents[1] / "config" / "credential-authorization-policy.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    policies = credential_policies_from_data(config)
+    operations = {
+        "execution_artifact.list",
+        "execution_artifact.read",
+        "execution_artifact.save",
+        "execution_result.read",
+        "execution_result.save",
+    }
+
+    for operation in operations:
+        request = CredentialAuthorizationRequest(
+            credential_id="pg0",
+            execution_id="execution-storage-policy-test",
+            role="system",
+            harness="frankenstein",
+            operation=operation,
+            requester_id="frankenstein-local",
+            requester_kind="system",
+            project_id="frankenstein-system",
+            task_id="frankenstein-orchestration",
+        )
+        assert all(
+            policy.authorize(request) is True
+            for policy in policies.values()
+        ), operation
