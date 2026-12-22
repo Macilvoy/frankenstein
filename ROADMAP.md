@@ -1761,3 +1761,12 @@ not the supervisor launcher itself. Protected launch/bootstrap, native child
 ownership, manifest persistence, pipe-reader lifecycle, and worker
 kill/reconnect acceptance remain open. No live-process reattachment capability
 is enabled. Focused tests are committed but user verification is pending.
+
+
+**M31.2 bounded output pump (implementation, verification pending):**
+Added a concurrent stdout/stderr drain with a bounded queue and one spool
+writer, preserving a single streaming-redactor caller and bounding transient
+raw-output memory. Pipe-read, redaction, or spool failure invalidates capture
+and invokes child cancellation. The caller still owns the process, streams,
+and spool; this is not process launch, supervisor hosting, or restart recovery.
+Focused tests are committed; target-Windows verification is pending.
