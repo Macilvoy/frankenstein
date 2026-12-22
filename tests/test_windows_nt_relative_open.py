@@ -104,7 +104,7 @@ def test_open_child_rejects_non_component_names(name):
 
 
 def test_open_child_fails_closed_on_ntcreatefile_error():
-    opener, nt, _file = make_opener(status=-0x3FFFFFFF)
+    opener, nt = make_opener(status=-0x3FFFFFFF)
 
     with pytest.raises(OSError, match="relative to its parent"):
         opener.open_child(0x9876, "child")
