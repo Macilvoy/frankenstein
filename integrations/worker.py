@@ -1184,9 +1184,7 @@ class HarnessWorker:
             )
 
         self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
-        self._finish_native_session_affinity(
-            renewed.task_id, renewed.attempt_id
-        )
+        self._finish_terminal_affinity_once(renewed)
         self._acknowledge_terminal_supervisor(renewed)
         self._forget_session(renewed)
         return renewed, {
