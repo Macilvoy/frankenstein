@@ -14,6 +14,7 @@ from pathlib import Path
 from integrations.windows_acl import (
     WindowsAclError,
     compile_protected_directory_dacl,
+    protected_dacl_sddl_matches,
 )
 from integrations.windows_acl_handles import (
     WindowsDirectoryHandle,
@@ -123,7 +124,7 @@ class WindowsSupervisionRootProvisioner:
             after = adapter.handle_identity(created)
             if before != after:
                 raise WindowsAclError("Supervision root identity changed during DACL application.")
-            if actual != compiled.sddl:
+            if not protected_dacl_sddl_matches(actual, compiled.sddl):
                 raise WindowsAclError(
                     "Supervision root DACL read-back differs from the compiled allow-list "
                     f"(expected {compiled.sddl!r}; actual {actual!r})."
