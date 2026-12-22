@@ -11,7 +11,7 @@ from integrations.windows_provisioning_journal import (
 )
 
 
-class TestStoreLease:
+class _TestStoreLease:
     def __init__(self, directory):
         self.directory = directory
         self._opened = set()
@@ -42,7 +42,7 @@ def journal(tmp_path):
         (directory / "provisioning.lock").touch()
         (directory / "provisioning.jsonl").touch()
         return WindowsProvisioningJournal(
-            directory, "tx-001", store_lease=TestStoreLease(directory)
+            directory, "tx-001", store_lease=_TestStoreLease(directory)
         )
     return WindowsProvisioningJournal(directory, "tx-001")
 
