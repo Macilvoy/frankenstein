@@ -9,6 +9,16 @@ The implemented Windows worker integration uses Task Scheduler with the current 
 
 Therefore, the restricted-token candidate in `WINDOWS_RESTRICTED_TOKEN_HARNESS_BOUNDARY.md` cannot be enabled by the current deployment. Do not infer a service SID from the worker ID, task name, executable path, or user SID.
 
+## Scope clarification
+
+The SCM virtual-service-account deployment is a higher-trust host required
+before production trusted credential-broker IPC or managed credential delivery.
+It is **not** required for ordinary worker operation or for M29's
+no-managed-credentials end-to-end execution validation. The existing same-user
+Task Scheduler/foreground deployment remains the supported lower-trust
+Windows mode. The privileged SCM installer and service-profile provisioning
+are deferred until a concrete product requirement justifies that deployment.
+
 ## Required trusted-host model
 
 The broker-owning worker must run as a Windows Service Control Manager (SCM) service with a dedicated virtual service account, for example `NT SERVICE\\FrankensteinWorker`, and the service SID must be enabled in its process token. The service SID—not the interactive user SID, task name, or process metadata—is the trusted broker principal.
