@@ -76,6 +76,64 @@ def compile_protected_directory_dacl(
     return CompiledWindowsDacl(policy.path, "D:P" + aces)
 
 
+_SDDL_SID_ALIASES = {
+    "SY": "S-1-5-18",
+    "BA": "S-1-5-32-544",
+    "IU": "S-1-5-4",
+    "WD": "S-1-1-0",
+    "AU": "S-1-5-11",
+    "BU": "S-1-5-32-545",
+    "BG": "S-1-5-32-546",
+    "LS": "S-1-5-19",
+    "NS": "S-1-5-20",
+}
+
+
+def protected_dacl_sddl_matches(actual: str, expected: str) -> bool:
+    """Compare protected DACL semantics, not Windows' presentation aliases.
+
+    Windows may emit standard SID aliases and the SE_DACL_AUTO_INHERITED
+    control marker (AI) when formatting a descriptor. The DACL must still be
+    protected (P), and every ACE including order, type, inheritance flags,
+    rights, object GUID fields, and SID must otherwise match exactly.
+    """
+    if not isinstance(actual, str) or not isinstance(expected, str):
+        return False
+
+    def normalize(value: str) -> str | None:
+        if not value.startswith("D:"):
+            return None
+        body = value[2:]
+        if not body.startswith("P"):
+            return None
+        body = body[1:]
+        if body.startswith("AI"):
+            body = body[2:]
+        elif body.startswith("A") or body.startswith("I"):
+            return None
+        # Do not accept any other DACL control flags.
+        if body.startswith(("AR", "NO_ACCESS_CONTROL")):
+            return None
+        import re
+
+        ace_pattern = re.compile(r"\\(([^()]*)\\)")
+        matches = list(ace_pattern.finditer(body))
+        if not matches or "".join(match.group(0) for match in matches) != body:
+            return None
+        normalized_aces = []
+        for match in matches:
+            fields = match.group(1).split(";")
+            if len(fields) != 6:
+                return None
+            fields[5] = _SDDL_SID_ALIASES.get(fields[5], fields[5])
+            normalized_aces.append("(" + ";".join(fields) + ")")
+        return "D:P" + "".join(normalized_aces)
+
+    normalized_actual = normalize(actual)
+    normalized_expected = normalize(expected)
+    return normalized_actual is not None and normalized_actual == normalized_expected
+
+
 class WindowsDirectoryAclBackend:
     """Apply and read back one DACL, restoring the previous DACL on failure.
 
