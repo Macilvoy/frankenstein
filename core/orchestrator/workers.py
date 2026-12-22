@@ -1099,6 +1099,18 @@ class WorkerCoordinator:
                             and bool(metadata.get(key).strip())
                             for key in required_codex_fields
                         )
+                        supervisor_pid = metadata.get("supervisor_pid")
+                        detached_metadata_complete = (
+                            harness_id in {"hermes", "omp"}
+                            and metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+                            and isinstance(metadata.get("supervisor_root_id"), str)
+                            and bool(metadata["supervisor_root_id"].strip())
+                            and isinstance(metadata.get("supervisor_endpoint_id"), str)
+                            and re.fullmatch(r"[0-9a-f]{32}", metadata["supervisor_endpoint_id"]) is not None
+                            and isinstance(supervisor_pid, str)
+                            and re.fullmatch(r"[1-9][0-9]{0,9}", supervisor_pid) is not None
+                            and (harness_id != "omp" or bool(metadata.get("native_session_id")))
+                        )
 
                         if metadata.get("recovery_blocked") is True or str(
                             metadata.get("recovery_blocked", "false")
@@ -1111,6 +1123,12 @@ class WorkerCoordinator:
                             and codex_metadata_complete
                         ):
                             classification = "existing_codex_execution"
+                        elif (
+                            attempt_status == "running"
+                            and dispatch_state == "started"
+                            and detached_metadata_complete
+                        ):
+                            classification = "existing_detached_supervisor_execution"
                         elif dispatch_state in ("started", "ambiguous") or dispatch_state:
                             classification = "ambiguous_dispatch"
                         elif attempt_id is None:
@@ -1168,7 +1186,10 @@ class WorkerCoordinator:
                                 "native_process_stopped": False,
                                 "recovery_action": (
                                     "claim_existing_execution"
-                                    if classification == "existing_codex_execution"
+                                    if classification in {
+                                        "existing_codex_execution",
+                                        "existing_detached_supervisor_execution",
+                                    }
                                     else "manual_reconciliation_required"
                                 ),
                             })
