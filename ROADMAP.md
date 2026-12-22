@@ -1850,3 +1850,6 @@ M31.2 implementation now includes an authenticated append-only lifecycle journal
 
 
 **M31.2 immutable-manifest recovery verification (2026-12-22):** User-reported focused Windows supervisor regression suite passed with **108 passed in 1.35s**. This verifies that completed recovery accepts the immutable pre-launch manifest, takes terminal state from the authenticated journal, and obtains the final output sequence from the validated spool footer, while retaining manifest task/attempt binding and PostgreSQL acknowledgement checks.
+
+
+**M31.2 immutable initial-manifest invariant (implementation, verification pending):** Root reconciliation now requires the authenticated create-once manifest to remain in its original starting state with initial capture sequence zero. Terminal state and final capture sequence are sourced only from the authenticated journal and validated completed spool footer, respectively. This rejects manifests that appear to have been rewritten after launch before opening the spool or writing a database acknowledgement. A focused regression test covers the rejection; verification is pending.
