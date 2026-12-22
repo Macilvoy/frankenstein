@@ -1112,3 +1112,8 @@ and native execution state safely after an unexpected worker-process exit.
 - **Security gate:** No production listener, harness credential channel, or managed credential delivery until the real process tree, filesystem, network, cancellation, and peer-authentication requirements are verified.
 - **Next operator input:** Trace the Hermes AppContainer `--version` attempt to identify the child executable and exact failing path (for example, with Process Monitor filtered to the Hermes process tree and `ACCESS DENIED` / `NAME NOT FOUND` results). Do not change ACLs.
 
+
+
+- [x] Stop the temporary Hermes ACL-grant experiment after a bounded `icacls` call timed out while touching the Hermes ancestor directory. The user inspected `%LOCALAPPDATA%\\hermes` with `Get-Acl` and reported no explicit ACE for the disposable package SID. Do not infer effective access from this single directory check; do not repeat the grant experiment.
+- [x] Add `scripts/windows_hermes_launcher_inspect.py`, a read-only static inspection of the launcher PE header/sections, SHA-256 fingerprints, embedded interpreter references, Python entry-point text, and path metadata. It launches no process and makes no ACL changes.
+- [ ] Run the static inspection on the target machine and review its JSON output before choosing any further diagnostic. If static inspection does not identify the issue, use Process Monitor or equivalent file/process tracing; do not broaden ACLs or use speculative package-SID grants.
