@@ -327,3 +327,22 @@ def test_capability_store_rejects_empty_or_missing_blob():
     store, _adapter = _capability_store()
     with pytest.raises(FileNotFoundError):
         store.load("exec-1", win32crypt=FakeDpapi)
+
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows DPAPI integration")
+def test_native_windows_dpapi_capability_round_trip():
+    import win32crypt
+
+    capability = os.urandom(32)
+    protected = protect_reconnect_capability(
+        capability, execution_id="native-dpapi-test", win32crypt=win32crypt
+    )
+    assert protected != capability
+    assert unprotect_reconnect_capability(
+        protected, execution_id="native-dpapi-test", win32crypt=win32crypt
+    ) == capability
+    with pytest.raises(SupervisorManifestError, match="unprotect"):
+        unprotect_reconnect_capability(
+            protected, execution_id="different-execution", win32crypt=win32crypt
+        )
