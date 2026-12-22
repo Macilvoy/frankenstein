@@ -1,0 +1,135 @@
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
+from integrations.windows_supervisor_ack_outbox import (
+    PostgresSupervisorAckOutbox,
+    SupervisorAckOutboxError,
+)
+
+
+class _Cursor:
+    def __init__(self, db):
+        self.db = db
+        self.rowcount = 0
+        self._one = None
+        self._all = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
+    def execute(self, sql, params=()):
+        normalized = " ".join(sql.split()).lower()
+        if normalized.startswith("select t.status"):
+            self._one = self.db.identity_row
+        elif normalized.startswith("insert into") and "terminal_ack_outbox" in normalized:
+            self.db.inserted = tuple(params)
+            self.rowcount = 1
+        elif normalized.startswith("select execution_id"):
+            self._one = self.db.saved_row
+        elif normalized.startswith("select state"):
+            self._one = ("acknowledged",)
+        elif normalized.startswith("update") and "terminal_ack_outbox" in normalized:
+            self.rowcount = 1
+        elif normalized.startswith("select execution_id") and "where state" in normalized:
+            self._all = [self.db.saved_row]
+        else:
+            raise AssertionError(f"Unexpected SQL: {normalized}")
+
+    def fetchone(self):
+        return self._one
+
+    def fetchall(self):
+        return self._all
+
+
+class _Connection:
+    def __init__(self, db):
+        self.db = db
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
+    def cursor(self):
+        return _Cursor(self.db)
+
+
+class _Database:
+    def __init__(self, identity_row):
+        self.identity_row = identity_row
+        self.inserted = None
+        self.saved_row = (
+            "execution-1", "00000000-0000-0000-0000-000000000001",
+            "00000000-0000-0000-0000-000000000002", "hermes", "root-1",
+            "a" * 32, 1234, "pending", datetime.now(timezone.utc),
+        )
+        self.runtime = DatabaseRuntime(
+            DatabaseSettings("postgresql", "public", "pg0"),
+            lambda _settings, *, purpose: _Connection(self),
+        )
+
+    def connect(self, *, purpose):
+        return self.runtime.connect(purpose=purpose)
+
+
+def _valid_identity():
+    return (
+        "executing",
+        "00000000-0000-0000-0000-000000000002",
+        "succeeded", "hermes", "execution-1", "root-1", "a" * 32, "1234",
+    )
+
+
+def test_outbox_persists_only_verified_reconnect_identity():
+    db = _Database(_valid_identity())
+    store = PostgresSupervisorAckOutbox(db.runtime)
+
+    record = store.record_pending(
+        task_id="00000000-0000-0000-0000-000000000001",
+        attempt_id="00000000-0000-0000-0000-000000000002",
+    )
+
+    assert record.execution_id == "execution-1"
+    assert record.root_id == "root-1"
+    assert record.endpoint_id == "a" * 32
+    assert record.state == "pending"
+    assert db.inserted == (
+        "execution-1",
+        "00000000-0000-0000-0000-000000000001",
+        "00000000-0000-0000-0000-000000000002",
+        "hermes", "root-1", "a" * 32, 1234,
+    )
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        ("executing", "wrong-attempt", "succeeded", "hermes", "execution-1", "root-1", "a" * 32, "1234"),
+        ("executing", "00000000-0000-0000-0000-000000000002", "running", "hermes", "execution-1", "root-1", "a" * 32, "1234"),
+        ("executing", "00000000-0000-0000-0000-000000000002", "succeeded", "hermes", "execution-1", None, "a" * 32, "1234"),
+        ("executing", "00000000-0000-0000-0000-000000000002", "succeeded", "hermes", "execution-1", "root-1", "bad-endpoint", "1234"),
+    ],
+)
+def test_outbox_rejects_incomplete_or_mismatched_identity(identity):
+    store = PostgresSupervisorAckOutbox(_Database(identity).runtime)
+
+    with pytest.raises(SupervisorAckOutboxError):
+        store.record_pending(
+            task_id="00000000-0000-0000-0000-000000000001",
+            attempt_id="00000000-0000-0000-0000-000000000002",
+        )
+
+
+def test_outbox_acknowledgement_is_idempotent():
+    store = PostgresSupervisorAckOutbox(_Database(_valid_identity()).runtime)
+
+    assert store.mark_acknowledged("execution-1") is True
