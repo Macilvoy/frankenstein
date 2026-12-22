@@ -1,6 +1,6 @@
 # Windows Worker Service Identity
 
-**Status:** Deployment architecture decision; not implemented.  
+**Status:** Deployment architecture decision; read-only token diagnostic implemented; SCM host not implemented.  
 **Milestone:** M28.44 prerequisite.
 
 ## Current deployment fact
@@ -33,7 +33,7 @@ The selected host must correctly implement SCM service status transitions, start
 
 ## Required identity proof
 
-An opt-in read-only diagnostic must report the current process token's user SID, enabled group SIDs, restricted SIDs, integrity level, and relevant privileges. In the installed service deployment it must confirm the exact service SID is present and enabled. In the Task Scheduler deployment it must explicitly report that no Frankenstein service SID is available.
+`scripts/windows_worker_token_identity.py` reports the current process token's user SID, enabled and deny-only group SIDs, restricted SIDs, integrity SID, service SIDs, and privileges. It is read-only and does not create processes, accounts, services, or ACL changes. Run it once in the current worker context; repeat only after an SCM service exists. In the installed service deployment it must confirm the exact service SID is present and enabled. In the Task Scheduler deployment it must explicitly report that no Frankenstein service SID is available.
 
 The restricted harness launch prototype must then prove, using the launched process handle, that the service SID is disabled/deny-only and that the per-execution restricting SID is present. It must also prove the broker pipe is inaccessible to the harness and an ordinary same-user peer, while the trusted service process can connect. No request bytes may be read before peer verification.
 
