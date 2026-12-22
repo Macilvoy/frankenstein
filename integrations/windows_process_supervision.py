@@ -7,6 +7,7 @@ Those operations require the native Windows supervisor implementation.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -608,12 +609,68 @@ class WindowsSupervisorManifestStore:
             handle.close()
             raise
 
-    def store(self, manifest: SupervisorManifest) -> str:
-        """Persist one manifest with create-new semantics and verified read-back."""
+    @staticmethod
+    def _authenticated_payload(manifest: SupervisorManifest, capability: bytes) -> bytes:
+        if not isinstance(capability, bytes) or len(capability) != 32:
+            raise SupervisorManifestError("Manifest authentication requires a 32-byte execution capability.")
+        payload = manifest.to_json()
+        mac = hmac.new(
+            capability,
+            b"frankenstein-supervisor-manifest-v1\\x00"
+            + manifest.execution_id.encode("ascii") + b"\\x00" + payload,
+            hashlib.sha256,
+        ).hexdigest()
+        envelope = json.dumps(
+            {"version": 1, "manifest": payload.decode("utf-8"), "hmac_sha256": mac},
+            sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        if len(envelope) > MAX_MANIFEST_BYTES:
+            raise SupervisorManifestError("Authenticated manifest exceeds its size limit.")
+        return envelope
+
+    @staticmethod
+    def _decode_authenticated_payload(
+        envelope: bytes, execution_id: str, capability: bytes
+    ) -> SupervisorManifest:
+        if not isinstance(capability, bytes) or len(capability) != 32:
+            raise SupervisorManifestError("Manifest authentication requires a 32-byte execution capability.")
+        if not isinstance(envelope, bytes) or len(envelope) > MAX_MANIFEST_BYTES:
+            raise SupervisorManifestError("Authenticated manifest is oversized or invalid.")
+        def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise SupervisorManifestError("Authenticated manifest has duplicate fields.")
+                result[key] = value
+            return result
+        try:
+            value = json.loads(envelope.decode("utf-8"), object_pairs_hook=unique_object)
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise SupervisorManifestError("Authenticated manifest envelope is malformed.") from exc
+        if not isinstance(value, dict) or set(value) != {"version", "manifest", "hmac_sha256"} or value["version"] != 1:
+            raise SupervisorManifestError("Authenticated manifest envelope has invalid fields.")
+        if not isinstance(value["manifest"], str) or not isinstance(value["hmac_sha256"], str):
+            raise SupervisorManifestError("Authenticated manifest envelope fields have invalid types.")
+        try:
+            payload = value["manifest"].encode("utf-8")
+        except UnicodeError as exc:
+            raise SupervisorManifestError("Authenticated manifest payload is invalid.") from exc
+        expected = hmac.new(
+            capability,
+            b"frankenstein-supervisor-manifest-v1\\x00"
+            + execution_id.encode("ascii") + b"\\x00" + payload,
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(value["hmac_sha256"], expected):
+            raise SupervisorManifestError("Manifest authentication failed.")
+        return self._decode_authenticated_payload(payload, execution_id, capability)
+
+    def store(self, manifest: SupervisorManifest, *, capability: bytes) -> str:
+        """Persist an authenticated manifest with create-new semantics and verified read-back."""
         if not isinstance(manifest, SupervisorManifest):
             raise TypeError("manifest must be a SupervisorManifest")
         self._verify_directory()
-        payload = manifest.to_json()
+        payload = self._authenticated_payload(manifest, capability)
         name = self._filename(manifest.execution_id)
         access = (
             self._GENERIC_READ | self._GENERIC_WRITE | self._READ_CONTROL
@@ -652,14 +709,15 @@ class WindowsSupervisorManifestStore:
                 actual = self._read_all(fd)
             finally:
                 os.close(fd)
-            if actual != payload or SupervisorManifest.from_json(actual) != manifest:
+            decoded = self._decode_authenticated_payload(actual, manifest.execution_id, capability)
+            if actual != payload or decoded != manifest:
                 raise SupervisorManifestError("Manifest durable read-back verification failed.")
         finally:
             reopened.close()
         return name
 
-    def load(self, execution_id: str) -> SupervisorManifest:
-        """Load and strictly validate the immutable manifest for one execution."""
+    def load(self, execution_id: str, *, capability: bytes) -> SupervisorManifest:
+        """Load, authenticate, and strictly validate one execution manifest."""
         self._verify_directory()
         name = self._filename(execution_id)
         handle = self._open_verified(
