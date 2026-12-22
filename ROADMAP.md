@@ -1259,3 +1259,14 @@ handles and migrate the Windows journal path with no pathname fallback.
 - [x] Run the focused Windows provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites on the target Windows machine, including the opt-in real-handle read test (**112 passed, 3 skipped**).
 - **Security boundary:** hash chaining remains integrity detection, not authentication. No ACL mutation, SCM installation, privileged recovery, or automatic rollback is enabled.
 - **Architecture:** docs/architecture/WINDOWS_WORKER_SERVICE_IDENTITY.md.
+
+
+## M28.59 — Verified journal session ownership (verification pending)
+
+- [x] Add a verified-store journal factory that obtains the retained lease from the guard and requires the requested, policy, and attested directory paths to agree.
+- [x] Make the factory-created journal own the lease and close it deterministically through `close()` or context-manager exit.
+- [x] Close the acquired lease on attestation mismatch or journal-construction failure; reject operations after session closure.
+- [x] Add regression tests for ownership, idempotent close, mismatch cleanup, and construction-failure cleanup.
+- [ ] Run focused Windows provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites on the target Windows machine.
+- **Security boundary:** this milestone only binds session lifecycle to the verified lease. Recovery remains read-only; no ACL mutation, SCM installation, privileged recovery, or automatic rollback is enabled.
+- **Architecture:** docs/architecture/WINDOWS_WORKER_SERVICE_IDENTITY.md.
