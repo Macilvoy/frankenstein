@@ -142,7 +142,7 @@ class WindowsNamedPipeApi:
     def create_server(self, pipe_name: str, user_sid: str) -> int:
         descriptor = ctypes.c_void_p()
         size = wintypes.DWORD()
-        sddl = f"D:P(A;;GA;;;{user_sid})"
+        sddl = f"D:P(A;;GA;;;{user_sid})S:(ML;;NW;;;ME)"
         if not self.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl, 1, ctypes.byref(descriptor), ctypes.byref(size),
         ):
