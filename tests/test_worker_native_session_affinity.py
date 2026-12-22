@@ -38,7 +38,7 @@ class FakeAttemptRepository:
 
 TASK_ID = str(uuid4())
 ATTEMPT_ID = str(uuid4())
-PROJECT_ID = str(uuid4())
+PROJECT_ID = "trendscope"
 CHECKOUT_ID = str(uuid4())
 
 
