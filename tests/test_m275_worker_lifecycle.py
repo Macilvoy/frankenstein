@@ -81,6 +81,7 @@ class FakeOrchestration:
         self.fail_heartbeat = False
         self.fail_finalize = False
         self.fail_acknowledgement = False
+        self.events = []
 
     def claim_next_task(self, **kwargs):
         self.claim_calls.append(kwargs)
@@ -106,11 +107,13 @@ class FakeOrchestration:
         return self.pending
 
     def apply_worker_control(self, lease):
+        self.events.append("task-control-finalized")
         if self.fail_acknowledgement:
             raise RuntimeError("synthetic acknowledgement failure")
         return self.acknowledged_status
 
     def finalize_execution(self, lease, attempt_id, *, actor):
+        self.events.append("task-finalized")
         self.finalize_calls.append((lease, attempt_id, actor))
         if self.fail_finalize:
             raise RuntimeError("synthetic finalization failure")
@@ -142,6 +145,8 @@ class FakeExecutions:
         self.start_calls = []
         self.poll_calls = []
         self.cancel_calls = []
+        self.acknowledge_calls = []
+        self.events = []
 
     def start(self, request, *, actor):
         self.start_calls.append((request, actor))
@@ -158,6 +163,10 @@ class FakeExecutions:
         if self.poll_error:
             raise self.poll_error
         return self.result
+
+    def acknowledge_terminal(self, task_id, attempt_id):
+        self.acknowledge_calls.append((task_id, attempt_id))
+        self.events.append("supervisor-acknowledged")
 
     def cancel(self, task_id, attempt_id):
         self.cancel_calls.append((task_id, attempt_id))
@@ -185,6 +194,7 @@ def make_worker(
         start_error=start_error,
         poll_error=poll_error,
     )
+    executions.events = orchestration.events
 
     # Bypass application wiring. These tests exercise the worker's public
     # lifecycle methods against deterministic, isolated collaborators.
@@ -357,6 +367,8 @@ def test_terminal_poll_finalizes_execution(status):
     assert len(orchestration.finalize_calls) == 1
     assert orchestration.finalize_calls[0][1] == ATTEMPT_ID
     assert orchestration.finalize_calls[0][2] == WORKER_ID
+    assert executions.acknowledge_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert orchestration.events == ["task-finalized", "supervisor-acknowledged"]
 
 
 def test_terminal_poll_acknowledges_pending_control_instead_of_finalizing():
@@ -368,6 +380,8 @@ def test_terminal_poll_acknowledges_pending_control_instead_of_finalizing():
     worker.poll(make_session(lease))
 
     assert orchestration.finalize_calls == []
+    assert executions.acknowledge_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert orchestration.events == ["task-control-finalized", "supervisor-acknowledged"]
 
 
 def test_terminal_poll_finalization_failure_does_not_release_lease():
@@ -381,6 +395,7 @@ def test_terminal_poll_finalization_failure_does_not_release_lease():
 
     assert len(orchestration.finalize_calls) == 1
     assert workers.release_calls == []
+    assert executions.acknowledge_calls == []
 
 
 def test_poll_sends_pending_cancel_to_native_harness():
@@ -435,6 +450,8 @@ def test_pause_checkpoint_acknowledges_only_after_terminal_execution():
     assert outcome["task_status"] == "paused"
     assert executions.cancel_calls == []
     assert workers.release_calls == []
+    assert executions.acknowledge_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert orchestration.events == ["task-control-finalized", "supervisor-acknowledged"]
 
 
 def test_cancel_checkpoint_requests_cancel_but_waits_for_terminal_state():
@@ -462,6 +479,8 @@ def test_cancel_checkpoint_acknowledges_after_terminal_execution():
     assert outcome["execution_status"] == "cancelled"
     assert executions.cancel_calls == [(TASK_ID, ATTEMPT_ID)]
     assert workers.release_calls == []
+    assert executions.acknowledge_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert orchestration.events == ["task-control-finalized", "supervisor-acknowledged"]
 
 
 def test_control_acknowledgement_failure_does_not_release_lease():
