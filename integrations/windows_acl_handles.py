@@ -56,6 +56,9 @@ class WindowsHandleAclAdapter(WindowsAclAdapter, Protocol):
     def open_file_child(
         self, parent: WindowsDirectoryHandle, name: str, *, desired_access: int
     ) -> WindowsDirectoryHandle: ...
+    def create_directory_child(
+        self, parent: WindowsDirectoryHandle, name: str, *, desired_access: int
+    ) -> WindowsDirectoryHandle: ...
     def create_file_child(
         self, parent: WindowsDirectoryHandle, name: str, *, desired_access: int
     ) -> WindowsDirectoryHandle: ...
