@@ -166,6 +166,7 @@ def test_launcher_accepts_only_nonce_and_pid_bound_ready_message():
     child_writer = WindowsSupervisorBootstrapChannel(
         read_handle=101, write_handle=104, role="supervisor", api=pipes,
     )
+    assert child_writer.receive_request() == launched.request
     child_writer.send_ready(ready)
     assert launched.receive_ready(timeout_seconds=1) == ready
     assert backend.terminated == []
