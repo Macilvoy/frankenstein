@@ -7,7 +7,11 @@ from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
 from integrations.windows_supervisor_reconciliation import (
     PostgresSupervisorReconciliationStore,
     SupervisorReconciliationError,
+    build_supervisor_terminal_ack_callback,
 )
+from integrations.windows_process_supervision import SupervisorJournalRecord
+from integrations.windows_supervisor_capture import RedactedOutputSpool
+import tempfile
 
 
 TASK = "11111111-1111-4111-8111-111111111111"
@@ -150,3 +154,69 @@ def test_persist_terminal_ack_validates_durable_identity_fields(overrides):
 
     with pytest.raises(ValueError):
         store.persist_terminal_ack(**values)
+
+
+
+class PassThroughRedactor:
+    def feed_bytes(self, value):
+        return value
+
+    def flush(self):
+        return b""
+
+    def abort(self):
+        pass
+
+
+def test_terminal_ack_callback_binds_verified_journal_tail_and_finalized_capture():
+    store = object.__new__(PostgresSupervisorReconciliationStore)
+    calls = []
+    store.persist_terminal_ack = lambda **kwargs: calls.append(kwargs) or True
+    with tempfile.TemporaryFile(mode="w+b") as stream:
+        capture = RedactedOutputSpool(stream, PassThroughRedactor())
+        capture.feed(b"redacted output")
+        capture.finish()
+        record = SupervisorJournalRecord(
+            execution_id=EXECUTION,
+            sequence=4,
+            previous_sha256="b" * 64,
+            state="terminal",
+        )
+        callback = build_supervisor_terminal_ack_callback(
+            store,
+            verified_journal_record=record,
+            journal_sha256=DIGEST,
+            task_id=TASK,
+            attempt_id=ATTEMPT,
+            capture=capture,
+        )
+        assert callback() is True
+        assert calls == [{
+            "execution_id": EXECUTION,
+            "task_id": TASK,
+            "attempt_id": ATTEMPT,
+            "journal_sequence": 4,
+            "journal_sha256": DIGEST,
+            "capture_sequence": capture.capture_sequence,
+        }]
+
+
+def test_terminal_ack_callback_rejects_nonterminal_journal_record():
+    store = object.__new__(PostgresSupervisorReconciliationStore)
+    with tempfile.TemporaryFile(mode="w+b") as stream:
+        capture = RedactedOutputSpool(stream, PassThroughRedactor())
+        capture.finish()
+        with pytest.raises(SupervisorReconciliationError, match="Only a terminal"):
+            build_supervisor_terminal_ack_callback(
+                store,
+                verified_journal_record=SupervisorJournalRecord(
+                    execution_id=EXECUTION,
+                    sequence=3,
+                    previous_sha256="b" * 64,
+                    state="running",
+                ),
+                journal_sha256=DIGEST,
+                task_id=TASK,
+                attempt_id=ATTEMPT,
+                capture=capture,
+            )
