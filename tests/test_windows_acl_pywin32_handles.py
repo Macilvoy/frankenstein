@@ -50,7 +50,6 @@ class FakeWin32:
             FILE_FLAG_OPEN_REPARSE_POINT=0x00200000,
             OPEN_EXISTING=3,
             FILE_ATTRIBUTE_DIRECTORY=0x10,
-            FILE_ATTRIBUTE_REPARSE_POINT=0x400,
             CreateFile=self.create_file,
             GetFileInformationByHandle=self.get_info,
         )
