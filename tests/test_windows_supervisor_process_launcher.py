@@ -213,33 +213,56 @@ def test_launcher_terminates_supervisor_when_readiness_times_out():
 )
 def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_returns_ready():
     import sys
+    import tempfile
+    from pathlib import Path
 
     from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
 
     request = make_request()
-    child_code = (
-        "import uuid; "
-        "from types import SimpleNamespace; "
-        "from integrations.windows_supervisor_entrypoint import run_supervisor_bootstrap; "
-        "class_source = 'class Host:\\n"
-        " execution_id = str(uuid.uuid4())\\n"
-        " manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\\n"
-        " def run(self, *, on_ready): on_ready(); return 0'; "
-        "namespace = globals().copy(); exec(class_source, namespace); "
-        "run_supervisor_bootstrap(lifecycle_factory=lambda request: namespace['Host']())"
-    )
-    launcher = WindowsSupervisorProcessLauncher()
-    launched = launcher.launch(
-        request,
-        supervisor_command=(sys.executable, "-c", child_code),
-        working_directory=os.getcwd(),
-        environment=dict(os.environ),
-    )
-    try:
-        launched.send_request()
-        ready = launched.receive_ready(timeout_seconds=15)
-        assert isinstance(ready, SupervisorBootstrapReady)
-        assert ready.nonce == request.nonce
-        assert ready.supervisor_pid == launched.pid
-    finally:
-        launched.close()
+    repo_root = os.getcwd()
+    with tempfile.TemporaryDirectory(prefix="frank-supervisor-bootstrap-") as temp_dir:
+        script_path = Path(temp_dir) / "bootstrap_child.py"
+        diagnostic_path = Path(temp_dir) / "bootstrap_child_error.txt"
+        script_path.write_text(
+            "import os, sys, uuid, traceback\\n"
+            f"sys.path.insert(0, {repo_root!r})\\n"
+            "from types import SimpleNamespace\\n"
+            "from integrations.windows_supervisor_entrypoint import run_supervisor_bootstrap\\n"
+            "try:\\n"
+            "    class Host:\\n"
+            "        execution_id = str(uuid.uuid4())\\n"
+            "        manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\\n"
+            "        def run(self, *, on_ready):\\n"
+            "            on_ready()\\n"
+            "            return 0\\n"
+            "    run_supervisor_bootstrap(lifecycle_factory=lambda request: Host())\\n"
+            "except BaseException:\\n"
+            f"    open({str(diagnostic_path)!r}, 'w', encoding='utf-8').write(traceback.format_exc())\\n"
+            "    raise\\n",
+            encoding="utf-8",
+        )
+        launcher = WindowsSupervisorProcessLauncher()
+        launched = launcher.launch(
+            request,
+            supervisor_command=(sys.executable, str(script_path)),
+            working_directory=repo_root,
+            environment=dict(os.environ),
+        )
+        try:
+            launched.send_request()
+            try:
+                ready = launched.receive_ready(timeout_seconds=15)
+            except Exception as exc:
+                diagnostic = (
+                    diagnostic_path.read_text(encoding="utf-8")
+                    if diagnostic_path.exists()
+                    else "<child exited without writing a Python traceback>"
+                )
+                raise AssertionError(
+                    f"Detached supervisor failed before readiness: {diagnostic}"
+                ) from exc
+            assert isinstance(ready, SupervisorBootstrapReady)
+            assert ready.nonce == request.nonce
+            assert ready.supervisor_pid == launched.pid
+        finally:
+            launched.close()
