@@ -51,7 +51,6 @@ def test_bridge_starts_with_trusted_launch_and_returns_supervisor_metadata(tmp_p
         persistence_factory=lambda execution_id: lambda payload, seq: committed.append(
             (execution_id, payload, seq)
         ) or True,
-        terminal_commit=lambda *_args: True,
     )
 
     execution = bridge.start(make_request(tmp_path))
@@ -69,7 +68,6 @@ def test_bridge_rejects_invalid_command_and_missing_cwd(tmp_path, monkeypatch):
         harness_id="omp", launch=lambda *_: launch,
         command_builder=lambda _request: [],
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
-        terminal_commit=lambda *_args: True,
     )
     with pytest.raises(DetachedSupervisorAdapterError, match="command"):
         bridge.start(make_request(tmp_path))
@@ -83,7 +81,6 @@ def test_bridge_rejects_invalid_command_and_missing_cwd(tmp_path, monkeypatch):
         harness_id="omp", launch=lambda *_: launch,
         command_builder=lambda _request: ("omp", "--print"),
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
-        terminal_commit=lambda *_args: True,
     )
     with pytest.raises(DetachedSupervisorAdapterError, match="working directory"):
         bridge.start(request)
@@ -114,7 +111,6 @@ def test_bridge_cancel_uses_supervisor_control_not_local_process(tmp_path, monke
         harness_id="omp", launch=lambda *_: launch,
         command_builder=lambda _request: ("omp", "--print"),
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
-        terminal_commit=lambda *_args: True,
     )
     execution = bridge.start(make_request(tmp_path))
 
@@ -134,7 +130,6 @@ def test_bridge_does_not_accept_task_metadata_as_capability(tmp_path, monkeypatc
         harness_id="hermes", launch=lambda *_: launch,
         command_builder=lambda _request: ("hermes", "chat"),
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
-        terminal_commit=lambda *_args: True,
     )
 
     execution = bridge.start(request)
@@ -255,7 +250,6 @@ def test_bridge_terminates_and_closes_launch_when_startup_setup_fails(tmp_path, 
         harness_id="hermes", launch=lambda *_: launch,
         command_builder=lambda _request: ("hermes", "chat"),
         persistence_factory=lambda _execution_id: (_ for _ in ()).throw(RuntimeError("store unavailable")),
-        terminal_commit=lambda *_args: True,
     )
 
     with pytest.raises(DetachedSupervisorAdapterError, match="launch failed"):
@@ -264,21 +258,16 @@ def test_bridge_terminates_and_closes_launch_when_startup_setup_fails(tmp_path, 
     assert actions == ["terminate", "close"]
 
 
-def test_terminal_commit_precedes_supervisor_acknowledgement(tmp_path, monkeypatch):
+def test_terminal_acknowledgement_waits_for_worker_owned_task_finalization(tmp_path, monkeypatch):
     launch = make_launch(monkeypatch, state="terminal", exit_code=0, terminal=True)
     events = []
-    launch.client.status = lambda: SupervisorRemoteStatus("terminal", 0, 1, False)
-    launch.client.read_output = lambda after, **kwargs: SupervisorOutputBatch(
-        after, 1, b"final output", True,
-    )
     launch.client.acknowledge_terminal = lambda: events.append("supervisor-ack")
     bridge = DetachedSupervisorAdapterBridge(
         harness_id="hermes",
         launch=lambda *_args: launch,
         command_builder=lambda _request: ("hermes", "chat"),
-        persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
-        terminal_commit=lambda request, result: (
-            events.append(("task-attempt-commit", request.task_id, result.status)) or True
+        persistence_factory=lambda _execution_id: lambda payload, seq: (
+            events.append(("output-persist", payload, seq)) or True
         ),
     )
     execution = bridge.start(make_request(tmp_path))
@@ -286,5 +275,9 @@ def test_terminal_commit_precedes_supervisor_acknowledgement(tmp_path, monkeypat
     result = bridge.get_result(execution.execution_id)
 
     assert result.status == "succeeded"
-    assert events[0][0] == "task-attempt-commit"
-    assert events[1] == "supervisor-ack"
+    assert events == [("output-persist", b"redacted output", 1)]
+    assert bridge._records[execution.execution_id].terminal_result is result
+
+    bridge.acknowledge_terminal(execution.execution_id)
+
+    assert events[-1] == "supervisor-ack"
