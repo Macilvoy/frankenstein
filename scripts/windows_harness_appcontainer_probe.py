@@ -390,11 +390,10 @@ def run_probe() -> dict[str, Any]:
     # a subsequent failure to the harness executable/runtime rather than the
     # shared CreateProcessW/environment setup.
     system_executable = os.path.join(system_directory, "whoami.exe")
-    # First reproduce the already-passing primitive probe's CreateProcessW
-    # inputs exactly: inherited environment, null working directory, and
-    # CREATE_NO_WINDOW. Then add the explicit environment, followed by the
-    # explicit working directory. This isolates ERROR_ENVVAR_NOT_FOUND to one
-    # changed input instead of assuming the environment block is responsible.
+    # Reproduce the passing primitive inputs first, then isolate the
+    # explicit environment block by testing empty, one-entry, and full forms
+    # with a null working directory. Add the explicit working directory only
+    # in the final control. Harnesses run only if that final control passes.
     control_baseline = _run_one(
         system_executable, "windows_control_baseline", kernel32, userenv,
         advapi32, system_directory, arguments=[], use_environment=False,
