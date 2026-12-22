@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping
 
 from core.orchestrator.models import AttemptStatus, TaskStatus
+from integrations.windows_supervisor_ack_outbox import PostgresSupervisorAckOutbox
 from core.orchestrator.native_sessions import (
     NativeSessionAffinityRepository,
     native_session_scope_hash,
@@ -135,6 +136,10 @@ class HarnessWorker:
         database = getattr(repository, "database", None)
         self._native_session_affinities = (
             NativeSessionAffinityRepository(database)
+            if database is not None else None
+        )
+        self._supervisor_ack_outbox = (
+            PostgresSupervisorAckOutbox(database)
             if database is not None else None
         )
         self._workers = worker_coordinator
@@ -1023,6 +1028,7 @@ class HarnessWorker:
                     "Unable to verify task controls before finalization."
                 ) from exc
 
+            self._persist_terminal_ack_intent(renewed)
             if pending is not None:
                 try:
                     acknowledged = self._orchestration.apply_worker_control(
@@ -1168,6 +1174,7 @@ class HarnessWorker:
                 ),
             }
 
+        self._persist_terminal_ack_intent(renewed)
         try:
             acknowledged = self._orchestration.apply_worker_control(
                 renewed.lease
@@ -1232,6 +1239,24 @@ class HarnessWorker:
             )
             finished.add(key)
 
+    def _persist_terminal_ack_intent(self, session: HarnessWorkerSession) -> None:
+        """Durably record detached reconnect identity before task finalization."""
+        required = getattr(self._executions, "supervisor_ack_required", None)
+        if not callable(required) or not required(session.task_id, session.attempt_id):
+            return
+        outbox = getattr(self, "_supervisor_ack_outbox", None)
+        if outbox is None:
+            raise HarnessWorkerError(
+                "Detached supervisor ACK requires the PostgreSQL durable outbox."
+            )
+        try:
+            outbox.record_pending(task_id=session.task_id, attempt_id=session.attempt_id)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Detached supervisor reconnect identity could not be persisted; "
+                "task finalization and remote ACK were withheld."
+            ) from exc
+
     def _acknowledge_terminal_supervisor(
         self, session: HarnessWorkerSession
     ) -> None:
@@ -1247,6 +1272,9 @@ class HarnessWorker:
             return
         try:
             acknowledge(session.task_id, session.attempt_id)
+            outbox = getattr(self, "_supervisor_ack_outbox", None)
+            if outbox is not None:
+                outbox.mark_acknowledged(session.execution_id)
             getattr(self, "_terminal_ack_pending", set()).discard(
                 (session.task_id, session.attempt_id)
             )
