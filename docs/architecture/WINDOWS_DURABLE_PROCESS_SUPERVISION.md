@@ -465,3 +465,36 @@ before reading child output, and managed credential delivery remains disabled
 until that provisioning boundary is implemented. No raw prompts, argv, or
 environment are serialized in spool records. The spool primitive does not
 launch or own a child process and does not enable reattachment.
+
+
+## M31.2 — IPC control-plane composition (implementation slice)
+
+Added `integrations/windows_supervisor_control.py` as the execution control
+plane hosted inside the future on-demand supervisor process. It composes the
+authenticated reconnect pipe service with the redacted output spool and a
+narrow child-process backend. The only request operations are the protocol's
+existing status, bounded output read, cancellation, and terminal acknowledgement.
+
+Status distinguishes a running child, a child whose output is still draining,
+a fully terminal child with finalized redacted capture, and uncertain capture
+failure. Output responses carry bounded base64-encoded spool batches and
+sequence cursors. Cancellation is idempotent after child exit. Terminal
+acknowledgement is rejected until both child exit and redactor/spool finalization
+are established; after acknowledgement, further requests are rejected and the
+pipe service can exit.
+
+This module is deliberately not a supervisor launcher. It accepts an already
+started child backend and an already secured spool. The separate-process
+bootstrap, protected launch descriptor, supervisor/child manifest persistence,
+native process ownership, pipe-reader thread, secure root policy, and worker
+kill/reconnect acceptance are still outstanding. The child backend must not
+be supplied by the worker process. No Hermes/OMP adapter capability is enabled.
+
+Focused tests are in `tests/test_windows_supervisor_control.py`. Run them with
+the existing M31.2 transport and capture suites after pulling the branch:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_windows_supervisor_control.py tests\\test_windows_supervisor_capture.py tests\\test_windows_supervisor_ipc.py tests\\test_windows_process_supervision.py
+```
+
+The implementation is committed but awaits target-repository test verification.
