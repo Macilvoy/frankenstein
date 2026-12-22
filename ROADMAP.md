@@ -107,7 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Explicit reconciliation and end-to-end sequential-task/restart verification remain outstanding.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Migration 009 adds audited explicit reconciliation; live PostgreSQL tests cover both reuse/discard decisions and sequential cross-task reservation through the worker. Actual multi-turn Hermes/OMP continuity and worker-process restart recovery still require runtime verification.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -1469,7 +1469,11 @@ and releases the reservation only after terminal confirmation. Ambiguous
 dispatch and terminal completion without a session ID remain quarantined.
 Worker recovery requires the same stable worker ID that owns the reservation.
 
-This completes the first worker-integration slice, but explicit administrative
-reconciliation and end-to-end sequential-task and worker-restart verification
-remain. Tasks without an explicit affinity key retain the existing one-shot
-behavior.
+The store now includes an explicit administrative reconciliation API.
+An operator must compare against the observed session ID, choose reuse only
+after independently verifying the native session, or discard it, and supply
+an identity and reason. Migration 009 persists this audit evidence. Live
+PostgreSQL tests cover reconciliation and sequential cross-task session
+injection through the worker. Actual multi-turn Hermes/OMP continuity and
+worker-process restart recovery remain runtime verification items. Tasks
+without an explicit affinity key retain the existing one-shot behavior.
