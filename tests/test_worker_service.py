@@ -314,3 +314,41 @@ def test_task_scoped_recovery_error_is_deferred_without_stopping_dispatch():
     assert snapshot["last_error"] is None
     assert snapshot["dispatched"] == 1
     assert snapshot["active_execution_count"] == 1
+
+
+def test_startup_recovery_runs_before_worker_becomes_ready():
+    events = []
+    worker = FakeWorker()
+    service = WorkerService(
+        worker,
+        startup_recovery=lambda: events.append("recovered"),
+    )
+
+    snapshot = service.start()
+
+    assert events == ["recovered"]
+    assert snapshot["state"] == "running"
+    assert snapshot["ready"] is True
+    assert service.start()["state"] == "running"
+    assert events == ["recovered"]
+
+
+def test_failed_startup_recovery_keeps_service_unready_and_can_retry():
+    calls = []
+
+    def recover():
+        calls.append("attempt")
+        if len(calls) == 1:
+            raise RuntimeError("database unavailable")
+
+    service = WorkerService(FakeWorker(), startup_recovery=recover)
+
+    with pytest.raises(RuntimeError):
+        service.start()
+    assert service.snapshot()["state"] == "created"
+    assert service.snapshot()["ready"] is False
+
+    snapshot = service.start()
+    assert calls == ["attempt", "attempt"]
+    assert snapshot["state"] == "running"
+    assert snapshot["ready"] is True
