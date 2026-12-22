@@ -19,6 +19,15 @@ steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
+## Current priority
+
+M29 is end-to-end execution through the existing worker runtime and a real
+installed native harness. Use the verified same-user Task Scheduler or
+foreground host; do not block this work on SCM service installation, broker
+IPC, or managed credential delivery. The adapter-only smoke diagnostic and
+deterministic PostgreSQL worker tests remain useful component checks, but do
+not prove the complete worker-to-native-harness path.
+
 ## Ownership
 
 - `ApplicationRuntime` composes the shared database, authorization, context and harness services.
