@@ -6,6 +6,7 @@ only a preconfigured streaming redactor and never persists raw input bytes.
 """
 from __future__ import annotations
 
+import codecs
 import hashlib
 import hmac
 import os
@@ -132,6 +133,7 @@ class RedactedOutputSpool:
             digest.update(header)
             index: list[tuple[int, int, int]] = []
             payload_bytes = 0
+            decoder = codecs.getincrementaldecoder("utf-8")("strict")
             offset = len(_MAGIC)
             sequence = 0
             while offset < file_size - _FOOTER.size:
@@ -154,6 +156,7 @@ class RedactedOutputSpool:
                     raise SupervisorCaptureError("Output spool record payload is truncated.")
                 digest.update(raw_header)
                 digest.update(payload)
+                decoder.decode(payload, final=False)
                 index.append((current_sequence, payload_offset, length))
                 sequence = current_sequence
                 payload_bytes += length
@@ -164,17 +167,8 @@ class RedactedOutputSpool:
                 raise SupervisorCaptureError("Output spool footer counters do not match its records.")
             if not hmac.compare_digest(digest.digest(), expected_digest):
                 raise SupervisorCaptureError("Output spool integrity check failed.")
-            # Validate UTF-8 across record boundaries, not per record: records
-            # may split a multibyte character at the configured chunk boundary.
-            stream.seek(len(_MAGIC))
-            remaining = file_size - len(_MAGIC) - _FOOTER.size
-            decoder = __import__("codecs").getincrementaldecoder("utf-8")("strict")
-            while remaining:
-                chunk = stream.read(min(remaining, 64 * 1024))
-                if not isinstance(chunk, bytes) or not chunk:
-                    raise SupervisorCaptureError("Output spool payload could not be read completely.")
-                decoder.decode(chunk, final=False)
-                remaining -= len(chunk)
+            # Validate only record payload bytes, carrying decoder state across
+            # records because a UTF-8 code point may straddle record boundaries.
             decoder.decode(b"", final=True)
         except SupervisorCaptureError:
             raise
