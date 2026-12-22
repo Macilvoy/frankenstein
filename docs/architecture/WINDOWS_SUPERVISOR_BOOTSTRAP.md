@@ -126,3 +126,8 @@ The opt-in native Windows smoke test passed, user-reported **1 passed, 5 deselec
 ### Slice 5–6 focused regression verification (2026-12-22)
 
 The user-reported target-Windows focused regression suite passed: **58 passed, 2 skipped in 1.27s** across bootstrap request validation, inherited-pipe transport, detached process launcher, supervisor entrypoint, runtime, lifecycle, authenticated IPC, and control-plane tests. Combined with the opt-in native launcher smoke (**1 passed, 5 deselected in 0.92s**), this verifies the detached bootstrap primitives and focused regressions. It does not verify the production trusted-root/PostgreSQL/redactor composition, worker handoff, or worker-restart recovery. M31.2 remains open until those integration steps are implemented and verified.
+
+
+### Slice 7 — reopen an existing provisioned root (implementation, verification pending)
+
+Added `WindowsSupervisorRootProvisioner.open_existing()`. It reopens the root as a child of an already-open trusted parent handle and requires a trusted `WindowsSupervisionRootAttestation` supplied by the installer/configuration authority. It verifies the parent identity before and after the open, exact root path/name binding, non-reparse directory type, attested directory file identity, and protected DACL read-back. It does not create, repair, or infer the expected DACL/identity from the candidate root. A failed candidate handle is always closed. Unit tests cover successful reopen and identity/DACL mismatch; the opt-in native root test now exercises actual handle-relative reopen. Verification is pending. The trusted attestation still needs a durable, protected source and must be supplied by the production detached composition root.
