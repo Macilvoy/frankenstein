@@ -107,3 +107,10 @@ The handle adapter's mutation flag defaults to false. The existing path-based ad
 
 
 **M28.50 focused verification (user-reported, 2026-12-22):** `pytest tests/test_windows_acl_pywin32_handles.py tests/test_windows_acl_handles.py tests/test_windows_acl_pywin32.py tests/test_windows_acl.py tests/test_windows_service_provisioning.py tests/test_windows_scm_service.py -q` — **44 passed, 3 skipped in 0.84s**. This verifies the mocked pywin32 handle API contract and related ACL/provisioning/SCM unit tests. The opt-in real-Windows read-only integration test was not established by this result; target-Windows API behavior, trusted-parent ancestry, durable transaction journaling/recovery, and live ACL mutation remain unverified and disabled.
+
+
+## M28.51 — Trusted-parent traversal contract
+
+The handle ACL backend now traverses an absolute target path component-by-component through `open_directory_root` and `open_directory_child` adapter operations. Each component is opened relative to the previously validated open parent handle; the parent remains open until the child has been checked as a directory and rejected if it is a reparse point. Only then is the parent handle closed. The final ACL snapshot, write, read-back, and rollback continue to use the final returned handle. Relative paths are rejected and there is no full-path fallback in the backend.
+
+This milestone establishes and tests the traversal contract, not the native Windows implementation. `PyWin32WindowsHandleAclAdapter` deliberately rejects the new root-relative operations until they are implemented using a supported native Windows relative-open primitive. Its existing `open_directory(path)` remains a final-component-only operation and is not used by the backend. Therefore the concrete adapter cannot yet be used for ACL application through this backend. The native relative-open implementation must validate the volume root, use parent-relative opens for every component, request no-follow semantics for each child, verify directory/reparse attributes from each returned handle, and fail closed for unsupported path forms. Mutation remains disabled; no ACL or SCM changes were made.
