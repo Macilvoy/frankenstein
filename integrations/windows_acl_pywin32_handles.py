@@ -127,7 +127,7 @@ class PyWin32WindowsHandleAclAdapter(
     def open_directory_root(self, root: str) -> WindowsDirectoryHandle:
         # Open the volume root with Win32; descendants use native relative opens.
         import re
-        if not isinstance(root, str) or re.fullmatch(r"[A-Za-z]:\\\\", root) is None:
+        if not isinstance(root, str) or re.fullmatch(r"[A-Za-z]:\\", root) is None:
             raise WindowsAclError("Only local drive-letter filesystem roots are supported.")
         file = self._file
         try:
