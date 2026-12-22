@@ -10,6 +10,7 @@ from integrations.windows_acl import (
     WindowsAclVerificationError,
     WindowsDirectoryAclBackend,
     compile_protected_directory_dacl,
+    protected_dacl_sddl_matches,
 )
 from integrations.windows_service_provisioning import ProvisioningAclPolicy
 
@@ -150,3 +151,31 @@ def test_compiler_rejects_invalid_resolved_sid(tmp_path):
     adapter.resolve_sid = lambda principal: "not-a-sid"
     with pytest.raises(WindowsAclError, match="valid SID"):
         compile_protected_directory_dacl(policy(adapter.path), adapter)
+
+
+
+def test_semantic_dacl_match_accepts_windows_sid_aliases_and_auto_inherited_marker():
+    expected = (
+        "D:P"
+        "(A;OICI;FA;;;S-1-5-18)"
+        "(A;OICI;FA;;;S-1-5-32-544)"
+        "(A;OICI;FA;;;S-1-5-4)"
+    )
+    actual = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;IU)"
+
+    assert protected_dacl_sddl_matches(actual, expected)
+
+
+@pytest.mark.parametrize(
+    ("actual", "expected"),
+    [
+        ("D:(A;OICI;FA;;;SY)", "D:P(A;OICI;FA;;;S-1-5-18)"),
+        ("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;WD)", "D:P(A;OICI;FA;;;S-1-5-18)"),
+        ("D:PAI(A;OICI;GRGX;;;SY)", "D:P(A;OICI;FA;;;S-1-5-18)"),
+        ("D:PAI(A;CI;FA;;;SY)", "D:P(A;OICI;FA;;;S-1-5-18)"),
+        ("D:PAI(A;OICI;FA;;;BA)", "D:P(A;OICI;FA;;;S-1-5-18)"),
+        ("D:PA(A;OICI;FA;;;SY)", "D:P(A;OICI;FA;;;S-1-5-18)"),
+    ],
+)
+def test_semantic_dacl_match_rejects_unprotected_or_changed_allow_list(actual, expected):
+    assert not protected_dacl_sddl_matches(actual, expected)
