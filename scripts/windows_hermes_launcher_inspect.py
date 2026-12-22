@@ -14,9 +14,7 @@ import hashlib
 import json
 import os
 import re
-import struct
-import sys
-from pathlib import Path
+import structfrom pathlib import Path
 from typing import Any
 
 
