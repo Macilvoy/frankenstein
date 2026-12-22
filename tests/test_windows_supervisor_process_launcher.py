@@ -165,8 +165,8 @@ def test_launcher_accepts_only_nonce_and_pid_bound_ready_message():
     ready = SupervisorBootstrapReady(
         nonce=launched.request.nonce,
         supervisor_pid=launched.pid,
-        execution_id=str(uuid.uuid4()),
-        endpoint_id=str(uuid.uuid4()),
+        execution_id=uuid.uuid4().hex,
+        endpoint_id=uuid.uuid4().hex,
         capability=b"c" * 32,
     )
     # Model the detached child writing its readiness frame through the
@@ -236,8 +236,8 @@ def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_retu
             "    from types import SimpleNamespace\n"
             "    from integrations.windows_supervisor_entrypoint import run_supervisor_bootstrap\n"
             "    class Host:\n"
-            "        execution_id = str(uuid.uuid4())\n"
-            "        manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\n"
+            "        execution_id = uuid.uuid4().hex\n"
+            "        manifest = SimpleNamespace(endpoint_id=uuid.uuid4().hex)\n"
             "        bootstrap_capability = b\"c\" * 32\n"
             "        def run(self, *, on_ready):\n"
             "            on_ready()\n"
