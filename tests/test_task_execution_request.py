@@ -123,6 +123,29 @@ def test_factory_builds_prompt_from_task_approval_and_context():
     assert request.context["items"][0]["content"] == "Repository-specific instructions."
 
 
+def test_factory_enables_native_session_affinity_only_when_explicitly_configured():
+    task = _task()
+    factory = TaskExecutionRequestFactory(
+        location_registry=LocationRegistry(None, ""),
+        native_session_affinity_key="trend-scope-work",
+    )
+
+    request = factory(
+        task, _attempt(task), _context(task), events=_events(task)
+    )
+
+    assert request.metadata["native_session_affinity_key"] == "trend-scope-work"
+
+
+@pytest.mark.parametrize("value", ("", " ", "x" * 257, 42))
+def test_factory_rejects_invalid_native_session_affinity_key(value):
+    with pytest.raises(ValueError, match="native_session_affinity_key"):
+        TaskExecutionRequestFactory(
+            location_registry=LocationRegistry(None, ""),
+            native_session_affinity_key=value,
+        )
+
+
 def test_factory_pins_project_execution_to_verified_checkout():
     checkout_id = uuid4()
     task = _task(project_id="trendscope", checkout_id=str(checkout_id))
