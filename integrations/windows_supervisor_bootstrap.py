@@ -73,6 +73,13 @@ def _require_uuid(value: Any, name: str) -> str:
     return str(parsed)
 
 
+def _require_hex_uuid(value: Any, name: str) -> str:
+    text = _require_text(value, name, max_bytes=32)
+    if not re.fullmatch(r"[0-9a-f]{32}", text):
+        raise SupervisorBootstrapError(f"{name} must be a lowercase 32-character UUID hex value.")
+    return text
+
+
 @dataclass(frozen=True, slots=True)
 class SupervisorBootstrapRequest:
     """Ephemeral launch inputs consumed exactly once by the supervisor."""
@@ -212,8 +219,8 @@ class SupervisorBootstrapReady:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "nonce", _require_uuid(self.nonce, "nonce"))
-        object.__setattr__(self, "execution_id", _require_uuid(self.execution_id, "execution_id"))
-        object.__setattr__(self, "endpoint_id", _require_uuid(self.endpoint_id, "endpoint_id"))
+        object.__setattr__(self, "execution_id", _require_hex_uuid(self.execution_id, "execution_id"))
+        object.__setattr__(self, "endpoint_id", _require_hex_uuid(self.endpoint_id, "endpoint_id"))
         if type(self.supervisor_pid) is not int or self.supervisor_pid <= 0 or self.supervisor_pid > 0xFFFFFFFF:
             raise SupervisorBootstrapError("supervisor_pid must be a positive Windows PID.")
         if not isinstance(self.capability, bytes) or len(self.capability) != 32:
