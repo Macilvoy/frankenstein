@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -400,9 +401,7 @@ def test_root_reconciliation_loads_authenticated_manifest_and_opens_trusted_spoo
 
 def test_root_reconciliation_rejects_mutated_manifest_checkpoint_before_spool_open():
     manifest = _terminal_manifest()
-    manifest = SupervisorManifest(
-        **{**manifest.__dict__, "state": "terminal"}
-    )
+    manifest = replace(manifest, state="terminal")
     manifest_store = FakeManifestStore(manifest)
     spool_store = FakeSpoolStore()
     journal = FakeDiscoveredJournal(SupervisorJournalRecord(
