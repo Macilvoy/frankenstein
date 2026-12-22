@@ -402,6 +402,16 @@ terminator. A regression test checks all three entries and the terminator.
 The corrected diagnostic still requires a fresh target-machine run; no
 AppContainer harness compatibility result has yet been established.
 
+A subsequent target-machine run at commit `7246958` still returned WinError
+203 for both harnesses. Because the corrected buffer is present in that
+checkout, the cause remains unresolved. The diagnostic now launches a
+Windows-owned `System32\\whoami.exe` control process first, using the exact
+same explicit environment block, working directory, AppContainer security
+attribute, and Job Object policy. Its result is reported separately as
+`control`. This distinguishes a shared AppContainer/CreateProcess setup
+failure from a harness-image/runtime-specific launch failure without starting
+either harness outside its container or granting additional access.
+
 Run on the target Windows machine:
 `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`
 
