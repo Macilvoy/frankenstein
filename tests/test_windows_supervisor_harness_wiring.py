@@ -114,12 +114,12 @@ def test_default_harness_adapters_remain_process_local_when_not_configured():
 def test_harness_adapter_delegates_poll_and_cancel_to_detached_bridge(tmp_path, monkeypatch):
     launch = _launch()
     adapter = HermesAdapter(
-        r"C:\\Tools\\hermes.exe",
+        r"C:\Tools\hermes.exe",
         detached_launch=lambda *_args: launch,
         detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
     )
     execution = adapter.start(_request(tmp_path))
-    expected_result = object()
+    expected_result = HarnessExecutionResult(execution_id=execution.execution_id, status="running")
     calls = []
     monkeypatch.setattr(
         adapter._detached_bridge, "get_result",
@@ -140,13 +140,13 @@ def test_harness_adapter_delegates_poll_and_cancel_to_detached_bridge(tmp_path, 
 
 def test_hermes_detached_terminal_result_recovers_native_session_id(tmp_path, monkeypatch):
     adapter = HermesAdapter(
-        r"C:\\Tools\\hermes.exe",
+        r"C:\Tools\hermes.exe",
         detached_launch=lambda *_args: _launch(),
         detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
     )
     execution = adapter.start(_request(tmp_path))
     raw_output = (
-        '{"type":"system","session_id":"hermes-native-session"}\\n'
+        '{"type":"system","session_id":"hermes-native-session"}\n'
         '{"type":"result","session_id":"hermes-native-session"}'
     )
     terminal = HarnessExecutionResult(
