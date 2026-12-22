@@ -541,6 +541,12 @@ verified before this candidate can be implemented. A restricted token is not
 a separate logon identity, so all resource access must be validated using
 actual Windows access checks, not inferred from account names or token labels.
 
+The trusted worker identity prerequisite and SCM hosting decision are
+specified in `docs/architecture/WINDOWS_WORKER_SERVICE_IDENTITY.md`.
+The current Task Scheduler deployment runs under the interactive user token
+and does not supply a service SID; it remains a lower-trust mode and cannot
+host the trusted broker.
+
 The feasibility design and fail-closed test sequence are in
 `docs/architecture/WINDOWS_RESTRICTED_TOKEN_HARNESS_BOUNDARY.md`. No
 production listener, harness operation registration, or managed credential
