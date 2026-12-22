@@ -240,9 +240,11 @@ def reconcile_completed_supervisor_execution(
             manifest.execution_id != execution_id
             or manifest.task_id != task_id
             or manifest.attempt_id != attempt_id
+            or manifest.state != "starting"
+            or manifest.capture_sequence != 0
         ):
             raise SupervisorReconciliationError(
-                "Authenticated manifest does not match the terminal task, attempt, and execution."
+                "Authenticated initial manifest does not match the execution, task, attempt, or initial checkpoint."
             )
         if not callable(getattr(spool_store, "open_completed", None)):
             raise TypeError("spool_store must provide open_completed()")
