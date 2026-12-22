@@ -89,6 +89,11 @@ class FakeRelativeOpener:
         self.fake = fake
         self.root_calls = []
         self.child_calls = []
+        self.file_calls = []
+
+    def open_file_child(self, parent, name, desired_access):
+        self.file_calls.append((parent, name, desired_access))
+        return RawHandle()
 
     def open_root(self, root):
         self.root_calls.append(root)
@@ -322,8 +327,10 @@ def test_relative_file_open_and_file_metadata_stay_on_open_handle():
     )
 
     assert opener.child_calls == []
+    assert opener.file_calls == [(fake.handle, "provisioning.jsonl", 0x1 | 0x80 | 0x00100000)]
     assert fake.open_calls  # only the trusted volume root used Win32 CreateFile
     assert adapter.file_handle_identity(file_handle).volume_serial == 0x1234
+    fake.info = (0, None, None, None, 0x1234, 0, 0, 1, 0x2, 0x3)
     assert adapter.file_handle_is_regular(file_handle)
     assert not adapter.file_handle_is_reparse_point(file_handle)
     assert adapter.read_file_handle_dacl_sddl(file_handle).startswith("D:")
