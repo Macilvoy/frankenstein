@@ -24,7 +24,7 @@ class OmpAdapter(ProcessHarnessAdapter):
         try:
             parsed = UUID(session_id)
         except (ValueError, TypeError, AttributeError):
-            raise HarnessExecutionError("OMP native session ID must be a UUID.") from None
+            raise HarnessExecutionError("OMP native session ID must be a lowercase UUID.") from None
         if str(parsed) != session_id or session_id.lower() != session_id:
             raise HarnessExecutionError("OMP native session ID must be a lowercase UUID.")
         metadata = dict(request.metadata)
