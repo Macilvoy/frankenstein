@@ -1,4 +1,4 @@
-"""Read-only security preflight for the Windows provisioning journal directory.
+"""Handle-bound security gate for the Windows provisioning journal store.
 
 This guard validates a directory through the trusted-parent handle walk and
 compares its handle-read DACL with the exact reviewed protected allow-list.
