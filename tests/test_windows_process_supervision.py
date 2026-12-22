@@ -413,21 +413,25 @@ def _manifest_store():
 def test_manifest_store_create_once_round_trip_and_non_secret_content():
     store, adapter = _manifest_store()
     value = manifest()
-    name = store.store(value)
+    capability = bytes(range(32))
+    name = store.store(value, capability=capability)
     assert name in adapter.files
     with open(adapter.files[name], "rb") as stream:
         payload = stream.read()
-    assert payload == value.to_json()
-    assert store.load("exec-1") == value
+    assert b'\"hmac_sha256\"' in payload
+    assert payload != value.to_json()
+    assert store.load("exec-1", capability=capability) == value
+    with pytest.raises(SupervisorManifestError, match=\"authentication\"):
+        store.load(\"exec-1\", capability=b\"z\" * 32)
     assert b"raw_prompt" not in payload
     assert b"capability" not in payload
 
 
 def test_manifest_store_refuses_overwrite_for_same_execution():
     store, _adapter = _manifest_store()
-    store.store(manifest())
+    store.store(manifest(), capability=b\"x\" * 32)
     with pytest.raises(FileExistsError):
-        store.store(manifest(state="running"))
+        store.store(manifest(state=\"running\"), capability=b\"x\" * 32)
 
 
 def test_manifest_store_fails_closed_when_root_or_file_acl_changes():
@@ -445,4 +449,4 @@ def test_manifest_store_fails_closed_when_root_or_file_acl_changes():
 def test_manifest_store_rejects_missing_or_wrong_execution_manifest():
     store, _adapter = _manifest_store()
     with pytest.raises(FileNotFoundError):
-        store.load("exec-1")
+        store.load("exec-1", capability=b\"x\" * 32)
