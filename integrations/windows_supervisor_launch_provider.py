@@ -192,5 +192,7 @@ class WindowsSupervisorDetachedLaunchProvider:
             timeout_seconds=self._readiness_timeout_seconds,
             api_factory=self._api_factory,
         )
-        return replace(launch, root_id=self._root_id)
+        if isinstance(launch, DetachedSupervisorLaunch):
+            return replace(launch, root_id=self._root_id)
+        return launch
 
