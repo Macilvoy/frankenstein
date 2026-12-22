@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 
 import pytest
 
@@ -220,3 +221,108 @@ def test_dpapi_rejects_invalid_execution_binding():
         protect_reconnect_capability(
             b"x" * 32, execution_id="../other", win32crypt=FakeDpapi
         )
+
+
+
+class _StoreHandle:
+    def __init__(self, path):
+        self.path = path
+        self.closed = False
+    def close(self):
+        self.closed = True
+
+
+class _StoreAdapter:
+    def __init__(self, root):
+        self.root = root
+        self.root_identity = ("volume", 10)
+        self.directory_dacl = "D:P(A;;FA;;;USER)"
+        self.file_dacl = "D:AI(A;;FA;;;USER)"
+        self.files = {}
+
+    def handle_is_directory(self, handle):
+        return handle is self.root
+    def handle_is_reparse_point(self, handle):
+        return False
+    def handle_identity(self, handle):
+        return self.root_identity
+    def read_handle_dacl_sddl(self, handle):
+        return self.directory_dacl
+    def create_file_child(self, parent, name, *, desired_access):
+        assert parent is self.root
+        if name in self.files:
+            raise FileExistsError(name)
+        import tempfile
+        fd, path = tempfile.mkstemp()
+        os.close(fd)
+        self.files[name] = path
+        return _StoreHandle(path)
+    def open_file_child(self, parent, name, *, desired_access):
+        assert parent is self.root
+        if name not in self.files:
+            raise FileNotFoundError(name)
+        return _StoreHandle(self.files[name])
+    def file_handle_is_reparse_point(self, handle):
+        return False
+    def file_handle_is_regular(self, handle):
+        return True
+    def file_handle_identity(self, handle):
+        stat = os.stat(handle.path)
+        return (stat.st_dev, stat.st_ino)
+    def read_file_handle_dacl_sddl(self, handle):
+        return self.file_dacl
+    def file_handle_open_fd(self, handle, flags):
+        return os.open(handle.path, flags)
+
+
+def _capability_store():
+    import os
+    import tempfile
+    root_path = tempfile.mkdtemp()
+    root = _StoreHandle(root_path)
+    adapter = _StoreAdapter(root)
+    from integrations.windows_process_supervision import WindowsReconnectCapabilityStore
+    store = WindowsReconnectCapabilityStore(
+        adapter, root,
+        expected_directory_identity=adapter.root_identity,
+        expected_directory_dacl_sddl=adapter.directory_dacl,
+        expected_file_dacl_sddl=adapter.file_dacl,
+    )
+    return store, adapter
+
+
+def test_capability_store_writes_only_dpapi_blob_and_reads_back_verified_bytes():
+    store, adapter = _capability_store()
+    capability = bytes(range(32))
+    name = store.store("exec-1", capability, win32crypt=FakeDpapi)
+    assert name in adapter.files
+    with open(adapter.files[name], "rb") as stream:
+        assert stream.read() != capability
+    assert store.load("exec-1", win32crypt=FakeDpapi) == capability
+
+
+def test_capability_store_refuses_overwrite_of_existing_execution_file():
+    store, _adapter = _capability_store()
+    store.store("exec-1", b"x" * 32, win32crypt=FakeDpapi)
+    with pytest.raises(FileExistsError):
+        store.store("exec-1", b"y" * 32, win32crypt=FakeDpapi)
+
+
+def test_capability_store_fails_closed_when_directory_dacl_changes():
+    store, adapter = _capability_store()
+    adapter.directory_dacl = "D:(A;;FA;;;WD)"
+    with pytest.raises(SupervisorManifestError, match="DACL"):
+        store.store("exec-1", b"x" * 32, win32crypt=FakeDpapi)
+
+
+def test_capability_store_fails_closed_when_file_dacl_is_not_expected():
+    store, adapter = _capability_store()
+    adapter.file_dacl = "D:(A;;FA;;;WD)"
+    with pytest.raises(SupervisorManifestError, match="file DACL"):
+        store.store("exec-1", b"x" * 32, win32crypt=FakeDpapi)
+
+
+def test_capability_store_rejects_empty_or_missing_blob():
+    store, _adapter = _capability_store()
+    with pytest.raises(FileNotFoundError):
+        store.load("exec-1", win32crypt=FakeDpapi)
