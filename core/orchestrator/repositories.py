@@ -259,6 +259,7 @@ class PostgresTaskRepository:
             "frank_execution_attempts",
             "frank_task_events",
             "frank_execution_artifacts",
+            "frank_execution_results",
         }
         if name not in allowed:
             raise ValueError("Unknown repository table.")
