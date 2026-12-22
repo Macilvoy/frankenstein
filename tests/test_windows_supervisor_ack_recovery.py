@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_supervisor_ack_outbox import PendingSupervisorAck
-from integrations.windows_supervisor_ack_recovery import WindowsSupervisorPendingAckRecovery
+from integrations.windows_supervisor_ack_recovery import (\n    WindowsSupervisorPendingAckRecovery,\n    WindowsSupervisorLiveReconnectProvider,\n    SupervisorLiveExecutionIdentity,\n)
 from integrations.windows_supervisor_composition import WindowsSupervisorRootTrust
 from integrations.windows_supervisor_deployment import WindowsSupervisorDeploymentConfig
 
@@ -253,3 +253,170 @@ def test_restart_recovery_leaves_ack_pending_when_supervisor_pid_was_reused(monk
     assert report.deferred == ("e" * 32,)
     assert outbox.acknowledged == []
     assert root_lease.closed is True
+
+
+
+def test_live_reconnect_provider_authenticates_existing_running_supervisor(monkeypatch):
+    import integrations.windows_supervisor_ack_recovery as recovery
+
+    adapter = _Adapter()
+    root_lease = _RootLease()
+    calls = []
+
+    class AttestationStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, *_args):
+            return SimpleNamespace(
+                identity=WindowsDirectoryIdentity(3, 4),
+                directory_dacl_sddl="root-dacl",
+                file_dacl_sddl="file-dacl",
+            )
+
+    class RootProvisioner:
+        def __init__(self, _adapter):
+            pass
+
+        def open_existing(self, **_kwargs):
+            calls.append("open_existing")
+            return root_lease
+
+    class CapabilityStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, execution_id):
+            assert execution_id == "e" * 32
+            calls.append("load_capability")
+            return b"c" * 32
+
+    class ManifestStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, execution_id, *, capability):
+            assert capability == b"c" * 32
+            return SimpleNamespace(
+                execution_id=execution_id, endpoint_id="a" * 32,
+                supervisor_pid=1234, supervisor_created_at_ns=10_000,
+                task_id="00000000-0000-0000-0000-000000000001",
+                attempt_id="00000000-0000-0000-0000-000000000002",
+                harness_id="hermes",
+            )
+
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs["capability"] == b"c" * 32
+            self.endpoint_id = kwargs["endpoint_id"]
+
+        def status(self):
+            calls.append("status")
+            return SimpleNamespace(state="running")
+
+    monkeypatch.setattr(recovery, "protected_dacl_sddl_matches", lambda *_args: True)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootAttestationStore", AttestationStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootProvisioner", RootProvisioner)
+    monkeypatch.setattr(recovery, "WindowsReconnectCapabilityStore", CapabilityStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisorManifestStore", ManifestStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisorExecutionClient", Client)
+
+    identity = SupervisorLiveExecutionIdentity(
+        execution_id="e" * 32,
+        task_id="00000000-0000-0000-0000-000000000001",
+        attempt_id="00000000-0000-0000-0000-000000000002",
+        harness_id="hermes", root_id="root-1", endpoint_id="a" * 32,
+        supervisor_pid=1234,
+    )
+    provider = WindowsSupervisorLiveReconnectProvider(
+        database=_database(), deployment=_deployment(),
+        adapter_factory=lambda: adapter,
+        process_inspector=SimpleNamespace(
+            inspect=lambda pid: SimpleNamespace(pid=pid, creation_time_100ns=100),
+        ),
+        identity_loader=lambda task_id, attempt_id: identity,
+    )
+
+    recovered = provider.reconnect(task_id=identity.task_id, attempt_id=identity.attempt_id)
+
+    assert recovered.identity == identity
+    assert recovered.client.endpoint_id == identity.endpoint_id
+    assert recovered.manifest.execution_id == identity.execution_id
+    assert calls == ["open_existing", "load_capability", "status"]
+    assert root_lease.closed is True
+    assert adapter.parent.closed is True
+
+
+def test_live_reconnect_provider_rejects_terminal_supervisor_state(monkeypatch):
+    import integrations.windows_supervisor_ack_recovery as recovery
+
+    class AttestationStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, *_args):
+            return SimpleNamespace(
+                identity=WindowsDirectoryIdentity(3, 4),
+                directory_dacl_sddl="root-dacl",
+                file_dacl_sddl="file-dacl",
+            )
+
+    class RootProvisioner:
+        def __init__(self, _adapter):
+            pass
+
+        def open_existing(self, **_kwargs):
+            return _RootLease()
+
+    class CapabilityStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, _execution_id):
+            return b"c" * 32
+
+    class ManifestStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, execution_id, *, capability):
+            return SimpleNamespace(
+                execution_id=execution_id, endpoint_id="a" * 32,
+                supervisor_pid=1234, supervisor_created_at_ns=10_000,
+                task_id="00000000-0000-0000-0000-000000000001",
+                attempt_id="00000000-0000-0000-0000-000000000002",
+                harness_id="hermes",
+            )
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def status(self):
+            return SimpleNamespace(state="terminal")
+
+    monkeypatch.setattr(recovery, "protected_dacl_sddl_matches", lambda *_args: True)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootAttestationStore", AttestationStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootProvisioner", RootProvisioner)
+    monkeypatch.setattr(recovery, "WindowsReconnectCapabilityStore", CapabilityStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisorManifestStore", ManifestStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisorExecutionClient", Client)
+
+    identity = SupervisorLiveExecutionIdentity(
+        execution_id="e" * 32,
+        task_id="00000000-0000-0000-0000-000000000001",
+        attempt_id="00000000-0000-0000-0000-000000000002",
+        harness_id="hermes", root_id="root-1", endpoint_id="a" * 32,
+        supervisor_pid=1234,
+    )
+    provider = WindowsSupervisorLiveReconnectProvider(
+        database=_database(), deployment=_deployment(), adapter_factory=_Adapter,
+        process_inspector=SimpleNamespace(
+            inspect=lambda pid: SimpleNamespace(pid=pid, creation_time_100ns=100),
+        ),
+        identity_loader=lambda _task, _attempt: identity,
+    )
+
+    import pytest
+    with pytest.raises(recovery.SupervisorAckRecoveryError, match="not in a reattachable"):
+        provider.reconnect(task_id=identity.task_id, attempt_id=identity.attempt_id)
