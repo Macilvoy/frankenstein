@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pytest
+
 from integrations.windows_provisioning_recovery import (
+    ProvisioningResourceObservation,
     WindowsProvisioningRecoveryCoordinator,
 )
 
@@ -12,9 +15,11 @@ class FakeSession:
         self.records = tuple(records)
         self.actions = tuple(actions)
         self.calls = 0
+        self.last_observed = None
 
     def recovery_snapshot(self, observed):
         self.calls += 1
+        self.last_observed = dict(observed)
         return self.records, self.actions
 
 
@@ -27,7 +32,18 @@ def event(name, resource_id=None, previous=None, desired=None):
     }
 
 
-def test_recovery_report_classifies_resources_without_mutation():
+def observation(resource_id, identity, value, source="directory_handle"):
+    return ProvisioningResourceObservation(resource_id, identity, value, source)
+
+
+def coordinator(session, identities=None):
+    return WindowsProvisioningRecoveryCoordinator(
+        session,
+        expected_identities=identities or {"config": "volume:1/file:42", "acl": "volume:1/file:43"},
+    )
+
+
+def test_recovery_report_requires_matching_identity_and_records_evidence_source():
     from integrations.windows_provisioning_journal import ProvisioningRecoveryAction
 
     records = (
@@ -35,75 +51,88 @@ def test_recovery_report_classifies_resources_without_mutation():
         event("resource_intent", "config", "old", "new"),
         event("resource_applied", "config"),
         event("resource_verified", "config"),
-        event("resource_intent", "acl", "before", "after"),
-        event("resource_applied", "acl"),
-        event("resource_restored", "acl"),
     )
-    actions = (
+    session = FakeSession(records, (
         ProvisioningRecoveryAction("config", "restore_previous_value", "old", "new"),
-    )
-    session = FakeSession(records, actions)
-    report = WindowsProvisioningRecoveryCoordinator(session).assess(
-        {"config": "new", "acl": "before"}
-    )
+    ))
+    report = coordinator(session).assess({
+        "config": observation("config", "volume:1/file:42", "new", "file_handle")
+    })
 
-    assert report.transaction_id == "tx-recovery"
-    assert report.transaction_status == "recovery_required"
-    assert report.event_count == 7
-    assert [item.status for item in report.resources] == [
-        "restore_previous_value", "already_restored"
-    ]
-    assert report.resources[0].apply_recorded
-    assert report.resources[0].verification_recorded
-    assert report.resources[1].restoration_recorded
+    resource = report.resources[0]
+    assert resource.status == "restore_previous_value"
+    assert resource.identity_matched is True
+    assert resource.expected_identity == "volume:1/file:42"
+    assert resource.observed_identity == "volume:1/file:42"
+    assert resource.evidence_source == "file_handle"
+    assert session.last_observed == {"config": "new"}
     assert report.automatic_recovery_performed is False
     assert report.mutation_authorized is False
-    assert session.calls == 1
 
 
-def test_recovery_report_distinguishes_missing_and_unexpected_evidence():
+def test_identity_mismatch_is_not_passed_to_recovery_planner():
     from integrations.windows_provisioning_journal import ProvisioningRecoveryAction
 
     records = (
         event("started"),
-        event("resource_intent", "missing", "old", "new"),
-        event("resource_applied", "missing"),
-        event("resource_intent", "unexpected", "a", "b"),
-        event("resource_applied", "unexpected"),
+        event("resource_intent", "config", "old", "new"),
+        event("resource_applied", "config"),
     )
-    actions = (
-        ProvisioningRecoveryAction(
-            "missing", "manual_reconciliation_required", "old", "new"
-        ),
-        ProvisioningRecoveryAction(
-            "unexpected", "unexpected_state_manual_reconciliation", "a", "b"
-        ),
-    )
-    report = WindowsProvisioningRecoveryCoordinator(
-        FakeSession(records, actions)
-    ).assess({"unexpected": "other"})
+    session = FakeSession(records, (
+        ProvisioningRecoveryAction("config", "manual_reconciliation_required", "old", "new"),
+    ))
+    report = coordinator(session).assess({
+        "config": observation("config", "different-object", "new")
+    })
 
-    assert [item.status for item in report.resources] == [
-        "manual_reconciliation_required",
-        "unexpected_state_manual_reconciliation",
-    ]
-    assert report.resources[0].observed_value is None
-    assert report.resources[1].observed_value == "other"
+    resource = report.resources[0]
+    assert resource.status == "identity_mismatch_manual_reconciliation"
+    assert resource.observed_value is None
+    assert resource.identity_matched is False
+    assert session.last_observed == {}
+
+
+def test_missing_observation_and_missing_identity_binding_are_manual():
+    records = (
+        event("started"),
+        event("resource_intent", "config", "old", "new"),
+        event("resource_applied", "config"),
+        event("resource_intent", "unknown", "a", "b"),
+        event("resource_applied", "unknown"),
+    )
+    session = FakeSession(records, ())
+    report = coordinator(session, {"config": "volume:1/file:42"}).assess({})
+
+    assert report.resources[0].status == "manual_reconciliation_required"
+    assert report.resources[1].status == "missing_identity_binding_manual_reconciliation"
 
 
 def test_recovery_report_handles_empty_and_terminal_transactions():
-    empty = WindowsProvisioningRecoveryCoordinator(FakeSession((), ())).assess({})
+    empty = coordinator(FakeSession((), ())).assess({})
     assert empty.transaction_status == "empty"
     assert empty.resources == ()
 
-    committed = WindowsProvisioningRecoveryCoordinator(
+    committed = coordinator(
         FakeSession((event("started"), event("committed")), ())
     ).assess({})
     assert committed.transaction_status == "committed"
 
 
-def test_coordinator_requires_verified_session_snapshot_capability():
-    import pytest
+def test_observations_require_consistent_ids_identity_value_and_source():
+    session = FakeSession((), ())
+    assessor = coordinator(session)
+    with pytest.raises(ValueError, match="matching resource ID"):
+        assessor.assess({"config": observation("other", "volume:1/file:42", "x")})
+    with pytest.raises(ValueError, match="matching resource ID"):
+        assessor.assess({"config": observation("config", "", "x")})
+    with pytest.raises(ValueError, match="matching resource ID"):
+        assessor.assess({"config": observation("config", "volume:1/file:42", "x", "")})
 
+
+def test_coordinator_requires_verified_session_and_reviewed_identity_bindings():
     with pytest.raises(ValueError, match="verified read-only"):
-        WindowsProvisioningRecoveryCoordinator(object())
+        WindowsProvisioningRecoveryCoordinator(
+            object(), expected_identities={"config": "identity"}
+        )
+    with pytest.raises(ValueError, match="expected resource identities"):
+        WindowsProvisioningRecoveryCoordinator(FakeSession((), ()), expected_identities={})
