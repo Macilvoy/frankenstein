@@ -129,3 +129,6 @@ Implementation references: [Microsoft `NtCreateFile` documentation](https://lear
 
 
 **M28.52 verification correction:** The first focused Windows run exposed two test issues (the embedded-NUL validator compared against the four-character escape spelling, and the NTSTATUS test expected a different sanitized error string); both are corrected. The two opt-in real-Windows ACL tests now skip when the optional `windows-service` extra (`pywin32`) is not installed. To execute those real Windows reads, install with `python -m pip install -e ".[windows-service,dev]"` and set `FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS=1`. No ACL mutation is enabled.
+
+
+M28.52 target-machine follow-up: Windows testing exposed additional pywin32 constant assumptions and a rejected NT object-manager drive-root spelling. The concrete adapter now opens a strictly validated local drive root through Win32 CreateFile with backup-semantics/open-reparse-point flags, then opens every descendant through NtCreateFile relative to the validated parent handle. Reparse-point detection uses the SDK attribute bit directly. The opt-in read-only Windows checks must be rerun; ACL mutation remains disabled.
