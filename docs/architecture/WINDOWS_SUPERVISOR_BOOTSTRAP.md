@@ -131,3 +131,8 @@ The user-reported target-Windows focused regression suite passed: **58 passed, 2
 ### Slice 7 — reopen an existing provisioned root (implementation, verification pending)
 
 Added `WindowsSupervisorRootProvisioner.open_existing()`. It reopens the root as a child of an already-open trusted parent handle and requires a trusted `WindowsSupervisionRootAttestation` supplied by the installer/configuration authority. It verifies the parent identity before and after the open, exact root path/name binding, non-reparse directory type, attested directory file identity, and protected DACL read-back. It does not create, repair, or infer the expected DACL/identity from the candidate root. A failed candidate handle is always closed. Unit tests cover successful reopen and identity/DACL mismatch; the opt-in native root test now exercises actual handle-relative reopen. Verification is pending. The trusted attestation still needs a durable, protected source and must be supplied by the production detached composition root.
+
+
+### Slice 7 verification (2026-12-22)
+
+The user-reported focused suite passed: **35 passed in 1.02s** across supervision-root provisioning/reopen, lifecycle, PostgreSQL reconciliation, and spool recovery. The command did not enable `FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_ROOT_TESTS=1`; therefore this verifies the unit/portable reopen path only. The opt-in native Windows root-reopen test remains pending and must be run with that environment variable set.
