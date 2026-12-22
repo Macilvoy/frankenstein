@@ -147,7 +147,7 @@ class PyWin32WindowsHandleAclAdapter(
             ) from exc
 
     def open_directory_child(
-        self, parent: WindowsDirectoryHandle, name: str, *, final: bool
+        self, parent: WindowsDirectoryHandle, name: str, *, final: bool = True
     ) -> WindowsDirectoryHandle:
         try:
             raw_parent = self._raw(parent)
