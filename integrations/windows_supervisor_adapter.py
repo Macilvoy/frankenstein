@@ -194,6 +194,7 @@ class DetachedSupervisorAdapterBridge:
                 task_id=request.task_id,
                 attempt_id=request.attempt_id,
                 status="running",
+                native_session_id=request.metadata.get("native_session_id"),
                 metadata={
                     "dispatch_mode": "detached_windows_supervisor",
                     "supervisor_pid": str(launch.supervisor_pid),
@@ -225,10 +226,17 @@ class DetachedSupervisorAdapterBridge:
                 f"Detached supervisor polling failed: {type(exc).__name__}"
             ) from exc
         output = bytes(record.output).decode("utf-8", errors="replace")
+        session_metadata = (
+            {"native_session_id": record.request.metadata["native_session_id"]}
+            if record.request.metadata.get("native_session_id") else {}
+        )
         if status.state != "terminal" or not drained.output_terminal or not drained.acknowledged:
             return HarnessExecutionResult(
                 execution_id=execution_id, status="running", output=output,
-                metadata={"capture_sequence": str(record.handoff.next_sequence)},
+                metadata={
+                    "capture_sequence": str(record.handoff.next_sequence),
+                    **session_metadata,
+                },
             )
         if status.exit_code == 0 and not record.cancelled:
             state, category, diagnostic = "succeeded", None, ""
@@ -240,7 +248,11 @@ class DetachedSupervisorAdapterBridge:
             execution_id=execution_id, status=state, output=output,
             error_category=category, diagnostic=diagnostic,
             finished_at=datetime.now(timezone.utc),
-            metadata={"exit_code": str(status.exit_code), "capture_sequence": str(record.handoff.next_sequence)},
+            metadata={
+                "exit_code": str(status.exit_code),
+                "capture_sequence": str(record.handoff.next_sequence),
+                **session_metadata,
+            },
         )
         record.launch.close()
         return record.terminal_result
