@@ -8,6 +8,7 @@ rechecking that the task and current attempt are durably terminal.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any, Callable
 
 from core.orchestrator.database import DatabaseRuntime
@@ -190,7 +191,7 @@ class SupervisorLiveExecutionIdentity:
             self.root_id, self.endpoint_id,
         )):
             raise ValueError("Live supervisor identity fields are required.")
-        if len(self.endpoint_id) != 32 or type(self.supervisor_pid) is not int or self.supervisor_pid <= 0:
+        if not re.fullmatch(r"[0-9a-f]{32}", self.endpoint_id) or type(self.supervisor_pid) is not int or self.supervisor_pid <= 0:
             raise ValueError("Live supervisor endpoint or PID is invalid.")
 
 
