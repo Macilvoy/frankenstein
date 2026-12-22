@@ -65,6 +65,28 @@ def _system_directory(kernel32: Any) -> str:
     return buffer.value
 
 
+def _build_environment_block(system_directory: str) -> tuple[Any, list[str]]:
+    environment_values = {
+        "PATH": system_directory,
+        "SYSTEMROOT": os.path.dirname(system_directory),
+        "WINDIR": os.path.dirname(system_directory),
+    }
+    # CreateProcessW expects a sorted UTF-16 environment block terminated by
+    # two NUL characters. Assigning a string with embedded NULs through
+    # ctypes.create_unicode_buffer(initial_value) truncates at the first NUL,
+    # silently dropping every variable after PATH. Build the UTF-16 storage
+    # as raw code units so all entries and both terminators are preserved.
+    environment_text = "\0".join(
+        f"{key}={value}" for key, value in sorted(
+            environment_values.items(), key=lambda item: item[0].casefold(),
+        )
+    ) + "\0\0"
+    encoded = environment_text.encode("utf-16-le")
+    environment = (ctypes.c_uint16 * (len(encoded) // 2))()
+    ctypes.memmove(ctypes.addressof(environment), encoded, len(encoded))
+    return environment, sorted(environment_values)
+
+
 def _job_process_ids(kernel32: Any, job: wintypes.HANDLE) -> list[int]:
     # JOBOBJECT_BASIC_PROCESS_ID_LIST starts with two DWORD counts followed by
     # ULONG_PTR process IDs. A generous fixed buffer is sufficient for this
@@ -188,16 +210,8 @@ def _run_one(
         # Deliberately do not copy the worker's environment. In particular,
         # USERPROFILE, APPDATA, provider variables, tokens, and API keys are
         # absent. The harness receives only Windows runtime discovery values.
-        environment_values = {
-            "PATH": system_directory,
-            "SYSTEMROOT": os.path.dirname(system_directory),
-            "WINDIR": os.path.dirname(system_directory),
-        }
-        environment_text = "\0".join(
-            f"{key}={value}" for key, value in sorted(environment_values.items())
-        ) + "\0\0"
-        environment = ctypes.create_unicode_buffer(environment_text)
-        result["environment_keys"] = sorted(environment_values)
+        environment, environment_keys = _build_environment_block(system_directory)
+        result["environment_keys"] = environment_keys
 
         command_line = ctypes.create_unicode_buffer(
             subprocess.list2cmdline([executable, "--version"]),
