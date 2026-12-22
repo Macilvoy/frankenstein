@@ -249,3 +249,34 @@ or automatic recovery is enabled. The next gate is to implement durable
 locking/read/append directly on these retained handles and integrate the
 journal without any Windows pathname fallback. The directory and file DACL
 policy must be provisioned by a trusted installer before these checks can pass.
+
+
+## M28.58 — Handle-bound Windows provisioning journal I/O
+
+The provisioning-store lease now opens the lock and journal with distinct,
+least-privilege data access: the lock file receives read/write-data access for
+byte-range locking, while the journal receives read-data plus append-data
+(no arbitrary overwrite access). The pywin32 adapter duplicates each already
+verified file handle into a short-lived CRT descriptor; the duplicate refers
+to the same underlying file object and is closed after each operation. The
+lease retains the original verified handles and closes them before the parent
+directory handle.
+
+On Windows, the journal now requires a verified store lease and fails closed
+without one. It performs lock initialization, one-byte inter-process locking,
+journal reads, append-only writes, and durable flushes through descriptors
+duplicated from those retained handles. Windows journal code has no pathname
+fallback and never creates either file. The POSIX implementation remains
+path-based and unchanged.
+
+The Windows lock uses a single-byte msvcrt.locking range on the retained
+lock-file object. Journal appends use append-only access granted at native
+open and O_APPEND; writes are completed in a loop and flushed before return.
+The journal hash chain remains corruption/tamper detection, not authentication.
+
+**Verification boundary:** unit tests use a descriptor-backed test lease; the
+opt-in target-Windows test must verify pywin32 handle duplication and actual
+file descriptor reads. This milestone does not provision files or ACLs and
+does not authorize ACL mutation, SCM installation, privileged recovery, or
+automatic rollback. Existing provisioning files must already exist and pass
+the reviewed directory/file DACL checks.
