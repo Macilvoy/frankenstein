@@ -722,6 +722,7 @@ def test_execution_coordinator_rejects_ack_when_task_finalization_has_not_commit
         role_id="implementation",
         harness_id="hermes",
         model_id="test-model",
+        started_at=datetime.now(timezone.utc),
         finished_at=datetime.now(timezone.utc),
         metadata={"harness_execution_id": "detached-terminal-execution"},
     )
