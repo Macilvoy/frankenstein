@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 
 import pytest
@@ -33,8 +34,9 @@ class FakePipeApi:
 
 
 class FakeProcessBackend:
-    def __init__(self, *, parent_pid=None):
+    def __init__(self, *, parent_pid=None, on_terminate=None):
         self.parent = os.getpid() if parent_pid is None else parent_pid
+        self.on_terminate = on_terminate
         self.calls = []
         self.terminated = []
         self.closed = []
@@ -53,6 +55,8 @@ class FakeProcessBackend:
 
     def terminate(self, process_handle):
         self.terminated.append(process_handle)
+        if self.on_terminate is not None:
+            self.on_terminate()
 
     def close_process(self, process_handle):
         self.closed.append(process_handle)
@@ -135,3 +139,61 @@ def test_launcher_rejects_request_bound_to_another_parent_before_creating_proces
             environment={"PATH": r"C:\Python"},
         )
     assert backend.calls == []
+
+
+def test_launcher_accepts_only_nonce_and_pid_bound_ready_message():
+    from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
+
+    pipes = FakePipeApi()
+    backend = FakeProcessBackend()
+    parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+    launched = WindowsSupervisorProcessLauncher(backend=backend).launch(
+        make_request(),
+        supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+        working_directory=r"C:\Projects\frankenstein",
+        environment={"PATH": r"C:\Python"},
+        channel_factory=lambda: (parent, child),
+    )
+    launched.send_request()
+    ready = SupervisorBootstrapReady(
+        nonce=launched.request.nonce,
+        supervisor_pid=launched.pid,
+        execution_id=str(uuid.uuid4()),
+        endpoint_id=str(uuid.uuid4()),
+    )
+    # Model the detached child writing its readiness frame through the
+    # inherited endpoint; the parent only retains its read end.
+    child_writer = WindowsSupervisorBootstrapChannel(
+        read_handle=101, write_handle=104, role="supervisor", api=pipes,
+    )
+    child_writer.send_ready(ready)
+    assert launched.receive_ready(timeout_seconds=1) == ready
+    assert backend.terminated == []
+    launched.close()
+    assert backend.closed == [9001]
+
+
+def test_launcher_terminates_supervisor_when_readiness_times_out():
+    release = threading.Event()
+
+    class BlockingPipeApi(FakePipeApi):
+        def read(self, handle, size):
+            release.wait(2)
+            return b""
+
+    pipes = BlockingPipeApi()
+    backend = FakeProcessBackend(on_terminate=release.set)
+    parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+    launched = WindowsSupervisorProcessLauncher(backend=backend).launch(
+        make_request(),
+        supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+        working_directory=r"C:\Projects\frankenstein",
+        environment={"PATH": r"C:\Python"},
+        channel_factory=lambda: (parent, child),
+    )
+    launched.send_request()
+    with pytest.raises(WindowsSupervisorLaunchError, match="timed out"):
+        launched.receive_ready(timeout_seconds=0.01)
+    assert backend.terminated == [9001]
+    launched.close()
+    assert backend.closed == [9001]
