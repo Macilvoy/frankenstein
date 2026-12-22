@@ -1018,6 +1018,26 @@ class WindowsSupervisorJournalStore:
             previous_state = record.state
         return tuple(records)
 
+    def record_digest(
+        self, execution_id: str, *, sequence: int, capability: bytes,
+    ) -> str:
+        """Return the envelope digest for one record after authenticating its full prefix.
+
+        This is the stable predecessor/ledger digest, not the digest of the
+        JSON payload alone. Re-verifying the prefix prevents callers from
+        obtaining a digest for a terminal-looking record behind a broken chain.
+        """
+        if type(sequence) is not int or sequence <= 0:
+            raise SupervisorManifestError("Journal sequence must be positive.")
+        records = self.verify_through(
+            execution_id, sequence=sequence, capability=capability,
+        )
+        if len(records) != sequence or records[-1].sequence != sequence:
+            raise SupervisorManifestError("Journal record could not be verified.")
+        record, envelope = self._read(execution_id, sequence, capability)
+        if record != records[-1]:
+            raise SupervisorManifestError("Journal record changed during digest verification.")
+        return hashlib.sha256(envelope).hexdigest()
 
     def discover(self, execution_id: str, *, capability: bytes) -> tuple[SupervisorJournalRecord, ...]:
         """Discover and verify every journal record for one execution by handle enumeration.
