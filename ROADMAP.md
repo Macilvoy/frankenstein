@@ -1212,3 +1212,22 @@ parent-relative file opens for the journal and lock, stable file identity and
 file DACL checks, then bind the journal's read/append/locking implementation
 to those handles. Hash chaining remains integrity detection, not
 authentication. No ACL, SCM, journal, or credential mutation is enabled.
+
+
+## M28.56 — Native parent-relative file-open primitive
+
+The native relative opener now supports opening an existing file child against
+a retained parent directory handle. It uses NtCreateFile with FILE_OPEN,
+FILE_NON_DIRECTORY_FILE, FILE_OPEN_REPARSE_POINT, and synchronous handle
+semantics. It requires an explicit positive desired-access mask and rejects
+unsafe multi-component names, dot components, drive syntax, trailing
+dot/space, and NUL. The pywin32 handle adapter wraps the returned handle and
+exposes file identity, regular-file/reparse metadata, and DACL reads through
+that same handle.
+
+This is the native file-open and inspection primitive only. The provisioning
+journal and lock implementation have **not** been migrated to it yet; they
+still use path-based file opens. The file handle wrapper does not yet provide
+the durable append/locking stream abstraction, and protected file-DACL
+equality must be enforced by the journal-store layer before use. No journal
+mutation, ACL mutation, SCM operation, or automatic recovery is enabled.
