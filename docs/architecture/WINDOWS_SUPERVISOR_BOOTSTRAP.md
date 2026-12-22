@@ -158,5 +158,12 @@ Focused tests cover trust-record path constraints, deployment-owned dependency r
 
 The installed provider bridge uses the existing `create_local_database_runtime()` so PostgreSQL credentials continue through the existing authorization and OS credential-store path. It obtains the supervisor's user SID from the current process token and constructs a `SecretRedactor` from the ephemeral redaction material received over the one-shot bootstrap channel. `run_installed_supervisor_bootstrap()` composes these providers with the existing trusted bootstrap entrypoint.
 
+### Slice 11 — worker-side authenticated execution client (implementation added; verification pending)
+
+Added `integrations/windows_supervisor_client.py` as the worker-facing reconnectable client for one supervisor endpoint. It sends a fresh execution-scoped authenticated IPC request for each status, bounded output-read, cancellation, or terminal-acknowledgement operation. Responses are parsed with duplicate-key rejection and exact field/type validation; output batches enforce the requested byte ceiling, strict base64 decoding, and monotonic sequence metadata. The client has no process-launch, PID-control, or filesystem operation, so the detached supervisor remains the sole native-process owner.
+
+This is the worker-side IPC primitive only. It does not yet launch the supervisor from `ProcessHarnessAdapter`, recover the DPAPI capability and manifest from the trusted root, stream IPC output into the existing adapter capture path, or defer terminal acknowledgement until task/attempt/result persistence has committed. Hermes/OMP routing and worker-restart acceptance remain open.
+
+
 Focused target-Windows regression verification passed **30 tests in 0.65s** across deployment configuration/providers, trusted composition, entrypoint, and bootstrap tests. This verifies the focused provider/configuration paths, not full native composition against an installed DPAPI-attested deployment, live PostgreSQL, and production redaction provider. The installer/deployment must still create the protected configuration file and supply its directory identity/DACL and file DACL anchors through a trusted installation channel. A packaged supervisor executable must call the installed bridge. This is not yet worker handoff: the current worker still starts native adapters in its own process, and live process restart/recovery acceptance remains outstanding.
 
