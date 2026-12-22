@@ -245,7 +245,10 @@ def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_retu
         launcher = WindowsSupervisorProcessLauncher()
         launched = launcher.launch(
             request,
-            supervisor_command=(sys.executable, str(script_path)),
+            # sys.executable can be the Windows Store execution-alias
+            # launcher, which spawns a second interpreter process. The
+            # supervisor must be the process created directly by CreateProcessW.
+            supervisor_command=(getattr(sys, "_base_executable", sys.executable), str(script_path)),
             working_directory=repo_root,
             environment=dict(os.environ),
         )
