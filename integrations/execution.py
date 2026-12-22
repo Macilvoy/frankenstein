@@ -124,6 +124,9 @@ class HarnessExecutionCoordinator:
             raise HarnessExecutionCoordinatorError("Recovery request task/attempt identity mismatch.")
         if requested_harness not in (None, attempt.harness_id):
             raise HarnessExecutionCoordinatorError("Recovery request harness conflicts with persisted assignment.")
+        if request.execution_id not in (None, execution_id):
+            raise HarnessExecutionCoordinatorError("Recovery request execution identity conflicts with persistence.")
+        request = replace(request, execution_id=execution_id)
         if request.prepared_credentials is not None:
             request.prepared_credentials.close()
             raise HarnessExecutionCoordinatorError("Ephemeral prepared credentials cannot be restored after worker restart.")
