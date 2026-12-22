@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-"""Test bundled Hermes Python under AppContainer with a temporary, scoped ACL grant.
+"""Compare Hermes launcher and direct Python entry-point execution in AppContainer.
 
 Run from the repository root:
     .\\.venv\\Scripts\\python.exe scripts\\windows_appcontainer_runtime_acl_probe.py
 
-The grant is limited to the exact temporary AppContainer package SID and the
-Hermes bundled Python runtime directory. It is removed in the probe's cleanup.
-This is a diagnostic only; it does not change the normal harness probe.
+Temporary grants are restricted to the runtime directory, exact Hermes entry-point
+file, and non-inheriting traversal on its two containing directories. All grants
+are removed during cleanup. This diagnostic does not change production policy.
 """
 
 import json
@@ -63,9 +63,9 @@ def main() -> int:
     if not os.path.isfile(hermes_entrypoint):
         raise RuntimeError(f"Hermes Python entry point was not found: {hermes_entrypoint}")
 
-    # Bypass the Windows distlib launcher and invoke its embedded entry point
-    # directly with the bundled interpreter. Grant only the runtime and source
-    # checkout directories to this fresh SID; cleanup removes both grants.
+    # Bypass the Windows launcher. Grant the runtime directory RX, read on
+    # the one entry-point file, and traversal-only access on its two parents.
+    # No inheritable ACL is applied to the Hermes source tree.
     direct_entrypoint_result = harness_probe._run_one(
         executable,
         "hermes_python_entrypoint_direct",
@@ -74,7 +74,9 @@ def main() -> int:
         advapi32,
         system_directory,
         arguments=["-I", hermes_entrypoint, "--version"],
-        temporary_read_execute_paths=(runtime, hermes_agent),
+        temporary_read_execute_path=runtime,
+        temporary_read_paths=(hermes_entrypoint,),
+        temporary_traverse_paths=(hermes_root, hermes_agent),
     )
 
     hermes_launcher = os.path.join(
@@ -100,6 +102,8 @@ def main() -> int:
             python_result.get("passed") is True
             and python_result.get("temporary_acl_removed") is True
             and direct_entrypoint_result.get("temporary_acl_removed") is True
+            and direct_entrypoint_result.get("temporary_read_acl_removed") is True
+            and direct_entrypoint_result.get("temporary_traverse_acl_removed") is True
             and direct_entrypoint_result.get("passed") is True
             and hermes_result.get("passed") is True
             and hermes_result.get("temporary_acl_removed") is True
@@ -107,10 +111,10 @@ def main() -> int:
         ),
         "scope": (
             "Diagnostic only. Each run uses a fresh zero-capability AppContainer "
-            "and kill-on-close Job Object. Grants read/execute only to the exact "
-            "temporary package SID on the bundled runtime and, for the direct "
-            "entry-point test only, the Hermes CLI source directory; all grants "
-            "are removed. Does not grant "
+            "and kill-on-close Job Object. Grants read/execute to the bundled "
+            "runtime, read to the single Hermes entry-point file, and traversal "
+            "only on its two containing directories; all grants are removed. "
+            "No inheritable ACL is applied. Does not grant "
             "project files, network, MCP/tools, or credentials."
         ),
     }
