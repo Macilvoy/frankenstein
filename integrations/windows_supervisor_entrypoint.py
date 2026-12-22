@@ -168,7 +168,11 @@ class _WindowsSupervisorEntrypointProcessApi:
             raise OSError("Detached supervisor entrypoint is Windows-only.")
         self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self._ntdll = ctypes.WinDLL("ntdll")
-        self._kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        self._kernel.GetCurrentProcessId.restype = ctypes.c_ulong
+        self._kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        self._kernel.OpenProcess.restype = ctypes.c_void_p
+        self._kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        self._kernel.CloseHandle.restype = ctypes.c_int
         self._kernel.SetHandleInformation.argtypes = [
             ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
         ]
@@ -189,17 +193,33 @@ class _WindowsSupervisorEntrypointProcessApi:
             )
 
     def parent_pid(self) -> int:
-        info = _PROCESS_BASIC_INFORMATION()
-        returned = ctypes.c_ulong()
-        status = self._ntdll.NtQueryInformationProcess(
-            self._kernel.GetCurrentProcess(), 0, ctypes.byref(info),
-            ctypes.sizeof(info), ctypes.byref(returned),
-        )
-        if status < 0:
+        current_pid = int(self._kernel.GetCurrentProcessId())
+        if current_pid <= 0:
+            raise WindowsSupervisorEntrypointError("Could not obtain the supervisor process ID.")
+        process_handle = self._kernel.OpenProcess(0x1000, False, current_pid)
+        if not process_handle:
+            code = ctypes.get_last_error()
             raise WindowsSupervisorEntrypointError(
-                f"Could not query OS parent process identity (NTSTATUS 0x{status & 0xFFFFFFFF:08x})."
+                f"Could not open the supervisor process for identity verification (Windows error {code})."
             )
-        return int(info.InheritedFromUniqueProcessId)
+        try:
+            info = _PROCESS_BASIC_INFORMATION()
+            returned = ctypes.c_ulong()
+            status = self._ntdll.NtQueryInformationProcess(
+                process_handle, 0, ctypes.byref(info),
+                ctypes.sizeof(info), ctypes.byref(returned),
+            )
+            if status < 0:
+                raise WindowsSupervisorEntrypointError(
+                    f"Could not query OS parent process identity (NTSTATUS 0x{status & 0xFFFFFFFF:08x})."
+                )
+            if int(info.UniqueProcessId) != current_pid:
+                raise WindowsSupervisorEntrypointError(
+                    "OS process-information query returned a different supervisor PID."
+                )
+            return int(info.InheritedFromUniqueProcessId)
+        finally:
+            self._kernel.CloseHandle(process_handle)
 
 
 class _InheritedPipeHandleApi:
