@@ -42,6 +42,7 @@ class NativeWindowsRelativeDirectoryOpener:
 
     OBJ_CASE_INSENSITIVE = 0x00000040
     FILE_OPEN = 1
+    FILE_CREATE = 2
     FILE_DIRECTORY_FILE = 0x00000001
     FILE_NON_DIRECTORY_FILE = 0x00000040
     FILE_SYNCHRONOUS_IO_NONALERT = 0x00000020
@@ -86,7 +87,8 @@ class NativeWindowsRelativeDirectoryOpener:
 
     def _nt_open(
         self, root_directory: int | None, name: str, desired: int,
-        *, options: int | None = None,
+        *, options: int | None = None, disposition: int = FILE_OPEN,
+        share_access: int = FILE_SHARE_ALL,
     ) -> Any:
         buffer = ctypes.create_unicode_buffer(name)
         encoded_length = len(name.encode("utf-16-le"))
@@ -120,8 +122,8 @@ class NativeWindowsRelativeDirectoryOpener:
             ctypes.byref(io_status),
             None,
             0,
-            self.FILE_SHARE_ALL,
-            self.FILE_OPEN,
+            share_access,
+            disposition,
             options,
             None,
             0,
@@ -194,4 +196,37 @@ class NativeWindowsRelativeDirectoryOpener:
                 | self.FILE_OPEN_REPARSE_POINT
                 | self.FILE_SYNCHRONOUS_IO_NONALERT
             ),
+        )
+
+
+    def create_file_child(
+        self, parent: Any, name: str, *, desired_access: int
+    ) -> Any:
+        """Create a new non-directory child relative to a trusted parent handle.
+
+        FILE_CREATE refuses an existing name (no overwrite race). Share access
+        is zero so readers cannot observe the file while its creator is writing.
+        The file inherits the already-verified parent directory DACL.
+        """
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in (".", "..")
+            or any(char in name for char in ("/", chr(92), ":", "\\x00"))
+            or name.endswith((" ", "."))
+        ):
+            raise ValueError("A single safe file component is required.")
+        if not isinstance(desired_access, int) or isinstance(desired_access, bool) or desired_access <= 0:
+            raise ValueError("An explicit positive file access mask is required.")
+        return self._nt_open(
+            int(parent),
+            name,
+            desired_access,
+            options=(
+                self.FILE_NON_DIRECTORY_FILE
+                | self.FILE_OPEN_REPARSE_POINT
+                | self.FILE_SYNCHRONOUS_IO_NONALERT
+            ),
+            disposition=self.FILE_CREATE,
+            share_access=0,
         )
