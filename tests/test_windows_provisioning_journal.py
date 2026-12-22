@@ -165,3 +165,91 @@ def test_windows_journal_fails_closed_without_verified_store_lease(tmp_path, mon
     monkeypatch.setattr(journal_module.os, "name", "nt")
     with pytest.raises(WindowsProvisioningJournalError, match="verified provisioning-store lease"):
         log.read()
+
+
+def test_verified_store_factory_owns_lease_until_journal_close(tmp_path):
+    from types import SimpleNamespace
+
+    directory = tmp_path / "journal"
+    directory.mkdir()
+
+    class Lease:
+        def __init__(self):
+            self.attestation = SimpleNamespace(path=str(directory))
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    lease = Lease()
+    class Guard:
+        def open_verified(self, policy):
+            assert policy.path == directory
+            return lease
+
+    policy = SimpleNamespace(path=directory)
+    log = WindowsProvisioningJournal.open_verified_store(
+        directory, "tx-owned", guard=Guard(), policy=policy
+    )
+    assert log.store_lease is lease
+    assert not lease.closed
+
+    log.close()
+    log.close()
+    assert lease.closed
+    with pytest.raises(WindowsProvisioningJournalError, match="session is closed"):
+        log.read()
+
+
+def test_verified_store_factory_closes_lease_if_attestation_mismatches(tmp_path):
+    from types import SimpleNamespace
+
+    directory = tmp_path / "journal"
+    other = tmp_path / "other"
+    directory.mkdir()
+    other.mkdir()
+
+    class Lease:
+        attestation = SimpleNamespace(path=str(other))
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    lease = Lease()
+    class Guard:
+        def open_verified(self, policy):
+            return lease
+
+    with pytest.raises(WindowsProvisioningJournalError, match="different directory"):
+        WindowsProvisioningJournal.open_verified_store(
+            directory, "tx-mismatch", guard=Guard(),
+            policy=SimpleNamespace(path=directory),
+        )
+    assert lease.closed
+
+
+def test_verified_store_factory_closes_lease_if_journal_construction_fails(tmp_path):
+    from types import SimpleNamespace
+
+    directory = tmp_path / "journal"
+    directory.mkdir()
+
+    class Lease:
+        attestation = SimpleNamespace(path=str(directory))
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    lease = Lease()
+    class Guard:
+        def open_verified(self, policy):
+            return lease
+
+    with pytest.raises(WindowsProvisioningJournalError, match="transaction ID"):
+        WindowsProvisioningJournal.open_verified_store(
+            directory, " ", guard=Guard(),
+            policy=SimpleNamespace(path=directory),
+        )
+    assert lease.closed
