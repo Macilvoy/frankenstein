@@ -21,7 +21,7 @@ class WindowsSupervisorExecutionRuntime:
     """Run one child while servicing authenticated worker reconnects."""
 
     def __init__(self, *, child: Any, output_pump: Any, control_plane: Any,
-                 poll_interval: float = 0.05, on_started: Any | None = None) -> None:
+                 poll_interval: float = 0.05, on_started: Any | None = None,\n                 on_ready: Any | None = None) -> None:
         if not callable(getattr(child, "poll_exit_code", None)) or not callable(
             getattr(child, "cancel", None)
         ):
@@ -84,7 +84,7 @@ class WindowsSupervisorExecutionRuntime:
         )
         self._serve_thread.start()
 
-        # This hook is the launch barrier for suspended native children. The
+        # Readiness is emitted only after capture and reconnect IPC are live.\n        # The host has already persisted capability, manifest, and starting journal.\n        if self._on_ready is not None:\n            try:\n                self._on_ready()\n            except Exception as exc:\n                try:\n                    self._child.cancel()\n                except Exception:\n                    pass\n                raise WindowsSupervisorRuntimeError(\n                    "Execution could not publish durable supervisor readiness."\n                ) from exc\n\n        # This hook is the launch barrier for suspended native children. The
         # caller persists the immutable manifest and initial journal record
         # before run(); capture and reconnect IPC are live before it resumes
         # the child and records the running transition.
