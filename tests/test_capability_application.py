@@ -127,3 +127,29 @@ def test_application_runtime_composes_task_preparation_coordinator():
         roles=(),
     )
     assert isinstance(coordinator, TaskPreparationCoordinator)
+
+def test_application_worker_service_forwards_startup_recovery(monkeypatch):
+    import core.application as application_module
+
+    recovery = lambda: None
+    captured = {}
+
+    class Service:
+        def __init__(self, worker, **kwargs):
+            captured["worker"] = worker
+            captured.update(kwargs)
+
+    runtime = ApplicationRuntime(environment=object(), context=object())
+    worker = object()
+    monkeypatch.setattr(runtime, "create_harness_worker", lambda **_kwargs: worker)
+    monkeypatch.setattr(runtime, "start_required_services", lambda: ())
+    monkeypatch.setattr(application_module, "WorkerService", Service)
+
+    service = runtime.create_worker_service(
+        worker_id="worker-test",
+        startup_recovery=recovery,
+    )
+
+    assert isinstance(service, Service)
+    assert captured["worker"] is worker
+    assert captured["startup_recovery"] is recovery
