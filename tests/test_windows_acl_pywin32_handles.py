@@ -518,12 +518,12 @@ def test_opt_in_windows_directory_acl_observation_uses_readonly_handle(tmp_path)
 
 def test_relative_create_file_child_uses_injected_parent_relative_opener():
     adapter, fake = make_adapter()
-    root = adapter.open_directory_root("C:\\\\")
+    root = adapter.open_directory_root("C:\\\")
     opener = adapter._test_relative_opener
 
     handle = adapter.create_file_child(root, "reconnect.dpapi", desired_access=0x123)
 
     assert opener.create_calls == [(fake.handle, "reconnect.dpapi", 0x123)]
-    assert isinstance(handle, type(adapter.open_file_child(root, "existing", desired_access=0x123)))
+    assert isinstance(handle.raw_handle, RawHandle)
     handle.close()
     root.close()
