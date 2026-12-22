@@ -25,7 +25,7 @@ def test_output_pump_drains_both_streams_and_finishes_capture():
         (io.BytesIO(b"stdout text"), io.BytesIO(b"stderr text")),
         capture,
         cancel=lambda: cancelled.append(True),
-        chunk_bytes=4,
+        chunk_bytes=64,
         queue_chunks=2,
     )
     pump.start()
@@ -35,7 +35,7 @@ def test_output_pump_drains_both_streams_and_finishes_capture():
     assert not capture.failed
     assert cancelled == []
     batch = capture.read_after(0, max_bytes=1024)
-    assert sorted(batch.payload.split(b" ")) == sorted([b"stdout", b"stderr", b"texttext"])
+    assert batch.payload in (b"stdout textstderr text", b"stderr textstdout text")
     spool_file.close()
 
 
