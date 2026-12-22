@@ -51,6 +51,7 @@ def test_bridge_starts_with_trusted_launch_and_returns_supervisor_metadata(tmp_p
         persistence_factory=lambda execution_id: lambda payload, seq: committed.append(
             (execution_id, payload, seq)
         ) or True,
+        terminal_commit=lambda *_args: True,
     )
 
     execution = bridge.start(make_request(tmp_path))
@@ -68,6 +69,7 @@ def test_bridge_rejects_invalid_command_and_missing_cwd(tmp_path, monkeypatch):
         harness_id="omp", launch=lambda *_: launch,
         command_builder=lambda _request: [],
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+        terminal_commit=lambda *_args: True,
     )
     with pytest.raises(DetachedSupervisorAdapterError, match="command"):
         bridge.start(make_request(tmp_path))
@@ -81,6 +83,7 @@ def test_bridge_rejects_invalid_command_and_missing_cwd(tmp_path, monkeypatch):
         harness_id="omp", launch=lambda *_: launch,
         command_builder=lambda _request: ("omp", "--print"),
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+        terminal_commit=lambda *_args: True,
     )
     with pytest.raises(DetachedSupervisorAdapterError, match="working directory"):
         bridge.start(request)
@@ -111,6 +114,7 @@ def test_bridge_cancel_uses_supervisor_control_not_local_process(tmp_path, monke
         harness_id="omp", launch=lambda *_: launch,
         command_builder=lambda _request: ("omp", "--print"),
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+        terminal_commit=lambda *_args: True,
     )
     execution = bridge.start(make_request(tmp_path))
 
@@ -130,6 +134,7 @@ def test_bridge_does_not_accept_task_metadata_as_capability(tmp_path, monkeypatc
         harness_id="hermes", launch=lambda *_: launch,
         command_builder=lambda _request: ("hermes", "chat"),
         persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+        terminal_commit=lambda *_args: True,
     )
 
     execution = bridge.start(request)
@@ -250,6 +255,8 @@ def test_bridge_terminates_and_closes_launch_when_startup_setup_fails(tmp_path, 
         harness_id="hermes", launch=lambda *_: launch,
         command_builder=lambda _request: ("hermes", "chat"),
         persistence_factory=lambda _execution_id: (_ for _ in ()).throw(RuntimeError("store unavailable")),
+        terminal_commit=lambda *_args: True,
+        terminal_commit=lambda *_args: True,
     )
 
     with pytest.raises(DetachedSupervisorAdapterError, match="launch failed"):
