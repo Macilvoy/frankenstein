@@ -1094,5 +1094,5 @@ and native execution state safely after an unexpected worker-process exit.
 - **Architecture:** `docs/architecture/TRUSTED_CREDENTIAL_OPERATION_BROKER.md` §6.8.
 - **Current adapter baseline:** `integrations/process_adapter.py` uses ordinary `subprocess.Popen`; Hermes and Oh My Pi adapters are one-shot command wrappers. No AppContainer launch integration is enabled.
 - **Security gate:** No production listener, harness credential channel, or managed credential delivery until the real process tree, filesystem, network, cancellation, and peer-authentication requirements are verified.
-- **Next operator input:** Run ` .\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`. Do not change ACLs. If launch or runtime access fails, report the harness-specific error and exact failing stage; determine the minimum required access separately before proposing any package-SID ACE.
+- **Next operator input:** Run `.\\.venv\\Scripts\\python.exe scripts\\windows_harness_appcontainer_probe.py`. Do not change ACLs. If launch or runtime access fails, report the harness-specific error and exact failing stage; determine the minimum required access separately before proposing any package-SID ACE.
 
