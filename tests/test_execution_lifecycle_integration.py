@@ -643,3 +643,65 @@ def test_unsupported_harness_recovery_requires_reconciliation_without_redispatch
     assert repository.attempt.status == AttemptStatus.RUNNING
     assert repository.attempt.metadata == metadata
     assert worker_coordinator.released == []
+
+
+
+def test_execution_coordinator_acknowledges_only_persisted_terminal_attempt():
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    execution_id = "detached-terminal-execution"
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.SUCCEEDED,
+        role_id="implementation",
+        harness_id="hermes",
+        model_id="test-model",
+        finished_at=datetime.now(timezone.utc),
+        metadata={"harness_execution_id": execution_id},
+    )
+    repository = MemoryRepository(task, attempt)
+
+    class AcknowledgingAdapter(MemoryAdapter):
+        identifier = "hermes"
+
+        def __init__(self):
+            super().__init__(identifier="hermes")
+            self.acknowledged = []
+
+        def acknowledge_terminal(self, value):
+            self.acknowledged.append(value)
+
+    adapter = AcknowledgingAdapter()
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository,
+        registry=MemoryRegistry(adapter),
+    )
+
+    assert coordinator.acknowledge_terminal(task_id, attempt_id) is True
+    assert adapter.acknowledged == [execution_id]
+
+
+def test_execution_coordinator_rejects_acknowledgement_before_terminal_attempt():
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.RUNNING,
+        role_id="implementation",
+        harness_id="hermes",
+        model_id="test-model",
+        metadata={"harness_execution_id": "detached-running-execution"},
+    )
+    repository = MemoryRepository(task, attempt)
+    adapter = MemoryAdapter(identifier="hermes")
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository,
+        registry=MemoryRegistry(adapter),
+    )
+
+    with pytest.raises(Exception, match="persisted terminal attempt"):
+        coordinator.acknowledge_terminal(task_id, attempt_id)
