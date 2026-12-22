@@ -6,8 +6,10 @@ from integrations.contracts import HarnessExecutionRequest
 from integrations.windows_supervisor_adapter import (
     DetachedSupervisorAdapterBridge,
     DetachedSupervisorAdapterError,
+    DetachedSupervisorAdapterError,
     DetachedSupervisorLaunch,
 )
+from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
 from integrations.windows_supervisor_client import (
     SupervisorOutputBatch,
     SupervisorRemoteStatus,
@@ -132,3 +134,53 @@ def test_bridge_does_not_accept_task_metadata_as_capability(tmp_path, monkeypatc
 
     execution = bridge.start(request)
     assert execution.execution_id == launch.execution_id
+
+
+def test_launch_result_factory_consumes_nonce_verified_ready_and_retains_native_handle(monkeypatch):
+    client = WindowsSupervisorExecutionClient(
+        endpoint_id=uuid4().hex, execution_id=uuid4().hex, capability=b"x" * 32,
+        api_factory=lambda: object(),
+    )
+    closed = []
+
+    class NativeLaunch:
+        pid = 4321
+
+        def create_client(self, *, api_factory=None):
+            assert api_factory is None
+            return client
+
+        def close(self):
+            closed.append(True)
+
+    ready = SupervisorBootstrapReady(
+        nonce=str(uuid4()), supervisor_pid=4321,
+        execution_id=client.execution_id, endpoint_id=client.endpoint_id,
+        capability=b"y" * 32,
+    )
+    result = DetachedSupervisorLaunch.from_verified_ready(NativeLaunch(), ready)
+
+    assert result.client is client
+    assert result.execution_id == ready.execution_id
+    result.close()
+    assert closed == [True]
+
+
+def test_launch_result_factory_rejects_mismatched_native_process_identity():
+    client = WindowsSupervisorExecutionClient(
+        endpoint_id=uuid4().hex, execution_id=uuid4().hex, capability=b"x" * 32,
+        api_factory=lambda: object(),
+    )
+    class NativeLaunch:
+        pid = 4322
+
+        def create_client(self, *, api_factory=None):
+            raise AssertionError("must reject PID mismatch before creating client")
+
+    ready = SupervisorBootstrapReady(
+        nonce=str(uuid4()), supervisor_pid=4321,
+        execution_id=client.execution_id, endpoint_id=client.endpoint_id,
+        capability=b"y" * 32,
+    )
+    with pytest.raises(DetachedSupervisorAdapterError, match="PID"):
+        DetachedSupervisorLaunch.from_verified_ready(NativeLaunch(), ready)
