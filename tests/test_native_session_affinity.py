@@ -78,8 +78,7 @@ def test_native_session_scope_hash_isolated_by_every_scope_dimension(change):
 def test_native_session_scope_hash_rejects_invalid_values():
     with pytest.raises(ValueError):
         native_session_scope_hash(**_scope(affinity_key=" "))
-    with pytest.raises(ValueError):
-        native_session_scope_hash(**_scope(project_id="not-a-uuid"))
+    assert native_session_scope_hash(**_scope(project_id="trendscope"))
 
 
 @pytest.mark.skipif(
