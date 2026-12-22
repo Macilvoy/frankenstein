@@ -253,6 +253,22 @@ def test_native_relative_child_open_rejects_invalid_parent_handle():
         adapter.open_directory_child(object(), "child")
 
 
+def test_direct_child_open_defaults_to_final_target_access():
+    adapter, fake = make_adapter()
+    root = adapter.open_directory_root("C:\\")
+    child = adapter.open_directory_child(root, "child")
+
+    assert adapter._test_relative_opener.child_calls[-1][2] == (
+        adapter._constants.READ_CONTROL
+        | adapter._constants.WRITE_DAC
+        | 0x80
+        | 0x20
+        | 0x00100000
+    )
+    child.close()
+    root.close()
+
+
 def test_native_relative_child_open_wraps_and_owns_returned_handle():
     adapter, _fake = make_adapter()
     root = adapter.open_directory_root("C:\\")
