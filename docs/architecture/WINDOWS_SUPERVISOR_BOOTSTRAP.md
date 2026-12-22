@@ -57,3 +57,6 @@ Until these gates pass, M31.2 must not advertise detached supervisor startup or 
 ### Slice 1.5 — runtime launch barrier
 
 The suspended child implements `cancel()` as a retained-handle termination operation, satisfying the runtime child contract. `WindowsSupervisorExecutionRuntime(on_started=...)` starts capture and the reconnect IPC service before invoking the launch hook. The host can therefore make the critical transition explicit: persist manifest + `starting` journal record, start the runtime, then resume the child and append `running` from the hook. A hook exception triggers child cancellation and prevents the runtime from treating the execution as normally started. Focused tests verify ordering and fail-closed cancellation. This remains an injected composition seam; root provisioning, capability generation, stores, redaction, control-plane acknowledgement, and detached bootstrap are not automatically assembled by this runtime.
+
+
+**Slice 1.5 verification (2026-12-22):** User-reported focused Windows run passed **13 tests in 1.04s** across the supervisor runtime and suspended-child suites. This verifies the runtime launch barrier and suspended-child contract on the target environment; it does not yet verify a complete persisted lifecycle or detached supervisor process.
