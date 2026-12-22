@@ -252,11 +252,11 @@ def _run_one(
         # USERPROFILE, APPDATA, provider variables, tokens, and API keys are
         # absent. AppContainer-specific LOCALAPPDATA/TEMP/TMP values come
         # from the OS-owned profile folder, not from the worker environment.
-        appcontainer_folder = _get_appcontainer_folder_path(
-            userenv, expected_sid,
-        )
-        result["appcontainer_folder"] = appcontainer_folder
         if use_environment:
+            appcontainer_folder = _get_appcontainer_folder_path(
+                userenv, expected_sid,
+            )
+            result["appcontainer_folder"] = appcontainer_folder
             environment, environment_keys = _build_environment_block(
                 system_directory, appcontainer_folder,
                 environment_keys_to_include,
