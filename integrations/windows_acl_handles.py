@@ -83,7 +83,12 @@ def open_directory_anchored(
             except Exception:
                 child.close()
                 raise
-            current.close()
+            parent = current
+            try:
+                parent.close()
+            except Exception:
+                child.close()
+                raise
             current = child
         result = current
         current = None
