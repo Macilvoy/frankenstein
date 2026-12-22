@@ -7,6 +7,7 @@ from integrations.windows_supervisor_adapter import (
     DetachedSupervisorAdapterBridge,
     DetachedSupervisorAdapterError,
     DetachedSupervisorLaunch,
+    complete_detached_supervisor_launch,
 )
 from integrations.windows_supervisor_bootstrap import SupervisorBootstrapReady
 from integrations.windows_supervisor_client import (
@@ -183,3 +184,47 @@ def test_launch_result_factory_rejects_mismatched_native_process_identity():
     )
     with pytest.raises(DetachedSupervisorAdapterError, match="PID"):
         DetachedSupervisorLaunch.from_verified_ready(NativeLaunch(), ready)
+
+
+def test_complete_launch_handshake_sends_request_waits_ready_and_returns_client():
+    client = WindowsSupervisorExecutionClient(
+        endpoint_id=uuid4().hex, execution_id=uuid4().hex, capability=b"x" * 32,
+        api_factory=lambda: object(),
+    )
+    ready = SupervisorBootstrapReady(
+        nonce=str(uuid4()), supervisor_pid=4321,
+        execution_id=client.execution_id, endpoint_id=client.endpoint_id,
+        capability=b"y" * 32,
+    )
+
+    class NativeLaunch:
+        pid = 4321
+
+        def __init__(self):
+            self.sent = False
+            self.closed = False
+
+        def send_request(self):
+            self.sent = True
+
+        def receive_ready(self, *, timeout_seconds):
+            assert self.sent
+            assert timeout_seconds == 12
+            return ready
+
+        def create_client(self, *, api_factory=None):
+            return client
+
+        def terminate(self):
+            raise AssertionError("successful handshake must not terminate")
+
+        def close(self):
+            self.closed = True
+
+    native = NativeLaunch()
+    result = complete_detached_supervisor_launch(native, timeout_seconds=12)
+
+    assert result.client is client
+    assert result.native_launch is native
+    assert native.sent is True
+    assert native.closed is False
