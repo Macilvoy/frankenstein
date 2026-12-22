@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from integrations.windows_acl import WindowsAclError
+from integrations.windows_acl_handles import (
+    ProvisioningTransactionAuthority,
+    WindowsDirectoryIdentity,
+    WindowsHandleDirectoryAclBackend,
+)
+from integrations.windows_service_provisioning import ProvisioningAclPolicy
+
+
+class Handle:
+    def __init__(self):
+        self.closed = False
+    def close(self):
+        self.closed = True
+
+
+class Adapter:
+    def __init__(self):
+        self.handle = Handle()
+        self.current = "D:P(A;;FA;;;S-1-5-18)"
+        self.writes = []
+        self.identity = WindowsDirectoryIdentity(7, 42)
+        self.directory = True
+        self.reparse = False
+        self.mismatch = False
+    def resolve_sid(self, principal):
+        return {"SYSTEM": "S-1-5-18", "BUILTIN\\Administrators": "S-1-5-32-544"}[principal]
+    def is_directory(self, path): return True
+    def is_reparse_point(self, path): return False
+    def read_dacl_sddl(self, path): return self.current
+    def write_dacl_sddl(self, path, sddl): self.current = sddl; self.writes.append(sddl)
+    def open_directory(self, path): return self.handle
+    def handle_identity(self, handle): return self.identity
+    def handle_is_directory(self, handle): return self.directory
+    def handle_is_reparse_point(self, handle): return self.reparse
+    def read_handle_dacl_sddl(self, handle):
+        if self.mismatch:
+            self.mismatch = False
+            return "D:P(A;;FA;;;S-1-5-19)"
+        return self.current
+    def write_handle_dacl_sddl(self, handle, sddl):
+        self.current = sddl
+        self.writes.append(sddl)
+
+
+def make_policy(path):
+    return ProvisioningAclPolicy(path, ("SYSTEM", "BUILTIN\\Administrators"), "full-control")
+
+
+def record(adapter, authority, path):
+    return authority.record_created_directory(path, adapter.handle, adapter)
+
+
+def test_handle_backend_requires_transaction_receipt_and_closes_handle(tmp_path):
+    path = tmp_path / "private"
+    path.mkdir()
+    adapter = Adapter()
+    authority = ProvisioningTransactionAuthority("txn-1")
+    receipt = record(adapter, authority, path)
+
+    result = WindowsHandleDirectoryAclBackend(adapter).apply(
+        make_policy(path), receipt=receipt, transaction=authority
+    )
+
+    assert result.startswith("D:P")
+    assert adapter.writes == [result]
+    assert adapter.handle.closed
+
+
+def test_handle_backend_rejects_forged_or_other_transaction_receipt(tmp_path):
+    path = tmp_path / "private"
+    path.mkdir()
+    adapter = Adapter()
+    authority = ProvisioningTransactionAuthority("txn-1")
+    receipt = record(adapter, authority, path)
+    other = ProvisioningTransactionAuthority("txn-2")
+
+    with pytest.raises(WindowsAclError, match="not owned"):
+        WindowsHandleDirectoryAclBackend(adapter).apply(
+            make_policy(path), receipt=receipt, transaction=other
+        )
+    assert adapter.writes == []
+    assert adapter.handle.closed
+
+
+def test_handle_backend_rejects_changed_directory_identity(tmp_path):
+    path = tmp_path / "private"
+    path.mkdir()
+    adapter = Adapter()
+    authority = ProvisioningTransactionAuthority("txn-1")
+    receipt = record(adapter, authority, path)
+    adapter.identity = WindowsDirectoryIdentity(7, 99)
+
+    with pytest.raises(WindowsAclError, match="not owned"):
+        WindowsHandleDirectoryAclBackend(adapter).apply(
+            make_policy(path), receipt=receipt, transaction=authority
+        )
+    assert adapter.writes == []
+
+
+@pytest.mark.parametrize("directory,reparse", [(False, False), (True, True)])
+def test_handle_backend_rejects_non_directory_or_reparse_handle(tmp_path, directory, reparse):
+    path = tmp_path / "private"
+    path.mkdir()
+    adapter = Adapter()
+    adapter.directory, adapter.reparse = directory, reparse
+    authority = ProvisioningTransactionAuthority("txn-1")
+    receipt = record(adapter, authority, path) if directory and not reparse else None
+    with pytest.raises(WindowsAclError):
+        WindowsHandleDirectoryAclBackend(adapter).apply(
+            make_policy(path), receipt=receipt, transaction=authority
+        )
+    assert adapter.writes == []
+    assert adapter.handle.closed
+
+
+def test_transaction_receipt_is_invalidated_when_transaction_completes(tmp_path):
+    path = tmp_path / "private"
+    path.mkdir()
+    adapter = Adapter()
+    authority = ProvisioningTransactionAuthority("txn-1")
+    receipt = record(adapter, authority, path)
+    authority.complete()
+    with pytest.raises(WindowsAclError, match="no longer owned"):
+        WindowsHandleDirectoryAclBackend(adapter).apply(
+            make_policy(path), receipt=receipt, transaction=authority
+        )
+    assert adapter.writes == []
+
+
+def test_handle_backend_restores_previous_dacl_after_verification_failure(tmp_path):
+    path = tmp_path / "private"
+    path.mkdir()
+    adapter = Adapter()
+    authority = ProvisioningTransactionAuthority("txn-1")
+    receipt = record(adapter, authority, path)
+    adapter.mismatch = True
+    previous = adapter.current
+
+    with pytest.raises(WindowsAclError):
+        WindowsHandleDirectoryAclBackend(adapter).apply(
+            make_policy(path), receipt=receipt, transaction=authority
+        )
+    assert adapter.current == previous
+    assert adapter.writes[-1] == previous
+    assert adapter.handle.closed
