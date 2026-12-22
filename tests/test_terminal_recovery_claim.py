@@ -56,7 +56,7 @@ class FakeCursor:
         elif "SELECT id, status, metadata, harness_id" in normalized:
             candidate = self.candidate
             self.results.append(
-                (candidate[1], candidate[3], candidate[4], "codex")
+                (candidate[1], candidate[3], candidate[4], candidate[6] if len(candidate) > 6 else "codex")
                 if candidate is not None else None
             )
 
@@ -110,8 +110,8 @@ class FakeDatabase:
         self.purposes.append(purpose)
         yield self.connection
 
-def build(status="succeeded"):
-    metadata = {
+def build(status="succeeded", *, harness_id="codex", metadata=None):
+    metadata = dict(metadata or {
         "dispatch_state": "started",
         "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
         "native_process_id": "25568",
@@ -121,8 +121,8 @@ def build(status="succeeded"):
         "last_native_status": status,
         "recovery_blocked": True,
         "native_exit_confirmed": False,
-    }
-    candidate = (UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", status, metadata, 1)
+    })
+    candidate = (UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", status, metadata, 1, harness_id)
     cursor = FakeCursor(candidate)
     database = FakeDatabase(cursor)
     return WorkerCoordinator(database), cursor, database
@@ -143,6 +143,63 @@ def test_reclaims_reconciled_terminal_attempt(status):
     assert payload["new_dispatch"] is False
     assert payload["attempt_status"] == status
     assert payload["native_exit_confirmed"] is False
+
+
+@pytest.mark.parametrize("harness_id", ["hermes", "omp"])
+def test_claims_only_running_detached_supervisor_identity(harness_id):
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
+        "native_dispatch_mode": "detached_windows_supervisor",
+        "supervisor_root_id": "trusted-root",
+        "supervisor_endpoint_id": "a" * 32,
+        "supervisor_pid": "12345",
+    }
+    if harness_id == "omp":
+        metadata["native_session_id"] = "22222222-2222-4222-8222-222222222222"
+    coordinator, cursor, _ = build(
+        "running", harness_id=harness_id, metadata=metadata,
+    )
+
+    lease = coordinator.claim_recoverable_task("detached-recovery-worker")
+
+    assert lease is not None
+    assert lease.task_id == UUID(TASK_ID)
+    claim_query = cursor.calls[0][0]
+    assert "native_dispatch_mode" in claim_query
+    assert "supervisor_endpoint_id" in claim_query
+    assert "supervisor_pid" in claim_query
+
+
+def test_process_local_hermes_is_not_claimed_as_detached_supervisor():
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
+        "native_process_id": "25568",
+        "native_manifest_path": "C:/execution/manifest.json",
+        "native_session_id": "test-session",
+    }
+    coordinator, cursor, _ = build(
+        "running", harness_id="hermes", metadata=metadata,
+    )
+
+    assert coordinator.claim_recoverable_task("detached-recovery-worker") is None
+
+
+def test_detached_omp_requires_persisted_native_session_identity():
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
+        "native_dispatch_mode": "detached_windows_supervisor",
+        "supervisor_root_id": "trusted-root",
+        "supervisor_endpoint_id": "a" * 32,
+        "supervisor_pid": "12345",
+    }
+    coordinator, cursor, _ = build(
+        "running", harness_id="omp", metadata=metadata,
+    )
+
+    assert coordinator.claim_recoverable_task("detached-recovery-worker") is None
 
 def test_query_excludes_active_leases_and_pending_controls():
     coordinator, cursor, _ = build()
