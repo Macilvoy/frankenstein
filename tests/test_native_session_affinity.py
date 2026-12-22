@@ -87,7 +87,8 @@ def test_native_session_scope_hash_rejects_invalid_values():
 )
 def test_live_native_session_affinity_reserve_record_finish(live_database):
     repository = NativeSessionAffinityRepository(live_database)
-    scope = _scope()
+    scope = _scope(project_id="trendscope")
+    scope_hash = native_session_scope_hash(**scope)
     worker_id, task_id, attempt_id = "worker-affinity-test", str(uuid4()), str(uuid4())
     assert repository.reserve(
         **scope, worker_id=worker_id, task_id=task_id, attempt_id=attempt_id
@@ -100,13 +101,13 @@ def test_live_native_session_affinity_reserve_record_finish(live_database):
             **scope, worker_id="other-worker", task_id=str(uuid4()),
             attempt_id=str(uuid4())
         )
-    repository.record_session(
-        **scope, worker_id=worker_id, task_id=task_id, attempt_id=attempt_id,
-        native_session_id="native-session-001",
+    repository.record_session_for_scope(
+        scope_hash=scope_hash, worker_id=worker_id, task_id=task_id,
+        attempt_id=attempt_id, native_session_id="native-session-001",
     )
-    repository.finish(
-        **scope, worker_id=worker_id, task_id=task_id, attempt_id=attempt_id,
-        terminal_confirmed=True,
+    repository.finish_for_scope(
+        scope_hash=scope_hash, worker_id=worker_id, task_id=task_id,
+        attempt_id=attempt_id, terminal_confirmed=True,
     )
     assert repository.get(**scope).state == "available"
     assert repository.reserve(
