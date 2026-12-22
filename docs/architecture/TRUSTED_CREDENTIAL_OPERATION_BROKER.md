@@ -433,11 +433,30 @@ The diagnostic now obtains the authoritative profile folder using
 `GetAppContainerFolderPath` and supplies `LOCALAPPDATA`, `TEMP`, and
 `TMP` alongside the minimal Windows runtime variables. It still excludes
 the worker's `USERPROFILE`, `APPDATA`, provider variables, tokens, and API
-keys. This is a documented, testable candidate—not yet verified on the target
-machine. The target run records the inherited baseline, the profile-aware
-minimal environment, and the same environment with an explicit working
-directory. The already-established empty/single-entry failures remain covered
-by unit tests and are no longer repeated as noisy runtime controls.
+keys. The target-machine run has now verified this contract. The inherited-environment baseline,
+profile-aware environment control, and full control with an explicit working directory all
+passed; each verified the actual AppContainer package SID and Job Object membership,
+exited successfully, and deleted its temporary profile. The earlier empty and single-entry
+environment failures remain covered by unit tests and are no longer repeated as noisy
+runtime controls.
+
+With the full control passing, the diagnostic proceeded to both installed harnesses.
+OMP `19.8.6` launched in its zero-capability AppContainer, verified its package SID and
+Job membership, produced the version string, and exited 0. Hermes also launched with the
+expected AppContainer token and Job membership, but exited 1. The console emitted
+`Fatal error in launcher: Failed to open executable` during the Hermes attempt; the
+diagnostic does not capture or attribute stdout/stderr per child, so the precise failing
+path and launcher stage are not yet established. The observed Job sample contained only
+the Hermes parent process; this short version-command sample is not proof that longer
+Hermes executions have no helpers. Both harness profiles were deleted. No ACLs or
+capabilities were changed.
+
+This establishes that the AppContainer process-creation and containment primitives work
+for OMP and can start Hermes, but it does not establish Hermes runtime compatibility.
+The next diagnostic step is to compare Hermes `--version` outside the AppContainer and
+identify the launcher's referenced executable/runtime path before considering any
+package-SID access change. Do not broaden ACLs or grant capabilities based on the generic
+launcher error.
 
 Microsoft references:
 - [Launch an AppContainer](https://learn.microsoft.com/windows/win32/secauthz/implementing-an-appcontainer)
