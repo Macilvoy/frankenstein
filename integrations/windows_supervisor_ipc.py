@@ -96,6 +96,8 @@ class WindowsNamedPipeApi:
             ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD),
         ]
         k.SetNamedPipeHandleState.restype = wintypes.BOOL
+        k.WaitNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
+        k.WaitNamedPipeW.restype = wintypes.BOOL
         k.GetNamedPipeClientProcessId.argtypes = [
             wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG),
         ]
@@ -161,6 +163,30 @@ class WindowsNamedPipeApi:
             error = ctypes.get_last_error()
             if error != ERROR_PIPE_CONNECTED:
                 raise SupervisorIpcError(f"ConnectNamedPipe failed (Windows error {error}).")
+
+    def disconnect(self, handle: int) -> None:
+        if not self.kernel32.DisconnectNamedPipe(handle):
+            error = ctypes.get_last_error()
+            if error not in (ERROR_BROKEN_PIPE, ERROR_NO_DATA):
+                raise SupervisorIpcError(f"DisconnectNamedPipe failed (Windows error {error}).")
+
+    def connect_client(self, pipe_name: str, timeout_ms: int = 5000) -> int:
+        if not self.kernel32.WaitNamedPipeW(pipe_name, timeout_ms):
+            raise self._error("WaitNamedPipeW")
+        handle = self.kernel32.CreateFileW(
+            pipe_name, GENERIC_READ | GENERIC_WRITE, 0, None,
+            OPEN_EXISTING, 0, None,
+        )
+        if handle == INVALID_HANDLE_VALUE:
+            raise self._error("CreateFileW(named pipe client)")
+        mode = wintypes.DWORD(PIPE_READMODE_MESSAGE)
+        if not self.kernel32.SetNamedPipeHandleState(
+            handle, ctypes.byref(mode), None, None,
+        ):
+            error = ctypes.get_last_error()
+            self.kernel32.CloseHandle(handle)
+            raise SupervisorIpcError(f"SetNamedPipeHandleState failed (Windows error {error}).")
+        return int(handle)
 
     def client_identity(self, pipe_handle: int) -> tuple[int, str]:
         pid = wintypes.ULONG()
@@ -287,4 +313,26 @@ class WindowsSupervisorPipeServer:
                 disconnect = getattr(api, "disconnect", None)
                 if disconnect is not None:
                     disconnect(handle)
+            api.close(handle)
+
+
+
+class WindowsSupervisorPipeClient:
+    """Synchronous one-request client for an execution-scoped supervisor pipe."""
+
+    def __init__(self, pipe_name: str, *, api: Any | None = None) -> None:
+        if not isinstance(pipe_name, str) or not pipe_name.startswith(r"\\.\pipe\frankenstein-supervisor-"):
+            raise SupervisorIpcError("Pipe name is outside the Frankenstein supervisor namespace.")
+        self.pipe_name = pipe_name
+        self._api = api
+
+    def request(self, request: SupervisorRequest) -> bytes:
+        if not isinstance(request, SupervisorRequest):
+            raise TypeError("request must be a SupervisorRequest")
+        api = self._api or WindowsNamedPipeApi()
+        handle = api.connect_client(self.pipe_name)
+        try:
+            api.write_message(handle, request.to_json())
+            return api.read_message(handle)
+        finally:
             api.close(handle)
