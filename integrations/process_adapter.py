@@ -47,6 +47,7 @@ class _ProcessRecord:
     prepared_credentials: object | None = None
     redactor: object | None = None
     capture_failed: bool = False
+    native_session_id: str | None = None
 
 
 class ProcessHarnessAdapter:
@@ -90,6 +91,12 @@ class ProcessHarnessAdapter:
 
     def _build_command(self, request: HarnessExecutionRequest) -> list[str]:
         raise NotImplementedError
+
+    def _prepare_request(self, request: HarnessExecutionRequest) -> HarnessExecutionRequest:
+        return request
+
+    def _native_session_id_from_output(self, output: str) -> str | None:
+        return None
 
     def _configuration_detected(self) -> bool:
         return (Path.home() / self.config_directory).is_dir()
@@ -174,6 +181,7 @@ class ProcessHarnessAdapter:
                 f"{self.display_name} executable was not found"
             )
 
+        request = self._prepare_request(request)
         cwd = self._working_directory(request)
         command = self._build_command(request)
         delivery = request.prepared_credentials
@@ -245,6 +253,7 @@ class ProcessHarnessAdapter:
             started_at=started_at,
             prepared_credentials=delivery,
             redactor=redactor,
+            native_session_id=request.metadata.get("native_session_id"),
         )
         record.reader = threading.Thread(
             target=self._capture_output,
@@ -263,6 +272,7 @@ class ProcessHarnessAdapter:
             attempt_id=request.attempt_id,
             status="running",
             started_at=started_at,
+            native_session_id=record.native_session_id,
             metadata={
                 "process_id": str(process.pid),
                 "dispatch_mode": f"{self.identifier}_one_shot",
@@ -378,12 +388,17 @@ class ProcessHarnessAdapter:
         if return_code is not None and record.prepared_credentials is not None:
             record.prepared_credentials.close()
         output = self._read_output(record.output_path)
+        if return_code is not None and record.native_session_id is None:
+            record.native_session_id = self._native_session_id_from_output(output)
         if return_code is None:
             return HarnessExecutionResult(
                 execution_id=execution_id,
                 status="running",
                 output=output,
-                metadata={"process_id": str(record.process.pid)},
+                metadata={
+                    "process_id": str(record.process.pid),
+                    **({"native_session_id": record.native_session_id} if record.native_session_id else {}),
+                },
             )
 
         if record.finished_at is None:
@@ -411,6 +426,7 @@ class ProcessHarnessAdapter:
             metadata={
                 "process_id": str(record.process.pid),
                 "exit_code": str(return_code),
+                **({"native_session_id": record.native_session_id} if record.native_session_id else {}),
             },
         )
 
