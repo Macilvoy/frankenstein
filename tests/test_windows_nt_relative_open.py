@@ -9,6 +9,7 @@ from integrations.windows_nt_relative_open import (
     NativeWindowsRelativeDirectoryOpener,
     _ObjectAttributes,
     _UnicodeString,
+    _IoStatusBlock,
 )
 
 
