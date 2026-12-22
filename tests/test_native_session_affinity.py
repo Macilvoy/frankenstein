@@ -1,14 +1,42 @@
 from __future__ import annotations
 
+import os
+from dataclasses import replace
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
+from core.orchestrator.bootstrap import create_local_database_runtime
+from core.orchestrator.database import DatabaseRuntime
+from core.orchestrator.migrations import apply_migrations
 from core.orchestrator.native_sessions import (
     native_session_scope_hash,
     NativeSessionAffinityRepository,
     NativeSessionAffinityConflict,
 )
+
+
+
+
+@pytest.fixture
+def live_database():
+    if os.environ.get("FRANKENSTEIN_POSTGRES_INTEGRATION") != "1":
+        pytest.skip("Set FRANKENSTEIN_POSTGRES_INTEGRATION=1 to enable live PostgreSQL tests.")
+    pytest.importorskip("psycopg")
+    configured = create_local_database_runtime()
+    schema = f"frank_aff_{uuid4().hex[:20]}"
+    database = DatabaseRuntime(
+        settings=replace(configured.settings, schema=schema),
+        connection_factory=configured.connection_factory,
+    )
+    apply_migrations(database)
+    try:
+        yield database
+    finally:
+        with database.connect(purpose="orchestration.migrations") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
 
 
 def _scope(**overrides):
