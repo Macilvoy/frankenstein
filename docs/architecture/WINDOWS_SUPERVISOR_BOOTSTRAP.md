@@ -230,7 +230,7 @@ If acknowledgement fails after the task lease has been released, the worker keep
 
 Migration 011 adds `frank_supervisor_terminal_ack_outbox`. The worker writes a pending intent before invoking the existing task-finalization or terminal control handoff. The outbox validates the persisted current attempt, terminal attempt status, execution ID, harness, configured supervisor root, endpoint ID, and supervisor PID. It stores no IPC capability, credentials, command, output, or redaction material. Once the worker's authenticated remote ACK succeeds, the row is marked acknowledged. The store also exposes bounded enumeration of pending rows.
 
-This establishes a durable recovery record even if the worker exits after task finalization but before remote acknowledgement. It deliberately does not claim restart recovery yet: a subsequent consumer must load the configured trusted root, retrieve the DPAPI-protected capability, re-open the authenticated endpoint, re-check task/attempt terminal state, and then send the idempotent ACK. Until that consumer and target-Windows acceptance are implemented, pending rows remain safely visible and unacknowledged rather than being silently discarded.
+This establishes a durable recovery record even if the worker exits after task finalization but before remote acknowledgement. The user-reported focused regression suite passed **179 passed, 2 skipped in 2.64s**. Restart-time recovery is implemented in Slice 20 below; target-Windows worker-kill/restart acceptance remains outstanding.
 
 ### Slice 20 — restart-time pending terminal-ACK recovery (implementation added; verification pending)
 
