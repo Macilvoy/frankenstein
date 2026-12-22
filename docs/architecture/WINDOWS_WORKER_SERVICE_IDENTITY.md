@@ -49,3 +49,12 @@ After a real SCM service is installed, run the diagnostic once in that service c
 - Do not grant recursive access to the user profile, repository, or harness installation.
 - Do not enable broker IPC, harness operation registration, or managed credential delivery as a side effect of installing the service host.
 - Do not treat a service SID's presence alone as proof of the complete harness isolation boundary.
+
+
+## M28.45 — Provisioning layout contract (first implementation slice)
+
+`integrations/windows_service_provisioning.py` defines a deterministic, side-effect-free machine-wide layout and reviewable manifest. Mutable service data is separated under the supplied ProgramData root from installed service binaries under ProgramFiles. The layout includes configuration, project registry, runtime, global resources, a service-identity credential-store location, service host files, and a dedicated harness installation root.
+
+The manifest records the intended virtual service account (`NT SERVICE\\FrankensteinWorker`), unrestricted service SID, protected private-data ACL intent, read/execute-only service access to installed binaries, and no interactive-user access by default. Project checkout access remains a separate per-project approval; it is not inferred from the user's profile or granted recursively.
+
+This first slice is planning only. Constructing a layout or rendering its manifest does not create directories, set ACLs, install/configure/start a service, or provision credentials. It rejects relative/nested roots, roots inside explicitly known user profiles, and existing symbolic-link components. A later privileged installer must independently verify Windows reparse points, apply and read back ACLs, configure SCM service SID/recovery settings, and prove rollback. Existing interactive-user credentials are not copied or assumed available.
