@@ -118,6 +118,8 @@ class FakePipeService:
     def __init__(self, child, events):
         self.child = child
         self.events = events
+        self.ready_event = threading.Event()
+        self.ready_event.set()
 
     def serve(self, handler, *, terminal_acknowledged):
         request = SupervisorRequest(
