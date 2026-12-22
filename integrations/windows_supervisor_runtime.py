@@ -1,11 +1,4 @@
-"""In-process execution runtime hosted by an on-demand Windows supervisor.
-
-This composes the owned child handle, concurrent redacted output pump, and
-authenticated reconnect control plane. It is deliberately not a detached
-launcher: a future bootstrap must provision the protected root, manifest,
-capability, named-pipe identity, spool, and complete redaction context before
-constructing this runtime.
-"""
+"""In-process execution runtime hosted by an on-demand Windows supervisor."""
 from __future__ import annotations
 
 import threading
@@ -14,14 +7,22 @@ from typing import Any
 
 
 class WindowsSupervisorRuntimeError(RuntimeError):
-    """The supervised execution could not complete with trustworthy state."""
+    """The supervised child could not complete with trustworthy state."""
 
 
 class WindowsSupervisorExecutionRuntime:
     """Run one child while servicing authenticated worker reconnects."""
 
-    def __init__(self, *, child: Any, output_pump: Any, control_plane: Any,
-                 poll_interval: float = 0.05, on_started: Any | None = None,\n                 on_ready: Any | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        child: Any,
+        output_pump: Any,
+        control_plane: Any,
+        poll_interval: float = 0.05,
+        on_started: Any | None = None,
+        on_ready: Any | None = None,
+    ) -> None:
         if not callable(getattr(child, "poll_exit_code", None)) or not callable(
             getattr(child, "cancel", None)
         ):
@@ -68,12 +69,7 @@ class WindowsSupervisorExecutionRuntime:
             self._served.set()
 
     def run(self) -> int:
-        """Start capture before serving; remain until worker acknowledges terminal.
-
-        A pipe-service failure cancels the child and invalidates output capture.
-        The runtime has no idle timeout and never infers completion from a
-        disconnected worker.
-        """
+        """Start capture and IPC, publish readiness, then resume the child."""
         with self._lock:
             if self._started:
                 raise WindowsSupervisorRuntimeError("Execution runtime can only run once.")
@@ -87,8 +83,9 @@ class WindowsSupervisorExecutionRuntime:
         )
         self._serve_thread.start()
 
-        # Readiness is emitted only after capture and reconnect IPC are live.\n        # The host has already persisted capability, manifest, and starting journal.\n        if self._on_ready is not None:\n            try:\n                self._on_ready()\n            except Exception as exc:\n                try:\n                    self._child.cancel()\n                except Exception:\n                    pass\n                raise WindowsSupervisorRuntimeError(\n                    "Execution could not publish durable supervisor readiness."\n                ) from exc\n\n        # Readiness is emitted only after capture and reconnect IPC are live.
-        # The host has already persisted capability, manifest, and starting journal.
+        # The lifecycle has already persisted the capability, immutable
+        # manifest, and starting journal record before entering this runtime.
+        # Readiness is emitted only after output capture and reconnect IPC start.
         if self._on_ready is not None:
             try:
                 self._on_ready()
@@ -101,10 +98,8 @@ class WindowsSupervisorExecutionRuntime:
                     "Execution could not publish durable supervisor readiness."
                 ) from exc
 
-        # This hook is the launch barrier for suspended native children. The
-        # caller persists the immutable manifest and initial journal record
-        # before run(); capture and reconnect IPC are live before it resumes
-        # the child and records the running transition.
+        # The suspended child crosses its durable start barrier only after
+        # readiness has been published and the capture/IPC services are live.
         if self._on_started is not None:
             try:
                 self._on_started()
@@ -152,8 +147,8 @@ class WindowsSupervisorExecutionRuntime:
             ) from exc
 
         # Output is finalized and child exit is known. Keep the pipe service
-        # alive until the worker has durably committed its terminal result and
-        # sends ack_terminal. A worker disconnect does not release this wait.
+        # alive until the worker durably commits its terminal result and sends
+        # ack_terminal. A worker disconnect does not release this wait.
         self._serve_thread.join()
         if self._serve_error is not None:
             raise WindowsSupervisorRuntimeError(
