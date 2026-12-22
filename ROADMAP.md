@@ -1648,3 +1648,19 @@ file-DACL equality. The focused target-Windows suite passed with **124 passed,
 provisioning and its restrictive DACL policy remain a separate gate. Handle-
 derived process identity primitives are still outstanding before M31.1 can
 close.
+
+### M31.1 — Handle-bound Windows process identity primitive
+
+Added `WindowsProcessIdentityInspector`. It opens a process using
+`PROCESS_QUERY_LIMITED_INFORMATION`, reads creation FILETIME and image path
+from the retained process handle, and obtains executable volume/file identity
+through a no-follow file handle. It rejects reparse-point images and verifies
+PID, creation time, normalized image path, volume serial, and file index
+against the durable expected identity. It performs no process control.
+
+Portable tests cover PID reuse (creation-time mismatch), changed image path,
+changed volume/file identity, reparse-point rejection, invalid PIDs, and
+handle closure. A native target-Windows test inspects the current process and
+checks both positive verification and a deliberately mismatched creation time.
+The primitive does not yet authenticate manifests or named-pipe clients and
+does not enable process reattachment.
