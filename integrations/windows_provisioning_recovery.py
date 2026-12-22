@@ -31,6 +31,9 @@ class WindowsDirectoryAclObservationSource:
             "handle_is_directory",
             "handle_is_reparse_point",
             "read_handle_dacl_sddl",
+            "open_directory_root",
+            "open_directory_child",
+            "open_directory_child_readonly",
         )
         if any(not callable(getattr(adapter, name, None)) for name in required):
             raise ValueError("A Windows handle ACL adapter is required.")
