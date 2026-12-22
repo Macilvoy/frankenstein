@@ -2,8 +2,8 @@
 
 This guard validates a directory through the trusted-parent handle walk and
 compares its handle-read DACL with the exact reviewed protected allow-list.
-It does not open journal files or make path-based journal I/O safe; callers
-must not treat this preflight as authorization for privileged recovery.
+It retains verified lock and journal file handles for handle-bound I/O; callers
+must not treat this lease as authorization for privileged recovery.
 """
 from __future__ import annotations
 
@@ -32,11 +32,11 @@ class WindowsProvisioningStoreAttestation:
 
 
 class WindowsProvisioningStoreLease:
-    """Own a verified directory handle for subsequent parent-relative operations.
+    """Own verified directory and child-file handles for handle-bound store I/O.
 
     This process-local lease is not authorization for privileged recovery.
-    Callers must use directory_handle as the root for relative file operations;
-    reopening lease.path discards the protection this lease provides.
+    Child handles are opened relative to directory_handle and remain owned by
+    the lease; descriptors are short-lived duplicates of those same file objects.
     """
 
     def __init__(
@@ -64,7 +64,7 @@ class WindowsProvisioningStoreLease:
         return tuple(self._file_handles)
 
     def open_file(self, name: str):
-        """Open and verify one existing store file relative to the retained directory."""
+        """Open and verify one existing store file with role-specific access."""
         if self._closed:
             raise WindowsAclError("Provisioning store lease is closed.")
         if name not in {"provisioning.lock", "provisioning.jsonl"}:
