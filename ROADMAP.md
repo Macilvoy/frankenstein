@@ -1095,7 +1095,9 @@ and native execution state safely after an unexpected worker-process exit.
 - [x] Add staged controls that reproduce the passing primitive launch inputs, then add the explicit environment block, then the explicit working directory; skip harness launches unless the full control succeeds.
 - [x] Run staged controls on the target Windows machine: `control_baseline` passed with token and Job verification; `control_environment` failed with WinError 203; the full control failed too. This isolates the failure to the explicit environment block.
 - [x] Replace raw `c_uint16` storage with a native `ctypes.c_wchar` array populated character-by-character, and strengthen the regression test to assert two-byte wchar storage and the exact double-NUL-terminated block.
-- [ ] Re-run the staged-control diagnostic after the wchar-buffer correction; do not treat the correction as verified until the environment and full controls pass.
+- [x] Re-run after the native-wchar correction: baseline still passed, but the explicit environment control continued to fail with WinError 203; this candidate correction did not resolve the failure.
+- [x] Add independent controls for an explicit empty environment block, a single `SYSTEMROOT` entry, and the complete three-variable block, all without an explicit working directory; retain the full control with working directory as the final stage.
+- [ ] Run the environment-decomposition diagnostic on the target Windows machine and compare the empty, single-entry, and full-block outcomes before changing the implementation again.
 - [ ] Re-run the harness diagnostic and record each harness's launch error or exit result, token identity, observed process tree, and cleanup.
 - [ ] Determine filesystem ACL and network capability requirements without broad recursive ACL changes or speculative AppContainer capabilities.
 - [ ] Analyze sampled helper-process IDs/images and verify Job Object containment, including behavior when the parent exits or is cancelled; the diagnostic samples Job membership while the command runss and is not a complete long-running process-tree monitor.
