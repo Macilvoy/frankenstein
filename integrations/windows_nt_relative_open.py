@@ -48,6 +48,7 @@ class NativeWindowsRelativeDirectoryOpener:
     FILE_SHARE_ALL = 0x00000007
     SYNCHRONIZE = 0x00100000
     FILE_TRAVERSE = 0x00000020
+    FILE_READ_ATTRIBUTES = 0x00000080
 
     def __init__(
         self,
@@ -132,7 +133,7 @@ class NativeWindowsRelativeDirectoryOpener:
         desired = (
             self._con.READ_CONTROL
             | self._con.WRITE_DAC
-            | self._con.FILE_READ_ATTRIBUTES
+            | self.FILE_READ_ATTRIBUTES
             | self.FILE_TRAVERSE
             | self.SYNCHRONIZE
         )
