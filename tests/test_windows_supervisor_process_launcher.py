@@ -167,6 +167,7 @@ def test_launcher_accepts_only_nonce_and_pid_bound_ready_message():
         supervisor_pid=launched.pid,
         execution_id=str(uuid.uuid4()),
         endpoint_id=str(uuid.uuid4()),
+        capability=b"c" * 32,
     )
     # Model the detached child writing its readiness frame through the
     # inherited endpoint; the parent only retains its read end.
@@ -176,6 +177,8 @@ def test_launcher_accepts_only_nonce_and_pid_bound_ready_message():
     assert child_writer.receive_request() == launched.request
     child_writer.send_ready(ready)
     assert launched.receive_ready(timeout_seconds=1) == ready
+    client = launched.create_client(api_factory=lambda: object())
+    assert client.execution_id == ready.execution_id
     assert backend.terminated == []
     launched.close()
     assert backend.closed == [9001]
