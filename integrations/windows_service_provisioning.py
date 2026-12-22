@@ -82,3 +82,96 @@ class WindowsServiceProvisioningLayout:
             "credentials": {"backend": "service-identity-windows-credential-manager", "interactive_user_credentials_migrated": False, "secret_values_in_manifest": False, "explicit_provisioning_required": True},
             "execution": {"creates_directories": False, "changes_acls": False, "creates_or_changes_service": False, "starts_service": False},
         }
+
+@dataclass(frozen=True, slots=True)
+class ProvisioningAclPolicy:
+    """Reviewable allow-list for one protected machine-wide directory."""
+
+    path: Path
+    principals: tuple[str, ...]
+    service_rights: str
+    inheritance: str = "protected"
+    deny_unlisted_principals: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class WindowsServiceProvisioningPlan:
+    """Side-effect-free ordered plan; deliberately not an installer."""
+
+    layout: WindowsServiceProvisioningLayout
+    directories: tuple[Path, ...]
+    acl_policies: tuple[ProvisioningAclPolicy, ...]
+    service_name: str = SERVICE_NAME
+    service_account: str = SERVICE_ACCOUNT
+    service_sid_type: str = SERVICE_SID_TYPE
+    service_start_type: str = "demand"
+    service_password: None = None
+    service_installation_enabled: bool = False
+
+    @classmethod
+    def from_layout(cls, layout: WindowsServiceProvisioningLayout):
+        private = (
+            layout.service_data_root,
+            layout.config_root,
+            layout.project_registry_root,
+            layout.runtime_root,
+            layout.global_resource_root,
+            layout.credential_store_root,
+        )
+        binaries = (
+            layout.service_install_root,
+            layout.service_host_root,
+            layout.harness_root,
+        )
+        principals = ("SYSTEM", "BUILTIN\\\\Administrators", SERVICE_ACCOUNT)
+        policies = tuple(
+            ProvisioningAclPolicy(path, principals, "full-control")
+            for path in private
+        ) + tuple(
+            ProvisioningAclPolicy(path, principals, "read-execute")
+            for path in binaries
+        )
+        return cls(
+            layout=layout,
+            directories=private + binaries,
+            acl_policies=policies,
+        )
+
+    def to_manifest(self) -> dict[str, object]:
+        """Serialize intended operations without touching the machine."""
+        return {
+            "version": 1,
+            "service": {
+                "name": self.service_name,
+                "account": self.service_account,
+                "password": None,
+                "sid_type": self.service_sid_type,
+                "start_type": self.service_start_type,
+                "installation_enabled": self.service_installation_enabled,
+            },
+            "directories": [str(path) for path in self.directories],
+            "acl_policies": [
+                {
+                    "path": str(policy.path),
+                    "principals": list(policy.principals),
+                    "service_rights": policy.service_rights,
+                    "inheritance": policy.inheritance,
+                    "deny_unlisted_principals": policy.deny_unlisted_principals,
+                }
+                for policy in self.acl_policies
+            ],
+            "execution": {
+                "creates_directories": False,
+                "changes_acls": False,
+                "creates_or_changes_service": False,
+                "starts_service": False,
+            },
+            "blocked_gates": [
+                "installable pywin32 service executable and registration contract",
+                "Windows ACL apply-and-read-back backend",
+                "SCM service SID and recovery configuration backend",
+                "transaction journal and verified rollback backend",
+                "service-profile data and credential provisioning",
+            ],
+        }
+
