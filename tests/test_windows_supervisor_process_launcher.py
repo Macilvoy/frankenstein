@@ -179,6 +179,8 @@ def test_launcher_accepts_only_nonce_and_pid_bound_ready_message():
     assert launched.receive_ready(timeout_seconds=1) == ready
     client = launched.create_client(api_factory=lambda: object())
     assert client.execution_id == ready.execution_id
+    with pytest.raises(WindowsSupervisorLaunchError, match="unused readiness capability"):
+        launched.create_client(api_factory=lambda: object())
     assert backend.terminated == []
     launched.close()
     assert backend.closed == [9001]
