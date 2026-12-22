@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -171,3 +172,23 @@ def test_closed_handle_cannot_be_reused():
 
     with pytest.raises(WindowsAclError, match="closed"):
         adapter.handle_identity(handle)
+
+
+@pytest.mark.skipif(
+    os.name != "nt" or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1",
+    reason="opt-in, read-only Windows handle API verification",
+)
+def test_opt_in_windows_handle_open_identity_and_dacl_read(tmp_path):
+    directory = tmp_path / "handle-acl-read-only"
+    directory.mkdir()
+    adapter = PyWin32WindowsHandleAclAdapter()
+    handle = adapter.open_directory(directory)
+    try:
+        assert adapter.handle_is_directory(handle)
+        assert not adapter.handle_is_reparse_point(handle)
+        identity = adapter.handle_identity(handle)
+        assert identity.volume_serial > 0
+        assert identity.file_index > 0
+        assert adapter.read_handle_dacl_sddl(handle).startswith("D:")
+    finally:
+        handle.close()
