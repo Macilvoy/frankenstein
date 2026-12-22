@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 
 import pytest
 
@@ -292,7 +293,7 @@ def test_store_lease_creates_descriptors_only_for_verified_open_files(tmp_path):
     with pytest.raises(WindowsAclError, match="not open"):
         lease.open_file_descriptor("provisioning.lock", 0)
     lease.open_file("provisioning.lock")
-    assert lease.open_file_descriptor("provisioning.lock", 0) == 123
+    assert lease.open_file_descriptor("provisioning.lock", os.O_RDWR) == 123
     lease.close()
 
 
