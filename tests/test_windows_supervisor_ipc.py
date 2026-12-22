@@ -1,4 +1,6 @@
 import base64
+import os
+import threading
 
 import pytest
 
@@ -172,3 +174,74 @@ def test_server_rejects_invalid_endpoint_identity_or_capability(changes):
     values.update(changes)
     with pytest.raises(SupervisorIpcError):
         WindowsSupervisorPipeServer(**values)
+
+
+
+@pytest.mark.skipif(
+    os.name != "nt" or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS") != "1",
+    reason="opt-in native Windows named-pipe authentication verification",
+)
+def test_opt_in_native_windows_named_pipe_round_trip_and_peer_authentication():
+    import win32api
+    import win32security
+
+    from integrations.windows_supervisor_ipc import (
+        WindowsNamedPipeApi,
+        WindowsSupervisorPipeClient,
+    )
+
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), 0x0008,
+    )
+    try:
+        user_sid = win32security.ConvertSidToStringSid(
+            win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+        )
+    finally:
+        token.Close()
+
+    ready = threading.Event()
+    native_api = WindowsNamedPipeApi()
+
+    class ReadyApi:
+        def create_server(self, pipe_name, sid):
+            handle = native_api.create_server(pipe_name, sid)
+            ready.set()
+            return handle
+
+        def __getattr__(self, name):
+            return getattr(native_api, name)
+
+    capability = b"n" * 32
+    endpoint_id = "b" * 32
+    endpoint = WindowsSupervisorPipeServer(
+        endpoint_id=endpoint_id,
+        user_sid=user_sid,
+        execution_id="native-execution",
+        capability=capability,
+        api=ReadyApi(),
+    )
+    errors = []
+
+    def serve():
+        try:
+            endpoint.serve_once(lambda value: b'{"status":"authenticated"}')
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    assert ready.wait(5), "named-pipe server did not create its endpoint"
+
+    client = WindowsSupervisorPipeClient(endpoint.pipe_name, api=native_api)
+    result = client.request(SupervisorRequest(
+        request_id="2" * 32,
+        execution_id="native-execution",
+        capability=base64.urlsafe_b64encode(capability).rstrip(b"=").decode("ascii"),
+        operation="status",
+    ))
+    thread.join(5)
+
+    assert result == b'{"status":"authenticated"}'
+    assert not thread.is_alive(), "named-pipe server did not finish the request"
+    assert errors == []
