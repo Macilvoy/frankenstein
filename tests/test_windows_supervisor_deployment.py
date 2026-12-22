@@ -168,3 +168,51 @@ def test_trusted_config_loader_rejects_changed_directory_identity(tmp_path, monk
             adapter=Adapter(),
         )
 
+
+def test_installed_ack_recovery_factory_builds_worker_startup_callback(monkeypatch):
+    import sys
+    import types
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    deployment = deployment_config_from_data(deployment_data())
+    database = object()
+    calls = {}
+
+    core_bootstrap = types.ModuleType("core.orchestrator.bootstrap")
+    def create_database(*, config_root):
+        calls["config_root"] = config_root
+        return database
+    core_bootstrap.create_local_database_runtime = create_database
+    # Use an explicit factory to avoid replacing the actual package hierarchy.
+    monkeypatch.setattr(
+        deployment_module,
+        "WindowsSupervisorDeploymentConfig",
+        WindowsSupervisorDeploymentConfig,
+    )
+    monkeypatch.setitem(sys.modules, "core.orchestrator.bootstrap", core_bootstrap)
+
+    class Recovery:
+        def __init__(self, **kwargs):
+            calls["recovery"] = kwargs
+            self.recover_pending = lambda: "recovered"
+
+    recovery_module = types.ModuleType("integrations.windows_supervisor_ack_recovery")
+    recovery_module.WindowsSupervisorPendingAckRecovery = Recovery
+    monkeypatch.setitem(sys.modules, "integrations.windows_supervisor_ack_recovery", recovery_module)
+
+    service = deployment_module.create_installed_supervisor_ack_recovery(
+        deployment=deployment,
+        adapter_factory="adapter",
+        api_factory="api",
+        process_inspector="inspector",
+    )
+
+    assert service.recover_pending() == "recovered"
+    assert calls["config_root"] == deployment.config_root
+    assert calls["recovery"] == {
+        "database": database,
+        "deployment": deployment,
+        "adapter_factory": "adapter",
+        "api_factory": "api",
+        "process_inspector": "inspector",
+    }
