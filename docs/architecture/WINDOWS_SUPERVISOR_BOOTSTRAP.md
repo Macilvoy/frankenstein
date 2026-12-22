@@ -2,7 +2,7 @@
 
 ## Status
 
-Design contract for M31.2 implementation. The native suspended-child primitive described below is now implemented as an isolated component, but it is not yet composed into a detached launcher or end-to-end supervisor bootstrap. The existing runtime still accepts an already-created child, capture spool, and control plane from its host.
+Design contract for M31.2 implementation. The native suspended-child primitive and in-process execution lifecycle composition are implemented and target-Windows verified. Detached launcher/bootstrap transport and worker-restart acceptance remain outstanding.
 
 ## Goals
 
@@ -62,10 +62,10 @@ The suspended child implements `cancel()` as a retained-handle termination opera
 **Slice 1.5 verification (2026-12-22):** User-reported focused Windows run passed **13 tests in 1.04s** across the supervisor runtime and suspended-child suites. This verifies the runtime launch barrier and suspended-child contract on the target environment; it does not yet verify a complete persisted lifecycle or detached supervisor process.
 
 
-### Slice 2 — composed execution lifecycle (implementation, verification pending)
+### Slice 2 — composed execution lifecycle (implemented and target-Windows verified)
 
 `integrations/windows_supervisor_lifecycle.py` adds `WindowsSupervisorExecutionLifecycle.from_trusted_root(...)`, which binds one execution to a caller-provisioned root lease and its attested directory/file DACL. It constructs the capability, manifest, journal, spool, and PostgreSQL reconciliation stores over that same retained root handle. For each execution it generates a fresh execution ID and 256-bit capability, persists the DPAPI-protected capability, creates the native child suspended, creates and verifies a new output spool file, initializes redaction-first capture, inspects process identity, persists the immutable manifest, and appends journal sequence 1 (`starting`).
 
 Only after these durable prerequisites does it create the named-pipe service, output pump, and control plane. The runtime starts capture and IPC; its start hook resumes the child and appends sequence 2 (`running`). When the worker sends `ack_terminal` after its normal terminal task/attempt transaction, the callback verifies child exit and finalized capture, appends/reuses the terminal journal record, computes its authenticated envelope digest, and persists the idempotent PostgreSQL reconciliation row. The runtime returns only after that acknowledgement is confirmed. Failures before acknowledgement attempt to append `uncertain` from a nonterminal journal tail; incomplete capture is invalidated and never acknowledged. The host borrows, but does not close, the root lease.
 
-The host also exposes completed-execution recovery using the stored DPAPI capability, authenticated manifest/journal, trusted spool store, and PostgreSQL reconciliation. It does not reattach to a live child. The detached one-shot bootstrap transport, launch-request handoff, worker-to-supervisor endpoint discovery, and real worker-restart acceptance remain separate gates. The focused lifecycle tests cover prerequisite ordering, the start barrier, terminal acknowledgement ordering, and fail-closed behavior when manifest persistence fails. Verification is pending on the target Windows machine.
+The host also exposes completed-execution recovery using the stored DPAPI capability, authenticated manifest/journal, trusted spool store, and PostgreSQL reconciliation. It does not reattach to a live child. The detached one-shot bootstrap transport, launch-request handoff, worker-to-supervisor endpoint discovery, and real worker-restart acceptance remain separate gates. The focused lifecycle tests cover prerequisite ordering, the start barrier, terminal acknowledgement ordering, and fail-closed behavior when manifest persistence fails. The focused target-Windows regression run passed **38 tests in 1.37s** on 2026-12-22 across the lifecycle, runtime, suspended-child, reconciliation, and spool suites. This verifies the in-process composition; it does not verify a detached supervisor process or worker restart.
