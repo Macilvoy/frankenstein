@@ -7,7 +7,7 @@ readiness handshake. It never derives root trust from task metadata.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from uuid import uuid4
@@ -187,9 +187,10 @@ class WindowsSupervisorDetachedLaunchProvider:
             working_directory=self._supervisor_cwd,
             environment=self._supervisor_environment,
         )
-        return complete_detached_supervisor_launch(
+        launch = complete_detached_supervisor_launch(
             native,
             timeout_seconds=self._readiness_timeout_seconds,
             api_factory=self._api_factory,
         )
+        return replace(launch, root_id=self._root_id)
 
