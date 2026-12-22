@@ -563,6 +563,26 @@ class HarnessExecutionCoordinator:
                     redaction_blocked = True
                     result = replace(result, output="")
 
+        result_metadata = getattr(result, "metadata", None)
+        native_session_id = (
+            result_metadata.get("native_session_id")
+            if isinstance(result_metadata, dict) else None
+        )
+        if isinstance(native_session_id, str) and native_session_id.strip():
+            current_metadata = dict(attempt.metadata or {})
+            existing_session_id = current_metadata.get("native_session_id")
+            if existing_session_id not in (None, native_session_id):
+                raise HarnessExecutionCoordinatorError(
+                    "Harness returned a different native session ID for an assigned session."
+                )
+            if existing_session_id is None:
+                current_metadata["native_session_id"] = native_session_id
+                updated_session = replace(attempt, metadata=current_metadata)
+                self._repository.update_attempt(
+                    updated_session, expected_status=attempt.status, actor=actor
+                )
+                attempt = updated_session
+
         raw_status = getattr(result, "status", None)
         raw_status = getattr(raw_status, "value", raw_status)
 
