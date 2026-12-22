@@ -56,14 +56,21 @@ def make_opener(status=0):
 
 def test_open_root_uses_fully_qualified_native_name_and_accepts_local_drive_only():
     opener, nt = make_opener()
+    root = "C:" + chr(92)
 
-    assert opener.open_root("C:\\\\") == ("handle", 0x123456)
+    assert opener.open_root(root) == ("handle", 0x123456)
     assert nt.calls[0]["root"] is None
-    assert nt.calls[0]["name"] == "\\\\??\\\\C:\\\\"
+    assert nt.calls[0]["name"] == chr(92) + "??" + chr(92) + "C:" + chr(92)
     assert nt.calls[0]["desired"] & opener.FILE_TRAVERSE
     assert nt.calls[0]["options"] & opener.FILE_OPEN_REPARSE_POINT
 
-    for unsafe in ("C:", "C:\\\\folder", "\\\\server\\share\\", "\\\\?\\C:\\\\"):
+    unsafe_roots = (
+        "C:",
+        "C:" + chr(92) + "folder",
+        chr(92) * 2 + "server" + chr(92) + "share" + chr(92),
+        chr(92) * 2 + "?" + chr(92) + "C:" + chr(92),
+    )
+    for unsafe in unsafe_roots:
         with pytest.raises(ValueError, match="drive-letter"):
             opener.open_root(unsafe)
 
