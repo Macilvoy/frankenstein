@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from integrations.contracts import HarnessExecutionRequest
+from integrations.contracts import HarnessExecutionRequest, HarnessExecutionResult
 from integrations.hermes import HermesAdapter
 from integrations.omp import OmpAdapter
 from integrations.windows_supervisor_adapter import DetachedSupervisorLaunch
@@ -136,3 +136,26 @@ def test_harness_adapter_delegates_poll_and_cancel_to_detached_bridge(tmp_path, 
         ("poll", execution.execution_id),
         ("cancel", execution.execution_id),
     ]
+
+
+def test_hermes_detached_terminal_result_recovers_native_session_id(tmp_path, monkeypatch):
+    adapter = HermesAdapter(
+        r"C:\\Tools\\hermes.exe",
+        detached_launch=lambda *_args: _launch(),
+        detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
+    )
+    execution = adapter.start(_request(tmp_path))
+    raw_output = (
+        '{"type":"system","session_id":"hermes-native-session"}\\n'
+        '{"type":"result","session_id":"hermes-native-session"}'
+    )
+    terminal = HarnessExecutionResult(
+        execution_id=execution.execution_id,
+        status="succeeded",
+        output=raw_output,
+    )
+    monkeypatch.setattr(adapter._detached_bridge, "get_result", lambda _id: terminal)
+
+    result = adapter.get_result(execution.execution_id)
+
+    assert result.metadata["native_session_id"] == "hermes-native-session"
