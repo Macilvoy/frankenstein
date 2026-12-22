@@ -53,8 +53,8 @@ def test_hermes_command_uses_safe_one_shot_without_approval_bypass(tmp_path):
     adapter = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "runs")
     command = adapter._build_command(request(tmp_path))
     assert command == [
-        "hermes-test", "-z", "Do the task",
-        "-m", "test-model",
+        "hermes-test", "chat", "-q", "Do the task",
+        "--format", "stream-json", "-m", "test-model",
     ]
     assert "--yolo" not in command
     assert "--accept-hooks" not in command
@@ -63,8 +63,12 @@ def test_hermes_command_uses_safe_one_shot_without_approval_bypass(tmp_path):
 def test_omp_command_uses_text_print_without_auto_approval(tmp_path):
     adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
     command = adapter._build_command(request(tmp_path))
+    command = adapter._build_command(
+        request(tmp_path, native_session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    )
     assert command == [
         "omp-test", "--mode=text", "--print",
+        "--session-id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         "--model=test-model", "Do the task",
     ]
     assert "--auto-approve" not in command
@@ -76,7 +80,8 @@ def test_metadata_model_overrides_request_model(tmp_path):
     hermes = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "runs")
     omp = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
     assert hermes._build_command(req)[-1] == "provider/model-x"
-    assert omp._build_command(req)[-2] == "--model=provider/model-x"
+    omp_req = request(tmp_path, model="provider/model-x", native_session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    assert omp._build_command(omp_req)[-2] == "--model=provider/model-x"
 
 
 @pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
@@ -307,3 +312,32 @@ def test_stdout_eof_waits_for_process_exit_before_marking_capture_failed(
     result = adapter.get_result(execution.execution_id)
     assert result.status == "succeeded"
     assert result.output == "complete output"
+
+
+def test_hermes_extracts_native_session_id_only_from_structured_events(tmp_path):
+    adapter = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "runs")
+    output = """diagnostic line
+{"type":"system","session_id":"session-a"}
+{"type":"message","text":"ignore"}
+{"type":"result","session_id":"session-a"}
+"""
+    assert adapter._native_session_id_from_output(output) == "session-a"
+
+
+def test_hermes_resumes_only_the_explicit_native_session(tmp_path):
+    adapter = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "runs")
+    req = request(tmp_path, native_session_id="session-a")
+    command = adapter._build_command(req)
+    assert command[command.index("--resume") + 1] == "session-a"
+    assert "latest" not in command
+
+
+def test_omp_prepares_and_validates_stable_lowercase_uuid(tmp_path):
+    adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
+    prepared = adapter._prepare_request(request(tmp_path))
+    session_id = prepared.metadata["native_session_id"]
+    assert len(session_id) == 36
+    assert session_id == session_id.lower()
+    assert adapter._build_command(prepared)[3] == f"--session-id={session_id}"
+    with pytest.raises(HarnessExecutionError, match="lowercase UUID"):
+        adapter._prepare_request(request(tmp_path, native_session_id="NOT-A-UUID"))
