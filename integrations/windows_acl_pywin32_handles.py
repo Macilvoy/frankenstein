@@ -147,11 +147,25 @@ class PyWin32WindowsHandleAclAdapter(
             ) from exc
 
     def open_directory_child(
-        self, parent: WindowsDirectoryHandle, name: str
+        self, parent: WindowsDirectoryHandle, name: str, *, final: bool
     ) -> WindowsDirectoryHandle:
         try:
             raw_parent = self._raw(parent)
-            child = self._relative_opener.open_child(raw_parent, name)
+            if final:
+                desired = (
+                    self._constants.READ_CONTROL
+                    | self._constants.WRITE_DAC
+                    | 0x00000080
+                    | 0x00000020
+                    | 0x00100000
+                )
+            else:
+                # Ancestors are traversal anchors only. Do not request DACL
+                # access on directories such as C:\\Users.
+                desired = 0x00000080 | 0x00000020 | 0x00100000
+            child = self._relative_opener.open_child(
+                raw_parent, name, desired_access=desired
+            )
             return _PyWin32DirectoryHandle(child)
         except WindowsAclError:
             raise
