@@ -174,6 +174,29 @@ class PyWin32WindowsHandleAclAdapter(
                 "Windows could not open a child relative to its trusted parent handle."
             ) from exc
 
+    def open_directory_child_readonly(
+        self, parent: WindowsDirectoryHandle, name: str
+    ) -> WindowsDirectoryHandle:
+        """Open a directory for identity and DACL reads without WRITE_DAC."""
+        try:
+            raw_parent = self._raw(parent)
+            desired = (
+                self._constants.READ_CONTROL
+                | 0x00000080
+                | 0x00000020
+                | 0x00100000
+            )
+            child = self._relative_opener.open_child(
+                raw_parent, name, desired_access=desired
+            )
+            return _PyWin32DirectoryHandle(child)
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not open a read-only child relative to its trusted parent handle."
+            ) from exc
+
     def open_file_child(
         self, parent: WindowsDirectoryHandle, name: str, *, desired_access: int
     ) -> WindowsDirectoryHandle:
