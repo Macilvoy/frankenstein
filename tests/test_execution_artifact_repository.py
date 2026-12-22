@@ -217,3 +217,10 @@ def test_artifact_batch_rejects_duplicate_ids_and_count_overflow_before_database
             TASK_ID, ATTEMPT_ID, items, status=AttemptStatus.SUCCEEDED
         )
     assert cursor.sql == ""
+
+
+def test_execution_result_table_is_allowlisted_but_arbitrary_tables_are_not():
+    repo = repository(Cursor())
+    assert repo._table("frank_execution_results") == '"public".frank_execution_results'
+    with pytest.raises(ValueError, match="Unknown repository table"):
+        repo._table("frank_unapproved_table")
