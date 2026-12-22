@@ -70,8 +70,8 @@ def test_inherited_pipe_pair_transfers_request_and_nonce_bound_ready():
     ready = SupervisorBootstrapReady(
         nonce=request.nonce,
         supervisor_pid=4321,
-        execution_id=str(uuid.uuid4()),
-        endpoint_id=str(uuid.uuid4()),
+        execution_id=uuid.uuid4().hex,
+        endpoint_id=uuid.uuid4().hex,
         capability=b"c" * 32,
     )
     supervisor.send_ready(ready)
@@ -102,8 +102,8 @@ def test_ready_channel_rejects_wrong_nonce_without_accepting_response():
     ready = SupervisorBootstrapReady(
         nonce=str(uuid.uuid4()),
         supervisor_pid=4321,
-        execution_id=str(uuid.uuid4()),
-        endpoint_id=str(uuid.uuid4()),
+        execution_id=uuid.uuid4().hex,
+        endpoint_id=uuid.uuid4().hex,
         capability=b"c" * 32,
     )
     supervisor.send_ready(ready)
