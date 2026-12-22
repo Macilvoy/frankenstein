@@ -877,7 +877,15 @@ class HarnessWorker:
                 )
 
             restore_existing = getattr(self._executions, "restore_existing", None)
-            if callable(restore_existing):
+            supports_restoration = getattr(self._executions, "supports_adapter_restoration", None)
+            restore_required = (
+                supports_restoration(harness_id)
+                if callable(supports_restoration)
+                else callable(restore_existing)
+            )
+            if restore_required:
+                if not callable(restore_existing):
+                    raise HarnessWorkerError("Execution coordinator cannot restore the configured adapter.")
                 # Rebuild the same task-scoped request, then ask the adapter to
                 # authenticate and restore its in-memory record around the existing
                 # supervisor. This path must never call start() or launch a process.
