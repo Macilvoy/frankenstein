@@ -313,6 +313,7 @@ class _WindowsSuspendedChildBackend:
         process_info = _PROCESS_INFORMATION()
         handles: list[int] = []
         attr_buffer = None
+        attr_initialized = False
         process_created = False
         try:
             limits = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
@@ -341,6 +342,7 @@ class _WindowsSuspendedChildBackend:
             attr = ctypes.cast(attr_buffer, ctypes.c_void_p)
             if not self.k.InitializeProcThreadAttributeList(attr, 1, 0, ctypes.byref(size)):
                 self._raise("InitializeProcThreadAttributeList")
+            attr_initialized = True
             inherited = (ctypes.c_void_p * 3)(stdin, stdout_w.value, stderr_w.value)
             if not self.k.UpdateProcThreadAttribute(attr, 0, self.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                                      ctypes.byref(inherited), ctypes.sizeof(inherited), None, None):
@@ -383,7 +385,7 @@ class _WindowsSuspendedChildBackend:
                 self.k.CloseHandle(handle)
             raise
         finally:
-            if attr_buffer is not None:
+            if attr_initialized and attr_buffer is not None:
                 self.k.DeleteProcThreadAttributeList(ctypes.cast(attr_buffer, ctypes.c_void_p))
 
     def open_read_handle(self, handle: int) -> Any:
