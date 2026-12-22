@@ -116,7 +116,7 @@ def protected_dacl_sddl_matches(actual: str, expected: str) -> bool:
             return None
         import re
 
-        ace_pattern = re.compile(r"\\(([^()]*)\\)")
+        ace_pattern = re.compile(r"\(([^()]*)\)")
         matches = list(ace_pattern.finditer(body))
         if not matches or "".join(match.group(0) for match in matches) != body:
             return None
