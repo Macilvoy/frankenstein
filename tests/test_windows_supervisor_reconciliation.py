@@ -398,6 +398,34 @@ def test_root_reconciliation_loads_authenticated_manifest_and_opens_trusted_spoo
         recovered.capture.close()
 
 
+def test_root_reconciliation_rejects_mutated_manifest_checkpoint_before_spool_open():
+    manifest = _terminal_manifest()
+    manifest = SupervisorManifest(
+        **{**manifest.__dict__, "state": "terminal"}
+    )
+    manifest_store = FakeManifestStore(manifest)
+    spool_store = FakeSpoolStore()
+    journal = FakeDiscoveredJournal(SupervisorJournalRecord(
+        execution_id=EXECUTION, sequence=4,
+        previous_sha256="b" * 64, state="terminal",
+    ))
+    store = object.__new__(PostgresSupervisorReconciliationStore)
+    store.persist_terminal_ack = lambda **kwargs: pytest.fail("must not acknowledge")
+
+    with pytest.raises(SupervisorReconciliationError, match="initial manifest"):
+        reconcile_completed_supervisor_from_root(
+            journal_store=journal,
+            manifest_store=manifest_store,
+            spool_store=spool_store,
+            reconciliation_store=store,
+            execution_id=EXECUTION,
+            capability=b"c" * 32,
+            task_id=TASK,
+            attempt_id=ATTEMPT,
+        )
+    assert spool_store.opened == []
+
+
 def test_root_reconciliation_rejects_manifest_task_binding_before_spool_open():
     manifest = _terminal_manifest()
     manifest_store = FakeManifestStore(manifest)
