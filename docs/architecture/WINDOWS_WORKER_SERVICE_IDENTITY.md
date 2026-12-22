@@ -1,6 +1,6 @@
 # Windows Worker Service Identity
 
-**Status:** Deployment architecture decision; read-only token diagnostic implemented; SCM host not implemented.  
+**Status:** Deployment architecture decision; current interactive-token diagnostic completed; SCM host not implemented.  
 **Milestone:** M28.44 prerequisite.
 
 ## Current deployment fact
@@ -35,7 +35,9 @@ The selected host must correctly implement SCM service status transitions, start
 
 `scripts/windows_worker_token_identity.py` reports the current process token's user SID, enabled and deny-only group SIDs, restricted SIDs, integrity SID, service SIDs, and privileges. It is read-only and does not create processes, accounts, services, or ACL changes. Run it once in the current worker context; repeat only after an SCM service exists. In the installed service deployment it must confirm the exact service SID is present and enabled. In the Task Scheduler deployment it must explicitly report that no Frankenstein service SID is available.
 
-The restricted harness launch prototype must then prove, using the launched process handle, that the service SID is disabled/deny-only and that the per-execution restricting SID is present. It must also prove the broker pipe is inaccessible to the harness and an ordinary same-user peer, while the trusted service process can connect. No request bytes may be read before peer verification.
+The diagnostic was run successfully in the current Task Scheduler/interactive context on 2026-12-22. It reported no service SIDs, no restricted SIDs, and Medium integrity (`S-1-16-8192`). The Administrators group (`S-1-5-32-544`) was deny-only, consistent with a filtered non-elevated interactive token. The report contained five privileges, only `SeChangeNotifyPrivilege` enabled. The user SID is intentionally not copied into this architecture document. This confirms that the current process is not the trusted service host; it does not indicate a worker failure. Do not repeat this diagnostic in Task Scheduler mode.
+
+After a real SCM service is installed, run the diagnostic once in that service context and verify its exact enabled service SID. The restricted harness launch prototype must then prove, using the launched process handle, that the service SID is disabled/deny-only and that the per-execution restricting SID is present. It must also prove the broker pipe is inaccessible to the harness and an ordinary same-user peer, while the trusted service process can connect. No request bytes may be read before peer verification.
 
 ## Non-goals and safety
 
