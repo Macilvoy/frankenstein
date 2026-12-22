@@ -61,6 +61,7 @@ def test_journal_records_hash_chained_intent_and_verified_commit(tmp_path):
     ]
     assert records[-1]["sequence"] == 5
     assert records[-1]["previous_hash"] == records[-2]["event_hash"]
+    assert log.resource_definitions() == {"config": str((tmp_path / "config").resolve())}
 
 
 def test_commit_rejected_until_every_resource_is_verified(tmp_path):
