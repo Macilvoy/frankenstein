@@ -39,8 +39,7 @@ class FakePipeApi:
 
 
 class FakeProcessApi:
-    def __init__(self, parent_pid):
-        self.parent = parent_pid
+    def __init__(self):
         self.cleared = []
 
     def clear_inherit(self, handle):
@@ -82,7 +81,7 @@ def make_request():
     )
 
 
-def test_entrypoint_authenticates_parent_and_publishes_ready_from_lifecycle_barrier():
+def test_entrypoint_consumes_inherited_request_and_publishes_ready_from_lifecycle_barrier():
     pipes = FakePipeApi()
     parent, _unused = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
     request = make_request()
@@ -92,7 +91,7 @@ def test_entrypoint_authenticates_parent_and_publishes_ready_from_lifecycle_barr
         "FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_WRITE_HANDLE": "4",
         "PATH": r"C:\Windows",
     }
-    process_api = FakeProcessApi(os.getpid())
+    process_api = FakeProcessApi()
     created = []
 
     def factory(received):
@@ -121,37 +120,13 @@ def test_entrypoint_authenticates_parent_and_publishes_ready_from_lifecycle_barr
     assert ready.endpoint_id == created[0].manifest.endpoint_id
 
 
-def test_entrypoint_rejects_os_parent_mismatch_before_lifecycle_factory():
-    pipes = FakePipeApi()
-    parent, _unused = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
-    request = make_request()
-    parent.send_request(request)
-    process_api = FakeProcessApi(os.getpid() + 1)
-    calls = []
-
-    with pytest.raises(WindowsSupervisorEntrypointError, match="does not match"):
-        run_supervisor_bootstrap(
-            lifecycle_factory=lambda value: calls.append(value),
-            environ={
-                "FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_READ_HANDLE": "1",
-                "FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_WRITE_HANDLE": "4",
-            },
-            process_api=process_api,
-            pipe_api=pipes,
-        )
-
-    assert calls == []
-    assert process_api.cleared == [1, 4]
-    assert sorted(pipes.closed) == [1, 4]
-
-
 def test_entrypoint_rejects_missing_handle_and_removes_bootstrap_environment():
     env = {"FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_READ_HANDLE": "01"}
     with pytest.raises(WindowsSupervisorEntrypointError, match="invalid"):
         run_supervisor_bootstrap(
             lifecycle_factory=lambda _request: None,
             environ=env,
-            process_api=FakeProcessApi(os.getpid()),
+            process_api=FakeProcessApi(),
             pipe_api=FakePipeApi(),
         )
     assert env == {}
