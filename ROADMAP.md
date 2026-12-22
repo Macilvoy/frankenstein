@@ -1622,3 +1622,15 @@ Implementation gates:
 Hermes and OMP continue to declare no live-process-reattachment capability
 until M31.4 passes. The current in-memory adapter remains the safe fallback.
 No Linux implementation or test scope is introduced by M31.
+
+
+The DPAPI capability-store slice is implemented: an existing verified
+directory handle is revalidated, the execution-scoped protected blob is
+created with native parent-relative create-new semantics, written and flushed,
+then reopened and checked for file identity, regular/non-reparse status,
+exact expected file DACL, and byte-for-byte read-back. Load repeats the
+security checks before DPAPI unprotection. Root provisioning and DACL
+compilation remain caller responsibilities; interrupted files are retained
+and block overwrite. Portable tests do not replace target-Windows DPAPI and
+native ACL inheritance verification. Live-process reattachment remains
+disabled.
