@@ -365,6 +365,9 @@ class HarnessExecutionCoordinator:
                 ("manifest_path", "native_manifest_path"),
                 ("event_log_path", "native_event_log_path"),
                 ("output_path", "native_output_path"),
+                ("root_id", "supervisor_root_id"),
+                ("endpoint_id", "supervisor_endpoint_id"),
+                ("supervisor_pid", "supervisor_pid"),
             ):
                 value = native_metadata.get(source_key)
                 if isinstance(value, str) and value.strip():
@@ -691,6 +694,13 @@ class HarnessExecutionCoordinator:
 
         # Output is stored separately from attempt metadata and remains task-authorized.
         return result
+
+    def supervisor_ack_required(self, task_id: str, attempt_id: str) -> bool:
+        """Return whether this persisted execution requires detached ACK handling."""
+        attempt = self._attempt(task_id, attempt_id)
+        if not attempt.harness_id or not self._execution_id(attempt):
+            return False
+        return callable(getattr(self._adapter(attempt.harness_id), "acknowledge_terminal", None))
 
     def acknowledge_terminal(self, task_id: str, attempt_id: str) -> bool:
         """Acknowledge detached capture only after worker task finalization."""
