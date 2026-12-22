@@ -257,11 +257,12 @@ class DetachedSupervisorAdapterBridge:
                 **session_metadata,
             },
         )
-        if self._terminal_commit is None or self._terminal_commit(record.request, terminal_result) is not True:
-            raise DetachedSupervisorAdapterError(
-                "Worker did not confirm atomic terminal task/attempt persistence; supervisor acknowledgement withheld."
-            )
-        record.terminal_committed = True
+        if not record.terminal_committed:
+            if self._terminal_commit is None or self._terminal_commit(record.request, terminal_result) is not True:
+                raise DetachedSupervisorAdapterError(
+                    "Worker did not confirm atomic terminal task/attempt persistence; supervisor acknowledgement withheld."
+                )
+            record.terminal_committed = True
         try:
             record.handoff.acknowledge_terminal()
         except Exception as exc:
