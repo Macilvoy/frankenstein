@@ -154,9 +154,34 @@ configuration with `create_installed_supervisor_ack_recovery()`. This keeps
 the worker CLI's default behavior unchanged while making the supported
 application composition path capable of enforcing recovery-before-readiness.
 
+## Detached supervisor live-reconnect startup
+
+For Hermes/OMP adapters that use detached Windows supervisors, create a trusted
+live reconnect provider with
+`create_installed_supervisor_live_reconnect_provider(deployment=...)` and
+pass it as the matching `hermes_reconnect_provider` and/or
+`omp_reconnect_provider` to `build_windows_supervisor_harness_registry(...)`.
+The provider is opt-in and never launches a process. The adapter advertises
+`LIVE_PROCESS_REATTACHMENT` only when this provider is explicitly configured.
+Its persistence factory must return a durable output-store object exposing
+both `next_sequence` and `output_bytes()`; a callback-only writer is rejected
+for restart restoration.
+
+Compose that registry into `create_application(harness_registry=...)`. For
+worker startup, pass the terminal ACK recovery callback as `startup_recovery`
+and set `recover_before_ready=True` on
+`ApplicationRuntime.create_worker_service()`. The service drains pending
+terminal ACK intents first, then performs a bounded live-execution recovery
+scan, reconstructing each task request, authenticating the existing supervisor,
+and restoring its committed output cursor before it reports ready. Recovery
+never calls adapter `start()`. A failed reconnect leaves the service unready
+and the lease/evidence intact for a later retry. The scan is bounded by both
+`max_recoveries_per_cycle` and `max_active_executions`; remaining work is
+recovered in subsequent cycles before new dispatch can use available capacity.
+
 ## Recovery and failure behavior
 
-- Startup does not claim work. The first supervision cycle attempts to reattach to persisted executions before dispatching new work.
+- Startup does not claim new work. When `recover_before_ready=True`, configured recovery sessions are restored before readiness; otherwise the first supervision cycle attempts recovery before dispatch.
 - Recovery work is capped by `max_recoveries_per_cycle`; active work is capped by `max_active_executions`.
 - Recovery support is an explicit adapter contract: `LIVE_PROCESS_REATTACHMENT` and `TERMINAL_STATE_RECONCILIATION`. The worker checks the required capability before polling or finalizing a recovered execution; undeclared or invalid capabilities fail closed.
 - Codex declares terminal-state reconciliation and, on Windows only, live process reattachment; it must still pass persisted process/manifest/session identity checks. The shared process adapter used by Hermes and OMP declares no restart-recovery capabilities because its process handles are memory-local. Those executions remain persisted for manual reconciliation; they are never redispatched by recovery.
