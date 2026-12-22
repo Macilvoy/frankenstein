@@ -1390,10 +1390,7 @@ reviewed. Recovery remains read-only and requires manual reconciliation where
 no definition or matching identity exists. No ACL, filesystem, credential, or
 SCM mutation and no automatic rollback are enabled.
 
-Target-Windows verification: pending user run.
-
-
-M28.65 verification: target-Windows focused suite passed — 133 passed, 3 skipped (2026-12-22). This verifies journal-bound native directory observation and the legacy journal compatibility path covered by the suite.
+Target-Windows verification: focused suite passed — 133 passed, 3 skipped (2026-12-22). This verifies journal-bound native directory observation and the legacy journal compatibility path covered by the suite.
 
 ## M29 — Worker-to-native-harness end-to-end execution
 
@@ -1434,10 +1431,10 @@ Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_INTEGRATION
 Remove-Item Env:FRANKENSTEIN_REAL_HARNESS
 ```
 
-**Exit criterion:** at least one supported installed harness completes a real
-worker-dispatched task and the persisted result is retrieved through the normal
-application repository boundary. The opt-in test is implemented but remains
-unverified until run on the target machine.
+**Exit criterion: met for Hermes.** The target-Windows run completed a real
+worker-dispatched task and retrieved the persisted result through the normal
+application repository boundary. OMP remains an additional compatibility
+verification target, not a blocker for the stated M29 exit criterion.
 
 **Deferred:** M28.66 plan-to-journal resource binding and the privileged SCM
 installer. Revisit only if M29 exposes a concrete dependency or before enabling
