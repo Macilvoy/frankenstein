@@ -241,6 +241,17 @@ and message-size limits. This remains a serialization contract: it does not
 authenticate the capability, open a named pipe, or implement response
 messages or DPAPI storage.
 
+The M31.1 implementation now also exposes current-user DPAPI protection
+and unprotection helpers for exactly 32-byte reconnect capabilities. The
+execution ID is supplied as DPAPI optional entropy, binding decryption to the
+same execution identifier. The helpers fail closed on malformed inputs and
+DPAPI errors, and have focused tests for round-trip, wrong-execution binding,
+invalid plaintext/blob sizes, and invalid execution identifiers. They load
+pywin32 lazily and remain Windows-only unless a test backend is injected.
+DPAPI protects the capability bytes; it does not replace restrictive DACLs
+on the file/directory that will hold the protected blob. Atomic protected
+storage and supervision-root validation remain outstanding.
+
 This is only the serialization/validation contract. It does not yet provide
 atomic protected storage, DPAPI, manifest integrity authentication, native
 process identity inspection, named-pipe IPC, a supervisor host, output
