@@ -552,3 +552,19 @@ redacted spool is finalized. Managed credentials remain disabled.
 Focused tests are in `tests/test_windows_supervisor_child.py`. The native
 launch path is Windows-only; portable tests exercise ownership, cancellation,
 timeouts, and pipe lifecycle through a fake process object.
+
+## M31.2 — Supervisor execution runtime composition
+
+Added `WindowsSupervisorExecutionRuntime`, the in-process lifecycle coordinator
+intended to run inside the eventual on-demand supervisor executable. It starts
+the concurrent output pump before exposing the IPC service, monitors the child
+through its retained process handle, waits for both output streams and redactor
+finalization, then keeps the authenticated service alive until the worker sends
+terminal acknowledgement. It has no worker-disconnect idle timeout. IPC failure
+cancels the child; capture failure prevents acknowledgement.
+
+This is composition, not the detached host/bootstrap. It assumes the caller has
+already securely provisioned the child, spool, complete redaction context,
+execution-scoped capability, and pipe service. It does not persist or recover
+the manifest, spawn/detach a supervisor process, or prove that the worker's
+acknowledgement follows a database commit. Those are explicit remaining gates.
