@@ -41,11 +41,62 @@ class WindowsDirectoryHandle(Protocol):
 
 class WindowsHandleAclAdapter(WindowsAclAdapter, Protocol):
     def open_directory(self, path: Path) -> WindowsDirectoryHandle: ...
+    def open_directory_root(self, root: str) -> WindowsDirectoryHandle: ...
+    def open_directory_child(
+        self, parent: WindowsDirectoryHandle, name: str
+    ) -> WindowsDirectoryHandle: ...
     def handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity: ...
     def handle_is_directory(self, handle: WindowsDirectoryHandle) -> bool: ...
     def handle_is_reparse_point(self, handle: WindowsDirectoryHandle) -> bool: ...
     def read_handle_dacl_sddl(self, handle: WindowsDirectoryHandle) -> str: ...
     def write_handle_dacl_sddl(self, handle: WindowsDirectoryHandle, sddl: str) -> None: ...
+
+
+def open_directory_anchored(
+    path: Path, adapter: WindowsHandleAclAdapter
+) -> WindowsDirectoryHandle:
+    """Walk an absolute path one component at a time from an open filesystem root.
+
+    Each child is opened relative to its already-validated parent handle. The
+    parent remains open until the child has been opened and validated. No
+    full-path reopen or path-based fallback is permitted by this contract.
+    """
+    if not isinstance(path, Path) or not path.is_absolute():
+        raise WindowsAclError("Trusted-parent traversal requires an absolute path.")
+    parts = path.parts
+    if not parts or not path.anchor or any(part in ("", ".", "..") for part in parts[1:]):
+        raise WindowsAclError("Directory path contains an unsafe component.")
+    current: WindowsDirectoryHandle | None = None
+    try:
+        current = adapter.open_directory_root(path.anchor)
+        if not adapter.handle_is_directory(current):
+            raise WindowsAclError("Filesystem root handle is not a directory.")
+        if adapter.handle_is_reparse_point(current):
+            raise WindowsAclError("Filesystem root handle cannot be a reparse point.")
+        for component in parts[1:]:
+            child = adapter.open_directory_child(current, component)
+            try:
+                if not adapter.handle_is_directory(child):
+                    raise WindowsAclError("A traversed path component is not a directory.")
+                if adapter.handle_is_reparse_point(child):
+                    raise WindowsAclError("A traversed path component is a reparse point.")
+            except Exception:
+                child.close()
+                raise
+            current.close()
+            current = child
+        result = current
+        current = None
+        return result
+    except WindowsAclError:
+        raise
+    except Exception as exc:
+        raise WindowsAclError(
+            "Trusted-parent directory traversal failed closed."
+        ) from exc
+    finally:
+        if current is not None:
+            current.close()
 
 
 class ProvisioningTransactionAuthority:
@@ -118,7 +169,7 @@ class WindowsHandleDirectoryAclBackend:
         transaction: ProvisioningTransactionAuthority,
     ) -> str:
         adapter = self._adapter
-        handle = adapter.open_directory(policy.path)
+        handle = open_directory_anchored(policy.path, adapter)
         try:
             if not adapter.handle_is_directory(handle):
                 raise WindowsAclError("ACL target handle is not a directory.")
