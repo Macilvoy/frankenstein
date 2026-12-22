@@ -113,3 +113,10 @@ def test_service_sid_group_match_requires_enabled_attribute():
     assert _token_has_enabled_sid([(expected, 0b100)], expected, 0b100)
     assert not _token_has_enabled_sid([(expected, 0b001)], expected, 0b100)
     assert not _token_has_enabled_sid([(object(), 0b100)], expected, 0b100)
+
+
+def test_direct_pywin32_default_installer_is_disabled():
+    from integrations.windows_scm_service import main
+
+    with pytest.raises(RuntimeError, match="Direct SCM installation is disabled"):
+        main()

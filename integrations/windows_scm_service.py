@@ -338,11 +338,13 @@ else:
 
 
 def main() -> None:
-    if win32serviceutil is None:
-        raise RuntimeError(
-            "The Windows SCM host requires the optional 'windows-service' extra."
-        )
-    win32serviceutil.HandleCommandLine(WindowsScmWorkerService)
+    # pywin32's generic HandleCommandLine installer defaults to LocalSystem.
+    # Keep it unavailable until Frankenstein's explicit virtual-account
+    # installer configures the service SID and protected machine-wide state.
+    raise RuntimeError(
+        "Direct SCM installation is disabled; use the administrator-approved "
+        "Frankenstein service installer when available."
+    )
 
 
 if __name__ == "__main__":
