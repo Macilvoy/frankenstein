@@ -220,7 +220,7 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
     candidate = coordinator.peek_recoverable_task()
     if candidate is None:
         schema = live_database.settings.schema
-        with live_database.connect(purpose="worker.recovery.diagnostic") as connection:
+        with live_database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT t.status, a.status, a.harness_id, a.metadata, "
