@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -10,9 +11,39 @@ from integrations.windows_provisioning_journal import (
 )
 
 
+class TestStoreLease:
+    def __init__(self, directory):
+        self.directory = directory
+        self._opened = set()
+
+    @property
+    def file_handles(self):
+        return tuple(self._opened)
+
+    def open_file(self, name):
+        assert name in {"provisioning.lock", "provisioning.jsonl"}
+        path = self.directory / name
+        assert path.is_file()
+        self._opened.add(name)
+        return path
+
+    def open_file_descriptor(self, name, flags):
+        assert name in self._opened
+        return os.open(
+            self.directory / name,
+            flags | getattr(os, "O_BINARY", 0),
+        )
+
+
 def journal(tmp_path):
     directory = tmp_path / "journal"
     directory.mkdir()
+    if os.name == "nt":
+        (directory / "provisioning.lock").touch()
+        (directory / "provisioning.jsonl").touch()
+        return WindowsProvisioningJournal(
+            directory, "tx-001", store_lease=TestStoreLease(directory)
+        )
     return WindowsProvisioningJournal(directory, "tx-001")
 
 
@@ -120,3 +151,16 @@ def test_commit_rejected_after_resource_has_been_restored(tmp_path):
     log.append("resource_restored", resource_id="config", observed_value="old")
     with pytest.raises(WindowsProvisioningJournalError, match="unverified"):
         log.append("committed")
+
+
+def test_windows_journal_fails_closed_without_verified_store_lease(tmp_path, monkeypatch):
+    import integrations.windows_provisioning_journal as journal_module
+
+    directory = tmp_path / "journal"
+    directory.mkdir()
+    (directory / "provisioning.lock").touch()
+    (directory / "provisioning.jsonl").touch()
+    monkeypatch.setattr(journal_module.os, "name", "nt")
+    log = WindowsProvisioningJournal(directory, "tx-001")
+    with pytest.raises(WindowsProvisioningJournalError, match="verified provisioning-store lease"):
+        log.read()
