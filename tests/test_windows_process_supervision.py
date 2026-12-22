@@ -450,3 +450,68 @@ def test_manifest_store_rejects_missing_or_wrong_execution_manifest():
     store, _adapter = _manifest_store()
     with pytest.raises(FileNotFoundError):
         store.load("exec-1", capability=b"x" * 32)
+
+
+def _journal_store():
+    _cap_store, adapter = _capability_store()
+    from integrations.windows_process_supervision import WindowsSupervisorJournalStore
+    store = WindowsSupervisorJournalStore(
+        adapter, adapter.root,
+        expected_directory_identity=adapter.root_identity,
+        expected_directory_dacl_sddl=adapter.directory_dacl,
+        expected_file_dacl_sddl=adapter.file_dacl,
+    )
+    return store, adapter
+
+
+def test_journal_store_appends_and_verifies_authenticated_transition_chain():
+    store, adapter = _journal_store()
+    capability = bytes(range(32))
+    first = store.append("exec-1", sequence=1, state="starting", capability=capability)
+    second = store.append("exec-1", sequence=2, state="running", capability=capability)
+    third = store.append("exec-1", sequence=3, state="terminal", capability=capability)
+    assert first in adapter.files and second in adapter.files and third in adapter.files
+    records = store.verify_through("exec-1", sequence=3, capability=capability)
+    assert [record.state for record in records] == ["starting", "running", "terminal"]
+    assert [record.sequence for record in records] == [1, 2, 3]
+
+
+def test_journal_store_rejects_invalid_transition_and_sequence_gap():
+    store, _adapter = _journal_store()
+    capability = b"x" * 32
+    with pytest.raises(SupervisorManifestError, match="first journal"):
+        store.append("exec-1", sequence=1, state="running", capability=capability)
+    store.append("exec-1", sequence=1, state="starting", capability=capability)
+    with pytest.raises(FileNotFoundError):
+        store.append("exec-1", sequence=3, state="terminal", capability=capability)
+    with pytest.raises(SupervisorManifestError, match="not permitted"):
+        store.append("exec-1", sequence=2, state="starting", capability=capability)
+
+
+def test_journal_store_rejects_wrong_capability_and_tampered_record():
+    store, adapter = _journal_store()
+    capability = b"x" * 32
+    name = store.append("exec-1", sequence=1, state="starting", capability=capability)
+    with pytest.raises(SupervisorManifestError, match="authentication"):
+        store.verify_through("exec-1", sequence=1, capability=b"y" * 32)
+    path = adapter.files[name]
+    with open(path, "wb") as stream:
+        stream.write(b'{"version":1,"record":"tampered","hmac_sha256":"' + b"0" * 64 + b'"}')
+    with pytest.raises(SupervisorManifestError, match="authentication"):
+        store.verify_through("exec-1", sequence=1, capability=capability)
+
+
+def test_journal_store_rejects_chain_predecessor_mismatch():
+    store, adapter = _journal_store()
+    capability = b"x" * 32
+    name = store.append("exec-1", sequence=1, state="starting", capability=capability)
+    record, _envelope = store._read("exec-1", 1, capability)
+    from integrations.windows_process_supervision import SupervisorJournalRecord
+    altered = SupervisorJournalRecord(
+        execution_id="exec-1", sequence=1, previous_sha256="f" * 64, state="starting"
+    )
+    envelope = store._envelope(altered, capability)
+    with open(adapter.files[name], "wb") as stream:
+        stream.write(envelope)
+    with pytest.raises(SupervisorManifestError, match="hash chain"):
+        store.verify_through("exec-1", sequence=1, capability=capability)
