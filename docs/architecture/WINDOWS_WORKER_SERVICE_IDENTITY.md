@@ -348,3 +348,26 @@ verification is pending.
 
 
 **M28.61 target-Windows verification (user-reported, 2026-12-22):** The focused provisioning-store, journal, recovery coordinator, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with **124 passed, 3 skipped**. The opt-in real-handle test was enabled. This verifies the read-only recovery report and journal snapshot behavior; it does not authorize automatic rollback or live ACL/SCM mutation.
+
+
+## M28.62 — Identity-bound provisioning recovery evidence
+
+The recovery coordinator now accepts immutable `ProvisioningResourceObservation`
+records instead of bare resource-value strings. Each observation carries a
+resource ID, stable resource identity, observed value, and evidence-source
+label. Coordinator construction requires a reviewed mapping of expected
+resource identities. It compares each observation's identity to that mapping
+and passes only matched values to the journal's existing recovery planner.
+Mismatches are withheld from the planner and reported as
+`identity_mismatch_manual_reconciliation`; absent expected bindings are
+reported separately. Reports retain both identities, the evidence-source
+label, and an explicit identity-match flag.
+
+This does not itself inspect Windows handles, query SCM, or authenticate
+caller-supplied evidence. Identity strings and evidence-source labels are
+claims supplied by the caller; the expected mapping must be independently
+reviewed, and a future native collector must bind observations to the actual
+opened handle or SCM object. No automatic rollback, ACL mutation, filesystem
+mutation, credential operation, or SCM change is introduced.
+
+Target-Windows verification pending.
