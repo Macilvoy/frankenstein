@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping
 
 
@@ -13,6 +14,54 @@ class ProvisioningResourceObservation:
     resource_identity: str
     value: str
     evidence_source: str
+
+
+class WindowsDirectoryAclObservationSource:
+    """Collect a directory identity and DACL from one read-only native handle.
+
+    The returned identity is derived from the open handle's volume serial and
+    file index. No path-based metadata or security query is performed.
+    """
+
+    EVIDENCE_SOURCE = "windows_directory_handle:dacl"
+
+    def __init__(self, adapter) -> None:
+        required = (
+            "handle_identity",
+            "handle_is_directory",
+            "handle_is_reparse_point",
+            "read_handle_dacl_sddl",
+        )
+        if any(not callable(getattr(adapter, name, None)) for name in required):
+            raise ValueError("A Windows handle ACL adapter is required.")
+        self._adapter = adapter
+
+    def observe(self, resource_id: str, path: Path) -> ProvisioningResourceObservation:
+        from integrations.windows_acl import WindowsAclError
+        from integrations.windows_acl_handles import open_directory_anchored
+
+        if not isinstance(resource_id, str) or not resource_id.strip():
+            raise ValueError("A non-empty resource ID is required.")
+        handle = open_directory_anchored(path, self._adapter, read_only=True)
+        try:
+            if not self._adapter.handle_is_directory(handle):
+                raise WindowsAclError("Observed resource handle is not a directory.")
+            if self._adapter.handle_is_reparse_point(handle):
+                raise WindowsAclError("Observed resource handle is a reparse point.")
+            before = self._adapter.handle_identity(handle)
+            value = self._adapter.read_handle_dacl_sddl(handle)
+            after = self._adapter.handle_identity(handle)
+            if before != after:
+                raise WindowsAclError("Resource identity changed during DACL observation.")
+            identity = f"windows:{before.volume_serial:08x}:{before.file_index:016x}"
+            return ProvisioningResourceObservation(
+                resource_id=resource_id,
+                resource_identity=identity,
+                value=value,
+                evidence_source=self.EVIDENCE_SOURCE,
+            )
+        finally:
+            handle.close()
 
 
 @dataclass(frozen=True, slots=True)
