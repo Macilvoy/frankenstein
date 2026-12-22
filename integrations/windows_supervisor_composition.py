@@ -267,3 +267,38 @@ def configured_lifecycle_factory(
 
     return create
 
+def run_configured_supervisor_bootstrap(
+    *,
+    root_trust_resolver: Callable[[str], WindowsSupervisorRootTrust],
+    database_factory: Callable[[], DatabaseRuntime],
+    user_sid_provider: Callable[[], str],
+    redactor_factory_resolver: Callable[[str, Mapping[str, str]], Callable[[], Any]],
+    adapter_factory: Callable[[], Any] | None = None,
+    api_factory: Callable[[], Any] | None = None,
+    environ: Any | None = None,
+    process_api: Any | None = None,
+    pipe_api: Any | None = None,
+) -> Any:
+    """Run the actual inherited-handle entrypoint with trusted composition.
+
+    This is the executable-facing bridge: callers provide only deployment
+    configuration providers, while the entrypoint owns handle consumption,
+    request framing, nonce-bound readiness, and lifecycle execution.
+    """
+    from integrations.windows_supervisor_entrypoint import run_supervisor_bootstrap
+
+    factory = configured_lifecycle_factory(
+        root_trust_resolver=root_trust_resolver,
+        database_factory=database_factory,
+        user_sid_provider=user_sid_provider,
+        redactor_factory_resolver=redactor_factory_resolver,
+        adapter_factory=adapter_factory,
+        api_factory=api_factory,
+    )
+    return run_supervisor_bootstrap(
+        lifecycle_factory=factory,
+        environ=environ,
+        process_api=process_api,
+        pipe_api=pipe_api,
+    )
+
