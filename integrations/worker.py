@@ -863,19 +863,6 @@ class HarnessWorker:
                     f"Harness '{harness_id}' does not declare live process "
                     "reattachment; manual reconciliation is required."
                 )
-            if (
-                metadata.get("dispatch_state") != "started"
-                or not metadata.get("harness_execution_id")
-                or not metadata.get("native_process_id")
-                or not metadata.get("native_manifest_path")
-                or not metadata.get("native_session_id")
-                or attempt.started_at is None
-            ):
-                raise HarnessWorkerError(
-                    "Persisted execution identity is incomplete or "
-                    "ineligible for automatic recovery."
-                )
-
             restore_existing = getattr(self._executions, "restore_existing", None)
             supports_restoration = getattr(self._executions, "supports_adapter_restoration", None)
             restore_required = (
@@ -883,6 +870,48 @@ class HarnessWorker:
                 if callable(supports_restoration)
                 else callable(restore_existing)
             )
+            detached_supervisor = (
+                metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+            )
+            if detached_supervisor:
+                # Detached executions are identified by their authenticated
+                # supervisor endpoint, not by the worker-owned native process
+                # manifest fields used by the legacy in-process adapters.
+                supervisor_pid = metadata.get("supervisor_pid")
+                supervisor_identity_complete = (
+                    isinstance(metadata.get("supervisor_root_id"), str)
+                    and bool(metadata["supervisor_root_id"].strip())
+                    and isinstance(metadata.get("supervisor_endpoint_id"), str)
+                    and len(metadata["supervisor_endpoint_id"]) == 32
+                    and all(ch in "0123456789abcdef" for ch in metadata["supervisor_endpoint_id"])
+                    and isinstance(supervisor_pid, str)
+                    and supervisor_pid.isascii()
+                    and supervisor_pid.isdigit()
+                    and int(supervisor_pid) > 0
+                    and (harness_id != "omp" or bool(metadata.get("native_session_id")))
+                )
+                if not restore_required:
+                    raise HarnessWorkerError(
+                        "Detached supervisor recovery requires explicit adapter restoration."
+                    )
+            else:
+                supervisor_identity_complete = all(
+                    isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                    for key in (
+                        "native_process_id", "native_manifest_path", "native_session_id",
+                    )
+                )
+            if (
+                metadata.get("dispatch_state") != "started"
+                or not isinstance(metadata.get("harness_execution_id"), str)
+                or not metadata["harness_execution_id"].strip()
+                or not supervisor_identity_complete
+                or attempt.started_at is None
+            ):
+                raise HarnessWorkerError(
+                    "Persisted execution identity is incomplete or "
+                    "ineligible for automatic recovery."
+                )
             if restore_required:
                 if not callable(restore_existing):
                     raise HarnessWorkerError("Execution coordinator cannot restore the configured adapter.")
