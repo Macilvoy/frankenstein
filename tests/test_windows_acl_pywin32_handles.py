@@ -377,3 +377,34 @@ def test_verified_file_handle_can_be_duplicated_into_short_lived_descriptor(monk
     assert calls[0][3:] == (0, False, 0x2)
     handle.close()
     root.close()
+
+
+@pytest.mark.skipif(
+    os.name != "nt"
+    or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1"
+    or not _HAS_PYWIN32,
+    reason="opt-in, read-only Windows duplicated-handle descriptor verification",
+)
+def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path):
+    from integrations.windows_acl_handles import open_directory_anchored
+
+    directory = tmp_path / "verified-store"
+    directory.mkdir()
+    expected = b"handle-bound-journal-read"
+    (directory / "provisioning.jsonl").write_bytes(expected)
+    adapter = PyWin32WindowsHandleAclAdapter()
+    parent = open_directory_anchored(directory, adapter)
+    child = adapter.open_file_child(
+        parent,
+        "provisioning.jsonl",
+        desired_access=0x00020000 | 0x80 | 0x00100000 | 0x1,
+    )
+    descriptor = None
+    try:
+        descriptor = adapter.file_handle_open_fd(child, os.O_RDONLY)
+        assert os.read(descriptor, len(expected)) == expected
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        child.close()
+        parent.close()
