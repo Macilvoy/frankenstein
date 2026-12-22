@@ -99,8 +99,8 @@ def test_ready_ack_requires_matching_launch_nonce():
     ready = SupervisorBootstrapReady(
         nonce=nonce,
         supervisor_pid=4321,
-        execution_id=str(uuid.uuid4()),
-        endpoint_id=str(uuid.uuid4()),
+        execution_id=uuid.uuid4().hex,
+        endpoint_id=uuid.uuid4().hex,
         capability=b"c" * 32,
     )
 
@@ -119,6 +119,6 @@ def test_ready_rejects_capability_with_wrong_length():
     with pytest.raises(SupervisorBootstrapError, match="32 bytes"):
         SupervisorBootstrapReady(
             nonce=nonce, supervisor_pid=4321,
-            execution_id=str(uuid.uuid4()), endpoint_id=str(uuid.uuid4()),
+            execution_id=uuid.uuid4().hex, endpoint_id=uuid.uuid4().hex,
             capability=b"short",
         )
