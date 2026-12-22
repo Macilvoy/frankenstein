@@ -153,15 +153,21 @@ def test_directory_acl_observation_source_uses_handle_identity_and_dacl():
 
     class Adapter:
         def __init__(self):
-            self.handle = Handle()
+            self.handles = []
             self.identity_reads = 0
             self.dacl_reads = 0
+            self.readonly_opens = 0
+        def new_handle(self):
+            handle = Handle()
+            self.handles.append(handle)
+            return handle
         def open_directory_root(self, root):
-            return self.handle
+            return self.new_handle()
         def open_directory_child(self, parent, name, *, final):
-            return self.handle
+            return self.new_handle()
         def open_directory_child_readonly(self, parent, name):
-            return self.handle
+            self.readonly_opens += 1
+            return self.new_handle()
         def handle_is_directory(self, handle):
             return True
         def handle_is_reparse_point(self, handle):
@@ -183,7 +189,8 @@ def test_directory_acl_observation_source_uses_handle_identity_and_dacl():
     assert observation.evidence_source == "windows_directory_handle:dacl"
     assert adapter.identity_reads == 2
     assert adapter.dacl_reads == 1
-    assert adapter.handle.closed
+    assert adapter.readonly_opens == 1
+    assert all(handle.closed for handle in adapter.handles)
 
 
 def test_directory_acl_observation_rejects_reparse_point_and_identity_change():
