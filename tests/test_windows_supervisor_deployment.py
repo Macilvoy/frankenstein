@@ -217,3 +217,40 @@ def test_installed_ack_recovery_factory_builds_worker_startup_callback(monkeypat
         "api_factory": "api",
         "process_inspector": "inspector",
     }
+
+
+def test_installed_live_reconnect_factory_builds_provider_from_verified_deployment(monkeypatch):
+    import sys
+    import types
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    deployment = deployment_config_from_data(deployment_data())
+    database = object()
+    calls = {}
+    core_bootstrap = types.ModuleType("core.orchestrator.bootstrap")
+    def create_database(*, config_root):
+        calls["config_root"] = config_root
+        return database
+    core_bootstrap.create_local_database_runtime = create_database
+    monkeypatch.setitem(sys.modules, "core.orchestrator.bootstrap", core_bootstrap)
+
+    class Provider:
+        def __init__(self, **kwargs):
+            calls["provider"] = kwargs
+
+    reconnect_module = types.ModuleType("integrations.windows_supervisor_ack_recovery")
+    reconnect_module.WindowsSupervisorLiveReconnectProvider = Provider
+    monkeypatch.setitem(sys.modules, "integrations.windows_supervisor_ack_recovery", reconnect_module)
+
+    provider = deployment_module.create_installed_supervisor_live_reconnect_provider(
+        deployment=deployment, adapter_factory="adapter", api_factory="api",
+        process_inspector="inspector",
+    )
+
+    assert isinstance(provider, Provider)
+    assert calls["config_root"] == deployment.config_root
+    assert calls["provider"] == {
+        "database": database, "deployment": deployment,
+        "adapter_factory": "adapter", "api_factory": "api",
+        "process_inspector": "inspector",
+    }
