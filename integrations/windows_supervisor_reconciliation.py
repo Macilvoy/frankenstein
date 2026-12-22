@@ -100,7 +100,7 @@ class PostgresSupervisorReconciliationStore:
                         execution_id, task_id, attempt_id, journal_sequence,
                         journal_sha256, capture_sequence
                     ) VALUES (%s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (execution_id) DO NOTHING
+                    ON CONFLICT DO NOTHING
                     """,
                     (
                         execution_id, str(task_uuid), str(attempt_uuid),
