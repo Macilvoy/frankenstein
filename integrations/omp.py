@@ -23,6 +23,7 @@ class OmpAdapter(ProcessHarnessAdapter):
         max_output_chars: int = 1_000_000,
         detached_launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch] | None = None,
         detached_persistence_factory: Callable[[str], Callable[[bytes, int], bool]] | None = None,
+        detached_reconnect_provider=None,
     ) -> None:
         super().__init__(executable, data_dir=data_dir, max_output_chars=max_output_chars)
         if (detached_launch is None) != (detached_persistence_factory is None):
@@ -33,6 +34,7 @@ class OmpAdapter(ProcessHarnessAdapter):
                 launch=detached_launch,
                 command_builder=lambda request: tuple(self._build_command(request)),
                 persistence_factory=detached_persistence_factory,
+                reconnect_provider=detached_reconnect_provider,
             )
             if detached_launch is not None else None
         )
@@ -76,6 +78,14 @@ class OmpAdapter(ProcessHarnessAdapter):
         cwd = self._working_directory(prepared)
         prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
         return self._detached_bridge.start(prepared)
+
+    def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
+        if self._detached_bridge is None:
+            raise HarnessExecutionError("Detached supervisor recovery is not configured.")
+        prepared = self._prepare_request(request)
+        cwd = self._working_directory(prepared)
+        prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
+        return self._detached_bridge.restore_existing(prepared)
 
     def get_result(self, execution_id: str) -> HarnessExecutionResult:
         if self._detached_bridge is not None:
