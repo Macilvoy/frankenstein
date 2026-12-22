@@ -1683,3 +1683,16 @@ unprotected DACLs, extra principals, altered rights, and changed inheritance.
 The opt-in native root-provisioning test was skipped in this run and remains
 the next target-Windows gate. No live-process reattachment capability is
 enabled.
+
+
+**M31.1 native supervision-root verification update (2026-12-22):**
+The opt-in target-Windows supervision-root integration test passed with
+**7 passed** (user-reported). This verifies native parent-handle-relative
+create-new directory creation, protected DACL application, identity/type
+checks, and semantic DACL read-back using the actual Windows security
+descriptor representation. Together with the earlier native DPAPI capability
+store and process identity checks, the M31.1 primitive-level target-Windows
+verification gates are now covered. This does not establish a production
+root location/principal policy, crash-safe provisioning journal, authenticated
+named-pipe IPC, supervisor host, or worker restart. Live-process reattachment
+remains disabled.
