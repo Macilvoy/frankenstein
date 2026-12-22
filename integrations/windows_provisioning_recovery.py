@@ -68,8 +68,10 @@ class WindowsProvisioningRecoveryCoordinator:
                 not isinstance(key, str)
                 or not isinstance(observation, ProvisioningResourceObservation)
                 or observation.resource_id != key
+                or not isinstance(observation.resource_identity, str)
                 or not observation.resource_identity.strip()
-                or not observation.value
+                or not isinstance(observation.value, str)
+                or not isinstance(observation.evidence_source, str)
                 or not observation.evidence_source.strip()
             ):
                 raise ValueError("Each observation requires matching resource ID, identity, value, and evidence source.")
