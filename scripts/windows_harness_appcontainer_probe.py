@@ -251,7 +251,7 @@ def _run_one(
             grant = subprocess.run(
                 [
                     "icacls", target, "/grant",
-                    f"*{expected_sid}:(RX)",
+                    f"*{expected_sid}:(X)",
                 ], capture_output=True, text=True, check=False,
             )
             if grant.returncode != 0:
