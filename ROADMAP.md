@@ -1388,3 +1388,6 @@ no definition or matching identity exists. No ACL, filesystem, credential, or
 SCM mutation and no automatic rollback are enabled.
 
 Target-Windows verification: pending user run.
+
+
+M28.65 verification: target-Windows focused suite passed — 133 passed, 3 skipped (2026-12-22). This verifies journal-bound native directory observation and the legacy journal compatibility path covered by the suite.
