@@ -44,6 +44,11 @@ harness). The policy regression test verifies all four layers; adding an
 operation only to the code-level registry is insufficient and correctly fails
 closed during credential resolution.
 
+The native-session affinity repository follows the same rule. Its four
+operations (`native_session_affinity.reserve`, `.record`, `.finish`, and
+`.get`) are registered in the local database operation allowlist and in all
+four exact-match credential policy layers.
+
 Use the verified same-user Task Scheduler or foreground host; do not block
 this work on SCM service installation, broker IPC, or managed credential
 delivery. The adapter-only smoke diagnostic and deterministic PostgreSQL
