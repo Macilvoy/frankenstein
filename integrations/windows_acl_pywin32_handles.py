@@ -174,6 +174,38 @@ class PyWin32WindowsHandleAclAdapter(
                 "Windows could not open a child relative to its trusted parent handle."
             ) from exc
 
+    def open_file_child(
+        self, parent: WindowsDirectoryHandle, name: str, *, desired_access: int
+    ) -> WindowsDirectoryHandle:
+        """Open an existing regular-file child relative to a verified directory."""
+        try:
+            raw_parent = self._raw(parent)
+            child = self._relative_opener.open_file_child(
+                raw_parent, name, desired_access=desired_access
+            )
+            return _PyWin32DirectoryHandle(child)
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not open a file relative to its trusted parent handle."
+            ) from exc
+
+    def file_handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity:
+        """Return volume/file identity from the already-open file handle."""
+        return self.handle_identity(handle)
+
+    def file_handle_is_regular(self, handle: WindowsDirectoryHandle) -> bool:
+        attributes = int(self._handle_information(handle)[0])
+        return not bool(attributes & self._file.FILE_ATTRIBUTE_DIRECTORY)
+
+    def file_handle_is_reparse_point(self, handle: WindowsDirectoryHandle) -> bool:
+        return self.handle_is_reparse_point(handle)
+
+    def read_file_handle_dacl_sddl(self, handle: WindowsDirectoryHandle) -> str:
+        """Read a file DACL through its open handle, never by pathname."""
+        return self.read_handle_dacl_sddl(handle)
+
     def handle_identity(self, handle: WindowsDirectoryHandle) -> WindowsDirectoryIdentity:
         info = self._handle_information(handle)
         # pywin32 tuple: attributes, three FILETIMEs, volume serial, size high/low,
