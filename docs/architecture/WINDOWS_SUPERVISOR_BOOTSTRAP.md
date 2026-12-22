@@ -219,7 +219,7 @@ The persistence callback contract is the output-batch durability boundary. The a
 
 ### Slice 18 — worker-owned terminal acknowledgement ordering (implementation added; verification pending)
 
-A detached supervisor's terminal output drain now returns a completed HarnessExecutionResult without acknowledging the supervisor. The existing HarnessExecutionCoordinator.poll() path persists the terminal attempt and bounded redacted execution result. The existing worker-owned finalize_execution() or task-control handoff then atomically finalizes task state and releases the worker lease. Only after that operation succeeds does HarnessWorker call HarnessExecutionCoordinator.acknowledge_terminal().
+A detached supervisor's terminal output drain now returns a completed HarnessExecutionResult without acknowledging the supervisor. The existing HarnessExecutionCoordinator.poll() path persists the terminal attempt and bounded redacted execution result. The existing worker-owned finalize_execution() or task-control handoff then atomically finalizes task state using its established lease semantics (normal terminal completion releases the lease; a pause handoff retains it). Only after that operation succeeds does HarnessWorker call HarnessExecutionCoordinator.acknowledge_terminal().
 
 The coordinator verifies the persisted attempt is terminal, the execution identity is present, and the task still references that attempt and has reached a finalized state (COMPLETED, FAILED, CANCELLED, or WAITING after a task-control handoff). It then delegates acknowledgement to the Hermes/OMP detached bridge, which closes the retained native launch handle only after acknowledgement succeeds.
 
