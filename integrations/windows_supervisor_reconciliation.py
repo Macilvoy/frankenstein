@@ -6,6 +6,8 @@ import re
 from uuid import UUID
 
 from core.orchestrator.database import DatabaseRuntime
+from integrations.windows_process_supervision import SupervisorJournalRecord
+from integrations.windows_supervisor_capture import RedactedOutputSpool
 
 
 class SupervisorReconciliationError(RuntimeError):
@@ -128,3 +130,47 @@ class PostgresSupervisorReconciliationStore:
                         "Conflicting durable acknowledgement already exists."
                     )
         return True
+
+
+
+def build_supervisor_terminal_ack_callback(
+    store: PostgresSupervisorReconciliationStore,
+    *,
+    verified_journal_record: SupervisorJournalRecord,
+    journal_sha256: str,
+    task_id: str,
+    attempt_id: str,
+    capture: RedactedOutputSpool,
+):
+    """Bind a verified terminal journal tail and finalized spool to DB acknowledgement.
+
+    The caller is responsible for obtaining the record from a successful
+    journal verify/discover operation. The callback is suitable for direct
+    injection into WindowsSupervisorControlPlane.persist_terminal_ack.
+    """
+    if not isinstance(store, PostgresSupervisorReconciliationStore):
+        raise TypeError("store must be a PostgresSupervisorReconciliationStore")
+    if not isinstance(verified_journal_record, SupervisorJournalRecord):
+        raise TypeError("verified_journal_record must be a SupervisorJournalRecord")
+    if verified_journal_record.state != "terminal":
+        raise SupervisorReconciliationError("Only a terminal journal record can be acknowledged.")
+    if not isinstance(capture, RedactedOutputSpool):
+        raise TypeError("capture must be a RedactedOutputSpool")
+    if not isinstance(journal_sha256, str) or not store._SHA256.fullmatch(journal_sha256):
+        raise ValueError("Journal digest must be lowercase SHA-256.")
+
+    def persist() -> bool:
+        if not capture.terminal or capture.failed:
+            raise SupervisorReconciliationError(
+                "Output capture must be finalized successfully before acknowledgement."
+            )
+        return store.persist_terminal_ack(
+            execution_id=verified_journal_record.execution_id,
+            task_id=task_id,
+            attempt_id=attempt_id,
+            journal_sequence=verified_journal_record.sequence,
+            journal_sha256=journal_sha256,
+            capture_sequence=capture.capture_sequence,
+        )
+
+    return persist
