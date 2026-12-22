@@ -107,7 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 now defines the real-harness compatibility gate. Production IPC mediation, real-harness compatibility, helper-process policy, and end-to-end verification remain outstanding.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes-to-PostgreSQL execution path on the target machine; OMP compatibility, production IPC mediation, helper-process policy, and broader end-to-end verification remain outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -1397,7 +1397,7 @@ M28.65 verification: target-Windows focused suite passed — 133 passed, 3 skipp
 
 ## M29 — Worker-to-native-harness end-to-end execution
 
-**In progress — opt-in integration test added; target-machine execution not yet verified.**
+**Hermes path verified on target Windows machine (2026-12-22); OMP path remains unverified.**
 
 An opt-in test now joins the existing live PostgreSQL worker path to the actual
 Hermes or Oh My Pi process adapter. It reuses ApplicationRuntime,
@@ -1415,6 +1415,12 @@ its configured provider may take several minutes; OMP retains 180 seconds.
 1–1800 seconds. A timeout requests native cancellation and waits for terminal
 reconciliation before failing. The test is doubly opt-in and does not run in
 the ordinary suite.
+
+Target-machine verification: the opt-in Hermes run passed on Windows on
+2026-12-22 (`1 passed, 10 deselected` in 422.96 seconds). This confirms
+successful native Hermes execution, terminal task/attempt completion, persisted
+execution result, expected marker validation, and cleanup for the exercised
+path. This evidence does not verify the OMP path or production IPC mediation.
 
 Run on the target Windows machine after pulling:
 
