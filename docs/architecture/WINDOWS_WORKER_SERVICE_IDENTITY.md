@@ -391,4 +391,4 @@ reviewed and must match the volume serial/file index emitted by the collector.
 No ACL, filesystem, credential, or SCM mutation and no automatic rollback is
 enabled.
 
-Target-Windows verification pending.
+Target-Windows verification: **130 passed, 3 skipped in 1.83s** (user-reported 2026-12-22).
