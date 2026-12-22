@@ -77,6 +77,8 @@ class WindowsSupervisorProcessLauncher:
                 list(supervisor_command), working_directory, env,
                 (read_handle, write_handle),
             )
+            if type(pid) is not int or pid <= 0 or process_handle is None:
+                raise WindowsSupervisorLaunchError("Native launcher returned an invalid process identity.")
             # The OS process object, not the response payload, is authoritative
             # for the child PID and its actual inherited parent relationship.
             actual_parent_pid = self._backend.parent_pid(process_handle)
