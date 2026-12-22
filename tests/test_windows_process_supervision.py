@@ -260,6 +260,9 @@ class _StoreAdapter:
         os.close(fd)
         self.files[name] = path
         return _StoreHandle(path)
+    def enumerate_child_names(self, directory):
+        assert directory is self.root
+        return tuple(os.path.basename(path) for path in self.files.values())
     def open_file_child(self, parent, name, *, desired_access):
         assert parent is self.root
         if name not in self.files:
@@ -515,3 +518,45 @@ def test_journal_store_rejects_chain_predecessor_mismatch():
         stream.write(envelope)
     with pytest.raises(SupervisorManifestError, match="hash chain"):
         store.verify_through("exec-1", sequence=1, capability=capability)
+
+
+def test_journal_discovery_enumerates_handle_anchored_records_and_verifies_chain():
+    store, _adapter = _journal_store()
+    capability = b"d" * 32
+    store.append("exec-1", sequence=1, state="starting", capability=capability)
+    store.append("exec-1", sequence=2, state="running", capability=capability)
+    store.append("exec-1", sequence=3, state="terminal", capability=capability)
+    records = store.discover("exec-1", capability=capability)
+    assert [record.state for record in records] == ["starting", "running", "terminal"]
+
+
+def test_journal_discovery_rejects_missing_sequence_and_partial_trailing_record():
+    store, adapter = _journal_store()
+    capability = b"d" * 32
+    first = store.append("exec-1", sequence=1, state="starting", capability=capability)
+    second = store.append("exec-1", sequence=2, state="running", capability=capability)
+    os.unlink(adapter.files[first])
+    with pytest.raises(SupervisorManifestError, match="missing sequence"):
+        store.discover("exec-1", capability=capability)
+
+    store, adapter = _journal_store()
+    store.append("exec-1", sequence=1, state="starting", capability=capability)
+    scope = hashlib.sha256(b"exec-1").hexdigest()
+    name = f"journal-{scope}-{2:020d}.json"
+    import tempfile
+    fd, path = tempfile.mkstemp()
+    os.close(fd)
+    with open(path, "wb") as stream:
+        stream.write(b'{"incomplete":')
+    adapter.files[name] = path
+    with pytest.raises(SupervisorManifestError):
+        store.discover("exec-1", capability=capability)
+
+
+def test_journal_discovery_ignores_other_execution_records():
+    store, _adapter = _journal_store()
+    capability = b"d" * 32
+    store.append("exec-1", sequence=1, state="starting", capability=capability)
+    store.append("exec-2", sequence=1, state="starting", capability=capability)
+    records = store.discover("exec-1", capability=capability)
+    assert len(records) == 1 and records[0].execution_id == "exec-1"
