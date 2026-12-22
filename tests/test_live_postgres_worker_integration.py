@@ -450,6 +450,7 @@ def _insert_ready_task_with_attempt(
     *,
     authorization_requirements: tuple[str, ...],
     harness_id: str = "codex",
+    model_id: str = "integration-model",
 ):
     task_id = uuid4()
     attempt_id = uuid4()
@@ -481,9 +482,9 @@ def _insert_ready_task_with_attempt(
                     id, task_id, attempt_number, status, role_id, harness_id,
                     model_id, metadata, created_at
                 ) VALUES (%s, %s, 1, 'queued', 'integration', %s,
-                          'integration-model', '{{}}'::jsonb, %s)
+                          %s, '{{}}'::jsonb, %s)
                 """,
-                (str(attempt_id), str(task_id), harness_id, now),
+                (str(attempt_id), str(task_id), harness_id, model_id, now),
             )
     return str(task_id), str(attempt_id)
 
@@ -951,3 +952,223 @@ def test_worker_service_executes_real_harness_and_persists_result(
             except Exception:
                 pass
         application.close()
+
+def test_worker_reuses_real_harness_session_across_sequential_tasks(
+    live_database, tmp_path,
+):
+    """Opt-in real two-turn session continuity through PostgreSQL and WorkerService."""
+    if os.environ.get("FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION") != "1":
+        pytest.skip(
+            "Set FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION=1 "
+            "to run the two-task native session integration."
+        )
+
+    harness_id = os.environ.get("FRANKENSTEIN_REAL_HARNESS", "hermes").strip().lower()
+    if harness_id not in {"hermes", "omp"}:
+        pytest.fail("FRANKENSTEIN_REAL_HARNESS must be 'hermes' or 'omp'.")
+    model_id = os.environ.get("FRANKENSTEIN_REAL_HARNESS_MODEL", "Qwen4").strip()
+    if not model_id:
+        pytest.fail("FRANKENSTEIN_REAL_HARNESS_MODEL must not be empty.")
+    default_timeout = 420 if harness_id == "hermes" else 660
+    try:
+        timeout_seconds = int(os.environ.get(
+            "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS",
+            str(default_timeout),
+        ))
+    except ValueError:
+        pytest.fail("FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS must be an integer.")
+    if not 1 <= timeout_seconds <= 1800:
+        pytest.fail(
+            "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS must be between 1 and 1800."
+        )
+
+    registry = build_default_harness_registry()
+    adapter = registry.get_adapter(harness_id)
+    assert adapter is not None
+    inspection = adapter.inspect()
+    assert inspection.availability.value == "available", (
+        f"{harness_id} is not available: {inspection.descriptor.diagnostic}"
+    )
+    adapter.data_dir = tmp_path / "harness-session-executions"
+
+    token = f"FRANKENSTEIN_PRIVATE_SESSION_TOKEN_{uuid4().hex.upper()}"
+    first_task_id, first_attempt_id = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=("integration.execute",),
+        harness_id=harness_id,
+        model_id=model_id,
+    )
+    second_task_id, second_attempt_id = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=("integration.execute",),
+        harness_id=harness_id,
+        model_id=model_id,
+    )
+
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="live-native-session-integration-policy",
+        worker_id="live-native-session-integration-worker",
+        identity_id="integration-deployment",
+        role="integration-worker",
+        satisfied=("integration.execute",),
+        approval_required=(),
+        denied=(),
+    )
+    application = create_application(
+        database_runtime=live_database,
+        auto_activate_integrations=False,
+        authorization_evaluator=policy,
+        policy_context_provider=policy.policy_context,
+    )
+    application.harness_execution_coordinator = HarnessExecutionCoordinator(
+        repository=application.task_repository,
+        registry=registry,
+    )
+
+    prompts = {
+        first_task_id: (
+            "Do not use tools, modify files, or execute commands. "
+            "Remember this exact private token for the next message in this "
+            f"same conversation: {token}. Reply only 'Remembered'."
+        ),
+        second_task_id: (
+            "Do not use tools, modify files, or execute commands. "
+            "What exact private token did I ask you to remember in the "
+            "previous turn of this same conversation? Reply with only the token."
+        ),
+    }
+    affinity_key = f"live-session-continuity-{uuid4()}"
+    started_requests = []
+    original_start = adapter.start
+
+    def capture_start(request):
+        started_requests.append(request)
+        return original_start(request)
+
+    adapter.start = capture_start
+
+    def request_factory(task, attempt, context_result, events=()):
+        task_id = str(task.id)
+        if task_id not in prompts:
+            raise AssertionError(f"Unexpected task dispatched: {task_id}")
+        return HarnessExecutionRequest(
+            task_id=task_id,
+            attempt_id=str(attempt.id),
+            role_id=attempt.role_id or "integration",
+            prompt=prompts[task_id],
+            model_id=model_id,
+            metadata={
+                "harness_id": harness_id,
+                "model": model_id,
+                "cwd": str(tmp_path),
+                "native_session_affinity_key": affinity_key,
+            },
+        )
+
+    service = None
+    try:
+        worker = application.create_harness_worker(
+            request_factory=request_factory,
+            worker_id="live-native-session-integration-worker",
+            lease_seconds=30,
+        )
+        service = WorkerService(
+            worker,
+            poll_interval_seconds=0.5,
+            max_active_executions=1,
+        )
+        assert service.start()["ready"] is True
+        first_dispatch = service.run_once()
+        assert first_dispatch["dispatched"] == 1
+        assert first_dispatch["active_execution_count"] == 1
+
+        deadline = time.monotonic() + (timeout_seconds * 2) + 60
+        terminal = {
+            AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+            AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
+        }
+        while time.monotonic() < deadline:
+            service.run_once()
+            first_attempt = next(
+                item for item in application.task_repository.get_attempts(first_task_id)
+                if str(item.id) == first_attempt_id
+            )
+            second_attempt = next(
+                item for item in application.task_repository.get_attempts(second_task_id)
+                if str(item.id) == second_attempt_id
+            )
+            if first_attempt.status in terminal and second_attempt.status in terminal:
+                break
+            time.sleep(0.5)
+        else:
+            for task_id, attempt_id in (
+                (first_task_id, first_attempt_id),
+                (second_task_id, second_attempt_id),
+            ):
+                current = next(
+                    item for item in application.task_repository.get_attempts(task_id)
+                    if str(item.id) == attempt_id
+                )
+                if current.status not in terminal:
+                    application.harness_execution_coordinator.cancel(task_id, attempt_id)
+            cleanup_deadline = time.monotonic() + 30
+            while time.monotonic() < cleanup_deadline:
+                service.run_once()
+                statuses = [
+                    next(
+                        item for item in application.task_repository.get_attempts(task_id)
+                        if str(item.id) == attempt_id
+                    ).status
+                    for task_id, attempt_id in (
+                        (first_task_id, first_attempt_id),
+                        (second_task_id, second_attempt_id),
+                    )
+                ]
+                if all(status in terminal for status in statuses):
+                    break
+                time.sleep(0.5)
+            pytest.fail(
+                f"{harness_id} did not complete both session turns within "
+                f"{(timeout_seconds * 2) + 60} seconds; native cancellation was requested."
+            )
+
+        repository = application.task_repository
+        first_attempt = next(
+            item for item in repository.get_attempts(first_task_id)
+            if str(item.id) == first_attempt_id
+        )
+        second_attempt = next(
+            item for item in repository.get_attempts(second_task_id)
+            if str(item.id) == second_attempt_id
+        )
+        first_result = repository.get_execution_result(first_task_id, first_attempt_id)
+        second_result = repository.get_execution_result(second_task_id, second_attempt_id)
+
+        assert repository.get_task(first_task_id).status == TaskStatus.COMPLETED
+        assert repository.get_task(second_task_id).status == TaskStatus.COMPLETED
+        assert first_attempt.status == AttemptStatus.SUCCEEDED
+        assert second_attempt.status == AttemptStatus.SUCCEEDED
+        assert first_result is not None and first_result.status == AttemptStatus.SUCCEEDED
+        assert second_result is not None and second_result.status == AttemptStatus.SUCCEEDED
+        assert len(started_requests) == 2
+        assert [request.task_id for request in started_requests] == [
+            first_task_id, second_task_id,
+        ]
+
+        first_session_id = first_attempt.metadata.get("native_session_id")
+        second_session_id = second_attempt.metadata.get("native_session_id")
+        assert isinstance(first_session_id, str) and first_session_id
+        assert second_session_id == first_session_id
+        assert started_requests[1].metadata.get("native_session_id") == first_session_id
+        assert token in second_result.output
+        assert service.snapshot()["active_execution_count"] == 0
+    finally:
+        if service is not None:
+            try:
+                service.request_shutdown()
+                if service.snapshot()["active_execution_count"]:
+                    service.run_once()
+            except Exception:
+                pass
+        application.close()
+
