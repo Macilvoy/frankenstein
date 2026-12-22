@@ -234,7 +234,7 @@ def test_directory_acl_observation_rejects_reparse_point_and_identity_change():
 
 
 
-def test_assess_directories_collects_native_evidence_internally():
+def test_assess_directories_uses_journal_recorded_path_for_native_evidence():
     from pathlib import Path
     from integrations.windows_acl_handles import WindowsDirectoryIdentity
     from integrations.windows_provisioning_recovery import WindowsDirectoryAclObservationSource
@@ -268,9 +268,7 @@ def test_assess_directories_collects_native_evidence_internally():
         expected_identities={"config_acl": "windows:00001234:0000000000005678"},
         directory_observation_source=source,
     )
-    report = assessor.assess_directories({
-        "config_acl": Path("C:/ProgramData/Frankenstein/config")
-    })
+    report = assessor.assess_directories()
 
     resource = report.resources[0]
     assert resource.status == "restore_previous_value"
@@ -318,7 +316,12 @@ def test_assess_directories_rejects_invalid_resource_paths_before_observation():
         expected_identities={"config": "identity"},
         directory_observation_source=WindowsDirectoryAclObservationSource(Adapter()),
     )
-    with pytest.raises(ValueError, match="resource ID and pathlib.Path"):
-        assessor.assess_directories({"": Path("C:/config")})
-    with pytest.raises(ValueError, match="resource ID and pathlib.Path"):
-        assessor.assess_directories({"config": "C:/config"})
+    class BadSession(FakeSession):
+        def read_events(self): return self.records
+        def resource_definitions(self): return {"": "C:/config"}
+    bad = WindowsProvisioningRecoveryCoordinator(
+        BadSession((), ()), expected_identities={"config": "identity"},
+        directory_observation_source=WindowsDirectoryAclObservationSource(Adapter()),
+    )
+    with pytest.raises(ValueError, match="malformed"):
+        bad.assess_directories()
