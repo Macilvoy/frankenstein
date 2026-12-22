@@ -114,6 +114,26 @@ protections are independently verified.
 
 `run_once()` is available for embedding in an external scheduler or deterministic tests. Do not call it concurrently to create additional worker capacity; configure `max_active_executions` instead.
 
+## Detached supervisor terminal-ACK startup recovery
+
+For deployments using detached Windows Hermes/OMP supervisors, construct the
+recovery component from the installer-verified deployment configuration with
+create_installed_supervisor_ack_recovery(...), then pass its recover_pending
+method to WorkerService(startup_recovery=...). The recovery callback runs
+synchronously before the service becomes ready or can claim/dispatch work.
+Each pending row is independently checked against the finalized current task
+and attempt, trusted root attestation, DPAPI-protected capability, authenticated
+manifest, and supervisor process creation identity. Only then is the existing
+execution-scoped IPC endpoint acknowledged. Recovery never launches a
+replacement harness or supervisor. Failures remain pending and are reported
+as deferred in the recovery report; operators should inspect unresolved rows
+rather than clearing them manually.
+
+The factory is an explicit composition seam, not an implicit global default.
+A deployment must wire it into the WorkerService constructor. A process that
+does not configure startup_recovery does not perform detached-supervisor
+outbox recovery and must not be treated as restart-recovery enabled.
+
 ## Recovery and failure behavior
 
 - Startup does not claim work. The first supervision cycle attempts to reattach to persisted executions before dispatching new work.
