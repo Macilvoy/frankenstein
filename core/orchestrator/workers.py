@@ -577,7 +577,7 @@ class WorkerCoordinator:
         leases = self._table("frank_worker_leases")
         controls = self._table("frank_task_controls")
         target = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id = %s::uuid" if target is not None else ""
+        target_filter = " AND t.id = %s" if target is not None else ""
         with self.database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
                 if self._project_authorization is not None:
@@ -617,7 +617,7 @@ class WorkerCoordinator:
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
                      TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
-                     *((str(target),) if target is not None else ())),
+                     *((target,) if target is not None else ())),
                 )
                 row=cursor.fetchone()
         return _task_from_row(row) if row is not None else None
@@ -642,7 +642,7 @@ class WorkerCoordinator:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id = %s::uuid" if target_task_uuid is not None else ""
+        target_filter = " AND t.id = %s" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -721,7 +721,7 @@ class WorkerCoordinator:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        *((target_task_uuid,) if target_task_uuid is not None else ()),
                     ),
                 )
                 candidate = cursor.fetchone()
