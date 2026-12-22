@@ -61,6 +61,10 @@ _ALLOWED_OPERATIONS = frozenset({
     "execution_artifact.save",
     "execution_result.read",
     "execution_result.save",
+    "native_session_affinity.reserve",
+    "native_session_affinity.record",
+    "native_session_affinity.finish",
+    "native_session_affinity.get",
 })
 
 _REQUESTER_ID = "frankenstein-local"
