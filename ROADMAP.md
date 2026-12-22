@@ -1169,3 +1169,6 @@ and native execution state safely after an unexpected worker-process exit.
 
 
 **M28.52 Windows API constant correction:** The target-machine opt-in run showed that pywin32's `win32con` module does not expose `FILE_READ_ATTRIBUTES`. The access mask is now defined from the Windows SDK value `0x00000080` in the native opener and used directly by the pywin32 handle adapter. Regression coverage deliberately omits the optional symbol from the fake `win32con` object. This corrects the API constant dependency; the read-only target-machine tests must be rerun before marking native traversal verified.
+
+
+M28.52 native root-open correction: Target Windows testing showed that the attempted NT object-manager spelling for a drive root was rejected. The concrete adapter now opens only a validated local drive root through Win32 CreateFile with directory/reparse-safe flags, then uses native parent-relative NtCreateFile for descendants. Reparse-point attribute detection uses the SDK bit value directly because pywin32 does not export it consistently. Target-machine verification remains pending.
