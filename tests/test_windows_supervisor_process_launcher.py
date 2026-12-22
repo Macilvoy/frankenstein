@@ -225,7 +225,7 @@ def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_retu
         " execution_id = str(uuid.uuid4())\\n"
         " manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\\n"
         " def run(self, *, on_ready): on_ready(); return 0'; "
-        "namespace = {}; exec(class_source, namespace); "
+        "namespace = globals().copy(); exec(class_source, namespace); "
         "run_supervisor_bootstrap(lifecycle_factory=lambda request: namespace['Host']())"
     )
     launcher = WindowsSupervisorProcessLauncher()
