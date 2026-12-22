@@ -124,7 +124,10 @@ class WindowsSupervisionRootProvisioner:
             if before != after:
                 raise WindowsAclError("Supervision root identity changed during DACL application.")
             if actual != compiled.sddl:
-                raise WindowsAclError("Supervision root DACL does not match the protected allow-list.")
+                raise WindowsAclError(
+                    "Supervision root DACL read-back differs from the compiled allow-list "
+                    f"(expected {compiled.sddl!r}; actual {actual!r})."
+                )
             if adapter.handle_identity(parent_handle) != parent_identity:
                 raise WindowsAclError("Supervision root parent identity changed during creation.")
             attestation = WindowsSupervisionRootAttestation(
