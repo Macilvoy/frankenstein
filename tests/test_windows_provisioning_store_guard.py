@@ -126,3 +126,40 @@ def test_store_guard_rejects_relative_path_and_wrong_rights_profile(tmp_path):
             ProvisioningAclPolicy(tmp_path, ("SYSTEM",), "read-execute")
         )
     assert adapter.handles == []
+
+
+
+def test_open_verified_retains_the_verified_directory_handle_until_lease_close(tmp_path):
+    target = tmp_path / "store"
+    target.mkdir()
+    adapter = Adapter()
+    reviewed = policy(target)
+    adapter.dacl = compile_protected_directory_dacl(reviewed, adapter).sddl
+
+    lease = WindowsProvisioningStoreGuard(adapter).open_verified(reviewed)
+    handle = lease.directory_handle
+
+    assert not handle.closed
+    assert lease.attestation.identity == adapter.identity
+    assert lease.attestation.path == str(target)
+    assert handle is adapter.handles[-1]
+
+    lease.close()
+    lease.close()
+    assert handle.closed
+    with pytest.raises(WindowsAclError, match="closed"):
+        _ = lease.directory_handle
+
+
+def test_open_verified_context_manager_closes_handle_on_exit(tmp_path):
+    target = tmp_path / "store"
+    target.mkdir()
+    adapter = Adapter()
+    reviewed = policy(target)
+    adapter.dacl = compile_protected_directory_dacl(reviewed, adapter).sddl
+
+    with WindowsProvisioningStoreGuard(adapter).open_verified(reviewed) as lease:
+        handle = lease.directory_handle
+        assert not handle.closed
+
+    assert handle.closed
