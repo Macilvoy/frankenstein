@@ -7,10 +7,14 @@ The execution coordinator owns persisted attempt tracking.
 from __future__ import annotations
 from datetime import datetime, timezone
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping
 
 from core.orchestrator.models import AttemptStatus, TaskStatus
+from core.orchestrator.native_sessions import (
+    NativeSessionAffinityRepository,
+    native_session_scope_hash,
+)
 from core.orchestrator.workers import WorkerLease
 from core.policies.authorization import (
     AuthorizationContext,
@@ -128,6 +132,11 @@ class HarnessWorker:
 
         self._orchestration = orchestration
         self._repository = repository
+        database = getattr(repository, "database", None)
+        self._native_session_affinities = (
+            NativeSessionAffinityRepository(database)
+            if database is not None else None
+        )
         self._workers = worker_coordinator
         self._executions = execution_coordinator
         self._request_factory = request_factory
@@ -221,6 +230,117 @@ class HarnessWorker:
         ):
             return self._request_factory(task, attempt, context_result)
         return self._request_factory(task, attempt)
+
+    def _prepare_native_session_request(
+        self, request: HarnessExecutionRequest
+    ) -> HarnessExecutionRequest:
+        """Reserve an explicitly requested native session before dispatch."""
+        affinity_key = request.metadata.get("native_session_affinity_key")
+        if affinity_key is None:
+            return request
+        if not isinstance(affinity_key, str) or not affinity_key.strip():
+            raise HarnessWorkerError("Native session affinity key is invalid.")
+        repository = self._native_session_affinities
+        if repository is None:
+            raise HarnessWorkerError(
+                "Native session affinity was requested but durable PostgreSQL "
+                "affinity storage is unavailable."
+            )
+        harness_id = request.metadata.get("harness_id")
+        model_id = request.model_id or request.metadata.get("model")
+        if not isinstance(harness_id, str) or not harness_id.strip():
+            raise HarnessWorkerError("Native session affinity requires harness_id.")
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise HarnessWorkerError("Native session affinity requires model_id.")
+        scope = {
+            "affinity_key": affinity_key,
+            "project_id": request.project_id,
+            "checkout_id": request.checkout_id,
+            "harness_id": harness_id,
+            "model_id": model_id,
+            "role_id": request.role_id,
+        }
+        try:
+            session_id = repository.reserve(
+                **scope,
+                worker_id=self._worker_id,
+                task_id=request.task_id,
+                attempt_id=request.attempt_id,
+            )
+            scope_hash = native_session_scope_hash(**scope)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                f"Native session affinity reservation failed: {type(exc).__name__}"
+            ) from exc
+        metadata = dict(request.metadata)
+        metadata.pop("native_session_affinity_key", None)
+        metadata["native_session_affinity_scope_hash"] = scope_hash
+        if session_id:
+            metadata["native_session_id"] = session_id
+        return replace(request, metadata=metadata)
+
+    def _finish_native_session_affinity(
+        self, task_id: str, attempt_id: str
+    ) -> None:
+        """Release a terminal session, or quarantine missing/uncertain identity."""
+        repository = self._native_session_affinities
+        if repository is None:
+            return
+        attempts = self._repository.get_attempts(task_id)
+        attempt = next(
+            (item for item in attempts if str(item.id) == str(attempt_id)),
+            None,
+        )
+        if attempt is None:
+            raise HarnessWorkerError(
+                "Cannot finalize native session affinity: attempt is missing."
+            )
+        metadata = dict(attempt.metadata or {})
+        scope_hash = metadata.get("native_session_affinity_scope_hash")
+        if not isinstance(scope_hash, str) or not scope_hash:
+            return
+        try:
+            session_id = metadata.get("native_session_id")
+            if isinstance(session_id, str) and session_id:
+                repository.record_session_for_scope(
+                    scope_hash=scope_hash,
+                    worker_id=self._worker_id,
+                    task_id=task_id,
+                    attempt_id=attempt_id,
+                    native_session_id=session_id,
+                )
+            repository.finish_for_scope(
+                scope_hash=scope_hash,
+                worker_id=self._worker_id,
+                task_id=task_id,
+                attempt_id=attempt_id,
+                terminal_confirmed=True,
+            )
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Terminal execution was finalized, but native session affinity "
+                f"could not be safely released: {type(exc).__name__}."
+            ) from exc
+
+    def _quarantine_native_session_affinity(
+        self, request: HarnessExecutionRequest | None
+    ) -> None:
+        if request is None or self._native_session_affinities is None:
+            return
+        scope_hash = request.metadata.get("native_session_affinity_scope_hash")
+        if not isinstance(scope_hash, str) or not scope_hash:
+            return
+        try:
+            self._native_session_affinities.finish_for_scope(
+                scope_hash=scope_hash,
+                worker_id=self._worker_id,
+                task_id=request.task_id,
+                attempt_id=request.attempt_id,
+                terminal_confirmed=False,
+            )
+        except Exception:
+            # Preserve the reservation if its ownership cannot be proven.
+            pass
 
     def _claim_and_dispatch_trusted(self) -> HarnessWorkerSession | None:
         """Identify READY task, prepare context & evaluate policy before claiming."""
@@ -364,6 +484,7 @@ class HarnessWorker:
             return None
 
         try:
+            prepared_request = self._prepare_native_session_request(prepared_request)
             execution = self._executions.start(
                 prepared_request,
                 actor=self._worker_id,
@@ -375,6 +496,7 @@ class HarnessWorker:
                 execution=execution,
             ))
         except Exception as exc:
+            self._quarantine_native_session_affinity(prepared_request)
             try:
                 current = None
                 attempts = self._repository.get_attempts(task_id)
@@ -485,6 +607,7 @@ class HarnessWorker:
                     "the claimed task."
                 )
 
+            request = self._prepare_native_session_request(request)
             execution = self._executions.start(
                 request,
                 actor=self._worker_id,
@@ -498,6 +621,7 @@ class HarnessWorker:
             ))
 
         except Exception as exc:
+            self._quarantine_native_session_affinity(locals().get("request"))
             try:
                 # Only a queued attempt with no dispatch intent is a definite
                 # pre-dispatch failure. The database finalizes it atomically.
@@ -704,6 +828,7 @@ class HarnessWorker:
                         attempt_id,
                         actor=f"recovery:{self._worker_id}",
                     )
+                    self._finish_native_session_affinity(task_id, attempt_id)
                 except Exception as finalize_exc:
                     raise HarnessWorkerError(
                         "Terminal recovery finalization failed; reconciliation "
@@ -919,6 +1044,9 @@ class HarnessWorker:
                     ) from exc
 
         if normalized in terminal:
+            self._finish_native_session_affinity(
+                renewed.task_id, renewed.attempt_id
+            )
             self._forget_session(renewed)
         return renewed, result
 
@@ -1037,6 +1165,9 @@ class HarnessWorker:
                 "Control request disappeared before acknowledgement."
             )
 
+        self._finish_native_session_affinity(
+            renewed.task_id, renewed.attempt_id
+        )
         self._forget_session(renewed)
         return renewed, {
             "action": action,
