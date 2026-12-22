@@ -78,7 +78,7 @@ def test_compile_protected_directory_dacl_uses_exact_allow_list(tmp_path):
 def test_compile_binary_policy_uses_read_and_execute_only(tmp_path):
     adapter = FakeAclAdapter(tmp_path / "bin")
     compiled = compile_protected_directory_dacl(policy(adapter.path, "read-execute"), adapter)
-    assert "(A;OICI;FRFX;;;S-1-5-80-12345)" in compiled.sddl
+    assert "(A;OICI;GRGX;;;S-1-5-80-12345)" in compiled.sddl
     assert "FA" not in compiled.sddl
 
 
