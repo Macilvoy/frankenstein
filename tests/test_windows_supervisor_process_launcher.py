@@ -47,6 +47,10 @@ class FakeProcessBackend:
         assert process_handle == 9001
         return self.parent
 
+    def wait_process(self, process_handle, timeout_ms):
+        assert process_handle == 9001
+        return False
+
     def terminate(self, process_handle):
         self.terminated.append(process_handle)
 
