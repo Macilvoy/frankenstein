@@ -172,6 +172,7 @@ def _run_one(
     create_no_window: bool = False,
     environment_keys_to_include: tuple[str, ...] | None = None,
     temporary_read_execute_path: str | None = None,
+    temporary_read_execute_paths: tuple[str, ...] = (),
     temporary_traverse_paths: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     arguments = ["--version"] if arguments is None else arguments
@@ -197,8 +198,7 @@ def _run_one(
     attribute_initialized = False
     profile_created = False
     process_created = False
-    temporary_acl_granted = False
-    temporary_acl_target: str | None = None
+    temporary_acl_targets: list[str] = []
     temporary_traverse_grants: list[str] = []
 
     try:
@@ -219,14 +219,20 @@ def _run_one(
         # access to one explicitly selected installation tree. The grant is
         # removed in finally, before the disposable profile is deleted.
         # Never use this option in the production launcher.
+        read_execute_targets = list(temporary_read_execute_paths)
         if temporary_read_execute_path is not None:
-            target = os.path.abspath(temporary_read_execute_path)
+            read_execute_targets.insert(0, temporary_read_execute_path)
+        read_execute_targets = list(dict.fromkeys(
+            os.path.abspath(path) for path in read_execute_targets
+        ))
+        for target in read_execute_targets:
             if not os.path.isdir(target):
                 raise RuntimeError(
-                    "Temporary ACL target must be an existing directory"
+                    "Temporary ACL target must be an existing directory: " + target
                 )
-            temporary_acl_target = target
-            temporary_acl_granted = True
+            # Record before invoking icacls so cleanup also attempts removal
+            # if the command times out after partially applying the grant.
+            temporary_acl_targets.append(target)
             grant = subprocess.run(
                 [
                     "icacls", target, "/grant",
@@ -236,10 +242,12 @@ def _run_one(
             )
             if grant.returncode != 0:
                 raise RuntimeError(
-                    "Temporary package-SID ACL grant failed: "
+                    "Temporary package-SID ACL grant failed for "
+                    + target + ": "
                     + (grant.stderr.strip() or grant.stdout.strip())
                 )
-            result["temporary_read_execute_path"] = target
+        if read_execute_targets:
+            result["temporary_read_execute_paths"] = read_execute_targets
             result["temporary_acl_granted"] = True
 
         # Optional diagnostic: grant non-inheriting RX on ancestor directories
@@ -434,24 +442,30 @@ def _run_one(
             if kernel32.WaitForSingleObject(process_info.hProcess, 0) == WAIT_TIMEOUT:
                 kernel32.TerminateProcess(process_info.hProcess, 1)
                 kernel32.WaitForSingleObject(process_info.hProcess, 5_000)
-        if temporary_acl_granted:
+        acl_removals_ok = True
+        for target in reversed(temporary_acl_targets):
             try:
                 revoke = subprocess.run(
                     [
-                        "icacls", temporary_acl_target or os.path.abspath(temporary_read_execute_path),
-                        "/remove:g", f"*{result.get('package_sid', '')}",
+                        "icacls", target, "/remove:g",
+                        f"*{result.get('package_sid', '')}",
                     ], capture_output=True, text=True, check=False,
                     timeout=10,
                 )
-                result["temporary_acl_removed"] = revoke.returncode == 0
                 if revoke.returncode != 0:
+                    acl_removals_ok = False
                     result["errors"].append(
-                        "Temporary package-SID ACL removal failed: "
+                        "Temporary package-SID ACL removal failed for "
+                        + target + ": "
                         + (revoke.stderr.strip() or revoke.stdout.strip())
                     )
             except subprocess.TimeoutExpired:
-                result["temporary_acl_removed"] = False
-                result["errors"].append("Temporary package-SID ACL removal timed out")
+                acl_removals_ok = False
+                result["errors"].append(
+                    "Temporary package-SID ACL removal timed out for " + target
+                )
+        if temporary_acl_targets:
+            result["temporary_acl_removed"] = acl_removals_ok
         traversal_removals_ok = True
         for target in reversed(temporary_traverse_grants):
             try:
