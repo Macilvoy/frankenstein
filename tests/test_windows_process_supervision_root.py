@@ -223,9 +223,16 @@ def test_opt_in_native_windows_supervision_root_can_enumerate_children_by_handle
     from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
 
     adapter = PyWin32WindowsHandleAclAdapter()
-    directory = adapter.open_directory(tmp_path)
+    parent = adapter.open_directory(tmp_path)
+    directory = None
     marker = None
+    path = tmp_path / "enumeration-probe"
     try:
+        directory = adapter.create_directory_child(
+            parent, path.name,
+            desired_access=0x00000001 | 0x00000080 | 0x00000020
+            | 0x00100000 | 0x00020000 | 0x00040000,
+        )
         marker = adapter.create_file_child(
             directory, "enumeration-probe.tmp",
             desired_access=0x00000001 | 0x00000002 | 0x00020000 | 0x00000080 | 0x00100000,
@@ -237,7 +244,11 @@ def test_opt_in_native_windows_supervision_root_can_enumerate_children_by_handle
     finally:
         if marker is not None:
             marker.close()
-        directory.close()
-        probe = tmp_path / "enumeration-probe.tmp"
+        if directory is not None:
+            directory.close()
+        parent.close()
+        probe = path / "enumeration-probe.tmp"
         if probe.exists():
             probe.unlink()
+        if path.exists():
+            path.rmdir()
