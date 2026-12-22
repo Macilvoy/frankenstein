@@ -96,7 +96,8 @@ def test_reads_dacl_and_converts_it_to_sddl():
     assert adapter.read_dacl_sddl(Path("C:/private")) == (
         "D:P(A;OICI;FA;;;S-1-5-80-12345)"
     )
-    assert fake.read_calls == [("C:\\private", 0x4)] or len(fake.read_calls) == 1
+    assert len(fake.read_calls) == 1
+    assert fake.read_calls[0][1] == 0x4
 
 
 def test_mutation_is_disabled_by_default():
