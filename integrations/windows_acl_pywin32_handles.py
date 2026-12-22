@@ -1,9 +1,9 @@
 """Concrete pywin32 adapter for handle-anchored directory DACL operations.
 
-The adapter opens the final directory component without following a reparse point,
-then performs identity and security operations through that same handle. Mutation
-is still disabled by default and must remain behind the provisioning transaction
-and durable-journal gates.
+The adapter opens a local drive root, then opens each descendant relative to its
+validated parent handle using NtCreateFile. Each child is opened as a directory
+without following its reparse point. Mutation remains disabled by default and
+behind the provisioning transaction and durable-journal gates.
 """
 from __future__ import annotations
 
