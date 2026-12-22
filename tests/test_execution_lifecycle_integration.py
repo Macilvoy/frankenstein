@@ -705,3 +705,37 @@ def test_execution_coordinator_rejects_acknowledgement_before_terminal_attempt()
 
     with pytest.raises(Exception, match="persisted terminal attempt"):
         coordinator.acknowledge_terminal(task_id, attempt_id)
+
+
+
+def test_execution_coordinator_rejects_ack_when_task_finalization_has_not_committed():
+    task_id = str(uuid4())
+    attempt_id = str(uuid4())
+    task = SimpleNamespace(
+        id=task_id, current_attempt_id=attempt_id, status=TaskStatus.EXECUTING,
+    )
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.SUCCEEDED,
+        role_id="implementation",
+        harness_id="hermes",
+        model_id="test-model",
+        finished_at=datetime.now(timezone.utc),
+        metadata={"harness_execution_id": "detached-terminal-execution"},
+    )
+    repository = MemoryRepository(task, attempt)
+
+    class AcknowledgingAdapter(MemoryAdapter):
+        identifier = "hermes"
+
+        def acknowledge_terminal(self, _execution_id):
+            raise AssertionError("task finalization must be checked before remote ack")
+
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository,
+        registry=MemoryRegistry(AcknowledgingAdapter(identifier="hermes")),
+    )
+
+    with pytest.raises(Exception, match="matching task to be finalized"):
+        coordinator.acknowledge_terminal(task_id, attempt_id)
