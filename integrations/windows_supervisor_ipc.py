@@ -76,6 +76,8 @@ class WindowsNamedPipeApi:
         k.ConnectNamedPipe.restype = wintypes.BOOL
         k.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
         k.DisconnectNamedPipe.restype = wintypes.BOOL
+        k.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+        k.FlushFileBuffers.restype = wintypes.BOOL
         k.ReadFile.argtypes = [
             wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
             ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
@@ -170,6 +172,11 @@ class WindowsNamedPipeApi:
             error = ctypes.get_last_error()
             if error != ERROR_PIPE_CONNECTED:
                 raise SupervisorIpcError(f"ConnectNamedPipe failed (Windows error {error}).")
+
+    def flush(self, handle: int) -> None:
+        """Wait until the client has consumed all response bytes before disconnect."""
+        if not self.kernel32.FlushFileBuffers(handle):
+            raise self._error("FlushFileBuffers(named pipe)")
 
     def disconnect(self, handle: int) -> None:
         if not self.kernel32.DisconnectNamedPipe(handle):
@@ -332,6 +339,13 @@ class WindowsSupervisorPipeServer:
                 raise SupervisorIpcError("Reconnect capability is invalid.")
             response = handler(request)
             api.write_message(handle, response)
+            # A successful WriteFile only queues the message. Disconnecting
+            # immediately can discard it before the client reads, yielding
+            # ERROR_PIPE_NOT_CONNECTED (233). Drain it while the client is
+            # waiting in ReadFile, then close the execution-scoped endpoint.
+            flush = getattr(api, "flush", None)
+            if flush is not None:
+                flush(handle)
         finally:
             try:
                 if connected:
