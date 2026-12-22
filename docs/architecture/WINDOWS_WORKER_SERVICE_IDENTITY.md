@@ -1,6 +1,6 @@
 # Windows Worker Service Identity
 
-**Status:** Deployment architecture decision; current interactive-token diagnostic completed; SCM host not implemented.  
+**Status:** Deployment architecture decision; current interactive-token diagnostic completed; pywin32 SCM lifecycle host and strict service-config loader implemented; privileged installer and service-profile provisioning remain outstanding.  
 **Milestone:** M28.44 prerequisite.
 
 ## Current deployment fact
@@ -22,14 +22,17 @@ The service host must:
 - Protect service configuration, executable, Python environment, policy, and working directories from modification by the harness identity.
 - Install, update, stop, and uninstall only through explicit administrator-approved operations. Never silently elevate or change the user's existing scheduled task.
 
+## Selected host and implementation
+
+Select the maintained optional Python SCM integration: `pywin32`, exposed as the `windows-service` extra. The service handler runs in the service process and delegates startup, supervision, graceful drain, and stopped-state ownership to the existing `ApplicationRuntime`, `WorkerService`, and `WorkerHost`; it does not create a second worker process or reimplement task orchestration. The SCM stop/shutdown callbacks only signal the host, which performs the existing shutdown barrier. The implementation is in `integrations/windows_scm_service.py`; it does not start unless pywin32 is installed and a strict, versioned service configuration exists under the machine-wide service configuration root.
+
+The SCM host deliberately does not install itself or change service accounts. A separate administrator-approved installer is still required to create the service under its virtual service account, set and verify the service SID type, provision protected machine-wide configuration, and configure service recovery. The service configuration uses explicit machine-wide paths rather than inheriting `%LOCALAPPDATA%` from the interactive user.
+
+**Provisioning blocker before installation:** the virtual service account has a distinct profile and Windows Credential Manager context. Existing user-scoped credential references, local harness installations, project registry, and project checkouts must not be assumed to be available to it. The installer/provisioning milestone must explicitly migrate or provision the database credential into a service-accessible protected store, provision the project registry and resource roots, and establish narrowly scoped read/execute access to approved harness binaries and project checkouts. Do not copy credential values into JSON configuration or grant recursive access to the interactive user's profile. Until those prerequisites are implemented and verified, do not install or start the SCM service.
+
 ## Service wrapper implementation gate
 
-Before adding a dependency or installer, compare two supported hosting approaches:
-
-1. A small native Windows service host that starts the existing Python worker process and supervises its lifetime; or
-2. A Python SCM integration using a maintained Windows service package as an optional Windows extra.
-
-The selected host must correctly implement SCM service status transitions, startup failure reporting, stop controls, bounded graceful drain, crash recovery, and service SID verification. A console process launched by SCM without a real service control handler is not an acceptable service implementation.
+The selected pywin32 host must correctly implement SCM service status transitions, startup failure reporting, stop controls, bounded graceful drain reporting, crash recovery configuration, and service SID verification. A console process launched by SCM without a real service control handler is not an acceptable service implementation.
 
 ## Required identity proof
 

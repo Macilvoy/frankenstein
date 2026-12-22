@@ -7,7 +7,10 @@ Scheduler integration are implemented. The CLI worker now defaults to
 on-demand operation: it drains active work and exits after ten idle seconds.
 Use `--idle-timeout SECONDS` to change the grace period or `--persistent` for
 an explicitly long-running worker. Windows Task Scheduler registration is
-optional and its action explicitly selects persistent mode. M28.23/M28.24
+optional and its action explicitly selects persistent mode. A separate
+optional pywin32 SCM host now delegates to the same worker lifecycle; it is
+not yet installable because machine-wide service-profile, credential, project,
+and harness provisioning remains outstanding. M28.23/M28.24
 installation, watchdog recovery, graceful stop, and uninstall were verified
 on the target Windows machine (2026-12-21). Deployment-level execution
 recovery, external identity attestation, and adapter-specific recovery
