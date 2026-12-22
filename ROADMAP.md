@@ -1584,6 +1584,17 @@ identity fields, executable path shape, relative spool path containment, and
 explicit states. It is not yet protected storage or native process
 supervision; no adapter recovery capability is enabled.
 
+A second M31.1 slice adds a strict worker-to-supervisor IPC request
+contract. The request allowlist is limited to status, bounded incremental
+output reads, cancellation, and terminal acknowledgement. It enforces a
+versioned envelope, UUID request ID, execution-scoped 256-bit URL-safe
+capability, 1 MiB message cap, 256 KiB output-read cap, exact fields, and
+duplicate-key rejection. The reconnect capability is present only in the
+transient IPC request and remains absent from the durable manifest. Focused
+round-trip and negative tests cover these bounds and operation constraints.
+This is still a protocol serialization layer, not named-pipe authentication,
+DPAPI protection, or process reattachment.
+
 Implementation gates:
 - **M31.1:** strict manifest/IPC contracts, DPAPI-protected reconnect
   capability, protected path validation, and handle-derived Windows process
