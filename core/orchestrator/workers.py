@@ -781,13 +781,35 @@ class WorkerCoordinator:
                     "native_manifest_path",
                     "native_session_id",
                 )
-                if (
-                    harness_id != "codex"
-                    or metadata.get("dispatch_state") != "started"
-                    or not all(
+                codex_identity_complete = (
+                    harness_id == "codex"
+                    and all(
                         isinstance(metadata.get(key), str) and metadata[key].strip()
                         for key in required_native_fields
                     )
+                )
+                supervisor_pid = metadata.get("supervisor_pid")
+                detached_identity_complete = (
+                    harness_id in {"hermes", "omp"}
+                    and attempt_status == "running"
+                    and metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+                    and isinstance(metadata.get("harness_execution_id"), str)
+                    and bool(metadata["harness_execution_id"].strip())
+                    and isinstance(metadata.get("supervisor_root_id"), str)
+                    and bool(metadata["supervisor_root_id"].strip())
+                    and isinstance(metadata.get("supervisor_endpoint_id"), str)
+                    and re.fullmatch(r"[0-9a-f]{32}", metadata["supervisor_endpoint_id"]) is not None
+                    and isinstance(supervisor_pid, str)
+                    and re.fullmatch(r"[1-9][0-9]{0,9}", supervisor_pid) is not None
+                    and (harness_id != "omp" or (
+                        isinstance(metadata.get("native_session_id"), str)
+                        and bool(metadata["native_session_id"].strip())
+                    ))
+                )
+                if (
+                    metadata.get("dispatch_state") != "started"
+                    or not (codex_identity_complete or detached_identity_complete)
+                    or (is_terminal and not codex_identity_complete)
                 ):
                     return None
                 if is_terminal:
