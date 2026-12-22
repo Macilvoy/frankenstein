@@ -319,12 +319,12 @@ class WindowsSupervisorPipeServer:
             client_pid, client_sid = api.client_identity(handle)
             if type(client_pid) is not int or client_pid <= 0:
                 raise SupervisorIpcError("Named-pipe client PID is invalid.")
-            self.authenticated_client_pid = client_pid
             if (
                 not isinstance(client_sid, str)
                 or not hmac.compare_digest(client_sid.upper(), self.user_sid.upper())
             ):
                 raise SupervisorIpcError("Named-pipe client token belongs to another user.")
+            self.authenticated_client_pid = client_pid
             request = SupervisorRequest.from_json(api.read_message(handle))
             if not hmac.compare_digest(request.execution_id, self.execution_id):
                 raise SupervisorIpcError("Request targets a different execution.")
