@@ -76,12 +76,13 @@ def server(api, *, capability=CAPABILITY, execution_id="execution-1"):
 
 def test_server_authenticates_user_execution_and_capability_before_dispatch():
     api = FakeServerApi()
+    endpoint = server(api)
     seen = []
-    server(api).serve_once(lambda value: seen.append(value) or b'{"ok":true}')
+    endpoint.serve_once(lambda value: seen.append(value) or b'{"ok":true}')
 
     assert len(seen) == 1
     assert seen[0] == request()
-    assert server(api).authenticated_client_pid is None
+    assert endpoint.authenticated_client_pid == 1234
     assert api.created == (rf"\\.\pipe\frankenstein-supervisor-{PIPE_ID}", USER_SID)
     assert api.written == [b'{"ok":true}']
     assert api.disconnected == [17]
