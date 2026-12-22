@@ -367,10 +367,15 @@ worker-to-Hermes or OMP path. Set
 `FRANKENSTEIN_REAL_HARNESS_INTEGRATION=1` and
 `FRANKENSTEIN_REAL_HARNESS=hermes` (or `omp`) alongside the PostgreSQL
 integration flag, then select `-k real_harness`. The selected native CLI
-must be installed and configured with a working model provider. This check
-persists the redacted terminal output in `frank_execution_results`; it does
-not require an Unsloth server unless the selected harness is configured to
-use one. The result table is part of the repository's explicit table allowlist.
+must be installed and configured with a working model provider. Hermes can take
+several minutes to return even a short response on a slower model provider, so
+its default completion timeout is 420 seconds; OMP retains a 180-second default.
+Override either default with `FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS` (valid
+range: 1–1800 seconds). Timeout still requests native cancellation and waits
+for bounded terminal reconciliation before failing. This check persists the
+redacted terminal output in `frank_execution_results`; it does not require an
+Unsloth server unless the selected harness is configured to use one. The result
+table is part of the repository's explicit table allowlist.
 
 The installed Hermes/OMP process smoke test is separate:
 
