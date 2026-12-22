@@ -223,8 +223,13 @@ class PyWin32WindowsHandleAclAdapter(
                 process, raw, process, 0, False,
                 0x00000002,
             )
+            # PyHANDLE owns its native handle and closes it on destruction.
+            # Transfer ownership to the CRT descriptor explicitly; converting
+            # with int() alone leaves the wrapper owning (and closing) it.
+            detach = getattr(duplicate, "Detach", None)
+            duplicate_value = detach() if callable(detach) else int(duplicate)
             return msvcrt.open_osfhandle(
-                int(duplicate), flags | getattr(os, "O_BINARY", 0)
+                int(duplicate_value), flags | getattr(os, "O_BINARY", 0)
             )
         except Exception as exc:
             raise WindowsAclError(
