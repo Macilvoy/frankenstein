@@ -172,7 +172,7 @@ class WindowsProvisioningJournal:
                 if not isinstance(item, dict) or set(item) != {
                     "schema_version", "transaction_id", "sequence", "event",
                     "resource_id", "previous_value", "desired_value",
-                    "observed_value", "previous_hash", "event_hash",
+                    "observed_value", "resource_definition", "previous_hash", "event_hash",
                 }:
                     raise ValueError("Invalid fields")
                 if item["schema_version"] != 1 or item["sequence"] != index:
@@ -191,7 +191,7 @@ class WindowsProvisioningJournal:
                     "resource_verified", "resource_restored", "committed", "rolled_back",
                 }:
                     raise ValueError("Invalid event")
-                for field in ("resource_id", "previous_value", "desired_value", "observed_value"):
+                for field in ("resource_id", "previous_value", "desired_value", "observed_value", "resource_definition"):
                     if item[field] is not None and not isinstance(item[field], str):
                         raise ValueError("Invalid value type")
             except Exception:
@@ -254,7 +254,10 @@ class WindowsProvisioningJournal:
                     raise WindowsProvisioningJournalError("Invalid or duplicate resource intent.")
                 if not isinstance(item["previous_value"], str) or not isinstance(item["desired_value"], str):
                     raise WindowsProvisioningJournalError("Resource intent requires before and desired values.")
-                resources[key] = {"applied": False, "verified": False, "restored": False,
+                definition = item["resource_definition"]
+                if definition is not None and (not isinstance(definition, str) or not Path(definition).is_absolute()):
+                    raise WindowsProvisioningJournalError("Resource definition must be an absolute path.")
+                resources[key] = {"definition": definition, "applied": False, "verified": False, "restored": False,
                                   "previous": item["previous_value"], "desired": item["desired_value"]}
             elif event in {"resource_applied", "resource_verified", "resource_restored"}:
                 if key not in resources:
@@ -288,7 +291,7 @@ class WindowsProvisioningJournal:
                 raise WindowsProvisioningJournalError("Unexpected transaction event.")
 
     def _append_unlocked(self, event: str, *, resource_id=None, previous_value=None,
-                         desired_value=None, observed_value=None) -> dict:
+                         desired_value=None, observed_value=None, resource_definition=None) -> dict:
         records = self._read_unlocked()
         if not records and event != "started":
             raise WindowsProvisioningJournalError("Transaction must be started first.")
@@ -303,6 +306,7 @@ class WindowsProvisioningJournal:
             "sequence": len(records) + 1, "event": event,
             "resource_id": resource_id, "previous_value": previous_value,
             "desired_value": desired_value, "observed_value": observed_value,
+            "resource_definition": resource_definition,
             "previous_hash": records[-1]["event_hash"] if records else None,
         }
         record["event_hash"] = hashlib.sha256(self._canonical(record)).hexdigest()
@@ -359,6 +363,16 @@ class WindowsProvisioningJournal:
     def read(self) -> tuple[dict, ...]:
         with self._locked():
             return tuple(self._read_unlocked())
+
+    def resource_definitions(self) -> dict[str, str]:
+        """Return absolute resource paths explicitly recorded in validated intents."""
+        with self._locked():
+            records = self._read_unlocked()
+        return {
+            item["resource_id"]: item["resource_definition"]
+            for item in records
+            if item["event"] == "resource_intent" and item["resource_definition"] is not None
+        }
 
     @staticmethod
     def _recovery_actions_from_records(
