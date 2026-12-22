@@ -435,7 +435,7 @@ The adapter-level session protocol is:
   session ID only from structured `system` / `result` events, and exposes it
   in terminal result metadata. A subsequent invocation can pass that ID via
   `--resume`; human-readable output is not scraped.
-- Migration 007 and `NativeSessionAffinityRepository` now provide a
+- Migration 007 plus migration 008 and `NativeSessionAffinityRepository` now provide a
   durable opt-in affinity store. The scope digest includes the explicit
   affinity key plus project, checkout, harness, model, and role; the raw
   affinity key is not stored. Reservations are exclusive and idempotent for
