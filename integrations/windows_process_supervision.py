@@ -1009,3 +1009,39 @@ class WindowsSupervisorJournalStore:
             previous_digest = hashlib.sha256(envelope).hexdigest()
             previous_state = record.state
         return tuple(records)
+
+
+    def discover(self, execution_id: str, *, capability: bytes) -> tuple[SupervisorJournalRecord, ...]:
+        """Discover and verify every journal record for one execution by handle enumeration.
+
+        The scan is limited to the execution's hashed filename prefix. Any malformed
+        suffix, duplicate sequence, missing sequence, partial file, or invalid chain
+        fails closed. A valid discovered tail still requires reconciliation against
+        durable task/attempt state by the caller.
+        """
+        self._verify_directory()
+        prefix = "journal-" + hashlib.sha256(execution_id.encode("ascii")).hexdigest() + "-"
+        suffix = ".json"
+        names = self._adapter.enumerate_child_names(self._directory)
+        sequences: list[int] = []
+        for name in names:
+            if not name.startswith(prefix):
+                continue
+            tail = name[len(prefix):]
+            if not tail.endswith(suffix):
+                raise SupervisorManifestError("Journal directory contains a malformed execution record name.")
+            number = tail[:-len(suffix)]
+            if len(number) != 20 or not number.isascii() or not number.isdigit():
+                raise SupervisorManifestError("Journal directory contains an invalid sequence filename.")
+            sequence = int(number)
+            if sequence <= 0:
+                raise SupervisorManifestError("Journal directory contains a non-positive sequence.")
+            sequences.append(sequence)
+        if len(sequences) != len(set(sequences)):
+            raise SupervisorManifestError("Journal directory contains duplicate sequence numbers.")
+        if not sequences:
+            return ()
+        high_water = max(sequences)
+        if set(sequences) != set(range(1, high_water + 1)):
+            raise SupervisorManifestError("Journal discovery found a missing sequence.")
+        return self.verify_through(execution_id, sequence=high_water, capability=capability)
