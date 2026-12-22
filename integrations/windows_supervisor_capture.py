@@ -7,6 +7,7 @@ only a preconfigured streaming redactor and never persists raw input bytes.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import struct
 import threading
@@ -161,7 +162,7 @@ class RedactedOutputSpool:
                 raise SupervisorCaptureError("Output spool record boundaries are invalid.")
             if sequence != expected_sequence or payload_bytes != expected_payload:
                 raise SupervisorCaptureError("Output spool footer counters do not match its records.")
-            if not hashlib.compare_digest(digest.digest(), expected_digest):
+            if not hmac.compare_digest(digest.digest(), expected_digest):
                 raise SupervisorCaptureError("Output spool integrity check failed.")
             # Validate UTF-8 across record boundaries, not per record: records
             # may split a multibyte character at the configured chunk boundary.
@@ -247,9 +248,9 @@ class RedactedOutputSpool:
     def feed(self, raw: bytes) -> None:
         """Redact a raw process-output chunk before appending any durable bytes."""
         with self._lock:
-            self._require_active()
             if self._read_only:
                 raise SupervisorCaptureError("Recovered output spool is read-only.")
+            self._require_active()
             if not isinstance(raw, bytes) or len(raw) > 64 * 1024:
                 self._fail()
                 raise SupervisorCaptureError("Raw output chunk is invalid or oversized.")
@@ -266,9 +267,9 @@ class RedactedOutputSpool:
     def finish(self) -> int:
         """Flush the redactor tail and mark capture terminal after durable writes."""
         with self._lock:
-            self._require_active()
             if self._read_only:
                 raise SupervisorCaptureError("Recovered output spool is read-only.")
+            self._require_active()
             try:
                 tail = self._redactor.flush()
                 if not isinstance(tail, str):
