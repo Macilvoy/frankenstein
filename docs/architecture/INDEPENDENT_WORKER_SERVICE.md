@@ -442,11 +442,21 @@ The adapter-level session protocol is:
   the same worker/task/attempt. A confirmed terminal turn releases the
   reservation for reuse; an unconfirmed finish quarantines it as
   `uncertain`, and no timeout or worker restart silently makes it reusable.
-- The store is a foundation only: worker dispatch does not yet reserve,
-  inject, record, or finish affinity automatically. Explicit reconciliation
-  and end-to-end sequential-task/restart tests remain outstanding. Requests
-  without an explicit affinity key continue to use the existing one-shot
-  behavior.
+- Worker dispatch now opts in only when request metadata contains an
+  explicit `native_session_affinity_key`. The default task request factory
+  exposes this as an optional constructor setting; it is unset by default.
+  Before dispatch, the worker reserves the scoped affinity and injects an
+  existing native session ID into the adapter request. The raw key is removed
+  before the harness is called; only the SHA-256 scope digest is persisted
+  with dispatch intent and confirmed execution metadata.
+- On terminal polling or terminal recovery reconciliation, the worker records
+  the adapter's native session ID and releases the reservation only when a
+  session ID exists. Missing IDs and ambiguous dispatch outcomes remain
+  quarantined. The worker's stable ID is part of reservation ownership, so
+  recovery must use the same configured worker identity.
+- Requests without an explicit affinity key continue to use the existing
+  one-shot behavior. Explicit administrative reconciliation and full
+  sequential cross-task reuse/restart verification remain to be completed.
 - Keep one-shot execution as a fallback when the installed harness version
   does not expose the required session interface. Do not silently claim reuse.
 - Verify two sequential tasks with the same affinity reuse the same native
