@@ -438,7 +438,7 @@ def test_manifest_store_fails_closed_when_root_or_file_acl_changes():
     store, adapter = _manifest_store()
     adapter.directory_dacl = "D:(A;;FA;;;WD)"
     with pytest.raises(SupervisorManifestError, match="root DACL"):
-        store.store(manifest())
+        store.store(manifest(), capability=b"x" * 32)
 
     store, adapter = _manifest_store()
     adapter.file_dacl = "D:(A;;FA;;;WD)"
