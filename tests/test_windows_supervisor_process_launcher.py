@@ -236,6 +236,7 @@ def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_retu
             "    class Host:\n"
             "        execution_id = str(uuid.uuid4())\n"
             "        manifest = SimpleNamespace(endpoint_id=str(uuid.uuid4()))\n"
+            "        bootstrap_capability = b\"c\" * 32\n"
             "        def run(self, *, on_ready):\n"
             "            on_ready()\n"
             "            return 0\n"
