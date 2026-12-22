@@ -376,7 +376,7 @@ def test_verified_file_handle_can_be_duplicated_into_short_lived_descriptor(monk
 
     descriptor = adapter.file_handle_open_fd(handle, os.O_RDONLY)
 
-    assert descriptor[0] == duplicate
+    assert descriptor[0] == 9876
     assert calls[0][0:3] == ("process", adapter._raw(handle), "process")
     assert calls[0][3:] == (0, False, 0x2)
     handle.close()
@@ -446,3 +446,33 @@ def test_opt_in_windows_duplicate_handle_descriptor_reads_existing_file(tmp_path
         journal_handle.close()
         lock_handle.close()
         parent.close()
+
+
+def test_descriptor_creation_closes_detached_handle_if_crt_adoption_fails(monkeypatch):
+    adapter, _fake = make_adapter()
+    root = adapter.open_directory_root("C:\\\\")
+    handle = adapter.open_file_child(
+        root,
+        "provisioning.jsonl",
+        desired_access=0x00020000 | 0x80 | 0x00100000 | 0x1 | 0x4,
+    )
+    closed = []
+    class Duplicate:
+        def Detach(self):
+            return 9876
+
+    api = SimpleNamespace(
+        GetCurrentProcess=lambda: "process",
+        DuplicateHandle=lambda *args: Duplicate(),
+        CloseHandle=lambda raw: closed.append(raw),
+    )
+    crt = SimpleNamespace(open_osfhandle=lambda raw, flags: (_ for _ in ()).throw(OSError("CRT failure")))
+    monkeypatch.setitem(sys.modules, "win32api", api)
+    monkeypatch.setitem(sys.modules, "msvcrt", crt)
+
+    with pytest.raises(WindowsAclError, match="descriptor"):
+        adapter.file_handle_open_fd(handle, os.O_RDONLY)
+
+    assert closed == [9876]
+    handle.close()
+    root.close()
