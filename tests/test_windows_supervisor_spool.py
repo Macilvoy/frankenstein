@@ -147,5 +147,5 @@ def test_spool_store_rejects_wrong_file_dacl(tmp_path):
 
 def test_spool_store_rejects_missing_or_escaping_manifest_path(tmp_path):
     store, _ = make_store(tmp_path)
-    with pytest.raises(Exception, match="safe relative path"):
+    with pytest.raises(Exception, match="below the supervision root"):
         store.open_completed(make_manifest(path="../output.redacted"))
