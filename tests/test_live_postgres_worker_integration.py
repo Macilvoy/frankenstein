@@ -1340,8 +1340,6 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
                 (execution_id,),
             )
             assert cursor.fetchone()[0] == 1
- AS endpoint_valid,
-                           a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}
     cleaned = coordinator.recover_expired_leases()
     assert task_id not in cleaned
 
