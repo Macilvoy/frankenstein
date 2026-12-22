@@ -98,6 +98,8 @@ class WindowsNamedPipeApi:
         k.SetNamedPipeHandleState.restype = wintypes.BOOL
         k.WaitNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
         k.WaitNamedPipeW.restype = wintypes.BOOL
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.OpenProcess.restype = wintypes.HANDLE
         k.GetNamedPipeClientProcessId.argtypes = [
             wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG),
         ]
@@ -309,11 +311,13 @@ class WindowsSupervisorPipeServer:
             response = handler(request)
             api.write_message(handle, response)
         finally:
-            if connected:
-                disconnect = getattr(api, "disconnect", None)
-                if disconnect is not None:
-                    disconnect(handle)
-            api.close(handle)
+            try:
+                if connected:
+                    disconnect = getattr(api, "disconnect", None)
+                    if disconnect is not None:
+                        disconnect(handle)
+            finally:
+                api.close(handle)
 
 
 
