@@ -15,6 +15,7 @@ from integrations.windows_acl import (
     WindowsAclRollbackError,
     WindowsAclVerificationError,
     compile_protected_directory_dacl,
+    protected_dacl_sddl_matches,
     WindowsAclAdapter,
 )
 from integrations.windows_service_provisioning import ProvisioningAclPolicy
@@ -213,14 +214,14 @@ class WindowsHandleDirectoryAclBackend:
             try:
                 adapter.write_handle_dacl_sddl(handle, compiled.sddl)
                 actual = adapter.read_handle_dacl_sddl(handle)
-                if actual != compiled.sddl:
+                if not protected_dacl_sddl_matches(actual, compiled.sddl):
                     raise WindowsAclVerificationError(
                         "Windows did not retain the exact requested protected DACL."
                     )
             except Exception as original:
                 try:
                     adapter.write_handle_dacl_sddl(handle, previous)
-                    if adapter.read_handle_dacl_sddl(handle) != previous:
+                    if not protected_dacl_sddl_matches(adapter.read_handle_dacl_sddl(handle), previous):
                         raise WindowsAclRollbackError("Previous DACL restoration did not verify.")
                 except Exception as rollback_error:
                     raise WindowsAclRollbackError(
