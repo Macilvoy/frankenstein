@@ -1639,3 +1639,9 @@ disabled.
 A native integration review corrected the pywin32 `CryptProtectData` call
 signature and tightened the fake backend so it cannot mask argument-order
 errors. Native Windows DPAPI round-trip verification remains outstanding.
+
+
+M31.1 native verification now covers the real DPAPI round-trip and the
+concrete handle-backed capability-store path, including observed inherited
+file-DACL equality. Production supervision-root provisioning and its
+restrictive DACL policy remain a separate gate.
