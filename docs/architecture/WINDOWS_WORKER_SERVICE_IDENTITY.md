@@ -280,3 +280,6 @@ file descriptor reads. This milestone does not provision files or ACLs and
 does not authorize ACL mutation, SCM installation, privileged recovery, or
 automatic rollback. Existing provisioning files must already exist and pass
 the reviewed directory/file DACL checks.
+
+
+**Target-Windows verification:** M28.58 passed the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM test suites: **112 passed, 3 skipped**. The opt-in real-handle descriptor test was enabled for this run.
