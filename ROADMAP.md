@@ -1725,6 +1725,14 @@ $env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS = "1"
 Remove-Item Env:FRANKENSTEIN_RUN_WINDOWS_SUPERVISOR_IPC_TESTS
 ```
 
+The transport now also exposes `WindowsSupervisorPipeService`, which
+recreates the same execution-scoped pipe for successive authenticated worker
+connections. It remains available across worker disconnects and exits only
+after the caller confirms durable terminal acknowledgement. Portable tests
+cover status/output/terminal-ack reconnect cycles and callback validation.
+This remains a listener primitive: no detached supervisor process, native
+child ownership, redacted durable spool, or restart acceptance is implemented.
+
 This is a transport primitive, not the on-demand supervisor host. It does
 not yet load the capability from the DPAPI store, launch/detach a supervisor,
 own a child process, implement redacted output capture or cancellation, or
