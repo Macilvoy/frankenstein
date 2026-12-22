@@ -374,3 +374,19 @@ The focused ACL, supervision-root, and pywin32 handle tests passed with
 supervision-root integration test was skipped in this run; its actual
 Windows create-and-protect verification remains outstanding. This result
 does not enable process reattachment.
+
+
+## Native supervision-root verification
+
+The opt-in target-Windows integration test passed with **7 passed**
+(user-reported, 2026-12-22). The test exercised the real pywin32 handle adapter:
+create-new beneath an already-open parent directory, apply the protected
+allow-list DACL through the created handle, verify directory identity/type,
+and compare the read-back descriptor semantically. The comparison accepts
+Windows SID aliases and the auto-inherited control marker while preserving
+the exact protected ACE policy.
+
+This closes the native verification gap for the root-provisioning primitive.
+It does not select or provision the production root path/principal policy,
+provide crash-safe provisioning recovery, or implement authenticated IPC or
+the supervisor host. No live-process reattachment capability is enabled.
