@@ -172,6 +172,7 @@ def _run_one(
     create_no_window: bool = False,
     environment_keys_to_include: tuple[str, ...] | None = None,
     temporary_read_execute_path: str | None = None,
+    temporary_traverse_paths: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     arguments = ["--version"] if arguments is None else arguments
     result: dict[str, Any] = {
@@ -197,6 +198,7 @@ def _run_one(
     profile_created = False
     process_created = False
     temporary_acl_granted = False
+    temporary_traverse_grants: list[str] = []
 
     try:
         hr = userenv.CreateAppContainerProfile(
@@ -236,6 +238,32 @@ def _run_one(
             temporary_acl_granted = True
             result["temporary_read_execute_path"] = target
             result["temporary_acl_granted"] = True
+
+        # Optional diagnostic: grant non-inheriting RX on ancestor directories
+        # so the package can traverse the path to the runtime. No child ACLs
+        # are changed by these grants.
+        for traverse_path in temporary_traverse_paths:
+            target = os.path.abspath(traverse_path)
+            if not os.path.isdir(target):
+                raise RuntimeError(
+                    "Temporary traversal ACL target must be an existing directory"
+                )
+            grant = subprocess.run(
+                [
+                    "icacls", target, "/grant",
+                    f"*{expected_sid}:(RX)",
+                ], capture_output=True, text=True, check=False,
+            )
+            if grant.returncode != 0:
+                raise RuntimeError(
+                    "Temporary traversal ACL grant failed for "
+                    + target + ": "
+                    + (grant.stderr.strip() or grant.stdout.strip())
+                )
+            temporary_traverse_grants.append(target)
+        if temporary_traverse_grants:
+            result["temporary_traverse_paths"] = temporary_traverse_grants
+            result["temporary_traverse_acl_granted"] = True
 
         required = ctypes.c_size_t()
         kernel32.InitializeProcThreadAttributeList(
@@ -415,6 +443,23 @@ def _run_one(
                     "Temporary package-SID ACL removal failed: "
                     + (revoke.stderr.strip() or revoke.stdout.strip())
                 )
+        traversal_removals_ok = True
+        for target in reversed(temporary_traverse_grants):
+            revoke = subprocess.run(
+                [
+                    "icacls", target, "/remove:g",
+                    f"*{result.get('package_sid', '')}",
+                ], capture_output=True, text=True, check=False,
+            )
+            if revoke.returncode != 0:
+                traversal_removals_ok = False
+                result["errors"].append(
+                    "Temporary traversal ACL removal failed for "
+                    + target + ": "
+                    + (revoke.stderr.strip() or revoke.stdout.strip())
+                )
+        if temporary_traverse_grants:
+            result["temporary_traverse_acl_removed"] = traversal_removals_ok
         if process_info.hThread:
             kernel32.CloseHandle(process_info.hThread)
         if process_info.hProcess:
