@@ -163,3 +163,16 @@ attestation into privileged authorization, enable journal recovery, or enable
 ACL/SCM mutation. The next gate is handle-relative file creation/open/read/
 append for the journal and lock, with no-follow semantics, stable file
 identity, protected file ACL verification, and Windows target-machine tests.
+
+
+### M28.54 Windows traversal access correction
+
+Target-machine testing exposed that the first parent-relative child open
+requested READ_CONTROL and WRITE_DAC on every ancestor. That is unnecessary
+for traversal and is denied on ordinary protected ancestors such as
+`C:\\Users`. The handle walk now distinguishes intermediate components from
+the final target: ancestors request only FILE_READ_ATTRIBUTES, FILE_TRAVERSE,
+and SYNCHRONIZE; the final target retains the DACL rights required by the
+handle-based ACL backend. The native component validator also rejects a
+single backslash (not merely a doubled backslash) within a child name. This
+does not weaken reparse-point checks or introduce path-based fallback.
