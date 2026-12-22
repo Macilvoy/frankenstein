@@ -245,3 +245,37 @@ def run_installed_supervisor_bootstrap(
         process_api=process_api,
         pipe_api=pipe_api,
     )
+
+
+def create_installed_supervisor_ack_recovery(
+    *,
+    deployment: WindowsSupervisorDeploymentConfig,
+    database_config_root: str | Path | None = None,
+    adapter_factory=None,
+    api_factory=None,
+    process_inspector=None,
+):
+    """Build the installed worker's mandatory pre-readiness ACK recovery.
+
+    Pass the returned object's recover_pending method as
+    WorkerService(startup_recovery=...). This does not start a worker,
+    launch a harness, or mutate deployment trust configuration.
+    """
+    if not isinstance(deployment, WindowsSupervisorDeploymentConfig):
+        raise TypeError("deployment must be a verified WindowsSupervisorDeploymentConfig")
+    from core.orchestrator.bootstrap import create_local_database_runtime
+    from integrations.windows_supervisor_ack_recovery import (
+        WindowsSupervisorPendingAckRecovery,
+    )
+
+    db_root = Path(database_config_root) if database_config_root is not None else deployment.config_root
+    if not db_root.is_absolute():
+        raise WindowsSupervisorDeploymentError("Database config root must be absolute.")
+    database = create_local_database_runtime(config_root=db_root)
+    return WindowsSupervisorPendingAckRecovery(
+        database=database,
+        deployment=deployment,
+        adapter_factory=adapter_factory,
+        api_factory=api_factory,
+        process_inspector=process_inspector,
+    )
