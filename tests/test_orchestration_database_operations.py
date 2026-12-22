@@ -36,6 +36,10 @@ def test_local_database_runtime_allows_every_implemented_repository_operation():
         "execution_artifact.save",
         "execution_result.read",
         "execution_result.save",
+        "native_session_affinity.reserve",
+        "native_session_affinity.record",
+        "native_session_affinity.finish",
+        "native_session_affinity.get",
     }
 
     assert required <= _ALLOWED_OPERATIONS
@@ -66,6 +70,10 @@ def test_execution_storage_operations_are_authorized_by_all_credential_policy_la
         "execution_artifact.save",
         "execution_result.read",
         "execution_result.save",
+        "native_session_affinity.reserve",
+        "native_session_affinity.record",
+        "native_session_affinity.finish",
+        "native_session_affinity.get",
     }
 
     for operation in operations:
