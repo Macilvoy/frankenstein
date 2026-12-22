@@ -255,6 +255,10 @@ def test_worker_reuses_native_session_across_sequential_tasks(live_database):
     assert second.metadata["native_session_affinity_scope_hash"] == scope_hash
 
 
+@pytest.mark.skipif(
+    __import__("os").environ.get("FRANKENSTEIN_POSTGRES_INTEGRATION") != "1",
+    reason="Set FRANKENSTEIN_POSTGRES_INTEGRATION=1 to enable live PostgreSQL tests.",
+)
 def test_live_native_session_affinity_uncertain_reservation_never_auto_reuses(live_database):
     repository = NativeSessionAffinityRepository(live_database)
     scope = _scope(affinity_key="uncertain-work")
