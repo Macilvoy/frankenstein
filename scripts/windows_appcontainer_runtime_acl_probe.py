@@ -39,7 +39,7 @@ def main() -> int:
     harness_probe._configure_extra_apis(kernel32)
     system_directory = harness_probe._system_directory(kernel32)
 
-    result = harness_probe._run_one(
+    python_result = harness_probe._run_one(
         executable,
         "hermes_bundled_python_with_temporary_runtime_acl",
         kernel32,
@@ -49,8 +49,41 @@ def main() -> int:
         arguments=["-I", "-c", "import sys; print(sys.executable); print(sys.version)"],
         temporary_read_execute_path=runtime,
     )
+
+    hermes_launcher = os.path.join(
+        local_app_data, "hermes", "bin", "hermes.exe",
+    )
+    hermes_result = harness_probe._run_one(
+        hermes_launcher,
+        "hermes_version_with_temporary_runtime_acl",
+        kernel32,
+        userenv,
+        advapi32,
+        system_directory,
+        arguments=["--version"],
+        temporary_read_execute_path=runtime,
+    )
+
+    result = {
+        "probe": "windows_appcontainer_runtime_acl",
+        "python_runtime": python_result,
+        "hermes_launcher": hermes_result,
+        "passed": (
+            python_result.get("passed") is True
+            and python_result.get("temporary_acl_removed") is True
+            and hermes_result.get("passed") is True
+            and hermes_result.get("temporary_acl_removed") is True
+        ),
+        "scope": (
+            "Diagnostic only. Each run uses a fresh zero-capability AppContainer "
+            "and kill-on-close Job Object. Grants read/execute only to the exact "
+            "temporary package SID on the bundled Python runtime directory, then "
+            "removes that grant. Does not grant access to the Hermes checkout, "
+            "project files, network, MCP/tools, or credentials."
+        ),
+    }
     print(json.dumps(result, indent=2, sort_keys=True))
-    return 0 if result.get("passed") and result.get("temporary_acl_removed") else 1
+    return 0 if result["passed"] else 1
 
 
 if __name__ == "__main__":
