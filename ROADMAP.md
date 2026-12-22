@@ -1172,3 +1172,14 @@ and native execution state safely after an unexpected worker-process exit.
 
 
 M28.52 native root-open correction: Target Windows testing showed that the attempted NT object-manager spelling for a drive root was rejected. The concrete adapter now opens only a validated local drive root through Win32 CreateFile with directory/reparse-safe flags, then uses native parent-relative NtCreateFile for descendants. Reparse-point attribute detection uses the SDK bit value directly because pywin32 does not export it consistently. Target-machine verification remains pending.
+
+
+## M28.53 — Durable provisioning journal and conservative recovery planning
+
+Added \`integrations/windows_provisioning_journal.py\`, an append-only JSONL transaction journal with per-transaction sequence numbers, duplicate-key rejection, a SHA-256 event chain, an inter-process lock, file flush/fsync, and fail-closed handling of incomplete or corrupt records. Resource intent records retain the previous and desired state so a future trusted installer can recover without guessing. Commit is accepted only after every intended resource has a verified applied state; rollback closure is accepted only after every intended resource has a recorded restoration.
+
+The recovery planner is deliberately non-mutating. It compares caller-supplied observed resource state against the journaled previous and desired values and returns one of: restore previous value, already at previous value, missing observation/manual reconciliation, or unexpected state/manual reconciliation. It never applies an ACL, creates a directory, changes SCM state, or runs recovery automatically.
+
+**Security limitation:** this is a durable integrity-checked journal primitive, not yet an ACL-protected privileged journal store. Its directory must already exist and be secured by the future trusted installer; Windows ACL provisioning/verification for the journal directory is not implemented. Do not use it to authorize privileged recovery or enable ACL mutation. Target-machine M28.52 traversal/DACL-read verification also remains pending.
+
+Focused tests: \`tests/test_windows_provisioning_journal.py\` covers hash-chain integrity, incomplete tails, state transitions, compare-before-restore planning, and symlink rejection.
