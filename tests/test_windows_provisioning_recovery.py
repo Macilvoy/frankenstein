@@ -127,6 +127,8 @@ def test_observations_require_consistent_ids_identity_value_and_source():
         assessor.assess({"config": observation("config", "", "x")})
     with pytest.raises(ValueError, match="matching resource ID"):
         assessor.assess({"config": observation("config", "volume:1/file:42", "x", "")})
+    with pytest.raises(ValueError, match="matching resource ID"):
+        assessor.assess({"config": ProvisioningResourceObservation("config", None, "x", "handle")})
 
 
 def test_coordinator_requires_verified_session_and_reviewed_identity_bindings():
