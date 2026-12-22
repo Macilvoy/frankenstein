@@ -29,6 +29,7 @@ class Adapter:
         self.directory = True
         self.reparse = False
         self.mismatch = False
+        self.mismatch_after_write = False
     def resolve_sid(self, principal):
         return {"SYSTEM": "S-1-5-18", "BUILTIN\\Administrators": "S-1-5-32-544"}[principal]
     def is_directory(self, path): return True
@@ -47,6 +48,9 @@ class Adapter:
     def write_handle_dacl_sddl(self, handle, sddl):
         self.current = sddl
         self.writes.append(sddl)
+        if self.mismatch_after_write:
+            self.mismatch = True
+            self.mismatch_after_write = False
 
 
 def make_policy(path):
@@ -140,7 +144,7 @@ def test_handle_backend_restores_previous_dacl_after_verification_failure(tmp_pa
     adapter = Adapter()
     authority = ProvisioningTransactionAuthority("txn-1")
     receipt = record(adapter, authority, path)
-    adapter.mismatch = True
+    adapter.mismatch_after_write = True
     previous = adapter.current
 
     with pytest.raises(WindowsAclError):
