@@ -223,7 +223,7 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
         with live_database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT t.status, a.status, a.harness_id, a.metadata, "
+                    "SELECT t.status, a.status, a.harness_id, a.metadata, " + "(a.status = 'running' AND t.status IN ('waiting', 'executing') " + "AND COALESCE(a.metadata->>'recovery_blocked', 'false') <> 'true') AS active_status_valid, " + "(a.status = 'executing' AND t.status IN ('succeeded','failed','cancelled','interrupted')) AS terminal_status_valid, " + "COALESCE(a.metadata->>'recovery_blocked', 'false') AS recovery_blocked, " 
                     "a.metadata->>'dispatch_state' = 'started', "
                     "NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL, "
                     "a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor', "
