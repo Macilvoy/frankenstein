@@ -107,3 +107,41 @@ def test_ready_channel_rejects_wrong_nonce_without_accepting_response():
     supervisor.send_ready(ready)
     with pytest.raises(SupervisorBootstrapError, match="nonce"):
         parent.receive_ready(expected_nonce=request.nonce)
+
+
+def test_bootstrap_pipe_never_retries_after_partial_write_or_read_failure():
+    class PartialWriteApi(FakePipeApi):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def write(self, handle, payload):
+            self.calls += 1
+            if self.calls == 1:
+                return super().write(handle, payload[:2])
+            raise OSError("simulated pipe write failure")
+
+    write_api = PartialWriteApi()
+    parent, _supervisor = WindowsSupervisorBootstrapChannel.create_pair(api=write_api)
+    with pytest.raises(OSError, match="write failure"):
+        parent.send_request(make_request())
+    with pytest.raises(SupervisorBootstrapTransportError, match="only once"):
+        parent.send_request(make_request())
+
+    class PartialReadApi(FakePipeApi):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def read(self, handle, size):
+            self.calls += 1
+            if self.calls == 1:
+                return b"\\x00"
+            return b""
+
+    read_api = PartialReadApi()
+    _parent, supervisor = WindowsSupervisorBootstrapChannel.create_pair(api=read_api)
+    with pytest.raises(SupervisorBootstrapTransportError, match="closed before"):
+        supervisor.receive_request()
+    with pytest.raises(SupervisorBootstrapTransportError, match="only once"):
+        supervisor.receive_request()
