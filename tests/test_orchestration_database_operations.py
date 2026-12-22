@@ -46,14 +46,18 @@ def test_local_database_runtime_does_not_allow_arbitrary_database_operations():
     assert "credential.export" not in _ALLOWED_OPERATIONS
 
 
-def test_execution_storage_operations_are_authorized_by_all_credential_policy_layers(tmp_path):
+def test_execution_storage_operations_are_authorized_by_all_credential_policy_layers():
     import json
     from pathlib import Path
 
     from core.credentials.authorization import CredentialAuthorizationRequest
     from core.credentials.policy_config import credential_policies_from_data
 
-    config_path = Path(__file__).resolve().parents[1] / "config" / "credential-authorization-policy.json"
+    config_path = (
+        Path(__file__).resolve().parents[1]
+        / "config"
+        / "credential-authorization-policy.json"
+    )
     config = json.loads(config_path.read_text(encoding="utf-8"))
     policies = credential_policies_from_data(config)
     operations = {
