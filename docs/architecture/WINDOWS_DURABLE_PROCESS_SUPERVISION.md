@@ -529,3 +529,26 @@ the other M31.2 suites after pulling the branch:
 ```
 
 The new pump tests are committed and await target-Windows verification.
+
+## M31.2 — Native child-process ownership primitive
+
+Added `integrations/windows_supervisor_child.py` as the narrow process backend
+for the future on-demand supervisor. It launches an explicit argument vector
+with `shell=False`, a copied environment, stdin disconnected, and distinct
+stdout/stderr pipes. The returned object retains the `subprocess.Popen`
+instance (and therefore its native process handle) inside the supervisor
+process. Polling and cancellation use that retained object; cancellation
+terminates, waits, and escalates to kill only if the grace period expires.
+No PID is reopened for control and no command, environment, or prompt is
+written to a durable record.
+
+This primitive owns the launched process only; it does not claim descendant
+tree containment. It does not launch the supervisor itself, persist the
+manifest, open the reconnect pipe, provision redaction secrets, or recover
+after supervisor exit. The host must start the output pump immediately and
+must not acknowledge terminal completion until both pipes reach EOF and the
+redacted spool is finalized. Managed credentials remain disabled.
+
+Focused tests are in `tests/test_windows_supervisor_child.py`. The native
+launch path is Windows-only; portable tests exercise ownership, cancellation,
+timeouts, and pipe lifecycle through a fake process object.
