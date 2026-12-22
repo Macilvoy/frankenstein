@@ -682,6 +682,8 @@ class HarnessWorker:
 
     def recover_next_execution(self) -> HarnessWorkerSession | None:
         """Reauthorize before claiming and reattaching to an existing execution."""
+        context_result = None
+        events = None
         trusted = bool(getattr(self, "_enforce_trusted_dispatch", False)) or (
             getattr(self, "_authorization_evaluator", None) is not None
         )
@@ -874,29 +876,56 @@ class HarnessWorker:
                     "ineligible for automatic recovery."
                 )
 
-            # poll() may reattach only after validating the native process
-            # identity. It never starts a replacement execution.
+            # Rebuild the same task-scoped request, then ask the adapter to
+            # authenticate and restore its in-memory record around the existing
+            # supervisor. This path must never call start() or launch a process.
+            if events is None:
+                events = self._repository.list_events(task_id)
+            if context_result is None:
+                context_builder = getattr(self, "_context_builder", None)
+                if not callable(context_builder):
+                    raise HarnessWorkerError(
+                        "Live supervisor recovery requires the trusted context builder."
+                    )
+                context_result = self._invoke_context_builder(task, events)
+                if task.request.project_id is not None and getattr(context_result, "project_id", None) != task.request.project_id:
+                    raise HarnessWorkerError("Recovery context project identity does not match task.")
+                if task.request.checkout_id is not None and getattr(context_result, "checkout_location_id", None) != task.request.checkout_id:
+                    raise HarnessWorkerError("Recovery context checkout identity does not match task.")
+            request = self._invoke_request_factory(task, attempt, context_result, events)
+            if not isinstance(request, HarnessExecutionRequest):
+                raise HarnessWorkerError("Recovery request factory returned an invalid request.")
+            if request.task_id != task_id or request.attempt_id != attempt_id:
+                raise HarnessWorkerError("Recovery request factory changed task/attempt identity.")
+            request_metadata = dict(request.metadata or {})
+            request_metadata["harness_id"] = harness_id
+            persisted_session = metadata.get("native_session_id")
+            if isinstance(persisted_session, str) and persisted_session:
+                request_metadata["native_session_id"] = persisted_session
+            request = replace(request, metadata=request_metadata)
+            execution = self._executions.restore_existing(
+                request, actor=f"recovery:{self._worker_id}",
+            )
+
+            # First poll occurs only after the adapter has reconstructed its
+            # durable output cursor and authenticated supervisor connection.
             result = self._executions.poll(
                 task_id,
                 attempt_id,
                 actor=f"recovery:{self._worker_id}",
             )
 
-            execution = HarnessExecution(
-                execution_id=str(metadata["harness_execution_id"]),
-                harness_id=harness_id,
-                task_id=task_id,
-                attempt_id=attempt_id,
+            execution = replace(
+                execution,
                 status=str(result.status),
                 started_at=attempt.started_at,
                 native_session_id=str(metadata["native_session_id"]),
                 metadata={
+                    **dict(getattr(execution, "metadata", {}) or {}),
                     "recovered": "true",
                     "process_id": str(metadata["native_process_id"]),
                     "manifest_path": str(metadata["native_manifest_path"]),
-                    "event_log_path": str(
-                        metadata.get("native_event_log_path", "")
-                    ),
+                    "event_log_path": str(metadata.get("native_event_log_path", "")),
                 },
             )
 
