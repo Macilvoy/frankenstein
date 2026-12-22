@@ -212,3 +212,32 @@ def test_opt_in_native_windows_supervision_root_creation_and_dacl(tmp_path):
         parent.close()
         if path.exists():
             path.rmdir()
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "nt"
+    or __import__("os").environ.get("FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_ROOT_TESTS") != "1",
+    reason="opt-in native Windows handle-relative enumeration verification",
+)
+def test_opt_in_native_windows_supervision_root_can_enumerate_children_by_handle(tmp_path):
+    from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
+
+    adapter = PyWin32WindowsHandleAclAdapter()
+    directory = adapter.open_directory(tmp_path)
+    marker = None
+    try:
+        marker = adapter.create_file_child(
+            directory, "enumeration-probe.tmp",
+            desired_access=0x00000001 | 0x00000002 | 0x00020000 | 0x00000080 | 0x00100000,
+        )
+        marker.close()
+        marker = None
+        names = adapter.enumerate_child_names(directory)
+        assert "enumeration-probe.tmp" in names
+    finally:
+        if marker is not None:
+            marker.close()
+        directory.close()
+        probe = tmp_path / "enumeration-probe.tmp"
+        if probe.exists():
+            probe.unlink()
