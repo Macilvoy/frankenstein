@@ -516,3 +516,166 @@ class WindowsReconnectCapabilityStore:
         return unprotect_reconnect_capability(
             protected, execution_id=execution_id, win32crypt=win32crypt
         )
+
+
+class WindowsSupervisorManifestStore:
+    """Create-once manifest storage anchored to a verified supervision root.
+
+    Each execution has one immutable manifest file. Updates are deliberately
+    not supported: future lifecycle transitions must use separately versioned
+    records so a crash cannot leave an in-place JSON rewrite ambiguous.
+    """
+
+    _GENERIC_READ = 0x80000000
+    _GENERIC_WRITE = 0x40000000
+    _READ_CONTROL = 0x00020000
+    _FILE_READ_ATTRIBUTES = 0x00000080
+    _SYNCHRONIZE = 0x00100000
+
+    def __init__(
+        self,
+        adapter: Any,
+        directory_handle: Any,
+        *,
+        expected_directory_identity: Any,
+        expected_directory_dacl_sddl: str,
+        expected_file_dacl_sddl: str,
+    ) -> None:
+        if not expected_directory_dacl_sddl or not isinstance(expected_directory_dacl_sddl, str):
+            raise SupervisorManifestError("A verified manifest-root DACL is required.")
+        if not expected_file_dacl_sddl or not isinstance(expected_file_dacl_sddl, str):
+            raise SupervisorManifestError("A verified manifest-file DACL is required.")
+        self._adapter = adapter
+        self._directory = directory_handle
+        self._directory_identity = expected_directory_identity
+        self._directory_dacl = expected_directory_dacl_sddl
+        self._file_dacl = expected_file_dacl_sddl
+        self._verify_directory()
+
+    def _verify_directory(self) -> None:
+        if not self._adapter.handle_is_directory(self._directory):
+            raise SupervisorManifestError("Manifest storage root is not a directory.")
+        if self._adapter.handle_is_reparse_point(self._directory):
+            raise SupervisorManifestError("Manifest storage root is a reparse point.")
+        if self._adapter.handle_identity(self._directory) != self._directory_identity:
+            raise SupervisorManifestError("Manifest storage root identity changed.")
+        if self._adapter.read_handle_dacl_sddl(self._directory) != self._directory_dacl:
+            raise SupervisorManifestError("Manifest storage root DACL changed.")
+
+    @staticmethod
+    def _filename(execution_id: str) -> str:
+        _identifier(execution_id, "execution_id")
+        return "manifest-" + hashlib.sha256(execution_id.encode("ascii")).hexdigest() + ".json"
+
+    @staticmethod
+    def _write_all(fd: int, payload: bytes) -> None:
+        view = memoryview(payload)
+        while view:
+            count = os.write(fd, view)
+            if count <= 0:
+                raise OSError("Manifest write made no progress.")
+            view = view[count:]
+        os.fsync(fd)
+
+    @staticmethod
+    def _read_all(fd: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = MAX_MANIFEST_BYTES + 1
+        while remaining:
+            chunk = os.read(fd, min(remaining, 4096))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        result = b"".join(chunks)
+        if len(result) > MAX_MANIFEST_BYTES:
+            raise SupervisorManifestError("Stored manifest exceeds its size limit.")
+        return result
+
+    def _open_verified(self, name: str, access: int) -> Any:
+        handle = self._adapter.open_file_child(
+            self._directory, name, desired_access=access
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(handle):
+                raise SupervisorManifestError("Manifest file is a reparse point.")
+            if not self._adapter.file_handle_is_regular(handle):
+                raise SupervisorManifestError("Manifest target is not a regular file.")
+            if self._adapter.read_file_handle_dacl_sddl(handle) != self._file_dacl:
+                raise SupervisorManifestError("Manifest file DACL does not match policy.")
+            return handle
+        except BaseException:
+            handle.close()
+            raise
+
+    def store(self, manifest: SupervisorManifest) -> str:
+        """Persist one manifest with create-new semantics and verified read-back."""
+        if not isinstance(manifest, SupervisorManifest):
+            raise TypeError("manifest must be a SupervisorManifest")
+        self._verify_directory()
+        payload = manifest.to_json()
+        name = self._filename(manifest.execution_id)
+        access = (
+            self._GENERIC_READ | self._GENERIC_WRITE | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE
+        )
+        created = self._adapter.create_file_child(
+            self._directory, name, desired_access=access
+        )
+        try:
+            if self._adapter.file_handle_is_reparse_point(created):
+                raise SupervisorManifestError("Created manifest file is a reparse point.")
+            if not self._adapter.file_handle_is_regular(created):
+                raise SupervisorManifestError("Created manifest target is not a regular file.")
+            if self._adapter.read_file_handle_dacl_sddl(created) != self._file_dacl:
+                raise SupervisorManifestError("Created manifest file DACL does not match policy.")
+            identity = self._adapter.file_handle_identity(created)
+            fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
+            try:
+                self._write_all(fd, payload)
+            finally:
+                os.close(fd)
+        finally:
+            created.close()
+
+        self._verify_directory()
+        reopened = self._open_verified(
+            name,
+            self._GENERIC_READ | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE,
+        )
+        try:
+            if self._adapter.file_handle_identity(reopened) != identity:
+                raise SupervisorManifestError("Manifest file identity changed after creation.")
+            fd = self._adapter.file_handle_open_fd(reopened, os.O_RDONLY)
+            try:
+                actual = self._read_all(fd)
+            finally:
+                os.close(fd)
+            if actual != payload or SupervisorManifest.from_json(actual) != manifest:
+                raise SupervisorManifestError("Manifest durable read-back verification failed.")
+        finally:
+            reopened.close()
+        return name
+
+    def load(self, execution_id: str) -> SupervisorManifest:
+        """Load and strictly validate the immutable manifest for one execution."""
+        self._verify_directory()
+        name = self._filename(execution_id)
+        handle = self._open_verified(
+            name,
+            self._GENERIC_READ | self._READ_CONTROL
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE,
+        )
+        try:
+            fd = self._adapter.file_handle_open_fd(handle, os.O_RDONLY)
+            try:
+                payload = self._read_all(fd)
+            finally:
+                os.close(fd)
+        finally:
+            handle.close()
+        manifest = SupervisorManifest.from_json(payload)
+        if manifest.execution_id != execution_id:
+            raise SupervisorManifestError("Manifest execution identity does not match its lookup key.")
+        return manifest
