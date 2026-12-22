@@ -1730,8 +1730,18 @@ recreates the same execution-scoped pipe for successive authenticated worker
 connections. It remains available across worker disconnects and exits only
 after the caller confirms durable terminal acknowledgement. Portable tests
 cover status/output/terminal-ack reconnect cycles and callback validation.
-This remains a listener primitive: no detached supervisor process, native
-child ownership, redacted durable spool, or restart acceptance is implemented.
+The next M31.2 capture primitive is now present in
+`integrations/windows_supervisor_capture.py`: it requires a preconfigured
+streaming redactor, writes only redacted UTF-8 records, fsyncs each sequenced
+record, bounds total output and each read response, and fails closed on
+redaction, encoding, write, read, or quota errors. Tests cover secret values
+split across input chunks, sequence-based bounded reads, non-empty spool
+rejection, invalid UTF-8, and quota exhaustion. The caller remains responsible
+for creating the spool beneath the verified root and discarding it after any
+capture failure. It intentionally does not reconstruct spool state after
+supervisor-process restart, persist acknowledgements, or prove complete secret
+registration. The detached host, native child ownership, and restart
+acceptance remain outstanding.
 
 This is a transport primitive, not the on-demand supervisor host. It does
 not yet load the capability from the DPAPI store, launch/detach a supervisor,
