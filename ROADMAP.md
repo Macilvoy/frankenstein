@@ -107,7 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 is the next implementation slice: native session affinity and reuse, using explicit Hermes session IDs and OMP session IDs, with project/checkout/role/model isolation and concurrency-safe ownership.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 has established the durable native-session affinity foundation: migration 007 and a PostgreSQL repository provide explicit-key hashing, project/checkout/harness/model/role isolation, exclusive reservations, confirmed-terminal release, and fail-closed uncertain state. Worker dispatch integration, explicit reconciliation, sequential cross-task reuse, and restart verification remain outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -1454,8 +1454,17 @@ returns native session identity in execution/result metadata, and the
 execution coordinator persists a Hermes session ID when the terminal result
 reveals it. Neither adapter keeps an interactive CLI process alive.
 
-This is the adapter protocol foundation, not complete cross-task continuity.
-Durable affinity records, project/checkout/harness/model/role isolation,
-exclusive session ownership, safe worker-restart behavior, and ambiguous
-dispatch handling remain outstanding. The adapter changes have not yet been
-run against the installed Hermes and OMP CLIs or the local test suite.
+The adapter protocol is now backed by a durable opt-in PostgreSQL affinity
+store (migration 007). Its SHA-256 scope identity includes the caller-supplied
+affinity key and project, checkout, harness, model, and role. Reservations
+are exclusive and idempotent for the same worker/task/attempt. Only a
+confirmed terminal turn with a recorded native session ID returns the
+affinity to the available state; uncertain completion remains quarantined
+rather than being automatically reused after a timeout or restart.
+
+This is still a storage/lifecycle foundation, not complete cross-task
+continuity: worker dispatch has not yet been wired to reserve an affinity,
+inject a prior session ID, record the resulting ID, or release/quarantine it
+at task completion. Explicit reconciliation and end-to-end sequential-task
+and worker-restart verification remain. Tasks without an explicit affinity
+key retain the existing one-shot behavior.
