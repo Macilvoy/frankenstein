@@ -230,6 +230,11 @@ class HarnessExecutionCoordinator:
         dispatch_metadata["dispatch_requested_at"] = (
             started_at.isoformat()
         )
+        affinity_scope_hash = request.metadata.get(
+            "native_session_affinity_scope_hash"
+        )
+        if isinstance(affinity_scope_hash, str) and affinity_scope_hash:
+            dispatch_metadata["native_session_affinity_scope_hash"] = affinity_scope_hash
         dispatch_intent = replace(
             attempt,
             harness_id=harness_id,
