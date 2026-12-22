@@ -35,6 +35,15 @@ tests/test_live_postgres_worker_integration.py -k real_harness. This check is
 doubly opt-in; ordinary tests do not launch a model or harness process. The
 live target-machine run is still required before claiming end-to-end success.
 
+The PostgreSQL execution-result and execution-artifact repositories use the same
+credential connection boundary as task and worker operations. Their five
+operation identifiers must be explicitly allowed in both the local database
+operation registry and every exact-match layer in
+`config/credential-authorization-policy.json` (user, project, task, and
+harness). The policy regression test verifies all four layers; adding an
+operation only to the code-level registry is insufficient and correctly fails
+closed during credential resolution.
+
 Use the verified same-user Task Scheduler or foreground host; do not block
 this work on SCM service installation, broker IPC, or managed credential
 delivery. The adapter-only smoke diagnostic and deterministic PostgreSQL
