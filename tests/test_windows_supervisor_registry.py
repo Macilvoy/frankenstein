@@ -53,3 +53,25 @@ def test_registry_rejects_provider_bound_to_wrong_harness():
             hermes_persistence_factory=_persist,
             omp_persistence_factory=_persist,
         )
+
+
+def test_registry_exposes_live_reconnect_only_for_explicit_provider():
+    from integrations.contracts import ExecutionRecoveryCapability
+
+    class ReconnectProvider:
+        def reconnect(self, *, task_id, attempt_id):
+            raise AssertionError("provider is capability-only in this test")
+
+    registry = build_windows_supervisor_harness_registry(
+        hermes_executable=None, omp_executable=None,
+        hermes_launch_provider=_provider("hermes"),
+        omp_launch_provider=_provider("omp"),
+        hermes_persistence_factory=_persist,
+        omp_persistence_factory=_persist,
+        hermes_reconnect_provider=ReconnectProvider(),
+    )
+
+    assert registry.get_adapter("hermes").recovery_capabilities == frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+    })
+    assert registry.get_adapter("omp").recovery_capabilities == frozenset()
