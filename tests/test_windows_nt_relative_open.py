@@ -95,7 +95,7 @@ def test_open_child_uses_parent_handle_and_no_follow_directory_options():
 
 @pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\\\\b", "C:", "bad.", "bad "])
 def test_open_child_rejects_non_component_names(name):
-    opener, nt, _file = make_opener()
+    opener, nt = make_opener()
 
     with pytest.raises(ValueError, match="single safe directory component"):
         opener.open_child(0x9876, name)
@@ -119,7 +119,7 @@ def test_native_structures_use_pointer_sized_handle_fields():
 
 
 def test_open_child_rejects_embedded_null():
-    opener, nt, _file = make_opener()
+    opener, nt = make_opener()
 
     with pytest.raises(ValueError, match="single safe directory component"):
         opener.open_child(0x9876, "bad\x00name")
