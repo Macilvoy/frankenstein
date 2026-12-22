@@ -17,7 +17,7 @@ def _within(path: Path, root: Path) -> bool:
 
 def _reject_symlink_components(path: Path) -> None:
     for part in (path, *path.parents):
-        if part.exists() and part.is_symlink():
+        if part.is_symlink():
             raise ValueError("Provisioning roots cannot contain symbolic links.")
 
 @dataclass(frozen=True, slots=True)
