@@ -11,6 +11,8 @@ from windows_harness_appcontainer_probe import _build_environment_block
 
 def test_environment_block_preserves_all_entries_and_double_nul_terminator():
     block, keys = _build_environment_block(r"C:\Windows\System32")
+    assert block._type_ is ctypes.c_wchar
+    assert ctypes.sizeof(ctypes.c_wchar) == 2
     raw = ctypes.string_at(ctypes.addressof(block), ctypes.sizeof(block))
     text = raw.decode("utf-16-le")
 
