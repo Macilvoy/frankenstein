@@ -143,10 +143,9 @@ def inspect_current_token() -> dict[str, Any]:
             _token_information(advapi32, token, TOKEN_RESTRICTED_SIDS),
             advapi32, kernel32,
         )
-        integrity_groups = _groups(
-            _token_information(advapi32, token, TOKEN_INTEGRITY_LEVEL),
-            advapi32, kernel32,
-        )
+        integrity_data = _token_information(advapi32, token, TOKEN_INTEGRITY_LEVEL)
+        integrity_label = SID_AND_ATTRIBUTES.from_buffer_copy(integrity_data)
+        integrity_sid = _sid_string(advapi32, kernel32, integrity_label.Sid)
         privileges = _privileges(
             _token_information(advapi32, token, TOKEN_PRIVILEGES), advapi32
         )
@@ -160,7 +159,7 @@ def inspect_current_token() -> dict[str, Any]:
             "enabled_groups": [item for item in groups if item["enabled"]],
             "deny_only_groups": [item for item in groups if item["deny_only"]],
             "restricted_sids": restricted,
-            "integrity_groups": integrity_groups,
+            "integrity_sid": integrity_sid,
             "service_sids": service_sids,
             "frankenstein_service_sid_present": any(
                 item["sid"].startswith("S-1-5-80-")
