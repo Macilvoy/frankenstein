@@ -356,7 +356,7 @@ def test_running_poll_renews_lease_without_finalization():
     ["succeeded", "failed", "cancelled", "interrupted"],
 )
 def test_terminal_poll_finalizes_execution(status):
-    worker, _, orchestration, _, _, lease = make_worker(
+    worker, _, orchestration, _, executions, lease = make_worker(
         result=SimpleNamespace(status=status)
     )
 
@@ -372,7 +372,7 @@ def test_terminal_poll_finalizes_execution(status):
 
 
 def test_terminal_poll_acknowledges_pending_control_instead_of_finalizing():
-    worker, _, orchestration, _, _, lease = make_worker(
+    worker, _, orchestration, _, executions, lease = make_worker(
         result=SimpleNamespace(status="succeeded")
     )
     orchestration.pending = SimpleNamespace(action="pause")
@@ -385,7 +385,7 @@ def test_terminal_poll_acknowledges_pending_control_instead_of_finalizing():
 
 
 def test_terminal_poll_finalization_failure_does_not_release_lease():
-    worker, _, orchestration, workers, _, lease = make_worker(
+    worker, _, orchestration, workers, executions, lease = make_worker(
         result=SimpleNamespace(status="succeeded")
     )
     orchestration.fail_finalize = True
