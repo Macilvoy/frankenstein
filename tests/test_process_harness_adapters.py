@@ -352,8 +352,8 @@ def test_omp_prepares_and_validates_stable_lowercase_uuid(tmp_path):
 
 def test_hermes_terminal_result_exposes_structured_session_id(tmp_path, monkeypatch):
     payload = (
-        b'{"type":"system","session_id":"hermes-session-1"}\\n'
-        b'{"type":"result","session_id":"hermes-session-1","exit_code":0}\\n'
+        b'{"type":"system","session_id":"hermes-session-1"}\n'
+        b'{"type":"result","session_id":"hermes-session-1","exit_code":0}\n'
     )
 
     class FakeProcess:
