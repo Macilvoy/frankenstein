@@ -1,0 +1,289 @@
+"""Durable intent journal for future Windows service provisioning.
+
+This module records transaction intent and verified outcomes. It never performs
+filesystem, ACL, credential, or SCM mutations. Recovery is deliberately a plan:
+callers must reconcile the live resource state before any compensating action.
+The containing directory must be provisioned and ACL-protected by a future
+trusted installer before this journal is used for privileged operations.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator, Mapping
+
+
+class WindowsProvisioningJournalError(RuntimeError):
+    """The provisioning journal is unsafe, corrupt, or unavailable."""
+
+
+@dataclass(frozen=True, slots=True)
+class ProvisioningRecoveryAction:
+    resource_id: str
+    action: str
+    previous_value: str
+    desired_value: str
+
+
+class WindowsProvisioningJournal:
+    """Append-only, hash-chained transaction log with conservative recovery plans."""
+
+    def __init__(self, directory: str | Path, transaction_id: str) -> None:
+        if not isinstance(transaction_id, str) or not transaction_id.strip():
+            raise WindowsProvisioningJournalError("A transaction ID is required.")
+        self.directory = Path(directory)
+        self.path = self.directory / "provisioning.jsonl"
+        self.lock_path = self.directory / "provisioning.lock"
+        self.transaction_id = transaction_id
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        try:
+            if not self.directory.is_dir() or self.directory.is_symlink():
+                raise WindowsProvisioningJournalError(
+                    "Journal directory must already exist and cannot be a symlink."
+                )
+            if self.path.is_symlink() or self.lock_path.is_symlink():
+                raise WindowsProvisioningJournalError("Journal files cannot be symlinks.")
+            with self.lock_path.open("a+b") as lock:
+                if os.name == "nt":
+                    import msvcrt
+                    lock.seek(0, os.SEEK_END)
+                    if lock.tell() == 0:
+                        lock.write(b"\0")
+                        lock.flush()
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+                    try:
+                        yield
+                    finally:
+                        lock.seek(0)
+                        msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    os.chmod(self.lock_path, 0o600)
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                    try:
+                        yield
+                    finally:
+                        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        except WindowsProvisioningJournalError:
+            raise
+        except Exception:
+            raise WindowsProvisioningJournalError("Journal lock is unavailable.") from None
+
+    @staticmethod
+    def _canonical(record: dict) -> bytes:
+        return json.dumps(
+            record, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        ).encode("utf-8")
+
+    @staticmethod
+    def _decode(raw: bytes) -> list[dict]:
+        if not raw:
+            return []
+        if not raw.endswith(b"\n"):
+            raise WindowsProvisioningJournalError("Journal has an incomplete trailing record.")
+        records = []
+        previous_hash = None
+        for index, line in enumerate(raw.splitlines(), 1):
+            try:
+                def reject_duplicates(pairs):
+                    result = {}
+                    for key, value in pairs:
+                        if key in result:
+                            raise ValueError("Duplicate key")
+                        result[key] = value
+                    return result
+                item = json.loads(line.decode("utf-8"), object_pairs_hook=reject_duplicates)
+                if not isinstance(item, dict) or set(item) != {
+                    "schema_version", "transaction_id", "sequence", "event",
+                    "resource_id", "previous_value", "desired_value",
+                    "observed_value", "previous_hash", "event_hash",
+                }:
+                    raise ValueError("Invalid fields")
+                if item["schema_version"] != 1 or item["sequence"] != index:
+                    raise ValueError("Invalid schema or sequence")
+                if item["previous_hash"] != previous_hash:
+                    raise ValueError("Broken chain")
+                digest_input = dict(item)
+                digest_input.pop("event_hash")
+                expected = hashlib.sha256(WindowsProvisioningJournal._canonical(digest_input)).hexdigest()
+                if item["event_hash"] != expected:
+                    raise ValueError("Invalid digest")
+                if not isinstance(item["transaction_id"], str) or not item["transaction_id"]:
+                    raise ValueError("Invalid transaction")
+                if item["event"] not in {
+                    "started", "resource_intent", "resource_applied",
+                    "resource_verified", "resource_restored", "committed", "aborted",
+                }:
+                    raise ValueError("Invalid event")
+                for field in ("resource_id", "previous_value", "desired_value", "observed_value"):
+                    if item[field] is not None and not isinstance(item[field], str):
+                        raise ValueError("Invalid value type")
+            except Exception:
+                raise WindowsProvisioningJournalError(
+                    f"Journal integrity validation failed at record {index}."
+                ) from None
+            records.append(item)
+            previous_hash = item["event_hash"]
+        return records
+
+    def _read_unlocked(self) -> list[dict]:
+        if self.path.is_symlink():
+            raise WindowsProvisioningJournalError("Journal cannot be a symlink.")
+        try:
+            raw = self.path.read_bytes() if self.path.exists() else b""
+        except OSError:
+            raise WindowsProvisioningJournalError("Journal cannot be read.") from None
+        records = self._decode(raw)
+        if any(item["transaction_id"] != self.transaction_id for item in records):
+            raise WindowsProvisioningJournalError("Journal transaction ID mismatch.")
+        self._validate_state(records)
+        return records
+
+    @staticmethod
+    def _validate_state(records: list[dict]) -> None:
+        if not records:
+            return
+        if records[0]["event"] != "started":
+            raise WindowsProvisioningJournalError("Journal must begin with transaction start.")
+        resources: dict[str, dict] = {}
+        terminal = False
+        for item in records[1:]:
+            event, key = item["event"], item["resource_id"]
+            if terminal:
+                raise WindowsProvisioningJournalError("Journal contains events after termination.")
+            if event == "resource_intent":
+                if not isinstance(key, str) or not key or key in resources:
+                    raise WindowsProvisioningJournalError("Invalid or duplicate resource intent.")
+                if not isinstance(item["previous_value"], str) or not isinstance(item["desired_value"], str):
+                    raise WindowsProvisioningJournalError("Resource intent requires before and desired values.")
+                resources[key] = {"applied": False, "verified": False, "restored": False,
+                                  "previous": item["previous_value"], "desired": item["desired_value"]}
+            elif event in {"resource_applied", "resource_verified", "resource_restored"}:
+                if key not in resources:
+                    raise WindowsProvisioningJournalError("Resource event has no prior intent.")
+                state = resources[key]
+                if event == "resource_applied":
+                    if state["applied"] or state["restored"]:
+                        raise WindowsProvisioningJournalError("Invalid resource apply transition.")
+                    state["applied"] = True
+                elif event == "resource_verified":
+                    if not state["applied"] or state["verified"] or state["restored"]:
+                        raise WindowsProvisioningJournalError("Invalid resource verification transition.")
+                    if item["observed_value"] != state["desired"]:
+                        raise WindowsProvisioningJournalError("Verified value differs from desired value.")
+                    state["verified"] = True
+                else:
+                    if not state["applied"] or state["restored"]:
+                        raise WindowsProvisioningJournalError("Invalid resource restore transition.")
+                    if item["observed_value"] != state["previous"]:
+                        raise WindowsProvisioningJournalError("Restored value differs from previous value.")
+                    state["restored"] = True
+            elif event == "committed":
+                if not resources or any(not state["verified"] for state in resources.values()):
+                    raise WindowsProvisioningJournalError("Cannot commit unverified resources.")
+                terminal = True
+            elif event == "aborted":
+                terminal = True
+            else:
+                raise WindowsProvisioningJournalError("Unexpected transaction event.")
+
+    def _append_unlocked(self, event: str, *, resource_id=None, previous_value=None,
+                         desired_value=None, observed_value=None) -> dict:
+        records = self._read_unlocked()
+        if not records and event != "started":
+            raise WindowsProvisioningJournalError("Transaction must be started first.")
+        if records and event == "started":
+            raise WindowsProvisioningJournalError("Transaction is already started.")
+        if not records and event == "started":
+            pass
+        elif records and records[-1]["event"] in {"committed", "aborted"}:
+            raise WindowsProvisioningJournalError("Transaction is already terminal.")
+        record = {
+            "schema_version": 1, "transaction_id": self.transaction_id,
+            "sequence": len(records) + 1, "event": event,
+            "resource_id": resource_id, "previous_value": previous_value,
+            "desired_value": desired_value, "observed_value": observed_value,
+            "previous_hash": records[-1]["event_hash"] if records else None,
+        }
+        record["event_hash"] = hashlib.sha256(self._canonical(record)).hexdigest()
+        candidate = records + [record]
+        self._validate_state(candidate)
+        encoded = self._canonical(record) + b"\n"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            descriptor = os.open(self.path, flags, 0o600)
+            with os.fdopen(descriptor, "ab") as stream:
+                if stream.write(encoded) != len(encoded):
+                    raise OSError("Short journal write.")
+                stream.flush()
+                os.fsync(stream.fileno())
+            if os.name != "nt":
+                directory_fd = os.open(self.directory, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+        except Exception:
+            raise WindowsProvisioningJournalError("Journal event was not durably appended.") from None
+        return record
+
+    def append(self, event: str, **values) -> dict:
+        if event not in {"started", "resource_intent", "resource_applied",
+                         "resource_verified", "resource_restored", "committed", "aborted"}:
+            raise WindowsProvisioningJournalError("Unsupported journal event.")
+        with self._locked():
+            return self._append_unlocked(event, **values)
+
+    def read(self) -> tuple[dict, ...]:
+        with self._locked():
+            return tuple(self._read_unlocked())
+
+    def recovery_plan(self, observed_values: Mapping[str, str]) -> tuple[ProvisioningRecoveryAction, ...]:
+        """Return compare-before-restore actions; never mutates resources."""
+        if not isinstance(observed_values, Mapping):
+            raise WindowsProvisioningJournalError("Observed resource values must be a mapping.")
+        with self._locked():
+            records = self._read_unlocked()
+        if not records:
+            return ()
+        if records[-1]["event"] in {"committed", "aborted"}:
+            return ()
+        state: dict[str, dict] = {}
+        for item in records[1:]:
+            if item["event"] == "resource_intent":
+                state[item["resource_id"]] = {
+                    "previous": item["previous_value"], "desired": item["desired_value"],
+                    "applied": False, "verified": False, "restored": False,
+                }
+            elif item["event"] == "resource_applied":
+                state[item["resource_id"]]["applied"] = True
+            elif item["event"] == "resource_verified":
+                state[item["resource_id"]]["verified"] = True
+            elif item["event"] == "resource_restored":
+                state[item["resource_id"]]["restored"] = True
+        actions = []
+        for key, item in state.items():
+            if item["restored"]:
+                continue
+            if key not in observed_values:
+                action = "manual_reconciliation_required"
+            elif observed_values[key] == item["previous"]:
+                action = "already_at_previous_value"
+            elif observed_values[key] == item["desired"]:
+                action = "restore_previous_value"
+            else:
+                action = "unexpected_state_manual_reconciliation"
+            actions.append(ProvisioningRecoveryAction(
+                key, action, item["previous"], item["desired"]
+            ))
+        return tuple(actions)
