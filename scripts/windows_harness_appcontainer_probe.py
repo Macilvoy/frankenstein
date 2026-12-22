@@ -432,18 +432,6 @@ def run_probe() -> dict[str, Any]:
         advapi32, system_directory, arguments=[], use_environment=False,
         use_working_directory=False, create_no_window=True,
     )
-    control_empty_environment = _run_one(
-        system_executable, "windows_control_empty_environment", kernel32,
-        userenv, advapi32, system_directory, arguments=[], use_environment=True,
-        use_working_directory=False, create_no_window=True,
-        environment_keys_to_include=(),
-    )
-    control_single_environment = _run_one(
-        system_executable, "windows_control_single_environment", kernel32,
-        userenv, advapi32, system_directory, arguments=[], use_environment=True,
-        use_working_directory=False, create_no_window=True,
-        environment_keys_to_include=("SYSTEMROOT",),
-    )
     control_environment = _run_one(
         system_executable, "windows_control_appcontainer_environment",
         kernel32, userenv, advapi32, system_directory, arguments=[],
@@ -474,8 +462,6 @@ def run_probe() -> dict[str, Any]:
     return {
         "probe": "windows_harness_appcontainer_compatibility",
         "control_baseline": control_baseline,
-        "control_empty_environment": control_empty_environment,
-        "control_single_environment": control_single_environment,
         "control_environment": control_environment,
         "control": control,
         "results": results,
