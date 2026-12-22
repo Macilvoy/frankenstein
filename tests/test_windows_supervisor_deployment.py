@@ -8,6 +8,7 @@ import pytest
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_supervisor_composition import WindowsSupervisorRootTrust
 from integrations.windows_supervisor_deployment import (
+    WindowsSupervisorDeploymentConfig,
     WindowsSupervisorDeploymentError,
     deployment_config_from_data,
     _redactor_factory,
