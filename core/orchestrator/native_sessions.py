@@ -259,6 +259,82 @@ class NativeSessionAffinityRepository:
                         (scope[0],),
                     )
 
+    def record_session_for_scope(
+        self, *, scope_hash: str, worker_id: str, task_id: str,
+        attempt_id: str, native_session_id: str,
+    ) -> None:
+        """Record a session using the persisted, non-secret scope digest."""
+        digest = _required_text(scope_hash, "scope_hash", 64)
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("scope_hash must be a SHA-256 hex digest.")
+        session = _required_text(native_session_id, "native_session_id", 512)
+        worker = _required_text(worker_id, "worker_id", 255)
+        task, attempt = str(UUID(str(task_id))), str(UUID(str(attempt_id)))
+        with self.database.connect(purpose="native_session_affinity.record") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT native_session_id FROM {self._table} "
+                    "WHERE scope_hash = %s AND state = 'reserved' "
+                    "AND owner_worker_id = %s AND owner_task_id = %s "
+                    "AND owner_attempt_id = %s FOR UPDATE",
+                    (digest, worker, task, attempt),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise NativeSessionAffinityConflict(
+                        "Only the current reservation owner may record a native session."
+                    )
+                if row[0] is not None and row[0] != session:
+                    raise NativeSessionAffinityConflict(
+                        "Native session ID conflicts with the persisted affinity."
+                    )
+                cursor.execute(
+                    f"UPDATE {self._table} SET native_session_id = %s, updated_at = NOW() "
+                    "WHERE scope_hash = %s",
+                    (session, digest),
+                )
+
+    def finish_for_scope(
+        self, *, scope_hash: str, worker_id: str, task_id: str,
+        attempt_id: str, terminal_confirmed: bool,
+    ) -> None:
+        """Release a known terminal session or quarantine an uncertain one."""
+        digest = _required_text(scope_hash, "scope_hash", 64)
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("scope_hash must be a SHA-256 hex digest.")
+        if not isinstance(terminal_confirmed, bool):
+            raise TypeError("terminal_confirmed must be a boolean.")
+        worker = _required_text(worker_id, "worker_id", 255)
+        task, attempt = str(UUID(str(task_id))), str(UUID(str(attempt_id)))
+        with self.database.connect(purpose="native_session_affinity.finish") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT native_session_id FROM {self._table} "
+                    "WHERE scope_hash = %s AND state = 'reserved' "
+                    "AND owner_worker_id = %s AND owner_task_id = %s "
+                    "AND owner_attempt_id = %s FOR UPDATE",
+                    (digest, worker, task, attempt),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise NativeSessionAffinityConflict(
+                        "Only the current reservation owner may finish an affinity."
+                    )
+                if terminal_confirmed and row[0] is not None:
+                    cursor.execute(
+                        f"UPDATE {self._table} SET state = 'available', "
+                        "owner_worker_id = NULL, owner_task_id = NULL, "
+                        "owner_attempt_id = NULL, reserved_at = NULL, updated_at = NOW() "
+                        "WHERE scope_hash = %s",
+                        (digest,),
+                    )
+                else:
+                    cursor.execute(
+                        f"UPDATE {self._table} SET state = 'uncertain', updated_at = NOW() "
+                        "WHERE scope_hash = %s",
+                        (digest,),
+                    )
+
     def get(
         self, *, affinity_key: str, project_id: str | None,
         checkout_id: str | None, harness_id: str, model_id: str,
