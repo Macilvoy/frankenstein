@@ -741,3 +741,70 @@ def test_execution_coordinator_rejects_ack_when_task_finalization_has_not_commit
 
     with pytest.raises(Exception, match="matching task to be finalized"):
         coordinator.acknowledge_terminal(task_id, attempt_id)
+
+
+def test_execution_coordinator_restores_only_matching_persisted_running_execution():
+    task_id, attempt_id = str(uuid4()), str(uuid4())
+    execution_id = "detached-reconnect-execution"
+    task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
+    attempt = ExecutionAttempt(
+        task_id=task_id, id=attempt_id, status=AttemptStatus.RUNNING,
+        role_id="implementation", harness_id="hermes", model_id="test-model",
+        started_at=datetime.now(timezone.utc),
+        metadata={
+            "dispatch_state": "started",
+            "harness_execution_id": execution_id,
+        },
+    )
+    repository = MemoryRepository(task, attempt)
+
+    class RestoringAdapter(MemoryAdapter):
+        def __init__(self):
+            super().__init__(identifier="hermes")
+            self.restored = []
+
+        def restore_existing(self, request):
+            self.restored.append(request)
+            return HarnessExecution(
+                execution_id=execution_id, harness_id="hermes",
+                task_id=task_id, attempt_id=attempt_id, status="running",
+            )
+
+    adapter = RestoringAdapter()
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository, registry=MemoryRegistry(adapter),
+    )
+    request = HarnessExecutionRequest(
+        task_id=task_id, attempt_id=attempt_id, role_id="implementation",
+        prompt="resume", metadata={"harness_id": "hermes"},
+    )
+
+    restored = coordinator.restore_existing(request)
+
+    assert restored.execution_id == execution_id
+    assert adapter.restored[0].execution_id == execution_id
+    assert adapter.started == []
+
+
+def test_execution_coordinator_rejects_restore_for_nonrunning_attempt():
+    task_id, attempt_id = str(uuid4()), str(uuid4())
+    attempt = ExecutionAttempt(
+        task_id=task_id, id=attempt_id, status=AttemptStatus.QUEUED,
+        role_id="implementation", harness_id="hermes",
+        metadata={"dispatch_state": "started", "harness_execution_id": "queued-execution"},
+    )
+    repository = MemoryRepository(
+        SimpleNamespace(id=task_id, current_attempt_id=attempt_id), attempt,
+    )
+    adapter = MemoryAdapter(identifier="hermes")
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository, registry=MemoryRegistry(adapter),
+    )
+    request = HarnessExecutionRequest(
+        task_id=task_id, attempt_id=attempt_id, role_id="implementation",
+        prompt="resume", metadata={"harness_id": "hermes"},
+    )
+
+    with pytest.raises(Exception, match="not eligible for live restoration"):
+        coordinator.restore_existing(request)
+    assert adapter.started == []
