@@ -582,3 +582,15 @@ This only constructs validated manifest bytes in memory. Durable, atomic
 manifest persistence and state transitions are still unimplemented; the
 factory does not prove the process image section identity beyond the existing
 inspector's documented file-identity limitations.
+
+
+### IPC reconnect boundary hardening
+
+The execution-scoped pipe service now distinguishes a client disconnect while
+waiting for the initial bounded request frame from failures after request
+receipt. A pre-dispatch disconnect closes that pipe instance and recreates the
+same endpoint so the worker can reconnect without cancelling the live child.
+Authentication failures, malformed requests, handler failures, and response
+delivery failures remain fatal and require quarantine because their state may
+be ambiguous. This does not claim recovery after a request was dispatched or
+after the supervisor process itself exits.
