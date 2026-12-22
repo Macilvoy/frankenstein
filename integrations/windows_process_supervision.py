@@ -1019,6 +1019,7 @@ class WindowsSupervisorJournalStore:
         fails closed. A valid discovered tail still requires reconciliation against
         durable task/attempt state by the caller.
         """
+        _identifier(execution_id, "execution_id")
         self._verify_directory()
         prefix = "journal-" + hashlib.sha256(execution_id.encode("ascii")).hexdigest() + "-"
         suffix = ".json"
@@ -1042,6 +1043,8 @@ class WindowsSupervisorJournalStore:
         if not sequences:
             return ()
         high_water = max(sequences)
+        if high_water > 100000:
+            raise SupervisorManifestError("Journal discovery exceeded its sequence safety limit.")
         if set(sequences) != set(range(1, high_water + 1)):
             raise SupervisorManifestError("Journal discovery found a missing sequence.")
         return self.verify_through(execution_id, sequence=high_water, capability=capability)
