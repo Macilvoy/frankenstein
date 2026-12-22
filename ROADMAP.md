@@ -1670,3 +1670,16 @@ does not enable process reattachment.
 
 
 **M31.1 directory-creation verification update (2026-12-22):** The focused Windows suite passed with **147 passed, 4 skipped** (user-reported) after adding native parent-handle-relative create-new directory support. The new WindowsSupervisionRootProvisioner creates one child beneath a caller-held parent handle, validates parent and child identities/types, applies the reviewed protected allow-list DACL on the created handle, and requires exact DACL read-back before returning a lease. Fake-adapter tests cover success and fail-closed paths; an opt-in native Windows integration test is available. This does not yet establish a production root path/ACL policy or crash-safe provisioning transaction. A failed protection attempt leaves the newly created directory in place and untrusted; it is never silently reused or repaired. Authenticated named-pipe IPC, supervisor hosting, redacted capture, and worker-restart acceptance remain open.
+
+
+**M31.1 protected-DACL verification update (2026-12-22):** The focused ACL,
+supervision-root, and pywin32 handle tests passed with **42 passed, 5 skipped**
+(user-reported). Windows formats equivalent security descriptors using
+well-known SID aliases and may emit the auto-inherited descriptor-control
+marker. Verification now canonicalizes only those presentation differences;
+it still requires a protected DACL and an exact ordered ACE allow-list,
+including principal SIDs, rights, and inheritance flags. Negative tests reject
+unprotected DACLs, extra principals, altered rights, and changed inheritance.
+The opt-in native root-provisioning test was skipped in this run and remains
+the next target-Windows gate. No live-process reattachment capability is
+enabled.
