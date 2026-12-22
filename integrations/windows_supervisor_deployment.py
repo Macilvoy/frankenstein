@@ -16,7 +16,7 @@ from typing import Any
 from core.credentials.providers import CredentialValue
 from core.credentials.redaction import SecretRedactor
 from integrations.windows_acl import WindowsAclError, protected_dacl_sddl_matches
-from integrations.windows_acl_handles import WindowsDirectoryIdentity
+from integrations.windows_acl_handles import WindowsDirectoryIdentity, open_directory_anchored
 from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
 from integrations.windows_supervisor_composition import (
     WindowsSupervisorRootTrust,
@@ -113,7 +113,9 @@ def load_trusted_deployment_config(
     directory_handle = None
     file_handle = None
     try:
-        directory_handle = filesystem.open_directory(config_path.parent)
+        directory_handle = open_directory_anchored(
+            config_path.parent, filesystem, read_only=True,
+        )
         if not filesystem.handle_is_directory(directory_handle) or filesystem.handle_is_reparse_point(directory_handle):
             raise WindowsSupervisorDeploymentError("Deployment config directory is not a trusted directory.")
         if filesystem.handle_identity(directory_handle) != trusted_directory_identity:
