@@ -132,10 +132,13 @@ class WindowsSupervisorLaunch:
     def receive_ready(self):
         if self._closed or not self._request_sent or self._ready:
             raise WindowsSupervisorLaunchError("Supervisor readiness is not currently expected.")
-        ready = self.channel.receive_ready(expected_nonce=self.request.nonce)
-        if ready.supervisor_pid != self.pid:
+        try:
+            ready = self.channel.receive_ready(expected_nonce=self.request.nonce)
+            if ready.supervisor_pid != self.pid:
+                raise WindowsSupervisorLaunchError("Ready acknowledgement PID does not match the launched process.")
+        except BaseException:
             self.terminate()
-            raise WindowsSupervisorLaunchError("Ready acknowledgement PID does not match the launched process.")
+            raise
         self._ready = True
         return ready
 
@@ -149,6 +152,11 @@ class WindowsSupervisorLaunch:
             return
         self._closed = True
         try:
+            if not self._ready:
+                try:
+                    self._backend.terminate(self._process_handle)
+                except Exception:
+                    pass
             self.channel.close()
         finally:
             self._backend.close_process(self._process_handle)
@@ -195,7 +203,6 @@ class _WindowsSupervisorProcessBackend:
     CREATE_UNICODE_ENVIRONMENT = 0x00000400
     CREATE_NO_WINDOW = 0x08000000
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
     def __init__(self) -> None:
         if os.name != "nt":
@@ -217,7 +224,6 @@ class _WindowsSupervisorProcessBackend:
         self._bind(self._nt, "NtQueryInformationProcess",
                    [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong,
                     ctypes.POINTER(ctypes.c_ulong)], ctypes.c_long)
-        self._bind(self._k, "GetCurrentProcess", [], ctypes.c_void_p)
 
     @staticmethod
     def _bind(library: Any, name: str, args: list[Any], result: Any) -> None:
@@ -233,6 +239,8 @@ class _WindowsSupervisorProcessBackend:
                        inherited_handles: tuple[int, int]) -> tuple[int, int]:
         attr_size = ctypes.c_size_t()
         self._k.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(attr_size))
+        if attr_size.value <= 0 or attr_size.value > 1_048_576:
+            raise WindowsSupervisorLaunchError("Windows returned an invalid process-attribute-list size.")
         attr_buffer = ctypes.create_string_buffer(attr_size.value)
         attr = ctypes.cast(attr_buffer, ctypes.c_void_p)
         initialized = False
