@@ -356,7 +356,7 @@ def _terminal_manifest():
         working_directory_file_id="c" * 64,
         output_relative_path="exec-1/output.redacted",
         output_limit_bytes=4096,
-        capture_sequence=1,
+        capture_sequence=0,
         task_id=TASK,
         attempt_id=ATTEMPT,
         harness_id="hermes",
