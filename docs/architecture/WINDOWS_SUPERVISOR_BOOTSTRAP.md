@@ -136,3 +136,8 @@ Added `WindowsSupervisorRootProvisioner.open_existing()`. It reopens the root as
 ### Slice 7 verification (2026-12-22)
 
 The user-reported focused suite passed: **35 passed in 1.02s** across supervision-root provisioning/reopen, lifecycle, PostgreSQL reconciliation, and spool recovery. The command did not enable `FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_ROOT_TESTS=1`; therefore this verifies the unit/portable reopen path only. The opt-in native Windows root-reopen test remains pending and must be run with that environment variable set.
+
+
+### Slice 8 — durable trusted-root attestation (implementation, verification pending)
+
+Added `WindowsSupervisionRootAttestationStore` in `integrations/windows_process_supervision_root.py`. It persists the root's canonical path, volume serial/file index, and expected directory/file DACL SDDL into a bounded create-new DPAPI-protected record in the trusted parent directory. The record is deliberately outside the root it attests. Reads/writes require a caller-retained parent handle whose identity and protected DACL match installer/configuration-supplied values, and the attestation file itself must be a regular non-reparse file with the configured protected DACL. DPAPI optional entropy binds the ciphertext to the requested root path; writes are flushed and reopened for identity/read-back verification. Loading rejects duplicate JSON keys, unknown/missing fields, wrong version/path, invalid identity/DACL fields, and DPAPI authentication failure. Unit tests have been added but await target-Windows verification. Production wiring must source the parent identity and DACL policy from trusted installer configuration; a value read from the candidate root is never sufficient.
