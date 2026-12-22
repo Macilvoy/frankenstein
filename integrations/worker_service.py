@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from .worker import HarnessWorkerError
 
@@ -38,9 +38,12 @@ class WorkerService:
         max_consecutive_failures: int = 5,
         maximum_backoff_seconds: float = 30.0,
         idle_timeout_seconds: float | None = None,
+        startup_recovery: Callable[[], Any] | None = None,
     ) -> None:
         if worker is None:
             raise ValueError("worker is required")
+        if startup_recovery is not None and not callable(startup_recovery):
+            raise TypeError("startup_recovery must be callable when supplied")
         for name in (
             "claim_and_dispatch", "recover_next_execution", "poll",
             "request_shutdown", "shutdown_snapshot", "health_snapshot",
@@ -78,6 +81,8 @@ class WorkerService:
             raise ValueError("idle_timeout_seconds must be positive when supplied")
 
         self._worker = worker
+        self._startup_recovery = startup_recovery
+        self._startup_recovery_complete = False
         self._poll_interval = float(poll_interval_seconds)
         self._idle_timeout = (
             float(idle_timeout_seconds)
@@ -113,6 +118,12 @@ class WorkerService:
                 raise WorkerServiceError(
                     f"Cannot start worker service in state {self._state!r}"
                 )
+            # Recover durable detached-supervisor ACK intents before the
+            # worker becomes ready to claim or dispatch new work. A failed
+            # callback leaves the service in "created" and retryable.
+            if self._startup_recovery is not None and not self._startup_recovery_complete:
+                self._startup_recovery()
+                self._startup_recovery_complete = True
             self._state = "running"
             self._ready = True
             self._last_activity_at = time.monotonic()
