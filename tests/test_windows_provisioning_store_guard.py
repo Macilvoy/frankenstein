@@ -177,7 +177,12 @@ class FileAdapter(Adapter):
 
     def open_file_child(self, parent, name, *, desired_access):
         assert not parent.closed
-        assert desired_access == 0x00020000 | 0x80 | 0x00100000
+        expected = (
+            0x00020000 | 0x80 | 0x00100000 | 0x1 | 0x2
+            if name == "provisioning.lock"
+            else 0x00020000 | 0x80 | 0x00100000 | 0x1 | 0x4
+        )
+        assert desired_access == expected
         handle = Handle(name)
         self.file_handles.append(handle)
         return handle
@@ -193,6 +198,10 @@ class FileAdapter(Adapter):
             self.file_identity_changes = False
             return WindowsDirectoryIdentity(11, 23)
         return self.identity
+
+    def file_handle_open_fd(self, handle, flags):
+        assert handle in self.file_handles
+        return 123
 
     def read_file_handle_dacl_sddl(self, handle):
         return self.file_dacl
@@ -275,4 +284,13 @@ def test_store_lease_does_not_create_a_missing_file(tmp_path):
     with pytest.raises(WindowsAclError, match="safely opened"):
         lease.open_file("provisioning.jsonl")
     assert lease.file_handles == ()
+    lease.close()
+
+
+def test_store_lease_creates_descriptors_only_for_verified_open_files(tmp_path):
+    adapter, lease = make_file_store(tmp_path)
+    with pytest.raises(WindowsAclError, match="not open"):
+        lease.open_file_descriptor("provisioning.lock", 0)
+    lease.open_file("provisioning.lock")
+    assert lease.open_file_descriptor("provisioning.lock", 0) == 123
     lease.close()
