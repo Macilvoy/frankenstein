@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -39,6 +40,7 @@ from integrations.execution import HarnessExecutionCoordinator
 from integrations.registry import HarnessRegistry, HarnessSpec
 from integrations.worker import HarnessWorker
 from integrations.worker_service import WorkerService
+from integrations.registry import build_default_harness_registry
 
 
 pytestmark = pytest.mark.skipif(
@@ -778,4 +780,128 @@ def test_live_postgres_approval_is_invalidated_before_adapter_handoff(
             for event in events
         ) >= 2
     finally:
+        application.close()
+
+def test_worker_service_executes_real_harness_and_persists_result(
+    live_database, tmp_path,
+):
+    """Opt-in end-to-end PostgreSQL -> worker -> native harness verification."""
+    if os.environ.get("FRANKENSTEIN_REAL_HARNESS_INTEGRATION") != "1":
+        pytest.skip(
+            "Set FRANKENSTEIN_REAL_HARNESS_INTEGRATION=1 to launch a real native harness."
+        )
+
+    harness_id = os.environ.get("FRANKENSTEIN_REAL_HARNESS", "hermes").strip().lower()
+    if harness_id not in {"hermes", "omp"}:
+        pytest.fail("FRANKENSTEIN_REAL_HARNESS must be 'hermes' or 'omp'.")
+
+    registry = build_default_harness_registry()
+    adapter = registry.get_adapter(harness_id)
+    assert adapter is not None
+    inspection = adapter.inspect()
+    assert inspection.availability.value == "available", (
+        f"{harness_id} is not available: {inspection.descriptor.diagnostic}"
+    )
+    # Keep native process logs inside this disposable integration directory.
+    adapter.data_dir = tmp_path / "harness-executions"
+
+    marker = f"FRANKENSTEIN_WORKER_E2E_{uuid4().hex.upper()}"
+    task_id, attempt_id = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=(),
+        harness_id=harness_id,
+    )
+    policy = JsonTaskAuthorizationPolicy(
+        policy_id="live-native-harness-integration-policy",
+        worker_id="live-native-harness-integration-worker",
+        identity_id="integration-deployment",
+        role="integration-worker",
+        satisfied=(),
+        approval_required=(),
+        denied=(),
+    )
+    application = create_application(
+        database_runtime=live_database,
+        auto_activate_integrations=False,
+        authorization_evaluator=policy,
+        policy_context_provider=policy.policy_context,
+    )
+    # Replace the default registry with the inspected adapter instance so its
+    # execution output is isolated under this test's temporary directory.
+    application.harness_execution_coordinator = HarnessExecutionCoordinator(
+        repository=application.task_repository,
+        registry=registry,
+    )
+
+    def request_factory(task, attempt, context_result, events=()):
+        return HarnessExecutionRequest(
+            task_id=str(task.id),
+            attempt_id=str(attempt.id),
+            role_id=attempt.role_id or "integration",
+            prompt=(
+                "Do not use tools, modify files, or execute commands. "
+                f"Reply with exactly this marker and nothing else: {marker}"
+            ),
+            model_id=None,
+            metadata={"harness_id": harness_id, "cwd": str(tmp_path)},
+        )
+
+    service = None
+    try:
+        worker = application.create_harness_worker(
+            request_factory=request_factory,
+            worker_id="live-native-harness-integration-worker",
+            lease_seconds=30,
+        )
+        service = WorkerService(
+            worker,
+            poll_interval_seconds=0.5,
+            max_active_executions=1,
+        )
+        assert service.start()["ready"] is True
+        dispatched = service.run_once()
+        assert dispatched["dispatched"] == 1
+        assert dispatched["active_execution_count"] == 1
+
+        deadline = time.monotonic() + 180
+        while time.monotonic() < deadline:
+            snapshot = service.run_once()
+            attempt = next(
+                item for item in application.task_repository.get_attempts(task_id)
+                if str(item.id) == attempt_id
+            )
+            if attempt.status in {
+                AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+                AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
+            }:
+                break
+            time.sleep(0.5)
+        else:
+            pytest.fail(
+                f"{harness_id} did not finish the worker-dispatched task within 180 seconds."
+            )
+
+        repository = application.task_repository
+        task = repository.get_task(task_id)
+        attempt = next(
+            item for item in repository.get_attempts(task_id)
+            if str(item.id) == attempt_id
+        )
+        persisted = repository.get_execution_result(task_id, attempt_id)
+        assert task.status == TaskStatus.COMPLETED
+        assert attempt.status == AttemptStatus.SUCCEEDED
+        assert attempt.harness_id == harness_id
+        assert attempt.metadata["dispatch_state"] == "started"
+        assert persisted is not None
+        assert persisted.status == AttemptStatus.SUCCEEDED
+        assert marker in persisted.output
+        assert service.snapshot()["active_execution_count"] == 0
+    finally:
+        if service is not None:
+            try:
+                service.request_shutdown()
+                if service.snapshot()["active_execution_count"]:
+                    service.run_once()
+            except Exception:
+                pass
         application.close()
