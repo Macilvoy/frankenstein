@@ -346,3 +346,52 @@ def test_native_windows_dpapi_capability_round_trip():
         unprotect_reconnect_capability(
             protected, execution_id="different-execution", win32crypt=win32crypt
         )
+
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows handle/DACL integration")
+def test_native_windows_capability_store_uses_inherited_handle_verified_dacl(tmp_path):
+    from integrations.windows_acl_handles import open_directory_anchored
+    from integrations.windows_acl_pywin32_handles import PyWin32WindowsHandleAclAdapter
+
+    import win32crypt  # noqa: F401 - require the real DPAPI provider
+
+    adapter = PyWin32WindowsHandleAclAdapter()
+    root = open_directory_anchored(tmp_path, adapter)
+    probe = None
+    try:
+        directory_identity = adapter.handle_identity(root)
+        directory_dacl = adapter.read_handle_dacl_sddl(root)
+        assert adapter.handle_is_directory(root)
+        assert not adapter.handle_is_reparse_point(root)
+        assert directory_dacl.startswith("D:")
+
+        access = (
+            0x80000000 | 0x40000000 | 0x00020000 | 0x00000080 | 0x00100000
+        )
+        probe = adapter.create_file_child(
+            root, "inherited-dacl-probe.tmp", desired_access=access
+        )
+        assert adapter.file_handle_is_regular(probe)
+        assert not adapter.file_handle_is_reparse_point(probe)
+        inherited_file_dacl = adapter.read_file_handle_dacl_sddl(probe)
+        assert inherited_file_dacl.startswith("D:")
+        probe.close()
+        probe = None
+
+        store = WindowsReconnectCapabilityStore(
+            adapter,
+            root,
+            expected_directory_identity=directory_identity,
+            expected_directory_dacl_sddl=directory_dacl,
+            expected_file_dacl_sddl=inherited_file_dacl,
+        )
+        capability = os.urandom(32)
+        store.store("native-store-test", capability)
+        assert store.load("native-store-test") == capability
+        with pytest.raises(SupervisorManifestError, match="unprotect"):
+            store.load("different-execution")
+    finally:
+        if probe is not None:
+            probe.close()
+        root.close()
