@@ -14,6 +14,7 @@ import hmac
 import os
 import re
 import struct
+import threading
 from ctypes import wintypes
 from typing import Any, Callable
 
@@ -318,12 +319,19 @@ class WindowsSupervisorPipeServer:
         self.authenticated_client_pid: int | None = None
         self._served = False
 
-    def serve_once(self, handler: Callable[[SupervisorRequest], bytes]) -> None:
+    def serve_once(
+        self,
+        handler: Callable[[SupervisorRequest], bytes],
+        *,
+        on_listening: Callable[[], None] | None = None,
+    ) -> None:
         if self._served:
             raise SupervisorIpcError("This execution-scoped pipe endpoint is already consumed.")
         self._served = True
         api = self._api or WindowsNamedPipeApi()
         handle = api.create_server(self.pipe_name, self.user_sid)
+        if on_listening is not None:
+            on_listening()
         connected = False
         try:
             api.connect(handle)
@@ -425,6 +433,7 @@ class WindowsSupervisorPipeService:
         self.execution_id = execution_id
         self.capability = capability
         self._api_factory = api_factory
+        self.ready_event = threading.Event()
 
     def serve(
         self,
@@ -452,7 +461,7 @@ class WindowsSupervisorPipeService:
                 api=api,
             )
             try:
-                endpoint.serve_once(handler)
+                endpoint.serve_once(handler, on_listening=self.ready_event.set)
             except SupervisorClientDisconnected:
                 # No complete request was received or dispatched. Preserve the
                 # live child and wait for a fresh authenticated connection.
