@@ -262,3 +262,17 @@ def test_store_lease_closes_open_files_before_directory_handle(tmp_path):
     assert directory_handle.closed
     with pytest.raises(WindowsAclError, match="closed"):
         lease.open_file("provisioning.jsonl")
+
+
+
+def test_store_lease_does_not_create_a_missing_file(tmp_path):
+    adapter, lease = make_file_store(tmp_path)
+
+    def missing_file(parent, name, *, desired_access):
+        raise FileNotFoundError(name)
+
+    adapter.open_file_child = missing_file
+    with pytest.raises(WindowsAclError, match="safely opened"):
+        lease.open_file("provisioning.jsonl")
+    assert lease.file_handles == ()
+    lease.close()
