@@ -1231,3 +1231,19 @@ still use path-based file opens. The file handle wrapper does not yet provide
 the durable append/locking stream abstraction, and protected file-DACL
 equality must be enforced by the journal-store layer before use. No journal
 mutation, ACL mutation, SCM operation, or automatic recovery is enabled.
+
+
+## M28.57 — Verified parent-relative provisioning store files
+The store lease now opens only the existing `provisioning.lock` and
+`provisioning.jsonl` files relative to its retained verified directory
+handle. It rejects other names, missing files, directories, and reparse points;
+reads each file DACL through its open handle and requires exact protected
+file-ACE equality with the reviewed policy; and verifies stable volume/file
+identity around inspection. Both file handles remain owned by the lease and
+are closed before the directory handle.
+
+**Scope boundary:** no file creation, journal integration, native locking,
+handle-based read/append, ACL mutation, SCM operation, or automatic recovery.
+The existing journal remains path-based and must not be used for privileged
+provisioning. Next: implement durable lock/read/append operations on these
+handles and migrate the Windows journal path with no pathname fallback.
