@@ -81,6 +81,71 @@ class WindowsSupervisionRootProvisioner:
     def __init__(self, adapter: WindowsHandleAclAdapter) -> None:
         self._adapter = adapter
 
+
+    def open_existing(
+        self,
+        *,
+        parent_handle: WindowsDirectoryHandle,
+        parent_identity: WindowsDirectoryIdentity,
+        root_name: str,
+        root_path: Path,
+        attestation: WindowsSupervisionRootAttestation,
+    ) -> WindowsSupervisionRootLease:
+        """Reopen a previously provisioned root relative to a trusted parent.
+
+        The expected identity and DACLs must come from trusted installer
+        configuration/state, never from values read from the candidate root.
+        This method does not create, repair, or weaken an existing directory.
+        """
+        adapter = self._adapter
+        if not isinstance(root_path, Path) or not root_path.is_absolute():
+            raise WindowsAclError("Supervision root path must be absolute.")
+        if root_path.name != root_name or root_path.parent == root_path:
+            raise WindowsAclError("Supervision root name and path do not agree.")
+        if not isinstance(attestation, WindowsSupervisionRootAttestation):
+            raise TypeError("attestation must be a WindowsSupervisionRootAttestation")
+        if attestation.path != str(root_path):
+            raise WindowsAclError("Trusted root attestation targets another path.")
+        if not attestation.directory_dacl_sddl or not attestation.file_dacl_sddl:
+            raise WindowsAclError("Trusted root attestation is incomplete.")
+        if not adapter.handle_is_directory(parent_handle):
+            raise WindowsAclError("Supervision root parent handle is not a directory.")
+        if adapter.handle_is_reparse_point(parent_handle):
+            raise WindowsAclError("Supervision root parent cannot be a reparse point.")
+        if adapter.handle_identity(parent_handle) != parent_identity:
+            raise WindowsAclError("Supervision root parent identity changed before open.")
+
+        opened: WindowsDirectoryHandle | None = None
+        try:
+            opened = adapter.open_directory_child(
+                parent_handle, root_name, final=True,
+            )
+            if not adapter.handle_is_directory(opened):
+                raise WindowsAclError("Existing supervision root is not a directory.")
+            if adapter.handle_is_reparse_point(opened):
+                raise WindowsAclError("Existing supervision root is a reparse point.")
+            if adapter.handle_identity(opened) != attestation.identity:
+                raise WindowsAclError("Existing supervision root identity differs from trusted attestation.")
+            actual_dacl = adapter.read_handle_dacl_sddl(opened)
+            if not protected_dacl_sddl_matches(
+                actual_dacl, attestation.directory_dacl_sddl,
+            ):
+                raise WindowsAclError("Existing supervision root DACL differs from trusted attestation.")
+            if adapter.handle_identity(parent_handle) != parent_identity:
+                raise WindowsAclError("Supervision root parent identity changed during open.")
+            lease = WindowsSupervisionRootLease(adapter, opened, attestation)
+            opened = None
+            return lease
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError(
+                "Existing supervision root could not be reopened and verified."
+            ) from exc
+        finally:
+            if opened is not None:
+                opened.close()
+
     def create(
         self,
         *,
