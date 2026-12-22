@@ -303,3 +303,23 @@ planner remains read-only.
 
 
 **Target-Windows verification:** M28.59 passed the focused provisioning-store, journal, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites: **115 passed, 3 skipped**. The opt-in real-handle test was enabled for this run.
+
+
+## M28.60 — Plan-bound read-only provisioning transaction session
+
+A `WindowsServiceProvisioningPlan` can now open a transaction session using
+a dedicated journal directory, the reviewed store guard, and its matching ACL
+policy. The session factory rejects relative journal paths and any journal
+directory that is equal to, inside, or an ancestor of a managed provisioning
+directory. It then delegates to the journal's verified-store factory, binding
+the session lifetime to the retained directory/file handles.
+
+The returned facade intentionally exposes only validated event reads,
+read-only recovery planning, and close/context-manager operations. It does
+not expose append, ACL mutation, directory creation, credential operations,
+SCM changes, or rollback execution. The journal directory and files must
+already exist and pass the reviewed protected DACL policy. Hash chaining
+remains integrity detection rather than authentication. This milestone does
+not authorize privileged recovery or live provisioning.
+
+Target-Windows verification is pending.
