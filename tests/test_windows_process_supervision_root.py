@@ -28,8 +28,8 @@ class Adapter:
         self.dacl = "D:P(A;;FA;;;S-1-5-18)"
         self.writes = []
         self.created = []
-        self.directory = True
-        self.reparse = False
+        self.child_directory = True
+        self.child_reparse = False
         self.parent_identity = self.parent.identity
         self.dacl_mismatch = False
 
@@ -37,10 +37,10 @@ class Adapter:
         return {"SYSTEM": "S-1-5-18", "BUILTIN\\Administrators": "S-1-5-32-544"}[principal]
 
     def handle_is_directory(self, handle):
-        return self.directory
+        return True if handle is self.parent else self.child_directory
 
     def handle_is_reparse_point(self, handle):
-        return self.reparse
+        return False if handle is self.parent else self.child_reparse
 
     def handle_identity(self, handle):
         if handle is self.parent:
@@ -117,7 +117,7 @@ def test_provisioner_rejects_changed_parent_identity_before_creation(tmp_path):
 def test_provisioner_rejects_non_directory_or_reparse_child(tmp_path, directory, reparse):
     adapter = Adapter()
     path, policy = make_inputs(tmp_path)
-    adapter.directory, adapter.reparse = directory, reparse
+    adapter.child_directory, adapter.child_reparse = directory, reparse
 
     with pytest.raises(WindowsAclError):
         WindowsSupervisionRootProvisioner(adapter).create(
