@@ -135,7 +135,7 @@ def test_native_child_does_not_execute_until_resumed(tmp_path):
         assert not received.wait(0.2), "child executed before its primary thread was resumed"
         child.resume()
         assert received.wait(5), "resumed child did not produce output"
-        assert output == [b"RESUMED\n"]
+        assert output == [b"RESUMED\r\n"]
         assert child.wait(5) == 0
     finally:
         child.close()
