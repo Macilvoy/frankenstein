@@ -1,4 +1,4 @@
-import io
+import tempfile
 
 import pytest
 
@@ -10,6 +10,19 @@ from integrations.windows_supervisor_capture import (
 )
 
 
+def stream(initial=b""):
+    value = tempfile.TemporaryFile(mode="w+b")
+    if initial:
+        value.write(initial)
+        value.flush()
+    return value
+
+
+def contents(value):
+    value.seek(0)
+    return value.read()
+
+
 def redactor(secret="capture-secret-value"):
     value = SecretRedactor()
     value.register(CredentialValue(secret))
@@ -17,7 +30,7 @@ def redactor(secret="capture-secret-value"):
 
 
 def test_spool_redacts_before_durable_write_and_sequences_output():
-    stream = io.BytesIO()
+    stream = stream()
     spool = RedactedOutputSpool(
         stream, redactor(), max_output_bytes=4096, record_chunk_bytes=8
     )
@@ -28,7 +41,7 @@ def test_spool_redacts_before_durable_write_and_sequences_output():
 
     assert final_sequence >= 1
     assert spool.terminal
-    persisted = stream.getvalue()
+    persisted = contents(stream)
     assert b"capture-secret-value" not in persisted
     assert b"[REDACTED]" in persisted
 
@@ -61,7 +74,7 @@ def test_spool_reads_bounded_whole_records_and_resumes_by_sequence():
 
 
 def test_spool_rejects_nonempty_file_instead_of_reusing_ambiguous_state():
-    stream = io.BytesIO(b"old output")
+    stream = stream(b"old output")
     with pytest.raises(SupervisorCaptureError, match="newly created"):
         RedactedOutputSpool(stream, SecretRedactor())
 
