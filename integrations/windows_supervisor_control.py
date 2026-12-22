@@ -139,6 +139,14 @@ class WindowsSupervisorControlPlane:
         with self._lock:
             return self._acknowledged
 
+    def wait_until_listening(self, timeout: float = 10.0) -> None:
+        """Wait until the OS named-pipe endpoint exists for worker reconnect."""
+        event = getattr(self._pipe_service, "ready_event", None)
+        if event is None or not callable(getattr(event, "wait", None)):
+            raise SupervisorControlError("Supervisor pipe service has no listening readiness signal.")
+        if not event.wait(timeout):
+            raise SupervisorControlError("Supervisor named-pipe endpoint did not become available.")
+
     def serve(self) -> int:
         """Remain available across worker reconnects until terminal acknowledgement."""
         return self._pipe_service.serve(
