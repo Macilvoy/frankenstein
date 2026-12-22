@@ -81,3 +81,116 @@ def test_provisioning_plan_is_ordered_and_side_effect_free(tmp_path):
     assert len(manifest["blocked_gates"]) == 5
     assert not layout.service_data_root.exists()
     assert not layout.service_install_root.exists()
+
+
+
+def test_provisioning_plan_opens_plan_bound_verified_journal_session(tmp_path):
+    from types import SimpleNamespace
+
+    from integrations.windows_service_provisioning import (
+        WindowsServiceProvisioningPlan,
+    )
+
+    layout = WindowsServiceProvisioningLayout.from_machine_roots(
+        tmp_path / "ProgramData", tmp_path / "ProgramFiles", user_profile_roots=()
+    )
+    plan = WindowsServiceProvisioningPlan.from_layout(layout)
+    journal_directory = tmp_path / "dedicated-journal"
+    journal_directory.mkdir()
+    (journal_directory / "provisioning.jsonl").write_bytes(b"")
+
+    class Lease:
+        def __init__(self):
+            self.attestation = SimpleNamespace(path=str(journal_directory))
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    lease = Lease()
+
+    class Guard:
+        def open_verified(self, policy):
+            assert policy.path == journal_directory
+            return lease
+
+    session = plan.open_transaction_session(
+        "tx-plan-bound",
+        journal_directory=journal_directory,
+        guard=Guard(),
+        journal_policy=SimpleNamespace(path=journal_directory),
+    )
+    assert session.transaction_id == "tx-plan-bound"
+    assert session.read_events() == ()
+    assert session.recovery_plan({}) == ()
+    assert not lease.closed
+    session.close()
+    assert lease.closed
+    with pytest.raises(RuntimeError, match="session is closed"):
+        session.read_events()
+
+
+@pytest.mark.parametrize("journal_location", ["inside", "ancestor"])
+def test_provisioning_plan_rejects_journal_store_overlapping_managed_roots(
+    tmp_path, journal_location
+):
+    from integrations.windows_service_provisioning import (
+        WindowsServiceProvisioningPlan,
+    )
+
+    layout = WindowsServiceProvisioningLayout.from_machine_roots(
+        tmp_path / "ProgramData", tmp_path / "ProgramFiles", user_profile_roots=()
+    )
+    plan = WindowsServiceProvisioningPlan.from_layout(layout)
+    managed = layout.service_data_root
+    journal_directory = (
+        managed / "journal"
+        if journal_location == "inside"
+        else managed.parent
+    )
+
+    class Guard:
+        def open_verified(self, policy):
+            pytest.fail("The guard must not be called for an overlapping journal path.")
+
+    with pytest.raises(ValueError, match="separate from managed"):
+        plan.open_transaction_session(
+            "tx-overlap",
+            journal_directory=journal_directory,
+            guard=Guard(),
+            journal_policy=object(),
+        )
+
+
+def test_provisioning_transaction_facade_does_not_expose_journal_append(tmp_path):
+    from integrations.windows_service_provisioning import (
+        WindowsServiceProvisioningPlan,
+    )
+
+    layout = WindowsServiceProvisioningLayout.from_machine_roots(
+        tmp_path / "ProgramData", tmp_path / "ProgramFiles", user_profile_roots=()
+    )
+    plan = WindowsServiceProvisioningPlan.from_layout(layout)
+    journal_directory = tmp_path / "dedicated-journal"
+    journal_directory.mkdir()
+    (journal_directory / "provisioning.jsonl").write_bytes(b"")
+
+    class Lease:
+        attestation = type("Attestation", (), {"path": str(journal_directory)})()
+
+        def close(self):
+            pass
+
+    class Guard:
+        def open_verified(self, policy):
+            return Lease()
+
+    session = plan.open_transaction_session(
+        "tx-read-only",
+        journal_directory=journal_directory,
+        guard=Guard(),
+        journal_policy=type("Policy", (), {"path": journal_directory})(),
+    )
+    assert not hasattr(session, "append")
+    assert not hasattr(session, "journal")
+    session.close()
