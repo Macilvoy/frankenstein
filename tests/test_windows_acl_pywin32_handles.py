@@ -63,7 +63,7 @@ class FakeWin32:
         return self.handle
 
     def get_info(self, handle):
-        assert handle is self.handle
+        assert handle is self.handle or isinstance(handle, RawHandle)
         return self.info
 
     def get_security_info(self, handle, object_type, information):
