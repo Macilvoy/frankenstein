@@ -138,7 +138,12 @@ def load_trusted_deployment_config(
         if len(payload) > 1024 * 1024:
             raise WindowsSupervisorDeploymentError("Deployment config exceeds its size limit.")
         data = json.loads(payload.decode("utf-8"), object_pairs_hook=_reject_duplicate_pairs)
-        return deployment_config_from_data(data)
+        deployment = deployment_config_from_data(data)
+        if deployment.config_root != config_path.parent:
+            raise WindowsSupervisorDeploymentError(
+                "Deployment config root must match its verified containing directory."
+            )
+        return deployment
     except WindowsSupervisorDeploymentError:
         raise
     except Exception as exc:
