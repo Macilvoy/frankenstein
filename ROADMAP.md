@@ -1306,3 +1306,20 @@ to the recorded desired state is only marked as a proposed restore candidate;
 the coordinator does not restore it. Reports explicitly state that automatic
 recovery was not performed and mutation is not authorized. No ACL, filesystem,
 credential, or SCM operation is performed. Target-Windows verification: focused provisioning-store, journal, recovery coordinator, native relative-open, pywin32 handle, ACL, service provisioning, and SCM suites passed with **124 passed, 3 skipped** (user-reported, 2026-12-22). The opt-in real-handle test was enabled.
+
+
+## M28.62 — Identity-bound provisioning recovery evidence
+
+Recovery observations now use an explicit immutable observation record containing
+the resource ID, stable resource identity, observed value, and evidence-source
+label. The coordinator requires a reviewed expected-identity mapping and checks
+each observation against it. Only identity-matched values are passed into the
+journal's compare-before-restore planner; mismatches are withheld and reported
+as manual reconciliation. Reports retain expected/observed identities,
+evidence-source labels, and the identity-match result.
+
+This is a binding/consistency check over caller-supplied evidence, not a native
+resource inspection or cryptographic attestation. The expected identity mapping
+must come from a separately reviewed inventory, and callers remain responsible
+for obtaining evidence from the correct handle or SCM query. No automatic
+recovery or resource mutation is enabled. Target-Windows verification pending.
