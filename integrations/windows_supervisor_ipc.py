@@ -47,6 +47,10 @@ class SupervisorIpcError(RuntimeError):
     """A named-pipe operation or peer authentication failed."""
 
 
+class SupervisorClientDisconnected(SupervisorIpcError):
+    """A peer disconnected before its request was authenticated and dispatched."""
+
+
 class _SecurityAttributes(ctypes.Structure):
     _fields_ = [
         ("nLength", wintypes.DWORD),
@@ -257,7 +261,7 @@ class WindowsNamedPipeApi:
             if error == ERROR_MORE_DATA:
                 raise SupervisorIpcError("Named-pipe request exceeds the message limit.")
             if error in (ERROR_BROKEN_PIPE, ERROR_NO_DATA):
-                raise SupervisorIpcError("Named-pipe client disconnected.")
+                raise SupervisorClientDisconnected("Named-pipe client disconnected before request dispatch.")
             raise SupervisorIpcError(f"ReadFile failed (Windows error {error}).")
         raw = buffer.raw[:returned.value]
         if len(raw) < 4:
@@ -447,6 +451,11 @@ class WindowsSupervisorPipeService:
                 capability=self.capability,
                 api=api,
             )
-            endpoint.serve_once(handler)
+            try:
+                endpoint.serve_once(handler)
+            except SupervisorClientDisconnected:
+                # No complete request was received or dispatched. Preserve the
+                # live child and wait for a fresh authenticated connection.
+                continue
             served += 1
         return served
