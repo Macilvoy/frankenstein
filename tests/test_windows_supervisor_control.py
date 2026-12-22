@@ -110,7 +110,8 @@ def test_terminal_ack_requires_child_exit_and_finalized_capture():
     stream, capture = make_capture()
     child = Child()
     plane = WindowsSupervisorControlPlane(
-        pipe_service=PipeService(), child=child, capture=capture
+        pipe_service=PipeService(), child=child, capture=capture,
+        persist_terminal_ack=lambda: None,
     )
     with pytest.raises(SupervisorControlPlaneError, match="Terminal acknowledgement"):
         plane.handle(make_request("ack_terminal"))
@@ -141,3 +142,34 @@ def test_control_plane_rejects_invalid_child_contract_and_exit_code():
     )
     with pytest.raises(SupervisorControlPlaneError, match="exit code"):
         plane.handle(make_request("status"))
+
+
+def test_terminal_ack_fails_closed_without_durable_persistence_callback():
+    stream, capture = make_capture()
+    child = Child(exit_code=0)
+    capture.finish()
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=child, capture=capture
+    )
+    with pytest.raises(SupervisorControlPlaneError, match="durable persistence callback"):
+        plane.handle(make_request("ack_terminal"))
+    assert not plane.terminal_acknowledged
+    stream.close()
+
+
+def test_terminal_ack_persistence_failure_does_not_acknowledge_execution():
+    stream, capture = make_capture()
+    capture.finish()
+    calls = []
+    def persist():
+        calls.append(True)
+        raise OSError("disk unavailable")
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=Child(exit_code=0), capture=capture,
+        persist_terminal_ack=persist,
+    )
+    with pytest.raises(SupervisorControlPlaneError, match="Could not persist"):
+        plane.handle(make_request("ack_terminal"))
+    assert calls == [True]
+    assert not plane.terminal_acknowledged
+    stream.close()
