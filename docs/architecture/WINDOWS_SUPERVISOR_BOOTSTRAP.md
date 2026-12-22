@@ -167,3 +167,10 @@ This is the worker-side IPC primitive only. It does not yet launch the superviso
 
 Focused target-Windows regression verification passed **30 tests in 0.65s** across deployment configuration/providers, trusted composition, entrypoint, and bootstrap tests. This verifies the focused provider/configuration paths, not full native composition against an installed DPAPI-attested deployment, live PostgreSQL, and production redaction provider. The installer/deployment must still create the protected configuration file and supply its directory identity/DACL and file DACL anchors through a trusted installation channel. A packaged supervisor executable must call the installed bridge. This is not yet worker handoff: the current worker still starts native adapters in its own process, and live process restart/recovery acceptance remains outstanding.
 
+
+
+### Slice 12 — persist-before-ack output handoff (implementation added; verification pending)
+
+`integrations/windows_supervisor_output_handoff.py` composes the worker IPC client with an adapter-owned synchronous persistence callback. Each bounded output batch is persisted before the local sequence cursor advances; a callback exception or anything other than exact `True` leaves the cursor unchanged. An uncertain supervisor is not drained. Terminal acknowledgement is withheld until the supervisor reports terminal state and the output response confirms finalized capture, and it occurs only after the persistence callback has succeeded.
+
+The handoff accepts an initial sequence cursor so a future adapter recovery provider can resume without replaying already committed records. The callback receives the batch's through-sequence for idempotent persistence. This slice is deliberately not described as adapter integration: Hermes/OMP `ProcessHarnessAdapter` routing, durable output storage/cursor transaction, task/attempt result commit ordering, and worker restart acceptance remain outstanding.
