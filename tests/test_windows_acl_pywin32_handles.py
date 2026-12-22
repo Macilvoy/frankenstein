@@ -33,12 +33,14 @@ class FakeWin32:
         self.security_reads = []
         self.security_writes = []
         self.descriptor = SimpleNamespace(GetSecurityDescriptorDacl=lambda: "DACL")
+        self.descriptor_control = 0x1000
         self.security = SimpleNamespace(
             SE_FILE_OBJECT=1,
             DACL_SECURITY_INFORMATION=0x4,
             PROTECTED_DACL_SECURITY_INFORMATION=0x80000000,
             SDDL_REVISION_1=1,
             GetSecurityInfo=self.get_security_info,
+            GetSecurityDescriptorControl=lambda descriptor: (self.descriptor_control, 1),
             ConvertSecurityDescriptorToStringSecurityDescriptor=self.to_sddl,
             ConvertStringSecurityDescriptorToSecurityDescriptor=self.from_sddl,
             SetSecurityInfo=self.set_security_info,
@@ -75,7 +77,7 @@ class FakeWin32:
         assert descriptor == "SECURITY_DESCRIPTOR"
         assert revision == 1
         assert information == 0x4
-        return "D:P(A;OICI;FA;;;S-1-5-18)"
+        return "D:(A;OICI;FA;;;S-1-5-18)"
 
     def from_sddl(self, sddl, revision):
         assert revision == 1
@@ -162,6 +164,15 @@ def test_dacl_read_uses_get_security_info_on_same_handle():
 
     assert adapter.read_handle_dacl_sddl(handle) == "D:P(A;OICI;FA;;;S-1-5-18)"
     assert fake.security_reads == [(fake.handle, 1, 0x4)]
+    handle.close()
+
+
+def test_dacl_read_omits_protected_marker_when_control_bit_is_not_set():
+    adapter, fake = make_adapter()
+    fake.descriptor_control = 0
+    handle = adapter.open_directory(Path("C:/private"))
+
+    assert adapter.read_handle_dacl_sddl(handle) == "D:(A;OICI;FA;;;S-1-5-18)"
     handle.close()
 
 
