@@ -57,7 +57,6 @@ class FakeWin32:
         self.con = SimpleNamespace(
             READ_CONTROL=0x00020000,
             WRITE_DAC=0x00040000,
-            FILE_READ_ATTRIBUTES=0x80,
         )
 
     def create_file(self, *args):
@@ -122,7 +121,7 @@ def test_open_directory_requests_handle_security_access_and_no_reparse_follow(tm
 
     assert fake.open_calls == [(
         str(path),
-        fake.con.READ_CONTROL | fake.con.WRITE_DAC | fake.con.FILE_READ_ATTRIBUTES,
+        fake.con.READ_CONTROL | fake.con.WRITE_DAC | 0x80,
         fake.file.FILE_SHARE_READ | fake.file.FILE_SHARE_WRITE | fake.file.FILE_SHARE_DELETE,
         None,
         fake.file.OPEN_EXISTING,
@@ -274,3 +273,11 @@ def test_opt_in_windows_trusted_parent_walk_reads_final_directory_dacl(tmp_path)
         assert adapter.read_handle_dacl_sddl(handle).startswith("D:")
     finally:
         handle.close()
+
+
+def test_win32con_does_not_need_file_read_attributes_constant():
+    adapter, fake = make_adapter()
+    assert not hasattr(fake.con, "FILE_READ_ATTRIBUTES")
+    handle = adapter.open_directory(Path("C:/private"))
+    assert fake.open_calls[0][1] == 0x00020000 | 0x00040000 | 0x80
+    handle.close()
