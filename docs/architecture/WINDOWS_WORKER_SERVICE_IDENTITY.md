@@ -132,3 +132,12 @@ Implementation references: [Microsoft `NtCreateFile` documentation](https://lear
 
 
 M28.52 target-machine follow-up: Windows testing exposed additional pywin32 constant assumptions and a rejected NT object-manager drive-root spelling. The concrete adapter now opens a strictly validated local drive root through Win32 CreateFile with backup-semantics/open-reparse-point flags, then opens every descendant through NtCreateFile relative to the validated parent handle. Reparse-point detection uses the SDK attribute bit directly. The opt-in read-only Windows checks must be rerun; ACL mutation remains disabled.
+
+
+## Durable provisioning journal and crash recovery boundary
+
+The first durable journal primitive is \`integrations/windows_provisioning_journal.py\`. It stores append-only, versioned JSONL events with a per-transaction sequence, duplicate-key rejection, SHA-256 hash chaining, an inter-process lock, and durable file flush. Each resource intent stores the previous and desired state before any future mutation. The journal rejects commit until all intended resources have a verified applied state, and rejects rollback closure until every intended resource has a recorded restoration.
+
+Recovery is a **read-only plan**, not an executor. The caller must inspect each resource and supply its observed state. A resource is eligible for a proposed restore only when an apply event was durably recorded and the observed state still equals the journaled desired state. If the process may have changed a resource but crashed before recording the apply event, the planner requires manual reconciliation; it does not infer success or overwrite state. A value matching neither the previous nor desired state also requires manual reconciliation. The planner never mutates ACLs, directories, SCM configuration, or credentials.
+
+**Not yet a privileged recovery store:** hash chaining detects accidental corruption and record tampering that does not recompute the chain, but it is not an authenticity mechanism. The journal directory must be protected by a trusted Windows ACL before any privileged use; this implementation does not provision or verify that ACL. The future installer must also bind each resource observation to stable handle identity and perform compare-before-restore through the same trusted handle. Until those controls and target-machine tests pass, ACL mutation and service installation remain disabled.
