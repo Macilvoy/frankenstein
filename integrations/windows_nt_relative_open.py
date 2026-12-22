@@ -265,11 +265,7 @@ class NativeWindowsRelativeDirectoryOpener:
 
 
     def enumerate_child_names(self, directory: Any) -> tuple[str, ...]:
-        """Enumerate names using NtQueryDirectoryFile on an already-open directory handle.
-
-        No pathname is constructed or reopened. A fresh query restarts enumeration
-        on the supplied handle and returns only validated single-component names.
-        """
+        """Enumerate names using NtQueryDirectoryFile on an already-open directory handle."""
         query = self._ntdll.NtQueryDirectoryFile
         query.restype = ctypes.c_long
         query.argtypes = [
@@ -278,39 +274,49 @@ class NativeWindowsRelativeDirectoryOpener:
             ctypes.c_int, ctypes.c_ubyte, ctypes.c_void_p, ctypes.c_ubyte,
         ]
         buffer_size = 64 * 1024
-        buffer = ctypes.create_string_buffer(buffer_size)
-        io_status = _IoStatusBlock()
-        status = query(
-            ctypes.c_void_p(int(directory)), None, None, None,
-            ctypes.byref(io_status), ctypes.cast(buffer, ctypes.c_void_p),
-            buffer_size, 12, 0, None, 1,
-        )
-        status_value = int(status) & 0xFFFFFFFF
-        if status_value == 0x80000006:  # STATUS_NO_MORE_FILES
-            return ()
-        if status_value != 0:
-            raise OSError("NtQueryDirectoryFile could not enumerate the trusted directory.")
-        information = int(io_status.Information)
-        if information <= 0 or information > buffer_size:
-            raise OSError("NtQueryDirectoryFile returned an invalid information length.")
-        raw = buffer.raw[:information]
         names: list[str] = []
-        offset = 0
+        total_name_bytes = 0
+        restart = 1
         while True:
-            if offset + 12 > len(raw):
-                raise OSError("Directory enumeration returned a truncated entry.")
-            next_offset, _file_index, name_length = __import__("struct").unpack_from("<III", raw, offset)
-            if name_length % 2 or name_length > len(raw) - offset - 12:
-                raise OSError("Directory enumeration returned an invalid filename length.")
-            name = raw[offset + 12:offset + 12 + name_length].decode("utf-16-le", errors="strict")
-            if name not in (".", ".."):
-                if (not name or any(ch in name for ch in ("/", chr(92), ":", "\x00"))
-                        or name.endswith((" ", "."))):
-                    raise OSError("Directory enumeration returned an unsafe child name.")
-                names.append(name)
-            if next_offset == 0:
+            buffer = ctypes.create_string_buffer(buffer_size)
+            io_status = _IoStatusBlock()
+            status = query(
+                ctypes.c_void_p(int(directory)), None, None, None,
+                ctypes.byref(io_status), ctypes.cast(buffer, ctypes.c_void_p),
+                buffer_size, 12, 0, None, restart,
+            )
+            restart = 0
+            status_value = int(status) & 0xFFFFFFFF
+            if status_value == 0x80000006:
                 break
-            if next_offset < 12 or offset + next_offset > len(raw):
-                raise OSError("Directory enumeration returned an invalid entry offset.")
-            offset += next_offset
+            if status_value not in (0, 0x80000005):
+                raise OSError("NtQueryDirectoryFile could not enumerate the trusted directory.")
+            information = int(io_status.Information)
+            if information <= 0 or information > buffer_size:
+                raise OSError("NtQueryDirectoryFile returned an invalid information length.")
+            raw = buffer.raw[:information]
+            offset = 0
+            while True:
+                if offset + 12 > len(raw):
+                    raise OSError("Directory enumeration returned a truncated entry.")
+                next_offset, _file_index, name_length = __import__("struct").unpack_from("<III", raw, offset)
+                if name_length % 2 or name_length > len(raw) - offset - 12:
+                    raise OSError("Directory enumeration returned an invalid filename length.")
+                encoded_name = raw[offset + 12:offset + 12 + name_length]
+                name = encoded_name.decode("utf-16-le", errors="strict")
+                if name not in (".", ".."):
+                    if (not name or any(ch in name for ch in ("/", chr(92), ":", "\x00"))
+                            or name.endswith((" ", "."))):
+                        raise OSError("Directory enumeration returned an unsafe child name.")
+                    names.append(name)
+                    total_name_bytes += name_length
+                    if len(names) > 100000 or total_name_bytes > 16 * 1024 * 1024:
+                        raise OSError("Directory enumeration exceeded its safety limits.")
+                if next_offset == 0:
+                    break
+                if next_offset < 12 or offset + next_offset > len(raw):
+                    raise OSError("Directory enumeration returned an invalid entry offset.")
+                offset += next_offset
+            if status_value == 0x80000005 and not names:
+                raise OSError("Directory enumeration overflowed without a complete entry.")
         return tuple(names)
