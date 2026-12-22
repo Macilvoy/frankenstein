@@ -275,6 +275,7 @@ class _WindowsSupervisorProcessBackend:
                    [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_void_p,
                     ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_wchar_p,
                     ctypes.c_void_p, ctypes.POINTER(_PROCESS_INFORMATION)], ctypes.c_int)
+        self._bind(self._k, "GetProcessId", [ctypes.c_void_p], ctypes.c_ulong)
         self._bind(self._k, "CloseHandle", [ctypes.c_void_p], ctypes.c_int)
         self._bind(self._k, "DeleteProcThreadAttributeList", [ctypes.c_void_p], None)
         self._bind(self._k, "TerminateProcess", [ctypes.c_void_p, ctypes.c_uint], ctypes.c_int)
@@ -332,7 +333,17 @@ class _WindowsSupervisorProcessBackend:
             if not self._k.CloseHandle(info.hThread):
                 self._raise("CloseHandle(supervisor thread)")
             info.hThread = None
-            return int(info.hProcess), int(info.dwProcessId)
+            # Use the retained process handle as the authority for the PID.
+            # PROCESS_INFORMATION is still checked to catch ABI/layout drift.
+            actual_pid = int(self._k.GetProcessId(info.hProcess))
+            if actual_pid <= 0:
+                self._raise("GetProcessId(supervisor)")
+            if actual_pid != int(info.dwProcessId):
+                raise WindowsSupervisorLaunchError(
+                    "CreateProcessW PID disagrees with GetProcessId "
+                    f"(process_information_pid={int(info.dwProcessId)}, handle_pid={actual_pid})."
+                )
+            return int(info.hProcess), actual_pid
         except BaseException:
             if created:
                 self._k.TerminateProcess(info.hProcess, 1)
