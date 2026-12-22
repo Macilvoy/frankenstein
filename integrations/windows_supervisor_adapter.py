@@ -125,6 +125,7 @@ class _DetachedRecord:
     output: bytearray
     cancelled: bool = False
     terminal_result: HarnessExecutionResult | None = None
+    terminal_committed: bool = False
 
 
 class DetachedSupervisorAdapterBridge:
@@ -145,13 +146,15 @@ class DetachedSupervisorAdapterBridge:
         launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch],
         command_builder: Callable[[HarnessExecutionRequest], tuple[str, ...]],
         persistence_factory: Callable[[str], Callable[[bytes, int], bool]],
+        terminal_commit: Callable[[HarnessExecutionRequest, HarnessExecutionResult], bool],
     ) -> None:
-        if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory):
+        if not harness_id or not callable(launch) or not callable(command_builder) or not callable(persistence_factory) or not callable(terminal_commit):
             raise TypeError("harness_id and all bridge providers are required")
         self.identifier = harness_id
         self._launch = launch
         self._command_builder = command_builder
         self._persistence_factory = persistence_factory
+        self._terminal_commit = terminal_commit
         self._records: dict[str, _DetachedRecord] = {}
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
@@ -219,7 +222,7 @@ class DetachedSupervisorAdapterBridge:
         if record.terminal_result is not None:
             return record.terminal_result
         try:
-            drained = record.handoff.drain_once()
+            drained = record.handoff.drain_once(acknowledge_terminal=False)
             status = record.launch.client.status()
         except Exception as exc:
             raise DetachedSupervisorAdapterError(
@@ -230,7 +233,7 @@ class DetachedSupervisorAdapterBridge:
             {"native_session_id": record.request.metadata["native_session_id"]}
             if record.request.metadata.get("native_session_id") else {}
         )
-        if status.state != "terminal" or not drained.output_terminal or not drained.acknowledged:
+        if status.state != "terminal" or not drained.output_terminal:
             return HarnessExecutionResult(
                 execution_id=execution_id, status="running", output=output,
                 metadata={
@@ -244,7 +247,7 @@ class DetachedSupervisorAdapterBridge:
             state, category, diagnostic = "cancelled", "cancelled", "Harness execution was cancelled."
         else:
             state, category, diagnostic = "failed", "process-exit", f"Harness exited with code {status.exit_code}"
-        record.terminal_result = HarnessExecutionResult(
+        terminal_result = HarnessExecutionResult(
             execution_id=execution_id, status=state, output=output,
             error_category=category, diagnostic=diagnostic,
             finished_at=datetime.now(timezone.utc),
@@ -254,6 +257,18 @@ class DetachedSupervisorAdapterBridge:
                 **session_metadata,
             },
         )
+        if self._terminal_commit(record.request, terminal_result) is not True:
+            raise DetachedSupervisorAdapterError(
+                "Worker did not confirm atomic terminal task/attempt persistence; supervisor acknowledgement withheld."
+            )
+        record.terminal_committed = True
+        try:
+            record.handoff.acknowledge_terminal()
+        except Exception as exc:
+            raise DetachedSupervisorAdapterError(
+                "Terminal task/attempt state is durable but supervisor acknowledgement failed."
+            ) from exc
+        record.terminal_result = terminal_result
         record.launch.close()
         return record.terminal_result
 
