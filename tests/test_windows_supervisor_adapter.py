@@ -347,3 +347,39 @@ def test_bridge_restores_live_execution_from_durable_output_cursor(tmp_path, mon
     assert execution.metadata["capture_sequence"] == "6"
     assert result.output == "old outputmiddle outputnew output"
     assert persistence.next_sequence == 8
+
+
+def test_bridge_restore_existing_uses_authenticated_provider_without_launch(tmp_path, monkeypatch):
+    request = make_request(tmp_path)
+    launch = make_launch(monkeypatch)
+    identity = SimpleNamespace(
+        task_id=request.task_id, attempt_id=request.attempt_id,
+        harness_id="hermes", endpoint_id=launch.endpoint_id,
+        execution_id=launch.execution_id, supervisor_pid=launch.supervisor_pid,
+        root_id="trusted-root",
+    )
+    reconnected = SimpleNamespace(identity=identity, client=launch.client)
+
+    class ReconnectProvider:
+        def __init__(self):
+            self.calls = []
+
+        def reconnect(self, *, task_id, attempt_id):
+            self.calls.append((task_id, attempt_id))
+            return reconnected
+
+    provider = ReconnectProvider()
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes",
+        launch=lambda *_: (_ for _ in ()).throw(AssertionError("restore must not launch")),
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
+        reconnect_provider=provider,
+    )
+
+    execution = bridge.restore_existing(request)
+
+    from integrations.contracts import ExecutionRecoveryCapability
+    assert bridge.recovery_capabilities == frozenset({ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT})
+    assert provider.calls == [(request.task_id, request.attempt_id)]
+    assert execution.execution_id == launch.execution_id
