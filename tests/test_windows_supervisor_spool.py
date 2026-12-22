@@ -129,12 +129,16 @@ def test_spool_store_rejects_capture_sequence_mismatch(tmp_path):
         store.open_completed(make_manifest(capture_sequence=2))
 
 
-def test_spool_store_rejects_nonterminal_manifest(tmp_path):
+def test_spool_store_accepts_immutable_starting_manifest_for_completed_spool(tmp_path):
     write_completed_spool(tmp_path / "exec-1" / "output.redacted")
     store, _ = make_store(tmp_path)
 
-    with pytest.raises(Exception, match="terminal supervisor manifest"):
-        store.open_completed(make_manifest(state="running"))
+    capture = store.open_completed(make_manifest(state="starting"))
+    try:
+        assert capture.terminal
+        assert capture.capture_sequence == 1
+    finally:
+        capture.close()
 
 
 def test_spool_store_rejects_wrong_file_dacl(tmp_path):
