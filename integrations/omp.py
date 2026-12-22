@@ -40,6 +40,12 @@ class OmpAdapter(ProcessHarnessAdapter):
         )
 
     @property
+    def recovery_capabilities(self):
+        if self._detached_bridge is None:
+            return frozenset()
+        return self._detached_bridge.recovery_capabilities
+
+    @property
     def command_name(self) -> str:
         return "omp"
 
