@@ -49,7 +49,7 @@ class WindowsSupervisorProcessLauncher:
                 or not supervisor_command or any(not isinstance(x, str) or not x or "\x00" in x
                                                   for x in supervisor_command)):
             raise ValueError("supervisor_command must be a non-empty NUL-free argument sequence")
-        if not isinstance(working_directory, str) or not re.match(r"^(?:[A-Za-z]:\\\\|\\\\\\\\)", working_directory):
+        if not isinstance(working_directory, str) or not re.match(r"^(?:[A-Za-z]:\\|\\\\)", working_directory):
             raise ValueError("working_directory must be an absolute Windows path")
         if not re.match(r"^(?:[A-Za-z]:\\\\|\\\\\\\\)", supervisor_command[0]):
             raise ValueError("supervisor executable must be an absolute Windows path")
