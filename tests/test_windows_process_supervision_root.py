@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import os
 import pytest
 
 from integrations.windows_acl import WindowsAclError
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_process_supervision_root import (
     WindowsSupervisionRootAttestation,
+    WindowsSupervisionRootAttestationStore,
     WindowsSupervisionRootProvisioner,
 )
 from integrations.windows_service_provisioning import ProvisioningAclPolicy
@@ -25,6 +27,7 @@ class Handle:
 class Adapter:
     def __init__(self):
         self.parent = Handle(WindowsDirectoryIdentity(1, 10))
+        self.parent_dacl = "D:P(A;;FA;;;S-1-5-18)"
         self.child = Handle(WindowsDirectoryIdentity(1, 11))
         self.dacl = "D:P(A;;FA;;;S-1-5-18)"
         self.writes = []
@@ -64,10 +67,43 @@ class Adapter:
         self.writes.append(sddl)
 
     def read_handle_dacl_sddl(self, handle):
+        if handle is self.parent:
+            return self.parent_dacl
         assert handle is self.child
         if self.dacl_mismatch:
             return "D:P(A;;FA;;;S-1-5-19)"
         return self.dacl
+
+    def create_file_child(self, parent, name, *, desired_access):
+        path = parent.path / name
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        os.close(fd)
+        handle = Handle(WindowsDirectoryIdentity(1, path.stat().st_ino))
+        handle.path = path
+        handle.dacl = self.dacl
+        return handle
+
+    def open_file_child(self, parent, name, *, desired_access):
+        path = parent.path / name
+        handle = Handle(WindowsDirectoryIdentity(1, path.stat().st_ino))
+        handle.path = path
+        handle.dacl = self.dacl
+        return handle
+
+    def file_handle_is_reparse_point(self, handle):
+        return False
+
+    def file_handle_is_regular(self, handle):
+        return handle.path.is_file()
+
+    def read_file_handle_dacl_sddl(self, handle):
+        return handle.dacl
+
+    def file_handle_identity(self, handle):
+        return handle.identity
+
+    def file_handle_open_fd(self, handle, flags):
+        return os.open(handle.path, flags)
 
 
 def make_inputs(tmp_path):
@@ -76,6 +112,92 @@ def make_inputs(tmp_path):
         path, ("SYSTEM", "BUILTIN\\Administrators"), "full-control"
     )
     return path, policy
+
+
+
+class FakeDpapi:
+    @staticmethod
+    def CryptProtectData(data, description, entropy, _reserved, _prompt, _flags):
+        return b"protected:" + bytes(entropy) + b":" + bytes(data)
+
+    @staticmethod
+    def CryptUnprotectData(data, entropy, _reserved, _prompt, _flags):
+        prefix = b"protected:" + bytes(entropy) + b":"
+        if not data.startswith(prefix):
+            raise ValueError("DPAPI entropy mismatch")
+        return "attestation", data[len(prefix):]
+
+
+def test_attestation_store_roundtrips_under_trusted_parent_and_dpapi(tmp_path):
+    adapter = Adapter()
+    adapter.parent.path = tmp_path
+    root_path = tmp_path / "supervision"
+    attestation = WindowsSupervisionRootAttestation(
+        path=str(root_path),
+        identity=WindowsDirectoryIdentity(7, 42),
+        directory_dacl_sddl="D:P(A;;FA;;;S-1-5-18)",
+        file_dacl_sddl="D:P(A;;FA;;;S-1-5-18)",
+    )
+    store = WindowsSupervisionRootAttestationStore(
+        adapter, adapter.parent,
+        expected_parent_identity=adapter.parent.identity,
+        expected_parent_dacl_sddl=adapter.parent_dacl,
+        expected_file_dacl_sddl=adapter.dacl,
+        win32crypt=FakeDpapi,
+    )
+
+    name = store.store(root_path.name, root_path, attestation)
+    loaded = store.load(root_path.name, root_path)
+
+    assert name.startswith("supervision-root-")
+    assert loaded == attestation
+
+
+def test_attestation_store_rejects_wrong_path_and_parent_identity(tmp_path):
+    adapter = Adapter()
+    adapter.parent.path = tmp_path
+    root_path = tmp_path / "supervision"
+    attestation = WindowsSupervisionRootAttestation(
+        path=str(root_path),
+        identity=WindowsDirectoryIdentity(7, 42),
+        directory_dacl_sddl=adapter.dacl,
+        file_dacl_sddl=adapter.dacl,
+    )
+    store = WindowsSupervisionRootAttestationStore(
+        adapter, adapter.parent,
+        expected_parent_identity=adapter.parent.identity,
+        expected_parent_dacl_sddl=adapter.parent_dacl,
+        expected_file_dacl_sddl=adapter.dacl,
+        win32crypt=FakeDpapi,
+    )
+    with pytest.raises(WindowsAclError, match="does not match"):
+        store.store(root_path.name, tmp_path / "other", attestation)
+
+    adapter.parent_identity = WindowsDirectoryIdentity(1, 999)
+    with pytest.raises(WindowsAclError, match="parent identity changed"):
+        store.load(root_path.name, root_path)
+
+
+def test_attestation_store_rejects_dpapi_entropy_for_another_root(tmp_path):
+    adapter = Adapter()
+    adapter.parent.path = tmp_path
+    root_path = tmp_path / "supervision"
+    attestation = WindowsSupervisionRootAttestation(
+        path=str(root_path),
+        identity=WindowsDirectoryIdentity(7, 42),
+        directory_dacl_sddl=adapter.dacl,
+        file_dacl_sddl=adapter.dacl,
+    )
+    store = WindowsSupervisionRootAttestationStore(
+        adapter, adapter.parent,
+        expected_parent_identity=adapter.parent.identity,
+        expected_parent_dacl_sddl=adapter.parent_dacl,
+        expected_file_dacl_sddl=adapter.dacl,
+        win32crypt=FakeDpapi,
+    )
+    store.store(root_path.name, root_path, attestation)
+    with pytest.raises(WindowsAclError, match="DPAPI"):
+        store.load(root_path.name, tmp_path / "different-root")
 
 
 def test_provisioner_creates_root_by_parent_handle_and_returns_verified_lease(tmp_path):
