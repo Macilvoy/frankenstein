@@ -255,7 +255,9 @@ def test_native_relative_child_open_wraps_and_owns_returned_handle():
 
 
 @pytest.mark.skipif(
-    os.name != "nt" or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1",
+    os.name != "nt"
+    or os.environ.get("FRANKENSTEIN_RUN_WINDOWS_ACL_READ_TESTS") != "1"
+    or not _HAS_PYWIN32,
     reason="opt-in, read-only Windows parent-relative traversal verification",
 )
 def test_opt_in_windows_trusted_parent_walk_reads_final_directory_dacl(tmp_path):
