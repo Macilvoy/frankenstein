@@ -147,6 +147,7 @@ class FakeExecutions:
         self.cancel_calls = []
         self.acknowledge_calls = []
         self.events = []
+        self.fail_acknowledge = False
 
     def start(self, request, *, actor):
         self.start_calls.append((request, actor))
@@ -165,6 +166,8 @@ class FakeExecutions:
         return self.result
 
     def acknowledge_terminal(self, task_id, attempt_id):
+        if self.fail_acknowledge:
+            raise RuntimeError("synthetic supervisor acknowledgement failure")
         self.acknowledge_calls.append((task_id, attempt_id))
         self.events.append("supervisor-acknowledged")
 
@@ -369,6 +372,30 @@ def test_terminal_poll_finalizes_execution(status):
     assert orchestration.finalize_calls[0][1] == ATTEMPT_ID
     assert orchestration.finalize_calls[0][2] == WORKER_ID
     assert executions.acknowledge_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert orchestration.events == ["task-finalized", "supervisor-acknowledged"]
+
+
+def test_supervisor_acknowledgement_retries_after_task_lease_was_finalized():
+    worker, _, orchestration, _, executions, lease = make_worker(
+        result=SimpleNamespace(status="succeeded")
+    )
+    executions.fail_acknowledge = True
+
+    with pytest.raises(HarnessWorkerError, match="acknowledgement failed"):
+        worker.poll(make_session(lease))
+
+    assert len(orchestration.finalize_calls) == 1
+    assert (TASK_ID, ATTEMPT_ID) in worker._terminal_ack_pending
+    assert executions.acknowledge_calls == []
+
+    executions.fail_acknowledge = False
+    renewed, result = worker.poll(make_session(lease))
+
+    assert result.status == "succeeded"
+    assert renewed.lease is lease
+    assert len(orchestration.finalize_calls) == 1
+    assert executions.acknowledge_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert worker._terminal_ack_pending == set()
     assert orchestration.events == ["task-finalized", "supervisor-acknowledged"]
 
 
