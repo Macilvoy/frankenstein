@@ -430,8 +430,18 @@ The adapter-level session protocol is:
   session ID only from structured `system` / `result` events, and exposes it
   in terminal result metadata. A subsequent invocation can pass that ID via
   `--resume`; human-readable output is not scraped.
-- Durable affinity records, cross-task lookup, exclusive ownership, and
-  restart/ambiguous-dispatch lifecycle handling are still to be implemented.
+- Migration 007 and `NativeSessionAffinityRepository` now provide a
+  durable opt-in affinity store. The scope digest includes the explicit
+  affinity key plus project, checkout, harness, model, and role; the raw
+  affinity key is not stored. Reservations are exclusive and idempotent for
+  the same worker/task/attempt. A confirmed terminal turn releases the
+  reservation for reuse; an unconfirmed finish quarantines it as
+  `uncertain`, and no timeout or worker restart silently makes it reusable.
+- The store is a foundation only: worker dispatch does not yet reserve,
+  inject, record, or finish affinity automatically. Explicit reconciliation
+  and end-to-end sequential-task/restart tests remain outstanding. Requests
+  without an explicit affinity key continue to use the existing one-shot
+  behavior.
 - Keep one-shot execution as a fallback when the installed harness version
   does not expose the required session interface. Do not silently claim reuse.
 - Verify two sequential tasks with the same affinity reuse the same native
