@@ -139,20 +139,24 @@ class NativeWindowsRelativeDirectoryOpener:
         )
         return self._nt_open(None, "\\??\\" + root, desired)
 
-    def open_child(self, parent: Any, name: str) -> Any:
+    def open_child(
+        self, parent: Any, name: str, desired_access: int | None = None
+    ) -> Any:
         if (
             not isinstance(name, str)
             or not name
             or name in (".", "..")
-            or any(char in name for char in ("/", "\\\\", ":", "\x00"))
+            or any(char in name for char in ("/", "\\", ":", "\x00"))
             or name.endswith((" ", "."))
         ):
             raise ValueError("A single safe directory component is required.")
-        desired = (
-            self._con.READ_CONTROL
-            | self._con.WRITE_DAC
-            | self.FILE_READ_ATTRIBUTES
-            | self.FILE_TRAVERSE
-            | self.SYNCHRONIZE
-        )
+        desired = desired_access
+        if desired is None:
+            desired = (
+                self._con.READ_CONTROL
+                | self._con.WRITE_DAC
+                | self.FILE_READ_ATTRIBUTES
+                | self.FILE_TRAVERSE
+                | self.SYNCHRONIZE
+            )
         return self._nt_open(int(parent), name, desired)
