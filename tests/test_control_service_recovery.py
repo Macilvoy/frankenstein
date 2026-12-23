@@ -2,9 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from core.control.contracts import ControlError, ControlOperation
+from core.control.contracts import ControlOperation
 from core.control.recovery import (
-    ControlOperationResolution,
     ControlOperationResolverRegistry,
     ManagedServiceOutcomeResolver,
 )
@@ -86,6 +85,7 @@ def test_service_resolver_rejects_mismatched_observation_identity():
     )
     with pytest.raises(RuntimeError, match="mismatched identifier"):
         resolver(_operation())
+
 
 def test_ready_but_explicitly_unhealthy_service_is_a_confirmed_failure():
     manager = ServiceManager(ServiceInspection("postgresql", "ready", healthy=False))
