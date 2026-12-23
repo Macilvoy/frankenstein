@@ -220,7 +220,7 @@ class PostgresControlStore:
                 )
                 acquired = cursor.fetchone()[0]
             if not acquired:
-                raise ControlOperationConflict("Another worker is already reconciling this operation.")
+                raise ControlOperationConflict("Another worker is already executing or reconciling this operation.")
             try:
                 yield
             finally:
@@ -231,7 +231,7 @@ class PostgresControlStore:
                     )
                     released = cursor.fetchone()[0]
                     if released is not True:
-                        raise ControlStoreError("The operation reconciliation lock was not released cleanly.")
+                        raise ControlStoreError("The operation-exclusive lock was not released cleanly.")
 
     def transition_operation(
         self,
