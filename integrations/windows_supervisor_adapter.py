@@ -135,9 +135,10 @@ class DetachedSupervisorAdapterBridge:
     """Map HarnessAdapter start/poll/cancel onto a trusted launch provider.
 
     The persistence callback must commit bytes and sequence atomically in the
-    caller's durable store and return exactly True. This bridge intentionally
-    advertises no restart-recovery capability until that store can reconstruct
-    a complete task/attempt execution record.
+    caller's durable store and return exactly True. Live-process reattachment
+    and terminal-state reconciliation are advertised only when an explicit
+    reconnect provider is configured; that provider must authenticate and
+    restore the existing execution rather than launch a replacement.
     """
 
     @property
