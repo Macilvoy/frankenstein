@@ -23,15 +23,18 @@ class Cursor:
         self.events = []
         self.lock_acquired = False
         self.commits = 0
+        self.lock_keys = []
 
     def execute(self, sql, params=None):
         statement = " ".join(sql.split())
         if statement.startswith("SET TRANSACTION"):
             pass
         elif statement.startswith("SELECT pg_try_advisory_lock"):
+            self.lock_keys.append(params[0])
             self.row = (not self.lock_acquired,)
             self.lock_acquired = True
         elif statement.startswith("SELECT pg_advisory_unlock"):
+            self.lock_keys.append(params[0])
             self.row = (self.lock_acquired,)
             self.lock_acquired = False
         elif statement.startswith("INSERT INTO") and "frank_control_operations" in statement:
@@ -315,6 +318,10 @@ def test_control_store_operation_exclusive_lock_is_acquired_and_released():
         assert cursor.commits == 1  # acquisition SELECT transaction already ended
     assert cursor.lock_acquired is False
     assert cursor.commits == 2  # unlock SELECT transaction also ended
+    assert cursor.lock_keys == [
+        "frankenstein.control.operation:public:operation-1",
+        "frankenstein.control.operation:public:operation-1",
+    ]
 
 
 def test_control_store_operation_exclusive_lock_is_nonblocking_when_already_held():
