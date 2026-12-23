@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from contextlib import contextmanager
-from threading import Lock
+from threading import Event, Lock, Thread
 from datetime import datetime, timezone
 
 import pytest
@@ -23,8 +23,12 @@ class MemoryOperationStore(PostgresControlStore):
 
     @contextmanager
     def reconciliation_lock(self, operation_id):
-        with self._reconcile_lock:
+        if not self._reconcile_lock.acquire(blocking=False):
+            raise ControlOperationConflict("already reconciling")
+        try:
             yield
+        finally:
+            self._reconcile_lock.release()
 
     def get_operation(self, operation_id):
         if self.operation.operation_id != operation_id:
@@ -161,3 +165,39 @@ def test_reconciliation_resolution_requires_conclusive_evidence_and_valid_outcom
             result={"should_not_be_accepted": True},
             error=ControlError("failed", "Confirmed failure."),
         )
+
+
+def test_concurrent_reconciliation_is_single_flight_per_operation():
+    store = MemoryOperationStore(running_operation())
+    resolver_entered = Event()
+    release_resolver = Event()
+    calls = []
+    results = []
+
+    def resolver(operation):
+        calls.append(operation.operation_id)
+        resolver_entered.set()
+        assert release_resolver.wait(timeout=5)
+        return ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="service-inspection:postgresql:healthy",
+            result={"healthy": True},
+        )
+
+    reconciler = ControlOperationReconciler(store, outcome_resolver=resolver)
+
+    def first_attempt():
+        results.append(reconciler.reconcile("op-interrupted"))
+
+    worker = Thread(target=first_attempt)
+    worker.start()
+    assert resolver_entered.wait(timeout=5)
+    with pytest.raises(ControlOperationConflict, match="already reconciling"):
+        reconciler.reconcile("op-interrupted")
+    release_resolver.set()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert len(results) == 1
+    assert results[0].state == "succeeded"
+    assert calls == ["op-interrupted"]
