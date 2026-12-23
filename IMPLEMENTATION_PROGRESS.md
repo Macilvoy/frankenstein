@@ -763,3 +763,8 @@ Fixed the session advisory-lock context to explicitly commit the acquisition SEL
 ## M33.12 — Live PostgreSQL recovery acceptance coverage (implementation added; verification pending, 2026-12-24)
 
 Added opt-in live PostgreSQL acceptance coverage for atomic running-state creation, consistent reconnect reads, rollback of both the operation and first event when the second event insert fails, and cross-session advisory-lock contention/isolation/release. The tests use a disposable schema and the existing Windows local database bootstrap. Not run; reserved for consolidated verification.
+
+
+## M33.13 — Control store credential-boundary integration (implementation added; verification pending, 2026-12-24)
+
+Added all nine exact database connection purposes used by `PostgresControlStore` to the local runtime allowlist and each of the four credential-policy layers. Scope remains the established local Frankenstein system requester/project/task/harness and PostgreSQL profile. Added tests that verify every Control store purpose is allowed by the runtime and all credential-policy layers. This closes a real integration blocker found by source review; tests not run.
