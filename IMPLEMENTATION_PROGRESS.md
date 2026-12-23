@@ -788,3 +788,8 @@ Enforced the initial-version invariant on atomic running creation. Added opt-in 
 ## M33.17 — Strict event replay lookup and cursor semantics (implementation added; verification pending, 2026-12-24)
 
 Standalone event replay now distinguishes unknown operations from empty pages and rejects future cursors. Operation existence, latest event sequence, and event page are read from one repeatable-read snapshot. Added unit and opt-in live PostgreSQL coverage. Tests not run.
+
+
+## M33.18 — Lifecycle event provenance enforcement (implementation added; verification pending, 2026-12-24)
+
+Generic event append can no longer write reserved operation lifecycle event types. Only atomic operation creation and state-transition methods can create queued/running/progress/terminal events. Added unit and opt-in live PostgreSQL coverage for attempts to forge each lifecycle event. Tests not run.
