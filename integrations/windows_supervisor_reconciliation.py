@@ -39,6 +39,47 @@ class PostgresSupervisorReconciliationStore:
         self.database = database
         self._table_prefix = '"' + schema + '".'
 
+    def has_terminal_ack(
+        self, *, execution_id: str, task_id: str, attempt_id: str,
+    ) -> bool:
+        """Confirm the supervisor's durable ACK after a possibly lost IPC response.
+
+        This is evidence written by the supervisor's authenticated terminal
+        callback, not a substitute for sending an ACK when no record exists.
+        The current task/attempt and execution binding are rechecked atomically
+        with the evidence lookup.
+        """
+        if not isinstance(execution_id, str) or not execution_id or len(execution_id) > 128:
+            raise ValueError("Invalid execution ID.")
+        try:
+            task_uuid, attempt_uuid = UUID(str(task_id)), UUID(str(attempt_id))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError("Task and attempt IDs must be UUIDs.") from exc
+        tasks = self._table_prefix + "frank_tasks"
+        attempts = self._table_prefix + "frank_execution_attempts"
+        acks = self._table_prefix + "frank_supervisor_reconciliations"
+        with self.database.connect(purpose="supervisor.terminal_ack") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT t.status, t.current_attempt_id, a.status,
+                               a.metadata->>'harness_execution_id', r.task_id, r.attempt_id
+                        FROM {tasks} AS t
+                        JOIN {attempts} AS a ON a.task_id=t.id
+                        JOIN {acks} AS r ON r.execution_id=%s
+                        WHERE t.id=%s AND a.id=%s""",
+                    (execution_id, str(task_uuid), str(attempt_uuid)),
+                )
+                row = cursor.fetchone()
+        return bool(
+            row is not None
+            and row[0] in self._TERMINAL_TASKS
+            and str(row[1]) == str(attempt_uuid)
+            and row[2] in self._TERMINAL_ATTEMPTS
+            and row[3] == execution_id
+            and str(row[4]) == str(task_uuid)
+            and str(row[5]) == str(attempt_uuid)
+        )
+
     def persist_terminal_ack(
         self,
         *,
