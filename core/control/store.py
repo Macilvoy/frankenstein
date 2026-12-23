@@ -129,6 +129,7 @@ class PostgresControlStore:
     def create_operation(self, operation: ControlOperation, *, event_id: str) -> ControlOperation:
         if not isinstance(operation, ControlOperation):
             raise TypeError("A ControlOperation is required.")
+        self._validate_token(event_id, "control event identifier")
         if operation.state != "queued":
             raise ValueError("New durable operations must start in queued state.")
         if operation.error is not None or operation.progress_percent is not None or operation.result:
@@ -180,8 +181,6 @@ class PostgresControlStore:
         self._validate_token(event_id, "control event identifier")
         if target_state not in self._TRANSITIONS:
             raise ValueError("Invalid target operation state.")
-        if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", event_id):
-            raise ValueError("Invalid control event identifier.")
         if result is not None and not isinstance(result, Mapping):
             raise TypeError("Operation result must be a mapping.")
         if expected_version is not None and (
