@@ -315,11 +315,12 @@ class PostgresControlStore:
         """
 
         self._validate_token(operation_id, "operation identifier")
+        lock_key = f"frankenstein.control.operation:{self.database.settings.schema}:{operation_id}"
         with self.database.connect(purpose="control.operation.exclusive_lock") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT pg_try_advisory_lock(hashtextextended('frankenstein.control.operation:' || %s, 0))",
-                    (operation_id,),
+                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
+                    (lock_key,),
                 )
                 acquired = cursor.fetchone()[0]
             # Session-level advisory locks survive COMMIT. End the implicit
@@ -332,8 +333,8 @@ class PostgresControlStore:
             finally:
                 with connection.cursor() as cursor:
                     cursor.execute(
-                        "SELECT pg_advisory_unlock(hashtextextended('frankenstein.control.operation:' || %s, 0))",
-                        (operation_id,),
+                        "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
+                        (lock_key,),
                     )
                     released = cursor.fetchone()[0]
                 # Release the session lock and close the unlock SELECT transaction.
