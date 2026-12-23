@@ -52,6 +52,7 @@ class ControlApi:
             "services.recover": self._services_recover,
             "integrations.install": self._integrations_install,
             "operations.get": self._operations_get,
+            "operations.list": self._operations_list,
             "operations.events": self._operations_events,
         }
 
@@ -301,6 +302,21 @@ class ControlApi:
         if self.operation_store is None:
             raise RuntimeError("Durable operation storage is not configured.")
         return self.operation_store
+
+    def _operations_list(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"state", "limit"})
+        state = payload.get("state")
+        limit = payload.get("limit", 100)
+        if state is not None and (
+            not isinstance(state, str)
+            or state not in {"queued", "running", "succeeded", "failed", "cancelled"}
+        ):
+            raise ValueError("Invalid operation state filter.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000.")
+        return {"operations": self._plain(
+            self._operation_store().list_operations(state=state, limit=limit)
+        )}
 
     def _operations_get(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"operation_id"})
