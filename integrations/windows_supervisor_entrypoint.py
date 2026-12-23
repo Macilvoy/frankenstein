@@ -126,12 +126,25 @@ def run_supervisor_bootstrap(
             channel.send_ready(ready)
             published = True
 
-        result = lifecycle.run(on_ready=publish_ready)
-        if not published:
-            raise WindowsSupervisorEntrypointError(
-                "Lifecycle returned without publishing readiness after durable setup."
-            )
-        return result
+        try:
+            result = lifecycle.run(on_ready=publish_ready)
+            if not published:
+                raise WindowsSupervisorEntrypointError(
+                    "Lifecycle returned without publishing readiness after durable setup."
+                )
+            return result
+        except Exception as exc:
+            # Keep the inherited response writer open until the parent has
+            # received a bounded explanation for any post-request startup error.
+            if not published:
+                try:
+                    detail = str(exc).replace("\\r", " ").replace("\\n", " ").strip()
+                    channel.send_startup_error(
+                        type(exc).__name__, detail or "No error detail available.",
+                    )
+                except Exception:
+                    pass
+            raise
     finally:
         if channel is not None:
             channel.close()
