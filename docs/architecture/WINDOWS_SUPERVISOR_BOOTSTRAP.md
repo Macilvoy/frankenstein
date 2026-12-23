@@ -302,12 +302,19 @@ path, database config root, selected root ID, and installer-supplied config
 directory identity/DACL and file DACL anchors. The same trust tuple is retained
 in the Windows Task Scheduler action when the worker is installed.
 
-The launch provider starts the current Python interpreter with
-`-m integrations.windows_supervisor_entrypoint`. That module now has an
-executable `main()`: it independently reloads the deployment config through
-`load_trusted_deployment_config()` using the inherited command-line trust
-anchors, then calls `run_installed_supervisor_bootstrap()` with the explicit
-database config root. The child therefore does not trust a serialized
+The launch provider starts the base Python interpreter corresponding
+to the worker's environment with
+`-m integrations.windows_supervisor_entrypoint`. It deliberately avoids the
+Windows virtual-environment `python.exe` redirector: that redirector can spawn
+a second interpreter process, which would not be the process created with the
+restricted inherited-handle list. The composition supplies the matching
+virtual-environment `Lib/site-packages` and repository working directory
+through `PYTHONPATH`, while retaining the minimal Windows process environment.
+The entrypoint has an executable `main()`: it independently reloads the
+deployment config through `load_trusted_deployment_config()` using the
+inherited command-line trust anchors, then calls
+`run_installed_supervisor_bootstrap()` with the explicit database config
+root. The child therefore does not trust a serialized
 `WindowsSupervisorDeploymentConfig` object from the worker or infer its own
 filesystem anchors. The one-shot inherited pipe remains the only channel for
 the ephemeral bootstrap request and readiness capability.
