@@ -47,6 +47,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     workers = commands.add_parser("worker", help="Run an independent task worker.")
     worker_actions = workers.add_subparsers(dest="worker_action", required=True)
+    worker_provision_supervisor = worker_actions.add_parser(
+        "provision-supervisor",
+        help="Create a fresh protected per-user Windows detached-supervisor deployment.",
+    )
+    worker_provision_supervisor.add_argument(
+        "--root-id", required=True,
+        help="Stable deployment identifier for the newly provisioned execution root.",
+    )
     worker_run = worker_actions.add_parser(
         "run", help="Run a foreground worker until it is stopped."
     )
@@ -320,6 +328,17 @@ def _dispatch(
             return 0 if result.success else 1
 
     if args.command == "worker":
+        if args.worker_action == "provision-supervisor":
+            from integrations.windows_supervisor_provisioning import (
+                provision_current_user_supervisor_deployment,
+            )
+            result = provision_current_user_supervisor_deployment(root_id=args.root_id)
+            print("Supervisor deployment provisioned.")
+            print(f"Deployment config: {result.deployment_config}")
+            print(f"Supervisor root: {result.root_path}")
+            print("Use these exact arguments for worker install and worker run:")
+            print(" ".join(result.to_cli_arguments()))
+            return 0
         from integrations.worker_status import WorkerStatusStore
         if args.worker_action in {"install", "start", "scheduled-status", "uninstall"}:
             from integrations.windows_task_scheduler import WindowsTaskScheduler
