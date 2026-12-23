@@ -181,5 +181,20 @@ class WindowsSupervisorExecutionClient:
 
     def acknowledge_terminal(self) -> None:
         value = self._request("ack_terminal")
+        if set(value) == {"acknowledged", "stage", "error_type"}:
+            if (
+                value["acknowledged"] is False
+                and value["stage"] in {
+                    "terminal_check", "persistence_callback",
+                    "persist_terminal_ack", "persistence_confirmation",
+                }
+                and isinstance(value["error_type"], str)
+                and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}", value["error_type"])
+            ):
+                raise WindowsSupervisorClientError(
+                    "Supervisor rejected terminal ACK at "
+                    f"{value['stage']} ({value['error_type']})."
+                )
+            raise WindowsSupervisorClientError("Supervisor ACK error response is invalid.")
         if set(value) != {"acknowledged"} or value["acknowledged"] is not True:
             raise WindowsSupervisorClientError("Supervisor did not confirm terminal acknowledgement.")
