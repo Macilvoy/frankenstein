@@ -162,10 +162,11 @@ class ControlApi:
     def dispatch_tracked(
         self, command: ControlCommand, *, operation_id: str,
     ) -> ControlResult:
-        """Execute one authorized mutation with a durable operation lifecycle.
+        """Execute one authorized mutation under a durable per-operation lock.
 
-        The caller supplies a stable operation_id as a duplicate-execution guard.
-        Existing identifiers are rejected; inspect their stored status separately.
+        The same exclusive lock is used by reconciliation. It prevents a second
+        worker from inspecting or resolving an operation while its original
+        command is still executing, and prevents concurrent duplicate dispatch.
         """
         if not isinstance(command, ControlCommand):
             raise TypeError("dispatch_tracked requires a ControlCommand.")
@@ -182,44 +183,50 @@ class ControlApi:
                 request_context=request_context,
             )
         except (TypeError, ValueError):
-            return self._failure(command, "invalid_request", "The operation identifier is invalid.")
+            return self._failure(command, "invalid_request", "The operation identifier or request is invalid.")
         denied = self._authorize(command)
         if denied is not None:
             return denied
         try:
             store = self._operation_store()
-            try:
-                existing = store.get_operation(operation_id)
-            except ControlOperationNotFound:
-                existing = None
-            if existing is not None:
-                return self._failure(
-                    command, "operation_conflict",
-                    "The operation identifier has already been used; inspect its persisted status before taking further action.",
+            with store.operation_exclusive_lock(operation_id):
+                try:
+                    store.get_operation(operation_id)
+                except ControlOperationNotFound:
+                    pass
+                else:
+                    return self._failure(
+                        command, "operation_conflict",
+                        "The operation identifier has already been used; inspect its persisted status before taking further action.",
+                    )
+                store.create_operation(operation, event_id=f"evt-{uuid4().hex}")
+                running = store.transition_operation(
+                    operation_id, target_state="running",
+                    event_id=f"evt-{uuid4().hex}", expected_version=1,
                 )
-            store.create_operation(operation, event_id=f"evt-{uuid4().hex}")
-            running = store.transition_operation(
-                operation_id, target_state="running",
-                event_id=f"evt-{uuid4().hex}", expected_version=1,
-            )
-            result = self._dispatch(command, authorization_checked=True)
-            if result.success:
-                terminal = store.transition_operation(
-                    operation_id, target_state="succeeded",
-                    event_id=f"evt-{uuid4().hex}", result=result.data,
-                    expected_version=running.version,
+                result = self._dispatch(command, authorization_checked=True)
+                if result.success:
+                    terminal = store.transition_operation(
+                        operation_id, target_state="succeeded",
+                        event_id=f"evt-{uuid4().hex}", result=result.data,
+                        expected_version=running.version,
+                    )
+                else:
+                    terminal = store.transition_operation(
+                        operation_id, target_state="failed",
+                        event_id=f"evt-{uuid4().hex}",
+                        error=result.error or ControlError("operation_failed", "The command did not complete successfully."),
+                        expected_version=running.version,
+                    )
+                return ControlResult(
+                    command.command_id, result.success,
+                    data={"operation": self._plain(terminal), "result": self._plain(result.data)},
+                    error=result.error,
                 )
-            else:
-                terminal = store.transition_operation(
-                    operation_id, target_state="failed",
-                    event_id=f"evt-{uuid4().hex}",
-                    error=result.error or ControlError("operation_failed", "The command did not complete successfully."),
-                    expected_version=running.version,
-                )
-            return ControlResult(
-                command.command_id, result.success,
-                data={"operation": self._plain(terminal), "result": self._plain(result.data)},
-                error=result.error,
+        except ControlOperationConflict:
+            return self._failure(
+                command, "operation_conflict",
+                "Another worker is executing or reconciling this operation.",
             )
         except Exception:
             return self._failure(command, "operation_failed", "The durable operation could not be completed or recorded.")
