@@ -319,12 +319,14 @@ def test_opt_in_windows_trusted_parent_walk_reads_final_directory_dacl(tmp_path)
     directory = tmp_path / "trusted-parent" / "nested"
     directory.mkdir(parents=True)
     adapter = PyWin32WindowsHandleAclAdapter()
+    (directory / "enumeration-probe.json").write_text("probe", encoding="utf-8")
     handle = open_directory_anchored(directory, adapter)
     try:
         assert adapter.handle_is_directory(handle)
         assert not adapter.handle_is_reparse_point(handle)
         assert adapter.handle_identity(handle).file_index > 0
         assert adapter.read_handle_dacl_sddl(handle).startswith("D:")
+        assert "enumeration-probe.json" in adapter.enumerate_child_names(handle)
     finally:
         handle.close()
 
