@@ -4,6 +4,7 @@ from core.control.recovery import (
     ControlOperationResolverRegistry,
     ManagedServiceOutcomeResolver,
     ManagedIntegrationInstallOutcomeResolver,
+    create_environment_operation_resolver_registry,
 )
 from core.control.auth import AuthenticatedControlAuthorizer
 from core.control.api import ControlApi
@@ -27,6 +28,7 @@ __all__ = [
     "ControlOperationResolverRegistry",
     "ManagedServiceOutcomeResolver",
     "ManagedIntegrationInstallOutcomeResolver",
+    "create_environment_operation_resolver_registry",
     "AuthenticatedControlAuthorizer",
     "ControlApi",
     "ControlOperationConflict",
