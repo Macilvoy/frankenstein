@@ -2185,3 +2185,11 @@ those packages are already installed.
 
 
 **M28.57 — explicit project broker credential revocation (implementation added; verification pending, 2026-12-24):** Added a separate trusted revocation helper for the fixed project GitHub metadata operation. It accepts only a lifecycle request matching the registered project and credential, requires all four policy layers to allow `revoke`, and delegates durable state transition plus active-lease invalidation to the existing lifecycle manager. Added a regression covering initialization followed by persistent revocation. Revocation does not modify provider-side secret material and is not exposed as a harness operation. Tests remain intentionally unrun pending the consolidated regression pass.
+
+
+## M32.1 — Environment Manager contract regression baseline (implementation added; verification pending, 2026-12-24)
+
+- Added `tests/test_environment_manager.py` to establish focused regression coverage for dependency declaration validation, deterministic integration dependency deduplication, service registry ordering, healthy-service reuse, Frankenstein-owned service startup, user-owned service protection, persistent-service shutdown protection, missing adapters, and adapter identity validation.
+- This is a test/contract baseline only. It does not claim that dependency installation, service readiness, recovery, ownership discovery, or CLI lifecycle workflows are complete or verified.
+- The existing Environment Manager already contains isolated Python dependency installation, integration enablement, and service lifecycle primitives. The next implementation slices must build on these existing services rather than create a parallel manager: complete lifecycle inspection/diagnostics first, then expose stable headless application-service operations before Control API work.
+- Tests are intentionally not run pending the user's consolidated regression pass.
