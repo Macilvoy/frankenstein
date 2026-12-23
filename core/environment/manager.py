@@ -713,7 +713,7 @@ class EnvironmentManager:
             return (
                 None,
                 False,
-                f"Runtime inspection failed: {type(exc).__name__}: {exc}",
+                f"Runtime inspection failed: {type(exc).__name__}.",
             )
 
     def activate_integration(self, identifier: str) -> IntegrationStatus:
