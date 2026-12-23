@@ -29,6 +29,7 @@ from integrations.windows_supervisor_ack_outbox import (
 )
 from integrations.windows_supervisor_client import WindowsSupervisorExecutionClient
 from integrations.windows_supervisor_deployment import WindowsSupervisorDeploymentConfig
+from integrations.windows_supervisor_reconciliation import PostgresSupervisorReconciliationStore
 
 
 class SupervisorAckRecoveryError(RuntimeError):
