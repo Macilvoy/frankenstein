@@ -156,3 +156,31 @@ def test_live_atomic_running_creation_rejects_noninitial_version(live_database):
 
     with pytest.raises(ControlOperationNotFound):
         store.get_operation("op-live-invalid-version")
+
+
+def test_live_advisory_lock_is_released_when_owning_postgres_connection_closes(live_database):
+    store = PostgresControlStore(live_database)
+    operation_id = "op-live-connection-loss"
+    lock_key = (
+        f"frankenstein.control.operation:"
+        f"{live_database.settings.schema}:{operation_id}"
+    )
+    connection = live_database.connect(purpose="control.operation.exclusive_lock")
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
+                (lock_key,),
+            )
+            assert cursor.fetchone()[0] is True
+        connection.commit()
+
+        with pytest.raises(ControlOperationConflict):
+            with store.operation_exclusive_lock(operation_id):
+                pytest.fail("A second session acquired a lock held by the first session")
+    finally:
+        connection.close()
+
+    # PostgreSQL releases session locks when their owning connection closes.
+    with store.operation_exclusive_lock(operation_id):
+        pass
