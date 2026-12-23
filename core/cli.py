@@ -230,14 +230,25 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_services(environment: EnvironmentManager) -> int:
-    services = environment.services.list_services()
+def _print_services(
+    environment: EnvironmentManager,
+    application: ApplicationRuntime | None = None,
+) -> int:
+    services = (
+        application.list_managed_services()
+        if application is not None
+        else environment.services.list_services()
+    )
     if not services:
         print("No managed services are registered.")
         return 0
 
     for spec in services:
-        inspection = environment.services.inspect(spec.identifier)
+        inspection = (
+            application.inspect_managed_service(spec.identifier)
+            if application is not None
+            else environment.services.inspect(spec.identifier)
+        )
         health = (
             "healthy" if inspection.healthy is True
             else "unhealthy" if inspection.healthy is False
@@ -306,7 +317,7 @@ def _dispatch(
     application: ApplicationRuntime | None = None,
 ) -> int:
     if args.command in (None, "status"):
-        return _print_services(environment)
+        return _print_services(environment, application)
 
     if args.command == "environment":
         action = args.environment_action
@@ -319,21 +330,38 @@ def _dispatch(
             print(json.dumps(asdict(snapshot), indent=2, sort_keys=True, default=str))
             return 0
         if action == "plan":
-            plan = environment.plan_installation(args.integrations or None)
+            plan = (
+                application.plan_environment_installation(args.integrations or None)
+                if application is not None
+                else environment.plan_installation(args.integrations or None)
+            )
             print(json.dumps(plan, indent=2, sort_keys=True, default=str))
             return 0
         if action == "install":
-            results = environment.ensure_integrations(
-                args.integrations or None,
-                wheelhouse=args.wheelhouse,
-                offline=args.offline,
+            results = (
+                application.ensure_integrations(
+                    args.integrations or None,
+                    wheelhouse=args.wheelhouse,
+                    offline=args.offline,
+                )
+                if application is not None
+                else environment.ensure_integrations(
+                    args.integrations or None,
+                    wheelhouse=args.wheelhouse,
+                    offline=args.offline,
+                )
             )
             print(json.dumps(results, indent=2, sort_keys=True, default=str))
             return 0 if all(item.get("success") for item in results) else 1
 
     if args.command == "doctor":
         failures = []
-        for inspection in environment.services.diagnose_services():
+        inspections = (
+            application.diagnose_managed_services()
+            if application is not None
+            else environment.services.diagnose_services()
+        )
+        for inspection in inspections:
             print(f"{inspection.identifier}: {inspection.state}")
             if inspection.diagnostic:
                 print(f"  {inspection.diagnostic}")
@@ -349,14 +377,22 @@ def _dispatch(
         if action == "list":
             return _print_services(environment)
         if action == "start":
-            result = environment.services.start(args.identifier)
-            print(f"{result.identifier}: {result.state}")
+            if application is not None:
+                result, inspection = application.start_managed_service(args.identifier)
+            else:
+                result = environment.services.start(args.identifier)
+                inspection = environment.services.health_check(args.identifier)
+            print(f"{result.identifier}: {inspection.state}")
             if result.diagnostic:
                 print(result.diagnostic)
             return 0 if result.success else 1
         if action == "stop":
-            result = environment.services.stop(args.identifier)
-            print(f"{result.identifier}: {result.state}")
+            if application is not None:
+                result, inspection = application.stop_managed_service(args.identifier)
+            else:
+                result = environment.services.stop(args.identifier)
+                inspection = environment.services.inspect(args.identifier)
+            print(f"{result.identifier}: {inspection.state}")
             if result.diagnostic:
                 print(result.diagnostic)
             return 0 if result.success else 1
