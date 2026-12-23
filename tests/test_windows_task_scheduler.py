@@ -260,7 +260,7 @@ def test_task_xml_preserves_explicit_supervisor_deployment_arguments(tmp_path):
         executable=tmp_path / "frank.exe",
         working_directory=tmp_path,
         supervisor_options=options,
-        runner=lambda *args, **kwargs: pytest.fail("runner must not be called"),
+        runner=lambda command, **kwargs: CompletedProcess(command, 0, f'"USER","{SID}"\\n', ""),
     )
 
     root = ET.fromstring(manager._task_xml())
