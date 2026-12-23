@@ -845,3 +845,25 @@ the task's project registration from persisted state and returning the already
 constructed fixed handler. Missing or invalid registrations fail closed before
 the child is resumed. The helper does not interpret task metadata itself or
 accept any project/repository/credential selectors from the harness.
+
+
+### 6.5 Persisted project selection
+
+For deployments with more than one configured project, use
+`create_project_bound_github_repository_metadata_invocation_service_factory()`
+with an immutable mapping of project IDs to already-constructed trusted
+`GitHubRepositoryMetadataOperation` instances. Each mapping key must equal
+the handler's registration project ID. The callback reads the task and
+attempt through `get_broker_execution_snapshot()` (one repository statement),
+requires an executing task, its current running attempt, and a confirmed
+started dispatch, then selects only the operation registered for the task's
+persisted `request.project_id`. Missing projects and stale/non-running
+attempts fail closed before the child is resumed.
+
+This is the first concrete project-selection implementation; it does not
+create project credential references, authorization policies, provider
+registries, or audit directories. Those dependencies must be constructed by
+trusted application composition and supplied inside each operation. The
+service still re-reads the authoritative execution snapshot at every actual
+broker invocation, so this early selection is not a replacement for the
+invocation-time context check.
