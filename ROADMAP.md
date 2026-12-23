@@ -2241,3 +2241,6 @@ those packages are already installed.
 - Commands reject unexpected fields; mutating operations require an injected authorizer and fail closed when none is configured. Errors are normalized and sanitized without exposing internal exception text.
 - No HTTP framework, network listener, persistence store, event broker, or dashboard dependency was introduced. Transport remains deliberately deferred.
 - Added contract, dispatch, authorization, validation, and error-sanitization regressions. Tests remain unrun pending the consolidated regression pass.
+
+
+**M33.1 hardening — command outcome and data minimization (implementation added; verification pending, 2026-12-24):** Control results now reflect failed underlying service operations and partial integration-install failures instead of reporting dispatch success. The response normalizer recursively serializes immutable dataclasses, redacts local runtime paths, and withholds raw adapter diagnostics. Tests were added for typed snapshot serialization, failure propagation, and path/diagnostic redaction; not run pending consolidated regression.
