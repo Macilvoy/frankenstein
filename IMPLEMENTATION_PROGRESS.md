@@ -650,3 +650,8 @@ Added deterministic per-service health aggregation. Missing adapters report unkn
 ## M32.3 — Headless Environment Manager application boundary (implementation added; verification pending, 2026-12-24)
 
 Added typed read-only environment snapshots and ApplicationRuntime headless service inspection/start/stop operations. Service lifecycle results are checked against separately observed state, and successful adapter results must report the expected installed/ready/stopped state. Regression tests were added but remain unrun pending the consolidated regression pass.
+
+
+## M32.4 — Standalone Environment Manager CLI (implementation added; verification pending, 2026-12-24)
+
+Added standalone CLI operations for environment inspection, dry-run integration installation planning, and explicit dependency installation with offline/wheelhouse options. Inspection delegates to ApplicationRuntime, planning makes no changes, and failed installations produce a non-zero exit code. Regression tests were added but not run pending the consolidated regression pass.
