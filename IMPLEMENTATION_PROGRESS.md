@@ -773,3 +773,8 @@ Added all nine exact database connection purposes used by `PostgresControlStore`
 ## M33.14 — Reconnect cursor integrity (implementation added; verification pending, 2026-12-24)
 
 Added an in-transaction latest-sequence check to reconnect. Future cursors are rejected, preventing a client from advancing beyond the event stream and missing subsequently appended events. Added unit and opt-in live PostgreSQL coverage. Tests not run.
+
+
+### M33.15 — Operation creation and lock-key invariants (implementation added; verification pending)
+
+New durable operations must begin at version 1; the atomic running snapshot is version 2. Advisory lock identity includes the schema and operation ID, preventing cross-schema lock collisions. Added regression coverage; tests not run.
