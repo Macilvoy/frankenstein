@@ -371,3 +371,76 @@ def test_runtime_inspection_error_does_not_expose_exception_text(tmp_path) -> No
 
     assert "OSError" in snapshot.integrations[0].diagnostic
     assert "secret-config" not in snapshot.integrations[0].diagnostic
+
+
+def test_service_recovery_retries_only_explicit_transient_failures() -> None:
+    class TransientAdapter(FakeServiceAdapter):
+        def start(self):
+            self.start_calls += 1
+            if self.start_calls == 1:
+                return ServiceOperationResult(
+                    self.identifier, False, "installed", "transient failure", False,
+                )
+            return super().start()
+
+    adapter = TransientAdapter(
+        "sample-service",
+        ServiceInspection("sample-service", "installed", "frankenstein_managed"),
+    )
+    manager = ServiceManager(
+        ServiceRegistry((ManagedServiceSpec("sample-service", "Sample service"),)),
+        {"sample-service": adapter},
+    )
+
+    result = manager.recover("sample-service", max_attempts=2)
+
+    assert result.success is True
+    assert result.state == "ready"
+    assert adapter.start_calls == 2
+    assert adapter.stop_calls == 0
+
+
+def test_service_recovery_never_restarts_after_failed_readiness() -> None:
+    class UnhealthyAdapter(FakeServiceAdapter):
+        def start(self):
+            self.start_calls += 1
+            self.inspection = ServiceInspection(
+                self.identifier, "degraded", "frankenstein_managed",
+                active=True, healthy=False,
+            )
+            return ServiceOperationResult(self.identifier, True, "ready", changed=True)
+
+        def health_check(self):
+            self.health_calls += 1
+            return self.inspection
+
+    adapter = UnhealthyAdapter(
+        "sample-service",
+        ServiceInspection("sample-service", "installed", "frankenstein_managed"),
+    )
+    manager = ServiceManager(
+        ServiceRegistry((ManagedServiceSpec("sample-service", "Sample service"),)),
+        {"sample-service": adapter},
+    )
+
+    result = manager.recover("sample-service", max_attempts=3)
+
+    assert result.success is False
+    assert adapter.start_calls == 1
+    assert adapter.stop_calls == 0
+
+
+def test_service_recovery_rejects_user_owned_services() -> None:
+    manager, adapter = _manager(ownership="user_owned", state="stopped")
+
+    with pytest.raises(PermissionError, match="user-owned"):
+        manager.recover("sample-service")
+
+    assert adapter.start_calls == 0
+
+
+def test_service_recovery_attempt_limit_is_bounded() -> None:
+    manager, _ = _manager()
+
+    with pytest.raises(ValueError, match="between 1 and 3"):
+        manager.recover("sample-service", max_attempts=4)
