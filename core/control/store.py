@@ -67,14 +67,6 @@ def _event(row: tuple[Any, ...]) -> ControlEvent:
 
 
 class PostgresControlStore:
-    @staticmethod
-    def _validate_token(value: str, label: str) -> str:
-        if not isinstance(value, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value
-        ):
-            raise ValueError(f"Invalid {label}.")
-        return value
-
     """Durable operation snapshots and replayable events.
 
     This store is non-owning: migrations and connection lifecycle remain the
@@ -82,6 +74,14 @@ class PostgresControlStore:
     database transaction. Event sequence numbers are allocated while holding
     the parent operation row lock.
     """
+
+    @staticmethod
+    def _validate_token(value: str, label: str) -> str:
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value
+        ):
+            raise ValueError(f"Invalid {label}.")
+        return value
 
     _TRANSITIONS = {
         "queued": frozenset({"running", "cancelled"}),
@@ -129,8 +129,6 @@ class PostgresControlStore:
     def create_operation(self, operation: ControlOperation, *, event_id: str) -> ControlOperation:
         if not isinstance(operation, ControlOperation):
             raise TypeError("A ControlOperation is required.")
-        if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", event_id):
-            raise ValueError("Invalid control event identifier.")
         if operation.state != "queued":
             raise ValueError("New durable operations must start in queued state.")
         if operation.error is not None or operation.progress_percent is not None or operation.result:
@@ -186,6 +184,12 @@ class PostgresControlStore:
             raise ValueError("Invalid control event identifier.")
         if result is not None and not isinstance(result, Mapping):
             raise TypeError("Operation result must be a mapping.")
+        if expected_version is not None and (
+            isinstance(expected_version, bool)
+            or not isinstance(expected_version, int)
+            or expected_version < 1
+        ):
+            raise ValueError("expected_version must be a positive integer.")
         if target_state == "failed" and not isinstance(error, ControlError):
             raise ValueError("Failed operations require a structured error.")
         if target_state != "failed" and error is not None:
@@ -281,7 +285,7 @@ class PostgresControlStore:
                         raise ControlOperationConflict("Terminal operations cannot receive new events.")
                     return self._append_event(
                         cursor, self._events, operation_id, event_id,
-                        event_type, payload or {},
+                        event_type, event_payload,
                     )
 
     def list_events(
