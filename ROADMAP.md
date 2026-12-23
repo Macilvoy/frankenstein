@@ -2437,3 +2437,9 @@ those packages are already installed.
 - Tracked integration installation now resolves the Environment Manager's default-install catalog before dispatch and persists the exact identifier list in `request_context`. Recovery no longer re-derives a potentially changed default set after a crash.
 - Explicit empty selector lists are rejected before operation creation; omitted selectors remain the default-install request.
 - Added API coverage proving the dispatched target set and persisted context match the submission-time catalog, plus resolver coverage proving later registry defaults do not replace persisted selectors. Tests remain unrun.
+
+
+## M33.24 — Authorization before tracked selector resolution (implementation added; verification pending, 2026-12-24)
+
+- Reordered tracked dispatch so authorization completes before request-context construction, including reading the default integration catalog. Unauthorized callers cannot trigger domain registry inspection or infer its availability from validation outcomes.
+- Added a regression test that denies an integration-install command and asserts the registry is never inspected. Tests remain unrun.
