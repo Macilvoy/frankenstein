@@ -436,6 +436,9 @@ class HarnessExecutionCoordinator:
         metadata["dispatch_confirmed_at"] = (
             datetime.now(timezone.utc).isoformat()
         )
+        metadata["execution_recovery_capabilities"] = sorted(
+            capability.value for capability in self.recovery_capabilities(harness_id)
+        )
 
         native_session_id = getattr(execution, "native_session_id", None)
         if isinstance(native_session_id, str) and native_session_id:
