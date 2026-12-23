@@ -336,3 +336,61 @@ def test_project_bound_factory_rejects_uninitialized_operation_at_composition():
         assert "invalid binding" in str(exc)
     else:
         raise AssertionError("Uninitialized project operation was accepted.")
+
+
+
+def test_github_metadata_service_rejects_missing_authorization_layer():
+    from dataclasses import replace
+    from core.credentials.authorization import CredentialAuthorizer
+
+    operation = _project_operation()
+    operation.resolver = replace(
+        operation.resolver,
+        authorizer=CredentialAuthorizer(
+            user_policy=type("Allow", (), {"authorize": lambda self, _request: True})(),
+            project_policy=type("Allow", (), {"authorize": lambda self, _request: True})(),
+            task_policy=None,
+            harness_policy=type("Allow", (), {"authorize": lambda self, _request: True})(),
+        ),
+    )
+    try:
+        create_github_repository_metadata_invocation_service(
+            repository=_Repository(),
+            operation=operation,
+            requester_id="frankenstein-worker",
+        )
+    except TypeError as exc:
+        assert "fully authorized" in str(exc)
+    else:
+        raise AssertionError("Operation with a missing authorization layer was accepted.")
+
+
+def test_project_bound_factory_rejects_wrong_project_lifecycle_owner():
+    from dataclasses import replace
+    from pathlib import Path
+    from core.credentials.state import CredentialLifecycleStorage
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    operation = _project_operation()
+    operation.resolver = replace(
+        operation.resolver,
+        lifecycle_storages={
+            "project": CredentialLifecycleStorage(
+                Path("unused-wrong-owner"),
+                permitted_scope="project",
+                owner_id="project-2",
+            ),
+        },
+    )
+    try:
+        create_project_bound_github_repository_metadata_invocation_service_factory(
+            repository=_ProjectRepository(),
+            operations_by_project={"project-1": operation},
+            requester_id="frankenstein-worker",
+        )
+    except ValueError as exc:
+        assert "invalid binding" in str(exc)
+    else:
+        raise AssertionError("Cross-project lifecycle storage was accepted.")
