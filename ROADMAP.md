@@ -2347,3 +2347,10 @@ those packages are already installed.
 - Reconnect reads one lookahead event within the same snapshot, then returns only the requested page and an exact continuation flag.
 - Added tests for snapshot/event reconnect reads, final-page pagination, and refusal to begin a service side effect when the atomic running-record transaction cannot commit.
 - Verification remains deferred to the consolidated test pass.
+
+
+## M33.11 — Advisory-lock transaction boundary hardening (implementation added; verification pending, 2026-12-24)
+
+- Session-level PostgreSQL advisory-lock acquisition and release each run in a short transaction that is explicitly committed before external work and after unlock. This ensures the lock spans execution/recovery without leaving a long-lived database transaction open.
+- Added coverage that acquisition is committed before entering the critical section, release is committed on normal exit, and the lock is still released when the handler raises.
+- Tests remain unrun pending consolidated verification.
