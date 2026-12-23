@@ -398,3 +398,8 @@ Operation progress is monotonic: updates while running must include an explicit 
 ### 17.8. Authenticated command identity binding
 
 `AuthenticatedControlAuthorizer` adapts the existing trusted `AuthenticatedPrincipalProvider` contract to the Control API authorizer callback. It verifies that the principal is current and unexpired, binds `ControlCommand.actor` to the provider-asserted subject, rejects sensitive authorization payload keys, and delegates command-level permission to an injected policy callback. It fails closed on provider or policy errors. The provider and policy remain explicit composition dependencies; this adapter does not create an identity provider or infer permissions.
+
+
+### 17.10. Typed operation resolver registry
+
+`ControlOperationResolverRegistry` dispatches reconciliation only to a resolver registered for the operation's exact `operation_type`. Registration rejects duplicate or malformed operation types and non-callable handlers. Missing types remain unresolved; there is no fallback resolver or generic inference. Each handler must return a `ControlOperationResolution` and the registry validates that contract before the reconciler can persist a terminal state. The registry is an explicit composition primitive, not a claim that service or integration resolvers are already available. The current durable operation snapshot does not retain the original command's safe domain selector, so concrete service outcome resolvers must wait until a versioned, sanitized operation-request context is persisted. Until then, reconciliation remains disabled for those operation types unless the deployment supplies an independently authoritative resolver that can identify the target from its own durable records.
