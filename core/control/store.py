@@ -330,9 +330,7 @@ class PostgresControlStore:
             connection.commit()
             if not acquired:
                 raise ControlOperationConflict("Another worker is already executing or reconciling this operation.")
-            try:
-                yield
-            finally:
+            def release_lock() -> None:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
@@ -343,6 +341,20 @@ class PostgresControlStore:
                 connection.commit()
                 if released is not True:
                     raise ControlStoreError("The operation-exclusive lock was not released cleanly.")
+
+            try:
+                yield
+            except BaseException:
+                # Preserve the handler/resolver exception. If unlock itself fails,
+                # leaving the context closes the owning connection and PostgreSQL
+                # releases its session-level advisory lock.
+                try:
+                    release_lock()
+                except Exception:
+                    pass
+                raise
+            else:
+                release_lock()
 
     def transition_operation(
         self,
