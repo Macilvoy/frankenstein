@@ -432,3 +432,6 @@ If the command/resolver raises and advisory-lock cleanup also encounters a datab
 
 
 Tracked integration-install operations reject an explicitly empty selector list before creating a durable operation. An omitted selector still means the Environment Manager's default-install set; an empty list means no target integrations and is not a recoverable mutation.
+
+
+Tracked dispatch authorizes the command before reading the Environment Manager's default integration catalog or validating/persisting domain selectors. Unauthorized requests therefore cannot trigger registry inspection or distinguish its availability through request-validation responses.
