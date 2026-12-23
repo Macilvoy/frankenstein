@@ -6,6 +6,7 @@ trusted Context Engine result, and durable approval events.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Mapping
 from uuid import UUID
 
@@ -27,6 +28,7 @@ class TaskExecutionRequestFactory:
         *,
         location_registry: ProjectLocationRegistry,
         native_session_affinity_key: str | None = None,
+        project_resource_compatibility_validator: Callable[[TaskRecord, str], None] | None = None,
     ) -> None:
         if location_registry is None:
             raise ValueError("location_registry is required")
@@ -45,6 +47,13 @@ class TaskExecutionRequestFactory:
         self._native_session_affinity_key = (
             native_session_affinity_key.strip()
             if native_session_affinity_key is not None else None
+        )
+        if project_resource_compatibility_validator is not None and not callable(
+            project_resource_compatibility_validator
+        ):
+            raise TypeError("project_resource_compatibility_validator must be callable")
+        self._project_resource_compatibility_validator = (
+            project_resource_compatibility_validator
         )
 
     @staticmethod
@@ -158,6 +167,14 @@ class TaskExecutionRequestFactory:
             raise TaskExecutionRequestFactoryError(
                 "A required context provider is unavailable; execution is blocked."
             )
+
+        if self._project_resource_compatibility_validator is not None:
+            try:
+                self._project_resource_compatibility_validator(task, attempt.harness_id)
+            except Exception as exc:
+                raise TaskExecutionRequestFactoryError(
+                    "Project resource compatibility changed or failed validation before dispatch."
+                ) from exc
 
         task_type, capabilities, approved_criteria = self.approved_inputs(
             task, events
