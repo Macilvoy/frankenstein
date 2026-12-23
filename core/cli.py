@@ -994,6 +994,14 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
                     deployment=deployment,
                     worker_id=args.worker_id,
                     root_id=args.supervisor_root_id,
+                    deployment_config_path=args.supervisor_deployment_config,
+                    database_config_root=config_root,
+                    trusted_directory_identity=WindowsDirectoryIdentity(
+                        args.supervisor_trusted_directory_volume_serial,
+                        args.supervisor_trusted_directory_file_index,
+                    ),
+                    trusted_directory_dacl_sddl=args.supervisor_trusted_directory_dacl_sddl,
+                    trusted_file_dacl_sddl=args.supervisor_trusted_file_dacl_sddl,
                 )
                 composition_holder["value"] = composition
                 return composition.harness_registry
