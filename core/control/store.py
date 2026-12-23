@@ -312,6 +312,9 @@ class PostgresControlStore:
                     (operation_id,),
                 )
                 acquired = cursor.fetchone()[0]
+            # Session-level advisory locks survive COMMIT. End the implicit
+            # transaction opened by the acquisition SELECT before external work.
+            connection.commit()
             if not acquired:
                 raise ControlOperationConflict("Another worker is already executing or reconciling this operation.")
             try:
@@ -323,8 +326,10 @@ class PostgresControlStore:
                         (operation_id,),
                     )
                     released = cursor.fetchone()[0]
-                    if released is not True:
-                        raise ControlStoreError("The operation-exclusive lock was not released cleanly.")
+                # Release the session lock and close the unlock SELECT transaction.
+                connection.commit()
+                if released is not True:
+                    raise ControlStoreError("The operation-exclusive lock was not released cleanly.")
 
     def transition_operation(
         self,
