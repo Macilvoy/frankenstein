@@ -113,11 +113,15 @@ def test_terminal_ack_requires_child_exit_and_finalized_capture():
         pipe_service=PipeService(), child=child, capture=capture,
         persist_terminal_ack=lambda: True,
     )
-    with pytest.raises(SupervisorControlPlaneError, match="Terminal acknowledgement"):
-        plane.handle(make_request("ack_terminal"))
+    response = json.loads(plane.handle(make_request("ack_terminal")))
+    assert response == {
+        "acknowledged": False,
+        "stage": "terminal_check",
+        "error_type": "SupervisorControlPlaneError",
+    }
     child.exit_code = 0
-    with pytest.raises(SupervisorControlPlaneError, match="Terminal acknowledgement"):
-        plane.handle(make_request("ack_terminal"))
+    response = json.loads(plane.handle(make_request("ack_terminal")))
+    assert response["stage"] == "terminal_check"
     capture.finish()
     assert json.loads(plane.handle(make_request("ack_terminal"))) == {"acknowledged": True}
     assert plane.terminal_acknowledged
@@ -151,8 +155,8 @@ def test_terminal_ack_fails_closed_without_durable_persistence_callback():
     plane = WindowsSupervisorControlPlane(
         pipe_service=PipeService(), child=child, capture=capture
     )
-    with pytest.raises(SupervisorControlPlaneError, match="durable persistence callback"):
-        plane.handle(make_request("ack_terminal"))
+    response = json.loads(plane.handle(make_request("ack_terminal")))
+    assert response["stage"] == "persistence_callback"
     assert not plane.terminal_acknowledged
     stream.close()
 
@@ -168,8 +172,12 @@ def test_terminal_ack_persistence_failure_does_not_acknowledge_execution():
         pipe_service=PipeService(), child=Child(exit_code=0), capture=capture,
         persist_terminal_ack=persist,
     )
-    with pytest.raises(SupervisorControlPlaneError, match="Could not persist"):
-        plane.handle(make_request("ack_terminal"))
+    response = json.loads(plane.handle(make_request("ack_terminal")))
+    assert response == {
+        "acknowledged": False,
+        "stage": "persist_terminal_ack",
+        "error_type": "OSError",
+    }
     assert calls == [True]
     assert not plane.terminal_acknowledged
     stream.close()
@@ -182,7 +190,7 @@ def test_terminal_ack_rejects_callback_without_durable_confirmation():
         pipe_service=PipeService(), child=Child(exit_code=0), capture=capture,
         persist_terminal_ack=lambda: None,
     )
-    with pytest.raises(SupervisorControlPlaneError, match="did not confirm persistence"):
-        plane.handle(make_request("ack_terminal"))
+    response = json.loads(plane.handle(make_request("ack_terminal")))
+    assert response["stage"] == "persistence_confirmation"
     assert not plane.terminal_acknowledged
     stream.close()
