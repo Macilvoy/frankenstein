@@ -281,7 +281,16 @@ class WorkerService:
             except Exception as exc:
                 with self._lock:
                     self._consecutive_failures += 1
-                    self._last_error = type(exc).__name__
+                    # HarnessWorkerError messages are authored, bounded operational
+                    # diagnostics (not arbitrary adapter exception text). Preserve
+                    # the failing stage in health snapshots so detached terminal
+                    # reconciliation failures can be diagnosed without logging
+                    # exception reprs, request data, or credentials.
+                    self._last_error = (
+                        " ".join(str(exc).split())[:240]
+                        if isinstance(exc, HarnessWorkerError)
+                        else type(exc).__name__
+                    )
                     if self._consecutive_failures >= self._max_failures:
                         self._state = "failed"
                         self._ready = False
