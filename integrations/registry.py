@@ -36,9 +36,15 @@ class HarnessRegistry:
         self,
         specs: Iterable[HarnessSpec] = (),
         adapters: Iterable[HarnessAdapter] = (),
+        completion_store: object | None = None,
     ) -> None:
         self._specs: dict[str, HarnessSpec] = {}
         self._adapters: dict[str, HarnessAdapter] = {}
+        if completion_store is not None:
+            for method in ("persist_intent", "has_terminal_ack", "mark_acknowledged"):
+                if not callable(getattr(completion_store, method, None)):
+                    raise TypeError(f"completion_store must provide {method}()")
+        self.completion_store = completion_store
         for spec in specs:
             self.register_spec(spec)
         for adapter in adapters:
