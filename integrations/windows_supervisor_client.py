@@ -197,6 +197,9 @@ class WindowsSupervisorExecutionClient:
                     "task_attempt_not_terminal", "execution_id_mismatch",
                     "conflicting_ack", "capture_not_finalized",
                     "reconciliation_failed", "confirmation_missing",
+                    "terminal_precondition_failed", "journal_discovery_failed",
+                    "journal_terminal_append_failed", "journal_digest_failed",
+                    "postgres_reconciliation_failed",
                 }
             ):
                 raise WindowsSupervisorClientError(
