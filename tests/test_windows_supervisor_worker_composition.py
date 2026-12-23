@@ -112,4 +112,8 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
     assert result.live_reconnect_provider is reconnectors[0]
     assert result.harness_registry.get_adapter("hermes").recovery_capabilities
     assert result.harness_registry.get_adapter("omp").recovery_capabilities
-    assert result.harness_registry.get_adapter("codex").recovery_capabilities == frozenset()
+    from integrations.codex import CodexAdapter
+    assert (
+        result.harness_registry.get_adapter("codex").recovery_capabilities
+        == CodexAdapter().recovery_capabilities
+    )
