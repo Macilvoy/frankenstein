@@ -168,7 +168,7 @@ class WindowsBrokerMcpServer:
             raw = source.readline(_MAX_LINE_BYTES + 1)
             if not raw:
                 return
-            if len(raw) > _MAX_LINE_BYTES and not raw.endswith(b"\n"):
+            if len(raw) > _MAX_LINE_BYTES:
                 while raw and not raw.endswith(b"\n"):
                     raw = source.readline(_MAX_LINE_BYTES + 1)
                 response = self._error(None, -32700, "Request exceeds the message limit.")
