@@ -211,11 +211,7 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
                             AND COALESCE(a.metadata->>'recovery_blocked', 'false') <> 'true') AS active_status_valid,
                            a.metadata->>'dispatch_state' = 'started' AS dispatch_started,
                            NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL AS execution_id_valid,
-                           a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor' AS dispatch_mode_valid,
-                           NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL AS root_valid,
-                           a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}$' AS endpoint_valid,
-                           a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}$' AS pid_valid,
-                           (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL) AS session_valid,
+                           (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment') AS recovery_capability_valid,
                            EXISTS (SELECT 1 FROM "{schema}".frank_worker_leases l
                                    WHERE l.task_id=t.id AND l.expires_at>clock_timestamp()) AS live_lease,
                            EXISTS (SELECT 1 FROM "{schema}".frank_task_controls c
@@ -259,11 +255,11 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
     assert str(metadata["harness_execution_id"])
 
 
-def test_process_local_hermes_execution_is_not_eligible_for_detached_recovery(
+def test_execution_without_recovery_capability_is_not_eligible_for_reattachment(
     live_database,
 ):
     task_id, _, _ = _insert_recoverable_execution(
-        live_database, harness_id="hermes", detached_supervisor=False,
+        live_database, harness_id="local-native", detached_supervisor=False,
     )
     coordinator = WorkerCoordinator(live_database)
 
