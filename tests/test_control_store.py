@@ -43,8 +43,10 @@ class Cursor:
                 "request_context": __import__("json").loads(params[3]),
                 "version": 2 if initial_state == "running" else 1,
             }
-        elif statement.startswith("SELECT COALESCE(MAX(sequence)"):
+        elif statement.startswith("SELECT COALESCE(MAX(sequence)") and "+ 1 FROM" in statement:
             self.row = (self.sequence + 1,)
+        elif statement.startswith("SELECT COALESCE(MAX(sequence)") and "frank_control_events" in statement:
+            self.row = (self.sequence,)
         elif statement.startswith("INSERT INTO") and "frank_control_events" in statement:
             self.sequence += 1
             self.events.append((params[0], params[2], params[3], params[4], params[5]))
@@ -367,3 +369,12 @@ def test_control_store_operation_exclusive_lock_releases_and_commits_after_handl
             raise RuntimeError("simulated handler failure")
     assert cursor.lock_acquired is False
     assert cursor.commits == 2
+
+
+def test_control_store_reconnect_rejects_cursor_ahead_of_event_stream():
+    store, _ = make_store()
+    store.create_running_operation(
+        operation(), queued_event_id="event-queued", running_event_id="event-running",
+    )
+    with pytest.raises(ValueError, match="ahead of the operation event stream"):
+        store.reconnect_operation("operation-1", after_sequence=3, limit=10)
