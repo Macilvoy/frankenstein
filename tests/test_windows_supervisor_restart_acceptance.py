@@ -49,4 +49,4 @@ def test_restart_acceptance_uses_one_harness_neutral_pre_restart_output_conditio
     assert "len(payload) >= 1" in source
     assert "minimum_pre_restart_output_bytes" not in source
     assert "Harness completed before the worker-crash window" in source
-    assert "restart reattachment was not exercised" in source
+    assert "restart was not exercised" in source
