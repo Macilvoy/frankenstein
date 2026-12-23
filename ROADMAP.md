@@ -2165,3 +2165,6 @@ those packages are already installed.
 
 
 **M28.50 — persisted project-bound GitHub operation selection (implementation added; verification pending):** Added a concrete supervisor callback factory backed by the task repository's single-statement task/attempt snapshot. It verifies executing/current/running/dispatch-started state and selects only from an immutable project-ID-to-handler allowlist whose keys must match each handler's trusted project registration. Unregistered projects and stale attempts fail closed before child resume. Credential references, four-layer authorization policies, provider registries, and project audit-storage construction remain application-owned prerequisites; the service independently revalidates execution identity for each request. Tests added; not run pending consolidated regression.
+
+
+**M28.50 hardening:** Expanded the project-selection regressions to cover dispatch-not-started rejection, repository failure sanitization, and immutability of the configured project allowlist after composition. Invalid persisted project identity is rejected before allowlist lookup. The expanded tests remain unrun by design.
