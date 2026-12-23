@@ -330,3 +330,55 @@ worker-owned task finalization and terminal-ACK ordering applies. A focused
 regression now covers cancellation and output continuity on a restored record;
 target-Windows cancellation during an actual worker restart remains part of
 the native acceptance exercise.
+
+## Native Windows worker-crash/replacement acceptance
+
+The opt-in process-level acceptance test is
+`tests/test_windows_supervisor_restart_worker.py` plus
+`test_windows_worker_process_restart_reattaches_real_detached_supervisor`
+in `tests/test_live_postgres_worker_integration.py`. It starts an actual
+worker subprocess against the test's isolated PostgreSQL schema, dispatches a
+real Hermes or OMP task through the installed detached-supervisor composition,
+waits for at least one durable output batch, and terminates the worker process
+without graceful shutdown. The supervisor must remain alive independently.
+After the worker lease expires, a replacement worker starts with mandatory
+pre-readiness ACK recovery and live reattachment enabled. The test requires
+startup to report one recovered execution, the original attempt and supervisor
+identity to remain unchanged, the durable output stream to retain its
+pre-crash byte prefix, the real task result to contain its unique marker, and
+the terminal-ACK outbox row to be acknowledged. A new attempt or redispatch
+fails the test.
+
+This is a destructive, opt-in acceptance test: it launches a real harness and
+forcibly terminates a worker subprocess. Run it only on the target Windows
+machine with the intended PostgreSQL credentials, installed harness, trusted
+deployment file, and installer-supplied trust anchors. Run once per harness:
+
+```powershell
+$env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"
+$env:FRANKENSTEIN_WINDOWS_SUPERVISOR_RESTART_ACCEPTANCE = "1"
+$env:FRANKENSTEIN_REAL_HARNESS = "hermes" # repeat with "omp"
+$env:FRANKENSTEIN_REAL_HARNESS_MODEL = "Qwen4"
+$env:FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS = "900"
+$env:FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG = "C:\\path\\to\\trusted-supervisors.json"
+$env:FRANKENSTEIN_SUPERVISOR_ROOT_ID = "<installed-root-id>"
+$env:FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL = "<volume-serial>"
+$env:FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_FILE_INDEX = "<directory-file-index>"
+$env:FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_DACL_SDDL = "<installer-verified-parent-DACL>"
+$env:FRANKENSTEIN_SUPERVISOR_TRUSTED_FILE_DACL_SDDL = "<installer-verified-config-file-DACL>"
+# Set this only when the database configuration is outside the deployment config directory.
+# $env:FRANKENSTEIN_SUPERVISOR_DATABASE_CONFIG_ROOT = "C:\\path\\to\\config"
+
+.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_worker_integration.py -k windows_worker_process_restart_reattaches_real_detached_supervisor
+$testExit = $LASTEXITCODE
+Write-Host "Native supervisor restart acceptance exit code: $testExit"
+```
+
+The test schema is disposable and isolated from the configured application
+schema. Do not run this concurrently with other workers that can claim tasks
+from the same test schema. The test leaves the worker process alive only while
+the scenario is running; on success it terminates the idle replacement worker
+after verifying terminal acknowledgement. This acceptance does not by itself
+verify operator-initiated cancellation during reattachment; that remains a
+separate native scenario.
+
