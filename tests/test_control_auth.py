@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from core.control.auth import AuthenticatedControlAuthorizer
+from core.control.contracts import ControlCommand
+from core.policies.authorization import AuthenticatedPrincipal
+
+
+class PrincipalProvider:
+    def __init__(self, principal):
+        self.principal = principal
+
+    def resolve_current_principal(self):
+        return self.principal
+
+
+def _principal(*, subject="operator", expires_in=300):
+    now = datetime.now(timezone.utc)
+    return AuthenticatedPrincipal(
+        issuer="local-test-identity",
+        subject=subject,
+        provider_id="test-provider",
+        authenticated_at=now - timedelta(seconds=1),
+        expires_at=now + timedelta(seconds=expires_in),
+        authentication_method="test",
+        assurance_level="test",
+    )
+
+
+def _command(*, actor="operator", payload=None):
+    return ControlCommand(
+        command_id="command-1",
+        name="services.start",
+        actor=actor,
+        payload=payload or {"identifier": "postgresql"},
+    )
+
+
+def test_authenticated_control_authorizer_binds_actor_to_trusted_principal():
+    seen = []
+    authorizer = AuthenticatedControlAuthorizer(
+        PrincipalProvider(_principal()),
+        lambda command, principal: seen.append(principal.subject) or True,
+    )
+
+    assert authorizer(_command()) is True
+    assert seen == ["operator"]
+    assert authorizer(_command(actor="forged")) is False
+
+
+def test_authenticated_control_authorizer_rejects_expired_or_future_identity():
+    now = datetime.now(timezone.utc)
+    expired = AuthenticatedPrincipal(
+        issuer="issuer", subject="operator", provider_id="provider",
+        authenticated_at=now - timedelta(minutes=2),
+        expires_at=now - timedelta(minutes=1),
+        authentication_method="test", assurance_level="test",
+    )
+    future = AuthenticatedPrincipal(
+        issuer="issuer", subject="operator", provider_id="provider",
+        authenticated_at=now + timedelta(minutes=1),
+        expires_at=now + timedelta(minutes=2),
+        authentication_method="test", assurance_level="test",
+    )
+
+    assert AuthenticatedControlAuthorizer(
+        PrincipalProvider(expired), lambda command, principal: True,
+    )(_command()) is False
+    assert AuthenticatedControlAuthorizer(
+        PrincipalProvider(future), lambda command, principal: True,
+    )(_command()) is False
+
+
+def test_authenticated_control_authorizer_fails_closed_on_sensitive_payload_or_policy_error():
+    principal = _principal()
+    authorizer = AuthenticatedControlAuthorizer(
+        PrincipalProvider(principal), lambda command, identity: True,
+    )
+    sensitive = _command(payload={"api_key": "must-not-pass"})
+    failing_policy = AuthenticatedControlAuthorizer(
+        PrincipalProvider(principal),
+        lambda command, identity: (_ for _ in ()).throw(RuntimeError("policy failed")),
+    )
+
+    assert authorizer(sensitive) is False
+    assert failing_policy(_command()) is False
