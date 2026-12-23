@@ -793,3 +793,8 @@ Standalone event replay now distinguishes unknown operations from empty pages an
 ## M33.18 — Lifecycle event provenance enforcement (implementation added; verification pending, 2026-12-24)
 
 Generic event append can no longer write reserved operation lifecycle event types. Only atomic operation creation and state-transition methods can create queued/running/progress/terminal events. Added unit and opt-in live PostgreSQL coverage for attempts to forge each lifecycle event. Tests not run.
+
+
+## M33.19 — Advisory-lock cleanup exception preservation (implementation added; verification pending, 2026-12-24)
+
+The lock context now preserves the original handler/resolver exception if unlock or unlock-commit fails; connection closure then releases the PostgreSQL session lock. Cleanup failures on normal exit remain surfaced. Added regression coverage for simultaneous handler and unlock failure. Tests not run.
