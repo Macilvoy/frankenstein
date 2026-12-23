@@ -337,6 +337,34 @@ class ServiceManager:
 
         return result
 
+    def diagnose_services(self) -> tuple[ServiceInspection, ...]:
+        """Return deterministic health results for all registered services.
+
+        Missing adapters are reported as unknown. Adapter exceptions are
+        isolated to the affected service and sanitized to the exception type,
+        so one optional integration cannot hide other service states.
+        """
+        results: list[ServiceInspection] = []
+        for spec in self.registry.list_all():
+            if self.get_adapter(spec.identifier) is None:
+                results.append(ServiceInspection(
+                    identifier=spec.identifier,
+                    state="unknown",
+                    diagnostic="No platform service adapter is registered.",
+                ))
+                continue
+            try:
+                inspection = self.health_check(spec.identifier)
+            except Exception as exc:
+                results.append(ServiceInspection(
+                    identifier=spec.identifier,
+                    state="failed",
+                    diagnostic=f"Health check failed: {type(exc).__name__}.",
+                ))
+                continue
+            results.append(inspection)
+        return tuple(results)
+
     def _require_adapter(self, identifier: str) -> ManagedServiceAdapter:
         adapter = self.get_adapter(identifier)
         if adapter is None:
