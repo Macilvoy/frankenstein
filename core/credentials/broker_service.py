@@ -10,7 +10,11 @@ from core.credentials.broker_context import (
     BrokerExecutionContextError,
     PersistedBrokerExecutionContextFactory,
 )
-from core.credentials.broker_dispatch import BrokerDispatcher
+from core.credentials.broker_dispatch import (
+    BrokerDispatcher,
+    BrokerOperationRegistration,
+    BrokerOperationRegistry,
+)
 from core.credentials.broker_protocol import BrokerRequest, BrokerResponse
 
 
@@ -67,3 +71,29 @@ class BrokerInvocationService:
                 error_code="execution_context_unavailable",
             )
         return self._dispatcher.dispatch(request, context=context)
+
+
+def create_broker_invocation_service(
+    *,
+    repository,
+    registrations,
+    requester_id: str,
+    requester_kind: str = "system",
+) -> BrokerInvocationService:
+    """Compose one immutable broker service from deployment-owned operations.
+
+    The repository supplies current task/attempt snapshots. Operation
+    registrations and handlers are supplied by trusted application
+    configuration; no model-controlled payload can register or replace them.
+    """
+    context_factory = PersistedBrokerExecutionContextFactory(
+        repository=repository,
+        requester_id=requester_id,
+        requester_kind=requester_kind,
+    )
+    registry = BrokerOperationRegistry(registrations)
+    dispatcher = BrokerDispatcher(registry)
+    return BrokerInvocationService(
+        context_factory=context_factory,
+        dispatcher=dispatcher,
+    )
