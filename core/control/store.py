@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from contextlib import contextmanager
 import re
 from datetime import datetime, timezone
@@ -402,6 +403,7 @@ class PostgresControlStore:
         if progress_percent is not None and (
             isinstance(progress_percent, bool)
             or not isinstance(progress_percent, (int, float))
+            or not math.isfinite(progress_percent)
             or not 0 <= progress_percent <= 100
         ):
             raise ValueError("Operation progress must be between 0 and 100.")
