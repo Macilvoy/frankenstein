@@ -453,12 +453,14 @@ class WindowsBrokerPipeServer:
         self._served = False
         self._server_thread_id: int | None = None
         self._active = False
+        self._cancel_requested = False
 
     def cancel(self) -> None:
         """Cancel a blocked synchronous connect/read/write on the serving thread."""
         thread_id = self._server_thread_id
         if not self._active or thread_id is None:
             return
+        self._cancel_requested = True
         api = self._api
         if api is None:
             return
@@ -506,6 +508,9 @@ class WindowsBrokerPipeServer:
             return response
         except BrokerProtocolError:
             raise WindowsBrokerIpcError("Broker request protocol validation failed.") from None
+        except WindowsBrokerIpcError:
+            if not self._cancel_requested:
+                raise
         finally:
             try:
                 if connected:
