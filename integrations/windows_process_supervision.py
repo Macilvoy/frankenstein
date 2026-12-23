@@ -47,8 +47,7 @@ def _apply_created_file_dacl(adapter: Any, handle: Any, expected_sddl: str) -> N
         inherited_body = actual[2:]
     else:
         inherited_body = ""
-    import re
-    ace_pattern = re.compile(r"\\(([^()]*)\\)")
+    ace_pattern = re.compile(r"\(([^()]*)\)")
     matches = list(ace_pattern.finditer(inherited_body))
     inherited_aces: list[str] = []
     if matches and "".join(match.group(0) for match in matches) == inherited_body:
