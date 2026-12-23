@@ -3815,7 +3815,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             captured_output = output_store.output_bytes()
             output_tail = captured_output[-512:].decode(
                 "utf-8", errors="replace",
-            ).replace("\\r", " ").replace("\\n", " ")
+            ).replace("\r", " ").replace("\n", " ")
             pytest.fail(
                 f"{exc} attempt_status={current_attempt.status.value}; "
                 f"task_status={current_task.status.value}; "
