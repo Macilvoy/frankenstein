@@ -35,6 +35,9 @@ class Cursor:
         elif statement.startswith("INSERT INTO") and "frank_control_events" in statement:
             self.sequence += 1
             self.events.append((params[0], params[2], params[3], params[4], params[5]))
+        elif statement.startswith("SELECT state FROM") and "frank_control_operations" in statement:
+            item = self.operations.get(params[0])
+            self.row = (item["state"],) if item else None
         elif "FROM" in statement and "frank_control_operations" in statement:
             item = self.operations.get(params[0])
             if item is None:
@@ -175,3 +178,21 @@ def test_control_store_requires_existing_nonterminal_operation_for_events() -> N
         payload={"percent": 25},
     )
     assert event.sequence == 2
+
+
+def test_control_store_preserves_progress_and_rejects_events_after_terminal_state() -> None:
+    store, _ = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    store.transition_operation(
+        "operation-1", target_state="running", event_id="event-2",
+        progress_percent=62,
+    )
+    succeeded = store.transition_operation(
+        "operation-1", target_state="succeeded", event_id="event-3",
+        result={"complete": True},
+    )
+    assert succeeded.progress_percent == 100.0
+    with pytest.raises(ControlOperationConflict, match="Terminal"):
+        store.append_event(
+            "operation-1", event_id="event-4", event_type="operation.progress",
+        )
