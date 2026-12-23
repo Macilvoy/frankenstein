@@ -77,7 +77,7 @@ def test_task_resource_reference_inventory_returns_only_task_ids_and_pins():
             "task_resources": [_pin()],
         }),
         ("task-002", {
-            "request": "another private description",
+            "request": "request": "another private description",
         }),
     ])
 
