@@ -1093,7 +1093,7 @@ def test_worker_run_parses_and_serializes_installer_supervisor_trust():
 
     args = _build_parser().parse_args([
         "worker", "run", "--worker-id", "worker-a",
-        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+        "--supervisor-deployment-config", str(Path("C:/ProgramData/Frankenstein/supervisor.json")),
         "--supervisor-root-id", "root-a",
         "--supervisor-trusted-directory-volume-serial", "123",
         "--supervisor-trusted-directory-file-index", "456",
