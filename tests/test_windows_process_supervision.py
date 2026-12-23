@@ -240,7 +240,7 @@ class _StoreAdapter:
         self.root = root
         self.root_identity = ("volume", 10)
         self.directory_dacl = "D:P(A;;FA;;;USER)"
-        self.file_dacl = "D:AI(A;;FA;;;USER)"
+        self.file_dacl = "D:AI(A;ID;FA;;;USER)"
         self.expected_file_dacl = "D:P(A;;FA;;;USER)"
         self.files = {}
 
@@ -394,9 +394,12 @@ def test_native_windows_capability_store_uses_inherited_handle_verified_dacl(tmp
             expected_directory_identity=directory_identity,
             expected_directory_dacl_sddl=directory_dacl,
             expected_file_dacl_sddl=(
-                "D:P" + inherited_file_dacl[4:]
-                if inherited_file_dacl.startswith("D:AI")
-                else "D:P" + inherited_file_dacl[2:]
+                "D:P" + __import__("re").sub(
+                    r";ID;", ";;",
+                    inherited_file_dacl[4:]
+                    if inherited_file_dacl.startswith("D:AI")
+                    else inherited_file_dacl[2:],
+                )
             ),
         )
         capability = os.urandom(32)
