@@ -360,16 +360,16 @@ $env:FRANKENSTEIN_WINDOWS_SUPERVISOR_RESTART_ACCEPTANCE = "1"
 $env:FRANKENSTEIN_REAL_HARNESS = "hermes" # repeat with "omp"
 $env:FRANKENSTEIN_REAL_HARNESS_MODEL = "Qwen4"
 $env:FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS = "900"
-$env:FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG = "C:\\path\\to\\trusted-supervisors.json"
+$env:FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG = "C:\path\to\trusted-supervisors.json"
 $env:FRANKENSTEIN_SUPERVISOR_ROOT_ID = "<installed-root-id>"
 $env:FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL = "<volume-serial>"
 $env:FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_FILE_INDEX = "<directory-file-index>"
 $env:FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_DACL_SDDL = "<installer-verified-parent-DACL>"
 $env:FRANKENSTEIN_SUPERVISOR_TRUSTED_FILE_DACL_SDDL = "<installer-verified-config-file-DACL>"
 # Set this only when the database configuration is outside the deployment config directory.
-# $env:FRANKENSTEIN_SUPERVISOR_DATABASE_CONFIG_ROOT = "C:\\path\\to\\config"
+# $env:FRANKENSTEIN_SUPERVISOR_DATABASE_CONFIG_ROOT = "C:\path\to\config"
 
-.\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_worker_integration.py -k windows_worker_process_restart_reattaches_real_detached_supervisor
+.\.venv\Scripts\python.exe -m pytest -q tests\test_live_postgres_worker_integration.py -k windows_worker_process_restart_reattaches_real_detached_supervisor
 $testExit = $LASTEXITCODE
 Write-Host "Native supervisor restart acceptance exit code: $testExit"
 ```
