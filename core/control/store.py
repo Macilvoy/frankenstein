@@ -491,14 +491,21 @@ class PostgresControlStore:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("Invalid event page size.")
         with self.database.connect(purpose="control.events.read") as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"""SELECT e.event_id, e.sequence, e.event_type, e.occurred_at, e.payload
-                        FROM {self._events} e
-                        JOIN {self._operations} o ON o.operation_id = e.operation_id
-                        WHERE e.operation_id = %s AND e.sequence > %s
-                        ORDER BY e.sequence ASC LIMIT %s""",
-                    (operation_id, after_sequence, limit),
-                )
-                rows = cursor.fetchall()
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    cursor.execute(
+                        f"SELECT 1 FROM {self._operations} WHERE operation_id = %s",
+                        (operation_id,),
+                    )
+                    if cursor.fetchone() is None:
+                        raise ControlOperationNotFound("Control operation was not found.")
+                    cursor.execute(
+                        f"""SELECT e.event_id, e.sequence, e.event_type, e.occurred_at, e.payload
+                            FROM {self._events} e
+                            WHERE e.operation_id = %s AND e.sequence > %s
+                            ORDER BY e.sequence ASC LIMIT %s""",
+                        (operation_id, after_sequence, limit),
+                    )
+                    rows = cursor.fetchall()
         return tuple(_event(row) for row in rows)
