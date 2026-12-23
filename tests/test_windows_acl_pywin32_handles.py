@@ -136,7 +136,7 @@ def test_open_directory_requests_handle_security_access_and_no_reparse_follow(tm
 
     assert fake.open_calls == [(
         str(path),
-        fake.con.READ_CONTROL | fake.con.WRITE_DAC | 0x80,
+        fake.con.READ_CONTROL | fake.con.WRITE_DAC | 0x80 | 0x1,
         fake.file.FILE_SHARE_READ | fake.file.FILE_SHARE_WRITE | fake.file.FILE_SHARE_DELETE,
         None,
         fake.file.OPEN_EXISTING,
@@ -255,13 +255,13 @@ def test_relative_root_and_child_opens_use_injected_native_opener():
         fake.handle,
         "ProgramData",
         adapter._constants.READ_CONTROL | adapter._constants.WRITE_DAC
-        | 0x80 | 0x20 | 0x00100000,
+        | 0x80 | 0x1 | 0x20 | 0x00100000,
     )]
     assert len(fake.open_calls) == 1
     root_open = fake.open_calls[0]
     assert root_open[0] == "C:\\"
     # Root is only a traversal anchor; do not request WRITE_DAC on C:\.
-    assert root_open[1] == 0x80 | 0x20 | 0x00100000
+    assert root_open[1] == 0x80 | 0x20 | 0x00100000 | 0x1
     assert root_open[4] == fake.file.OPEN_EXISTING
     assert root_open[5] == (
         fake.file.FILE_FLAG_BACKUP_SEMANTICS
