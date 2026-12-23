@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.orchestrator.models import AttemptStatus, ExecutionAttempt
+from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskStatus
 from integrations.contracts import ExecutionRecoveryCapability, HarnessExecution, HarnessExecutionRequest
 from integrations.worker import HarnessWorker, HarnessWorkerError
 
@@ -613,9 +613,7 @@ def test_terminal_finalization_check_accepts_already_finalized_current_attempt()
         executions,
         lease,
     ) = make_worker(attempt=attempt)
-    repository.task.status = __import__(
-        "core.orchestrator.models", fromlist=["TaskStatus"]
-    ).TaskStatus.COMPLETED
+    repository.task.status = TaskStatus.COMPLETED
 
     assert worker._task_attempt_is_finalized(TASK_ID, ATTEMPT_ID) is True
     assert orchestration.finalize_calls == []
