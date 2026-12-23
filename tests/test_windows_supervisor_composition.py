@@ -90,6 +90,50 @@ def test_configured_factory_resolves_only_deployment_owned_dependencies(monkeypa
     assert kwargs["redactor_factory_resolver"]("hermes-default", request.redaction_material) is redactor_factory
 
 
+def test_configured_factory_passes_only_trusted_broker_factory_resolver(monkeypatch):
+    import integrations.windows_supervisor_composition as composition
+
+    request = make_request()
+    trust = make_trust()
+    database = object.__new__(DatabaseRuntime)
+    broker_factory = lambda task_id, attempt_id: object()
+    resolver_calls = []
+
+    def resolver(received):
+        resolver_calls.append(received)
+        return broker_factory
+
+    observed = {}
+
+    def build(received, **kwargs):
+        observed.update(kwargs)
+        return "host"
+
+    monkeypatch.setattr(composition, "build_detached_supervisor_host", build)
+    factory = configured_lifecycle_factory(
+        root_trust_resolver=lambda _root_id: trust,
+        database_factory=lambda: database,
+        user_sid_provider=lambda: "S-1-5-21-100",
+        redactor_factory_resolver=lambda *_args: lambda: object(),
+        broker_invocation_service_factory_resolver=resolver,
+    )
+
+    assert factory(request) == "host"
+    assert resolver_calls == [request]
+    assert observed["broker_invocation_service_factory_resolver"] is resolver
+
+
+def test_configured_factory_rejects_non_callable_broker_resolver():
+    with pytest.raises(TypeError, match="broker_invocation_service_factory_resolver"):
+        configured_lifecycle_factory(
+            root_trust_resolver=lambda _root_id: make_trust(),
+            database_factory=lambda: object.__new__(DatabaseRuntime),
+            user_sid_provider=lambda: "S-1-5-21-100",
+            redactor_factory_resolver=lambda *_args: lambda: object(),
+            broker_invocation_service_factory_resolver=object(),
+        )
+
+
 def test_configured_factory_rejects_unconfigured_root_before_build(monkeypatch):
     import integrations.windows_supervisor_composition as composition
 
