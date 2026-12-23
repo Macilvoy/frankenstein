@@ -280,6 +280,7 @@ def main(argv=None) -> int:
         parser = argparse.ArgumentParser(prog="frankenstein-windows-supervisor")
         parser.add_argument("--deployment-config", required=True)
         parser.add_argument("--database-config-root", required=True)
+        parser.add_argument("--database-schema")
         parser.add_argument("--trusted-directory-volume-serial", required=True, type=int)
         parser.add_argument("--trusted-directory-file-index", required=True, type=int)
         parser.add_argument("--trusted-directory-dacl-sddl", required=True)
@@ -298,6 +299,7 @@ def main(argv=None) -> int:
         run_installed_supervisor_bootstrap(
             deployment=deployment,
             database_config_root=args.database_config_root,
+            database_schema=args.database_schema,
         )
         return 0
     except Exception as exc:
