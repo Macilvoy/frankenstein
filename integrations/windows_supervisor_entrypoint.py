@@ -208,38 +208,69 @@ class _InheritedPipeHandleApi:
             code = ctypes.get_last_error()
             raise OSError(code, "CloseHandle(inherited bootstrap pipe) failed", None, code)
 
+def _send_prebootstrap_error(exc: Exception) -> None:
+    """Best-effort bounded diagnostic over the already inherited ready pipe."""
+    environment = os.environ
+    read_value = environment.get(_READ_HANDLE_ENV)
+    write_value = environment.get(_WRITE_HANDLE_ENV)
+    try:
+        read_handle = _parse_inherited_handle(read_value, _READ_HANDLE_ENV)
+        write_handle = _parse_inherited_handle(write_value, _WRITE_HANDLE_ENV)
+        if read_handle == write_handle:
+            return
+        api = _InheritedPipeHandleApi()
+        channel = WindowsSupervisorBootstrapChannel(
+            read_handle=read_handle,
+            write_handle=write_handle,
+            role="supervisor",
+            api=api,
+        )
+        try:
+            detail = str(exc).replace("\\r", " ").replace("\\n", " ").strip()[:240]
+            channel.send_startup_error(type(exc).__name__, detail or "No error detail available.")
+        finally:
+            channel.close()
+    except Exception:
+        # Diagnostics must never mask the original startup failure.
+        return
+
+
 def main(argv=None) -> int:
     """Run the installed, trust-anchored detached supervisor entrypoint."""
-    import argparse
-    from integrations.windows_acl_handles import WindowsDirectoryIdentity
-    from integrations.windows_supervisor_deployment import (
-        load_trusted_deployment_config,
-        run_installed_supervisor_bootstrap,
-    )
+    try:
+        import argparse
+        from integrations.windows_acl_handles import WindowsDirectoryIdentity
+        from integrations.windows_supervisor_deployment import (
+            load_trusted_deployment_config,
+            run_installed_supervisor_bootstrap,
+        )
 
-    parser = argparse.ArgumentParser(prog="frankenstein-windows-supervisor")
-    parser.add_argument("--deployment-config", required=True)
-    parser.add_argument("--database-config-root", required=True)
-    parser.add_argument("--trusted-directory-volume-serial", required=True, type=int)
-    parser.add_argument("--trusted-directory-file-index", required=True, type=int)
-    parser.add_argument("--trusted-directory-dacl-sddl", required=True)
-    parser.add_argument("--trusted-file-dacl-sddl", required=True)
-    args = parser.parse_args(argv)
+        parser = argparse.ArgumentParser(prog="frankenstein-windows-supervisor")
+        parser.add_argument("--deployment-config", required=True)
+        parser.add_argument("--database-config-root", required=True)
+        parser.add_argument("--trusted-directory-volume-serial", required=True, type=int)
+        parser.add_argument("--trusted-directory-file-index", required=True, type=int)
+        parser.add_argument("--trusted-directory-dacl-sddl", required=True)
+        parser.add_argument("--trusted-file-dacl-sddl", required=True)
+        args = parser.parse_args(argv)
 
-    deployment = load_trusted_deployment_config(
-        args.deployment_config,
-        trusted_directory_identity=WindowsDirectoryIdentity(
-            args.trusted_directory_volume_serial,
-            args.trusted_directory_file_index,
-        ),
-        trusted_directory_dacl_sddl=args.trusted_directory_dacl_sddl,
-        trusted_file_dacl_sddl=args.trusted_file_dacl_sddl,
-    )
-    run_installed_supervisor_bootstrap(
-        deployment=deployment,
-        database_config_root=args.database_config_root,
-    )
-    return 0
+        deployment = load_trusted_deployment_config(
+            args.deployment_config,
+            trusted_directory_identity=WindowsDirectoryIdentity(
+                args.trusted_directory_volume_serial,
+                args.trusted_directory_file_index,
+            ),
+            trusted_directory_dacl_sddl=args.trusted_directory_dacl_sddl,
+            trusted_file_dacl_sddl=args.trusted_file_dacl_sddl,
+        )
+        run_installed_supervisor_bootstrap(
+            deployment=deployment,
+            database_config_root=args.database_config_root,
+        )
+        return 0
+    except Exception as exc:
+        _send_prebootstrap_error(exc)
+        raise
 
 
 if __name__ == "__main__":
