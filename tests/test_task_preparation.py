@@ -275,3 +275,48 @@ def test_project_scoped_analysis_fails_closed_without_context_validator():
         coordinator.analyze(orchestration.task.id, expected_version=0)
 
     assert orchestration.task.status == TaskStatus.CREATED
+
+
+def test_prepare_rejects_project_resource_incompatible_with_selected_harness():
+    orchestration = _Orchestration()
+    orchestration.task = replace(
+        orchestration.task,
+        request=TaskRequest("Build app", project_id="sample-project"),
+    )
+    calls = []
+
+    def reject_harness(task, harness_id):
+        calls.append((task.request.project_id, harness_id))
+        raise RuntimeError("resource does not support selected harness")
+
+    coordinator = TaskPreparationCoordinator(
+        orchestration=orchestration,
+        analyzer=_Analyzer(),
+        capability_catalog=_Catalog(),
+        routing_profiles=(RoutingCandidate(
+            "fake", "model-a", quality_score=0.9,
+            latency_seconds=1.0, estimated_cost=0.0,
+        ),),
+        roles=(RoleDefinition(
+            "coder", capabilities=frozenset({"coding"}),
+            task_types=frozenset({"implementation"}),
+        ),),
+        project_context_builder=lambda task: None,
+        project_resource_compatibility_validator=reject_harness,
+    )
+    analyzed = coordinator.analyze(orchestration.task.id, expected_version=0)
+    approved = coordinator.approve(
+        orchestration.task.id, analyzed.analysis,
+        expected_version=analyzed.task.version,
+        approved_by="operator", task_type="implementation",
+        required_capabilities=("coding",), acceptance_criteria=("Tests pass",),
+    )
+
+    with pytest.raises(RuntimeError, match="does not support selected harness"):
+        coordinator.prepare(
+            orchestration.task.id, analyzed.analysis, approved.approval,
+            expected_version=approved.task.version,
+        )
+
+    assert calls == [("sample-project", "fake")]
+    assert orchestration.task.status == TaskStatus.PLANNING
