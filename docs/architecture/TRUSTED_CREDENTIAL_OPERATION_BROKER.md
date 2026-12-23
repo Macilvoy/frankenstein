@@ -711,9 +711,32 @@ Portable tests now cover AppContainer profile identity and cleanup, child
 profile/Job lifetime ordering, broker listener cancellation, and supervisor
 composition of the execution-scoped broker endpoint.
 
-**Still not complete:** Hermes and OMP do not yet have their native tool
-registrations connected to `WindowsBrokerPipeClient`; the environment
-variable is a transport rendezvous only, not proof that either harness can
-invoke the broker. Native AppContainer launch and same-user non-AppContainer
-rejection must be verified on the target Windows machine. Managed credential
-delivery remains disabled.
+### 6.9 M28.46 stdio MCP tool bridge
+
+`integrations/windows_broker_mcp_server.py` implements a minimal stdio MCP
+server for the one registered operation. It advertises exactly one tool,
+`github_repository_read_metadata`, with an empty argument schema. The model
+cannot provide repository names, credential references, URLs, headers, task
+IDs, or execution selectors. The bridge creates the fixed protocol-v1 broker
+request itself and uses the pipe name inherited from the harness environment.
+
+The broker endpoint is intentionally one-shot per execution. The MCP server
+caches the first tool result (including a safe error result) for subsequent
+calls in the same MCP session; it does not attempt to reconnect to a consumed
+endpoint. JSON-RPC parse errors and unknown methods use standard error
+responses. Broker/provider failures are reduced to stable error codes and
+never include exception text or provider response bodies.
+
+The bridge can be registered as a stdio MCP server using the deployment's
+Python interpreter and module command
+`python -m integrations.windows_broker_mcp_server`. Harness-specific
+configuration must ensure that the MCP subprocess inherits
+`FRANKENSTEIN_CREDENTIAL_BROKER_PIPE` from its AppContainer parent. This
+module does not mutate Hermes or OMP user configuration automatically.
+
+**Still not complete:** the MCP server is implemented, but Hermes and OMP
+configuration/launch acceptance has not yet demonstrated that their native
+MCP clients can start this bridge inside the AppContainer and successfully
+call the operation. Native AppContainer launch and same-user
+non-AppContainer rejection must be verified on the target Windows machine.
+Managed credential delivery remains disabled.
