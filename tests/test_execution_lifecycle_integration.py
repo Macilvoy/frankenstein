@@ -703,6 +703,7 @@ def test_execution_coordinator_rejects_acknowledgement_before_terminal_attempt()
     )
     repository = MemoryRepository(task, attempt)
     adapter = MemoryAdapter(identifier="hermes")
+    adapter.acknowledge_terminal = lambda _execution_id: None
     coordinator = HarnessExecutionCoordinator(
         repository=repository,
         registry=MemoryRegistry(adapter),
