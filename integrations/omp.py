@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Callable
+from typing import Callable
 from uuid import UUID, uuid4
 
-from .contracts import HarnessExecution, HarnessExecutionError, HarnessExecutionRequest, HarnessExecutionResult
+from .contracts import HarnessExecution, HarnessExecutionError, HarnessExecutionRequest, HarnessExecutionResult, HarnessExecutionProvider
 from .process_adapter import ProcessHarnessAdapter
 
 
@@ -20,7 +20,7 @@ class OmpAdapter(ProcessHarnessAdapter):
         *,
         data_dir=None,
         max_output_chars: int = 1_000_000,
-        execution_provider: Any | None = None,
+        execution_provider: HarnessExecutionProvider | None = None,
     ) -> None:
         super().__init__(executable, data_dir=data_dir, max_output_chars=max_output_chars)
         if execution_provider is not None:
@@ -82,7 +82,7 @@ class OmpAdapter(ProcessHarnessAdapter):
 
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
         if self._execution_provider is None:
-            raise HarnessExecutionError("Detached supervisor recovery is not configured.")
+            raise HarnessExecutionError("Execution restoration is not configured.")
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
         prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
