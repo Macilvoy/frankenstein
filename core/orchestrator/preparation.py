@@ -54,6 +54,7 @@ class TaskPreparationCoordinator:
         roles: Sequence[RoleDefinition],
         required_context_tokens: int = 0,
         project_context_builder: Callable[[Any], Any] | None = None,
+        project_resource_compatibility_validator: Callable[[Any, str], None] | None = None,
     ) -> None:
         if orchestration is None:
             raise ValueError("orchestration is required")
