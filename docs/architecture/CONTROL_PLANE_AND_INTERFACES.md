@@ -381,3 +381,8 @@ Every operation snapshot exposes its persisted monotonically increasing `version
 `ControlApi.dispatch_tracked(command, operation_id=...)` provides an explicit synchronous execution path for authorized mutating commands. It records queued and running states before invoking the existing application handler, then atomically records the terminal result and event. The caller supplies an operation identifier as a duplicate-execution guard. A reused identifier is rejected and must be inspected through `operations.get`; it never triggers a second side effect. The ordinary `dispatch` path remains available and does not implicitly persist operations.
 
 This is durable outcome tracking, not a background job queue. If the process exits after the running transition and before terminal persistence, the operation remains running and is intentionally not replayed automatically. Recovery policy for interrupted external side effects must be explicit and domain-specific; the generic Control API will not blindly retry them.
+
+
+### 17.7. Operation discovery
+
+Authorized clients can use `operations.list` to inspect the most recently submitted durable operations, optionally filtered by lifecycle state. The result limit is bounded to 1–1000 and ordering is deterministic by submission time and operation ID. This makes queued/running operations discoverable after a client reconnects; it does not imply automatic recovery or retry.
