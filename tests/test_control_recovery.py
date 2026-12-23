@@ -145,6 +145,9 @@ def test_reconciler_leaves_operation_running_when_outcome_is_unknown():
 
     assert store.operation.state == "running"
     assert store.transition_calls == []
+    # An inconclusive resolver releases the exclusive lock for a later attempt.
+    with pytest.raises(RuntimeError, match="inconclusive"):
+        reconciler.reconcile("op-interrupted")
 
 
 def test_reconciliation_resolution_requires_conclusive_evidence_and_valid_outcome():
