@@ -16,6 +16,7 @@ from typing import Any
 
 from integrations.windows_supervisor_bootstrap import (
     MAX_BOOTSTRAP_BYTES,
+    SupervisorBootstrapError,
     SupervisorBootstrapReady,
     SupervisorBootstrapRequest,
 )
@@ -200,8 +201,28 @@ class WindowsSupervisorBootstrapChannel:
                 raise SupervisorBootstrapTransportError("Bootstrap response can be received only once.")
             self._received = True
             raw = self._read_frame(maximum=_MAX_READY_BYTES)
-            ready = SupervisorBootstrapReady.from_json(raw, expected_nonce=expected_nonce)
-            return ready
+            try:
+                return SupervisorBootstrapReady.from_json(raw, expected_nonce=expected_nonce)
+            except SupervisorBootstrapError as exc:
+                # The same response pipe carries a bounded startup diagnostic
+                # when initialization fails after the request was consumed.
+                try:
+                    value = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    raise
+                if (
+                    isinstance(value, dict)
+                    and set(value) == {"kind", "error_type", "detail"}
+                    and value.get("kind") == "startup_error"
+                    and isinstance(value.get("error_type"), str)
+                    and isinstance(value.get("detail"), str)
+                ):
+                    error_type = value["error_type"][:80]
+                    detail = value["detail"][:240].replace("\\r", " ").replace("\\n", " ")
+                    raise SupervisorBootstrapTransportError(
+                        f"Supervisor startup failed: {error_type}: {detail}"
+                    ) from exc
+                raise
 
     def close(self) -> None:
         with self._lock:
