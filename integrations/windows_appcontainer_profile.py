@@ -64,7 +64,7 @@ class WindowsAppContainerProfile:
 
 
 class _WindowsAppContainerProfileApi:
-    ERROR_ALREADY_EXISTS = 183
+    HRESULT_ALREADY_EXISTS = 0x800700B7
 
     def __init__(self) -> None:
         if os.name != "nt":
@@ -85,6 +85,8 @@ class _WindowsAppContainerProfileApi:
         self.advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
         self.kernel32.LocalFree.argtypes = [ctypes.c_void_p]
         self.kernel32.LocalFree.restype = ctypes.c_void_p
+        self.advapi32.FreeSid.argtypes = [ctypes.c_void_p]
+        self.advapi32.FreeSid.restype = ctypes.c_void_p
 
     def create_profile(self, name: str) -> str:
         sid = ctypes.c_void_p()
@@ -93,12 +95,12 @@ class _WindowsAppContainerProfileApi:
             None, 0, ctypes.byref(sid),
         )
         if result != 0:
-            if result == self.ERROR_ALREADY_EXISTS:
+            if (result & 0xFFFFFFFF) == self.HRESULT_ALREADY_EXISTS:
                 raise WindowsAppContainerProfileError(
                     "An AppContainer profile with this execution identity already exists."
                 )
             raise WindowsAppContainerProfileError(
-                f"CreateAppContainerProfile failed (Windows error {result})."
+                f"CreateAppContainerProfile failed (HRESULT 0x{result & 0xFFFFFFFF:08X})."
             )
         if not sid:
             raise WindowsAppContainerProfileError("CreateAppContainerProfile returned no SID.")
@@ -112,11 +114,11 @@ class _WindowsAppContainerProfileApi:
         finally:
             if text_sid:
                 self.kernel32.LocalFree(ctypes.cast(text_sid, ctypes.c_void_p))
-            self.kernel32.LocalFree(sid)
+            self.advapi32.FreeSid(sid)
 
     def delete_profile(self, name: str) -> None:
         result = self.userenv.DeleteAppContainerProfile(name)
         if result != 0:
             raise WindowsAppContainerProfileError(
-                f"DeleteAppContainerProfile failed (Windows error {result})."
+                f"DeleteAppContainerProfile failed (HRESULT 0x{result & 0xFFFFFFFF:08X})."
             )
