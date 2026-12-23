@@ -122,6 +122,7 @@ def build_installed_windows_supervisor_worker_composition(
         str(site_packages),
         "--deployment-config", str(config_path),
         "--database-config-root", str(db_config_root),
+        "--database-schema", database.settings.schema,
         "--trusted-directory-volume-serial", str(trusted_directory_identity.volume_serial),
         "--trusted-directory-file-index", str(trusted_directory_identity.file_index),
         "--trusted-directory-dacl-sddl", trusted_directory_dacl_sddl,
