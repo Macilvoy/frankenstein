@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from .models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskRequest, TaskStatus
-from core.resources.task_store import TaskResourceStore
+if TYPE_CHECKING:
+    from core.resources.task_store import TaskResourceStore
 from .task_analysis import (
     ApprovedTaskAnalysis,
     TaskAnalysis,
@@ -107,8 +108,10 @@ class OrchestrationService:
         ):
             raise TypeError("project_authorization_resolver must authorize TaskRequest values")
         self._project_authorization = project_authorization_resolver
-        if task_resource_store is not None and not isinstance(task_resource_store, TaskResourceStore):
-            raise TypeError("task_resource_store must be a TaskResourceStore")
+        if task_resource_store is not None and not callable(
+            getattr(task_resource_store, "install", None)
+        ):
+            raise TypeError("task_resource_store must provide an install method")
         self._task_resource_store = task_resource_store
 
     @property
