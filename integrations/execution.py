@@ -453,23 +453,38 @@ class HarnessExecutionCoordinator:
         if isinstance(native_session_id, str) and native_session_id:
             metadata["native_session_id"] = native_session_id
 
-        # Persist only explicitly approved native execution identifiers.
-        native_metadata = getattr(execution, "metadata", None)
-        if isinstance(native_metadata, dict):
-            for source_key, target_key in (
-                ("process_id", "native_process_id"),
-                ("dispatch_mode", "native_dispatch_mode"),
-                ("process_started_at", "native_process_started_at"),
-                ("manifest_path", "native_manifest_path"),
-                ("event_log_path", "native_event_log_path"),
-                ("output_path", "native_output_path"),
-                ("root_id", "supervisor_root_id"),
-                ("endpoint_id", "supervisor_endpoint_id"),
-                ("supervisor_pid", "supervisor_pid"),
+        # Persist only explicitly approved execution identifiers. Provider-
+        # specific metadata translation stays with the assigned adapter.
+        serializer = getattr(adapter, "persisted_execution_metadata", None)
+        if callable(serializer):
+            persisted_metadata = serializer(execution)
+        else:
+            native_metadata = getattr(execution, "metadata", None)
+            persisted_metadata = {}
+            if isinstance(native_metadata, dict):
+                for source_key, target_key in (
+                    ("process_id", "native_process_id"),
+                    ("dispatch_mode", "native_dispatch_mode"),
+                    ("process_started_at", "native_process_started_at"),
+                    ("manifest_path", "native_manifest_path"),
+                    ("event_log_path", "native_event_log_path"),
+                    ("output_path", "native_output_path"),
+                ):
+                    value = native_metadata.get(source_key)
+                    if isinstance(value, str) and value.strip():
+                        persisted_metadata[target_key] = value
+        if not isinstance(persisted_metadata, dict):
+            raise HarnessExecutionCoordinatorError(
+                "Adapter returned invalid persisted execution metadata."
+            )
+        for key, value in persisted_metadata.items():
+            if (
+                isinstance(key, str)
+                and key.strip()
+                and isinstance(value, str)
+                and value.strip()
             ):
-                value = native_metadata.get(source_key)
-                if isinstance(value, str) and value.strip():
-                    metadata[target_key] = value.strip()[:2048]
+                metadata[key.strip()[:128]] = value.strip()[:2048]
 
         updated = replace(
             attempt,
