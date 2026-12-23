@@ -251,8 +251,13 @@ The project resource retention inventory is a read-only reference report, not
 a garbage-collection authorization mechanism. It examines each registered
 checkout independently, reads its active resource lock, and includes the
 before/after snapshots of validated canonical history entries. A malformed
-lock, unavailable checkout, invalid history record or snapshot, or unresolved
-pending transition directory makes the overall inventory incomplete.
+lock, unavailable checkout, invalid history record or snapshot, unresolved
+prepared transition, missing/non-committed parent, or discontinuous parent/child
+snapshot checksum makes the overall inventory incomplete. For every linked
+transition, the parent's recorded resulting checksum must equal the child's
+recorded starting checksum. Root transitions without a parent are permitted,
+including a new provenance branch after a schema-valid out-of-band lock edit.
+The inventory retains both snapshots of every validated history entry.
 
 `ApplicationRuntime.resource_retention_inventory()` is the application-facing entry point for this report. It forwards the runtime's configured task repository and the same task resource store used by context construction. If exactly one of those task-reference sources is configured, the inventory is incomplete rather than silently omitting task pins. The focused application/resource-retention regression set passed 38 tests with 2 skipped on 2026-12-23.
 
