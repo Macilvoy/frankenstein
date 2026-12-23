@@ -777,3 +777,27 @@ def test_tracked_default_integration_targets_are_snapshotted_before_dispatch():
     assert store.get_operation("op-default-integrations").request_context == {
         "integrations": ("hermes", "omp"),
     }
+
+
+def test_tracked_dispatch_authorizes_before_inspecting_default_integration_catalog():
+    calls = []
+
+    class Environment:
+        def list_integrations(self):
+            calls.append("list_integrations")
+            raise AssertionError("unauthorized requests must not inspect the registry")
+
+    class Application:
+        environment = Environment()
+
+    api = ControlApi(
+        Application(), authorizer=lambda command: False,
+        operation_store=MemoryControlStore(),
+    )
+    result = api.dispatch_tracked(
+        _command("integrations.install", {}),
+        operation_id="op-unauthorized-defaults",
+    )
+    assert result.success is False
+    assert result.error.code == "forbidden"
+    assert calls == []
