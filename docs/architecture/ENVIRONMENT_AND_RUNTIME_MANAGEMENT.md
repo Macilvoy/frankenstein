@@ -312,3 +312,19 @@ exception text that may contain paths or configuration data. The CLI doctor
 consumes this aggregate so one unavailable optional adapter does not prevent
 diagnostics for other services. Unknown or failed service health produces a
 non-zero doctor result.
+
+
+## 16. Read-only environment snapshot and application boundary
+
+EnvironmentManager.diagnose_environment() returns a typed immutable snapshot
+of registered dependency inspections, integration statuses, service health,
+and manager closure state. Inspection failures are isolated per dependency or
+integration and sanitized to exception types. The operation performs no
+installation, activation, restart, or cleanup.
+
+ApplicationRuntime exposes headless operations for environment inspection,
+service listing/inspection, startup, and shutdown. Startup and shutdown return
+the adapter operation result alongside a separately observed service state;
+a successful process-level operation is not treated as proof of readiness or
+shutdown. The CLI and future Control API should use this application boundary
+rather than duplicate lifecycle rules.
