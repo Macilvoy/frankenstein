@@ -649,7 +649,7 @@ def test_unsupported_harness_recovery_requires_reconciliation_without_redispatch
 def test_execution_coordinator_acknowledges_only_persisted_terminal_attempt():
     task_id = str(uuid4())
     attempt_id = str(uuid4())
-    execution_id = "detached-terminal-execution"
+    execution_id = "provider-terminal-execution"
     task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id, status=TaskStatus.COMPLETED)
     attempt = ExecutionAttempt(
         task_id=task_id,
@@ -680,7 +680,7 @@ def test_execution_coordinator_acknowledges_only_persisted_terminal_attempt():
         registry=MemoryRegistry(adapter),
     )
 
-    assert coordinator.acknowledge_terminal(task_id, attempt_id) is True
+    assert coordinator.acknowledge_completion(task_id, attempt_id) is True
     assert adapter.acknowledged == [execution_id]
 
 
@@ -695,7 +695,7 @@ def test_execution_coordinator_rejects_acknowledgement_before_terminal_attempt()
         role_id="implementation",
         harness_id="hermes",
         model_id="test-model",
-        metadata={"harness_execution_id": "detached-running-execution"},
+        metadata={"harness_execution_id": "provider-running-execution"},
     )
     repository = MemoryRepository(task, attempt)
     adapter = MemoryAdapter(identifier="hermes")
@@ -705,7 +705,7 @@ def test_execution_coordinator_rejects_acknowledgement_before_terminal_attempt()
     )
 
     with pytest.raises(Exception, match="persisted terminal attempt"):
-        coordinator.acknowledge_terminal(task_id, attempt_id)
+        coordinator.acknowledge_completion(task_id, attempt_id)
 
 
 
@@ -724,7 +724,7 @@ def test_execution_coordinator_rejects_ack_when_task_finalization_has_not_commit
         model_id="test-model",
         started_at=datetime.now(timezone.utc),
         finished_at=datetime.now(timezone.utc),
-        metadata={"harness_execution_id": "detached-terminal-execution"},
+        metadata={"harness_execution_id": "provider-terminal-execution"},
     )
     repository = MemoryRepository(task, attempt)
 
@@ -740,12 +740,12 @@ def test_execution_coordinator_rejects_ack_when_task_finalization_has_not_commit
     )
 
     with pytest.raises(Exception, match="matching task to be finalized"):
-        coordinator.acknowledge_terminal(task_id, attempt_id)
+        coordinator.acknowledge_completion(task_id, attempt_id)
 
 
 def test_execution_coordinator_restores_only_matching_persisted_running_execution():
     task_id, attempt_id = str(uuid4()), str(uuid4())
-    execution_id = "detached-reconnect-execution"
+    execution_id = "provider-reconnect-execution"
     task = SimpleNamespace(id=task_id, current_attempt_id=attempt_id)
     attempt = ExecutionAttempt(
         task_id=task_id, id=attempt_id, status=AttemptStatus.RUNNING,
