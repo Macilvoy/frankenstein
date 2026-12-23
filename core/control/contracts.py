@@ -149,6 +149,7 @@ class ControlOperation:
     result: Mapping[str, Any] = field(default_factory=dict)
     error: ControlError | None = None
     version: int = 1
+    request_context: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if isinstance(self.version, bool) or not isinstance(self.version, int) or self.version < 1:
@@ -174,3 +175,4 @@ class ControlOperation:
         ):
             raise ValueError("Only failed operations may contain a structured error.")
         object.__setattr__(self, "result", _frozen_mapping(self.result, label="result"))
+        object.__setattr__(self, "request_context", _frozen_mapping(self.request_context, label="request_context"))
