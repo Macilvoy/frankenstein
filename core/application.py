@@ -881,7 +881,6 @@ def create_application(
 
             orchestration = OrchestrationService(
                 task_repository=task_repository,
-            task_resource_store=task_resource_store,
                 worker_coordinator=worker_coordinator,
                 control_service=task_control_service,
                 project_authorization_resolver=project_authorization_resolver,
@@ -908,6 +907,7 @@ def create_application(
             global_resource_root=resolved_global_root,
             database_runtime=resolved_database_runtime,
             task_repository=task_repository,
+            task_resource_store=task_resource_store,
             worker_coordinator=worker_coordinator,
             task_control_service=task_control_service,
             orchestration=orchestration,
