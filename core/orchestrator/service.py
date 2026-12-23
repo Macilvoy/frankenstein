@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from .models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskRequest, TaskStatus
+from core.resources.task_store import TaskResourceStore
 from .task_analysis import (
     ApprovedTaskAnalysis,
     TaskAnalysis,
@@ -78,6 +79,7 @@ class OrchestrationService:
         require_approved_task_analysis: bool = False,
         require_authenticated_approvals: bool = False,
         project_authorization_resolver: Any | None = None,
+        task_resource_store: TaskResourceStore | None = None,
     ) -> None:
         if task_repository is None:
             raise ValueError("task_repository is required")
@@ -105,6 +107,9 @@ class OrchestrationService:
         ):
             raise TypeError("project_authorization_resolver must authorize TaskRequest values")
         self._project_authorization = project_authorization_resolver
+        if task_resource_store is not None and not isinstance(task_resource_store, TaskResourceStore):
+            raise TypeError("task_resource_store must be a TaskResourceStore")
+        self._task_resource_store = task_resource_store
 
     @property
     def task_repository(self) -> Any:
@@ -146,6 +151,71 @@ class OrchestrationService:
         except Exception as exc:
             raise OrchestrationServiceError(
                 f"Task creation failed: {type(exc).__name__}"
+            ) from exc
+
+    def create_task_with_resources(
+        self,
+        request: TaskRequest,
+        *,
+        resources: Mapping[str, str],
+    ) -> Any:
+        """Install exact task-pinned content before persisting its task row.
+
+        Filesystem publication and repository persistence cannot share one
+        transaction. If installation or persistence fails, any already
+        published packages remain task-scoped and are discoverable by the
+        read-only retention inventory as unreferenced packages.
+        """
+        if not isinstance(request, TaskRequest):
+            raise TypeError("request must be a TaskRequest")
+        if not request.task_resources:
+            raise OrchestrationServiceError(
+                "Task resource submission requires at least one pinned resource"
+            )
+        if self._task_resource_store is None:
+            raise OrchestrationServiceError(
+                "Task resource store is not configured"
+            )
+        if not isinstance(resources, Mapping):
+            raise TypeError("resources must map resource IDs to text content")
+        expected_ids = {reference.id for reference in request.task_resources}
+        supplied_ids = set(resources)
+        if supplied_ids != expected_ids:
+            missing = sorted(expected_ids - supplied_ids)
+            unexpected = sorted(supplied_ids - expected_ids)
+            raise OrchestrationServiceError(
+                f"Task resource content does not match request pins "
+                f"(missing={missing}, unexpected={unexpected})"
+            )
+        if any(not isinstance(content, str) for content in resources.values()):
+            raise TypeError("Task resource content must be text")
+
+        if self._project_authorization is not None:
+            try:
+                self._project_authorization.authorize_request(request)
+            except Exception as exc:
+                raise OrchestrationServiceError(
+                    f"Project authorization failed: {type(exc).__name__}"
+                ) from exc
+
+        task = TaskRecord(request=request)
+        try:
+            for reference in request.task_resources:
+                self._task_resource_store.install(
+                    task.id, reference, resources[reference.id]
+                )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task resource installation failed: {type(exc).__name__}; "
+                "any already published packages remain visible to retention inventory"
+            ) from exc
+
+        try:
+            return self._tasks.create_task(task)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task persistence failed after resource installation: "
+                f"{type(exc).__name__}; installed packages remain visible to retention inventory"
             ) from exc
 
     def get_task(self, task_id: str) -> Any:
