@@ -125,6 +125,10 @@ def _insert_recoverable_execution(
     metadata = {
         "dispatch_state": "started",
         "harness_execution_id": str(uuid4()),
+        "execution_recovery_capabilities": (
+            ["live_process_reattachment", "terminal_state_reconciliation"]
+            if detached_supervisor or harness_id == "codex" else []
+        ),
     }
     if detached_supervisor:
         metadata.update({
@@ -132,9 +136,8 @@ def _insert_recoverable_execution(
             "supervisor_root_id": "integration-trusted-root",
             "supervisor_endpoint_id": uuid4().hex,
             "supervisor_pid": "12345",
+            "native_session_id": str(uuid4()),
         })
-        if harness_id == "omp":
-            metadata["native_session_id"] = str(uuid4())
     else:
         metadata.update({
             "native_process_id": "integration-test-process",
@@ -243,7 +246,7 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
                 (str(task_id),),
             )
             payload = cursor.fetchone()[0]
-    assert payload["classification"] == "existing_detached_supervisor_execution"
+    assert payload["classification"] == "existing_recoverable_execution"
     assert payload["recovery_action"] == "claim_existing_execution"
     assert payload["new_dispatch"] is False
 
@@ -337,7 +340,7 @@ def test_expired_execution_lease_is_retained_then_reclaimed_without_redispatch(
     assert len(deferred) == 1
     assert deferred[0]["lease_retained"] is True
     assert deferred[0]["new_dispatch"] is False
-    assert deferred[0]["classification"] == "existing_codex_execution"
+    assert deferred[0]["classification"] == "existing_recoverable_execution"
 
     recovered = coordinator.claim_recoverable_task(
         "live-recovery-worker",
