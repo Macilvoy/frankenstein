@@ -1,4 +1,10 @@
 from core.control.api import ControlApi
+from core.control.store import (
+    ControlOperationConflict,
+    ControlOperationNotFound,
+    ControlStoreError,
+    PostgresControlStore,
+)
 from core.control.contracts import (
     ControlCommand,
     ControlError,
@@ -9,6 +15,10 @@ from core.control.contracts import (
 
 __all__ = [
     "ControlApi",
+    "ControlOperationConflict",
+    "ControlOperationNotFound",
+    "ControlStoreError",
+    "PostgresControlStore",
     "ControlCommand",
     "ControlError",
     "ControlEvent",
