@@ -40,6 +40,11 @@ class HermesAdapter(ProcessHarnessAdapter):
         )
 
     @property
+    def supports_adapter_restoration(self) -> bool:
+        """True only when this adapter has an actual restoration provider configured."""
+        return self._detached_bridge is not None
+
+    @property
     def recovery_capabilities(self):
         if self._detached_bridge is None:
             return frozenset()
