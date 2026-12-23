@@ -640,3 +640,8 @@ sequence rather than treating old test counts as current.
 ## M32.1 — Environment Manager contract regression baseline (implementation added; verification pending, 2026-12-24)
 
 Added `tests/test_environment_manager.py` with focused contracts for dependency validation, integration dependency deduplication, deterministic service registry ordering, healthy service reuse, managed-service startup, user-owned service protection, persistent-service shutdown protection, missing adapters, and adapter identity validation. This establishes an initial regression boundary around existing Environment Manager primitives; it does not establish full lifecycle, installation, recovery, or CLI completion. Tests remain unrun pending the consolidated regression pass.
+
+
+## M32.2 — Aggregated managed-service diagnostics (implementation added; verification pending, 2026-12-24)
+
+Added deterministic per-service health aggregation. Missing adapters report unknown; adapter health-check exceptions report failed without forwarding arbitrary exception text. The CLI doctor now uses this aggregate, continues across independent services, and exits non-zero when any service is unknown or unhealthy. Regression coverage was added but not run pending the consolidated regression pass.
