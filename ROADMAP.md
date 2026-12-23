@@ -2200,3 +2200,11 @@ those packages are already installed.
 - Added ServiceManager.diagnose_services() to return a deterministic health result for every registered service. Missing adapters are represented as unknown; exceptions from one adapter are isolated as failed and sanitized to the exception type.
 - Updated frank doctor to consume the aggregate and return a non-zero result for unknown, degraded, unhealthy, or failed service states. A single unavailable optional adapter no longer aborts inspection of the remaining services.
 - Added regressions for missing-adapter continuation and exception isolation/redaction. Tests remain unrun pending the consolidated regression pass.
+
+
+## M32.3 — Headless Environment Manager application boundary (implementation added; verification pending, 2026-12-24)
+
+- Added an immutable typed environment diagnostic snapshot covering deduplicated dependencies, integration status, managed-service health, and manager closure state. Dependency/integration inspection errors are isolated and sanitized; the snapshot is read-only.
+- Added ApplicationRuntime methods for environment inspection, managed-service listing and inspection, startup, and shutdown. Lifecycle calls return both the adapter operation result and separately observed state; startup requires confirmed readiness/health and shutdown requires a stopped state.
+- Hardened ServiceManager adapter postconditions: an adapter cannot report successful install/start/stop unless it reports the corresponding installed/ready/stopped state.
+- Added regressions for false-success service adapters. Tests remain unrun pending the consolidated regression pass.
