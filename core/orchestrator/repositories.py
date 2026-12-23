@@ -32,6 +32,7 @@ from core.orchestrator.models import (
     TaskEvent,
     TaskRecord,
     TaskRequest,
+    TaskResourceReference,
     TaskStatus,
 )
 from core.orchestrator.state_machine import (
@@ -98,6 +99,10 @@ def _request_from_json(value: Mapping[str, Any]) -> TaskRequest:
         user_constraints=tuple(value.get("user_constraints", ())),
         authorization_requirements=tuple(
             value.get("authorization_requirements", ())
+        ),
+        task_resources=tuple(
+            TaskResourceReference(**entry)
+            for entry in value.get("task_resources", ())
         ),
     )
 
