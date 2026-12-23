@@ -446,6 +446,33 @@ class ProjectResourceService:
                         raise ProjectResourceServiceError(
                             "Resource lock history contains duplicate identities."
                         )
+                    children_by_parent: dict[str, list[str]] = {}
+                    parent_counts = {entry.history_id: 0 for entry in entries}
+                    for entry in entries:
+                        if entry.parent_history_id is not None:
+                            children_by_parent.setdefault(
+                                entry.parent_history_id, []
+                            ).append(entry.history_id)
+                            parent_counts[entry.history_id] += 1
+
+                    ready = [
+                        history_id
+                        for history_id, parent_count in parent_counts.items()
+                        if parent_count == 0
+                    ]
+                    visited_history = 0
+                    while ready:
+                        history_id = ready.pop()
+                        visited_history += 1
+                        for child_id in children_by_parent.get(history_id, ()):
+                            parent_counts[child_id] -= 1
+                            if parent_counts[child_id] == 0:
+                                ready.append(child_id)
+                    if visited_history != len(entries):
+                        raise ProjectResourceServiceError(
+                            "Resource lock history contains a provenance cycle."
+                        )
+
                     for entry in entries:
                         if entry.status == "prepared":
                             raise ProjectResourceServiceError(
