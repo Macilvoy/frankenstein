@@ -2193,3 +2193,10 @@ those packages are already installed.
 - This is a test/contract baseline only. It does not claim that dependency installation, service readiness, recovery, ownership discovery, or CLI lifecycle workflows are complete or verified.
 - The existing Environment Manager already contains isolated Python dependency installation, integration enablement, and service lifecycle primitives. The next implementation slices must build on these existing services rather than create a parallel manager: complete lifecycle inspection/diagnostics first, then expose stable headless application-service operations before Control API work.
 - Tests are intentionally not run pending the user's consolidated regression pass.
+
+
+## M32.2 — Aggregated managed-service diagnostics (implementation added; verification pending, 2026-12-24)
+
+- Added ServiceManager.diagnose_services() to return a deterministic health result for every registered service. Missing adapters are represented as unknown; exceptions from one adapter are isolated as failed and sanitized to the exception type.
+- Updated frank doctor to consume the aggregate and return a non-zero result for unknown, degraded, unhealthy, or failed service states. A single unavailable optional adapter no longer aborts inspection of the remaining services.
+- Added regressions for missing-adapter continuation and exception isolation/redaction. Tests remain unrun pending the consolidated regression pass.
