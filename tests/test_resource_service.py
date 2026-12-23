@@ -11,6 +11,8 @@ from core.projects.location_registry import (
     ProjectNotRegisteredError,
 )
 from core.resources.history import ResourceLockHistory
+from core.orchestrator.models import TaskResourceReference
+from core.resources.task_store import TaskResourceStore
 from core.resources.service import (
     ProjectResourceService,
     ProjectResourceServiceError,
@@ -252,4 +254,102 @@ def test_retention_inventory_rejects_symlinked_lock_path(tmp_path):
 
     assert not inventory.complete
     assert inventory.problems
+    assert inventory.safe_to_prune == ()
+
+
+
+def test_retention_inventory_includes_verified_task_resource_pins(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    content = "Pinned task instructions."
+    import hashlib
+    pin = TaskResourceReference(
+        id="task.instructions",
+        type="instruction",
+        version="1.0.0",
+        checksum=hashlib.sha256(content.encode()).hexdigest(),
+    )
+    store = TaskResourceStore(tmp_path / "task-store")
+    store.install("task-001", pin, content)
+
+    class Repository:
+        def list_task_resource_references(self):
+            return (("task-001", (pin,)),)
+
+    inventory = ProjectResourceService.retention_inventory(
+        registry=registry,
+        task_repository=Repository(),
+        task_resource_store=store,
+    )
+
+    assert inventory.complete
+    assert len(inventory.task_references) == 1
+    reference = inventory.task_references[0]
+    assert (reference.task_id, reference.resource_id, reference.version) == (
+        "task-001", "task.instructions", "1.0.0"
+    )
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_is_incomplete_when_task_package_is_missing(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    content = "Pinned task instructions."
+    import hashlib
+    pin = TaskResourceReference(
+        id="task.instructions",
+        type="instruction",
+        version="1.0.0",
+        checksum=hashlib.sha256(content.encode()).hexdigest(),
+    )
+
+    class Repository:
+        def list_task_resource_references(self):
+            return (("task-001", (pin,)),)
+
+    inventory = ProjectResourceService.retention_inventory(
+        registry=registry,
+        task_repository=Repository(),
+        task_resource_store=TaskResourceStore(tmp_path / "empty-task-store"),
+    )
+
+    assert not inventory.complete
+    assert any("Task resource inventory failed" in item for item in inventory.problems)
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_is_incomplete_when_task_reference_source_fails(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+
+    class Repository:
+        def list_task_resource_references(self):
+            raise RuntimeError("database unavailable")
+
+    inventory = ProjectResourceService.retention_inventory(
+        registry=registry,
+        task_repository=Repository(),
+        task_resource_store=TaskResourceStore(tmp_path / "task-store"),
+    )
+
+    assert not inventory.complete
+    assert any("Task resource inventory failed" in item for item in inventory.problems)
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_requires_task_repository_and_store_together(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+
+    inventory = ProjectResourceService.retention_inventory(
+        registry=registry,
+        task_resource_store=TaskResourceStore(tmp_path / "task-store"),
+    )
+
+    assert not inventory.complete
+    assert any("requires both" in item for item in inventory.problems)
     assert inventory.safe_to_prune == ()
