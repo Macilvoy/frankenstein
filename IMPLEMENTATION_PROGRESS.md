@@ -670,3 +670,6 @@ Added an explicit bounded retry path for transient service startup failures, exp
 ## M33.1 — Shared Control API contracts and in-process dispatcher (implementation added; verification pending, 2026-12-24)
 
 Added shared command/result/error/event/operation contracts and a transport-neutral in-process dispatcher backed by ApplicationRuntime. Read-only environment/service operations are exposed; service mutations and integration installation require an injected authorization callback and fail closed otherwise. Payload validation and safe error normalization are included. Tests added but unrun pending the consolidated regression pass.
+
+
+**M33.1 hardening — command outcome and data minimization (implementation added; verification pending, 2026-12-24):** Control command results now preserve failed operation status, serialize immutable typed snapshots, and redact local paths/raw diagnostics. Additional regression coverage was added; tests remain unrun pending the consolidated pass.
