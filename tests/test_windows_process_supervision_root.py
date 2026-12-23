@@ -62,9 +62,11 @@ class Adapter:
         return self.child
 
     def write_handle_dacl_sddl(self, handle, sddl):
-        assert handle is self.child
-        self.dacl = sddl
-        self.writes.append(sddl)
+        if handle is self.child:
+            self.dacl = sddl
+            self.writes.append(sddl)
+        else:
+            handle.dacl = sddl
 
     def read_handle_dacl_sddl(self, handle):
         if handle is self.parent:
