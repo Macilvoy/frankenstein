@@ -357,3 +357,13 @@ def test_control_store_reconnect_reads_snapshot_and_lookahead_events():
     assert operation_snapshot.state == "running"
     assert operation_snapshot.version == 2
     assert [event.sequence for event in events] == [1, 2]
+
+
+def test_control_store_operation_exclusive_lock_releases_and_commits_after_handler_error():
+    store, cursor = make_store()
+    with pytest.raises(RuntimeError, match="simulated handler failure"):
+        with store.operation_exclusive_lock("operation-1"):
+            assert cursor.commits == 1
+            raise RuntimeError("simulated handler failure")
+    assert cursor.lock_acquired is False
+    assert cursor.commits == 2
