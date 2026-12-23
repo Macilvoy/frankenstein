@@ -3,6 +3,7 @@ from core.control.recovery import (
     ControlOperationResolution,
     ControlOperationResolverRegistry,
     ManagedServiceOutcomeResolver,
+    ManagedIntegrationInstallOutcomeResolver,
 )
 from core.control.auth import AuthenticatedControlAuthorizer
 from core.control.api import ControlApi
