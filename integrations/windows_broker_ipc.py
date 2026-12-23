@@ -453,6 +453,8 @@ class WindowsBrokerPipeServer:
             )
             if not isinstance(response, BrokerResponse):
                 raise WindowsBrokerIpcError("Trusted broker returned an invalid response.")
+            if not hmac.compare_digest(response.request_id, request.request_id):
+                raise WindowsBrokerIpcError("Trusted broker response request ID does not match.")
             api.write_response(handle, encode_response(response))
             api.flush(handle)
             return response
@@ -487,7 +489,10 @@ class WindowsBrokerPipeClient:
         handle = api.connect_client(self.pipe_name)
         try:
             api.write_request(handle, encode_request(request))
-            return decode_response(api.read_response(handle))
+            response = decode_response(api.read_response(handle))
+            if not hmac.compare_digest(response.request_id, request.request_id):
+                raise WindowsBrokerIpcError("Broker response request ID does not match.")
+            return response
         except BrokerProtocolError:
             raise WindowsBrokerIpcError("Broker response protocol validation failed.") from None
         finally:
