@@ -167,6 +167,39 @@ class PostgresControlStore:
         # Keep the persisted column projection explicit and stable.
         return _operation(row)
 
+    def list_operations(
+        self, *, state: str | None = None, limit: int = 100,
+    ) -> tuple[ControlOperation, ...]:
+        if state is not None and state not in self._TRANSITIONS:
+            raise ValueError("Invalid operation state filter.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("Operation page size must be between 1 and 1000.")
+        with self.database.connect(purpose="control.operations.list") as connection:
+            with connection.cursor() as cursor:
+                if state is None:
+                    cursor.execute(
+                        f"""SELECT operation_id, operation_type, state, submitted_at,
+                                   progress_percent, result, error_code, error_message,
+                                   error_retryable, version
+                            FROM {self._operations}
+                            ORDER BY submitted_at DESC, operation_id DESC
+                            LIMIT %s""",
+                        (limit,),
+                    )
+                else:
+                    cursor.execute(
+                        f"""SELECT operation_id, operation_type, state, submitted_at,
+                                   progress_percent, result, error_code, error_message,
+                                   error_retryable, version
+                            FROM {self._operations}
+                            WHERE state = %s
+                            ORDER BY submitted_at DESC, operation_id DESC
+                            LIMIT %s""",
+                        (state, limit),
+                    )
+                rows = cursor.fetchall()
+        return tuple(_operation(row) for row in rows)
+
     def transition_operation(
         self,
         operation_id: str,
