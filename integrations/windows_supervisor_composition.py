@@ -301,7 +301,10 @@ def configured_lifecycle_factory(
         ("database_factory", database_factory),
         ("user_sid_provider", user_sid_provider),
         ("redactor_factory_resolver", redactor_factory_resolver),
+        ("broker_invocation_service_factory_resolver", broker_invocation_service_factory_resolver),
     ):
+        if callback is None and name == "broker_invocation_service_factory_resolver":
+            continue
         if not callable(callback):
             raise TypeError(f"{name} must be callable")
 
