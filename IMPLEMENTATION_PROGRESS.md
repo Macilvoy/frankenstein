@@ -818,3 +818,8 @@ Tracked integration installation now rejects an explicitly empty selector list b
 ## M33.23 — Stable default integration target snapshots (implementation added; verification pending, 2026-12-24)
 
 Default integration selectors are now resolved from the Environment Manager catalog before tracked dispatch and persisted as an exact identifier list. Recovery therefore inspects the original target set even if the registry's defaults later change. Explicit empty lists are rejected. Added API and resolver regression coverage. Tests not run.
+
+
+## M33.24 — Authorization before tracked selector resolution (implementation added; verification pending, 2026-12-24)
+
+Tracked dispatch now authorizes before constructing the durable request context, including inspecting default integration targets. Added a regression test that proves unauthorized requests do not inspect the registry. Tests not run.
