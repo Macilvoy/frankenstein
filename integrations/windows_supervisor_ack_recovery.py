@@ -74,6 +74,7 @@ class WindowsSupervisorPendingAckRecovery:
         self._adapter_factory = adapter_factory or PyWin32WindowsHandleAclAdapter
         self._inspector = process_inspector or WindowsProcessIdentityInspector()
         self._outbox = outbox or PostgresSupervisorAckOutbox(database)
+        self._reconciliation = PostgresSupervisorReconciliationStore(database)
 
     def recover_pending(self, *, limit: int = 100) -> SupervisorAckRecoveryReport:
         pending = self._outbox.list_pending(limit=limit)
@@ -96,6 +97,13 @@ class WindowsSupervisorPendingAckRecovery:
     def _recover_one(self, item: PendingSupervisorAck) -> None:
         if not self._outbox.is_task_attempt_terminal(item):
             raise SupervisorAckRecoveryError("Task/attempt is not durably terminal.")
+        if self._reconciliation.has_terminal_ack(
+            execution_id=item.execution_id, task_id=item.task_id,
+            attempt_id=item.attempt_id,
+        ):
+            if not self._outbox.mark_acknowledged(item.execution_id):
+                raise SupervisorAckRecoveryError("Durable ACK outbox update was not confirmed.")
+            return
         trust = self._deployment.resolve_root(item.root_id)
         if trust is None or trust.root_id != item.root_id:
             raise SupervisorAckRecoveryError("Pending ACK references an unknown trusted root.")
@@ -161,7 +169,14 @@ class WindowsSupervisorPendingAckRecovery:
                 capability=capability,
                 api_factory=self._api_factory,
             )
-            client.acknowledge_terminal()
+            try:
+                client.acknowledge_terminal()
+            except Exception:
+                if not self._reconciliation.has_terminal_ack(
+                    execution_id=item.execution_id, task_id=item.task_id,
+                    attempt_id=item.attempt_id,
+                ):
+                    raise
             if not self._outbox.mark_acknowledged(item.execution_id):
                 raise SupervisorAckRecoveryError("Durable ACK outbox update was not confirmed.")
         finally:
