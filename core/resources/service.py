@@ -446,6 +446,25 @@ class ProjectResourceService:
                         raise ProjectResourceServiceError(
                             "Resource lock history contains duplicate identities."
                         )
+                    for entry in entries:
+                        if entry.parent_history_id == entry.history_id:
+                            raise ProjectResourceServiceError(
+                                f"Resource lock history entry {entry.history_id} "
+                                "references itself as parent."
+                            )
+                        if entry.parent_history_id is not None:
+                            parent = by_id.get(entry.parent_history_id)
+                            if parent is None:
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history entry {entry.history_id} "
+                                    "references a missing parent."
+                                )
+                            if parent.status != "committed":
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history entry {entry.history_id} "
+                                    "references a non-committed parent."
+                                )
+
                     children_by_parent: dict[str, list[str]] = {}
                     parent_counts = {entry.history_id: 0 for entry in entries}
                     for entry in entries:
