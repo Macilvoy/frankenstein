@@ -3,7 +3,11 @@ from datetime import datetime, timezone
 import pytest
 
 from core.control.contracts import ControlError, ControlOperation
-from core.control.recovery import ManagedServiceOutcomeResolver
+from core.control.recovery import (
+    ControlOperationResolution,
+    ControlOperationResolverRegistry,
+    ManagedServiceOutcomeResolver,
+)
 from core.environment.services import ServiceInspection
 
 
@@ -82,3 +86,27 @@ def test_service_resolver_rejects_mismatched_observation_identity():
     )
     with pytest.raises(RuntimeError, match="mismatched identifier"):
         resolver(_operation())
+
+def test_ready_but_explicitly_unhealthy_service_is_a_confirmed_failure():
+    manager = ServiceManager(ServiceInspection("postgresql", "ready", healthy=False))
+    result = ManagedServiceOutcomeResolver(manager)(_operation())
+    assert result.state == "failed"
+    assert result.error.code == "service_not_ready"
+
+
+def test_transitional_stop_state_remains_unresolved():
+    manager = ServiceManager(ServiceInspection("postgresql", "stopping"))
+    with pytest.raises(RuntimeError, match="ambiguous"):
+        ManagedServiceOutcomeResolver(manager)(_operation("services.stop"))
+
+
+def test_registry_composes_same_service_resolver_for_exact_lifecycle_types():
+    manager = ServiceManager(ServiceInspection("postgresql", "ready", healthy=True))
+    resolver = ManagedServiceOutcomeResolver(manager)
+    registry = ControlOperationResolverRegistry({
+        "services.start": resolver,
+        "services.recover": resolver,
+        "services.stop": resolver,
+    })
+    result = registry(_operation("services.recover"))
+    assert result.state == "succeeded"
