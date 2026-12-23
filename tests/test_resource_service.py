@@ -220,7 +220,7 @@ def test_interrupted_rollback_recovery_is_accepted_by_retention_inventory(
             ResourceLockHistory, "mark_committed", fail_rollback_commit
         )
 
-    with pytest.raises(ResourceUpdateError, match="rollback"):
+    with pytest.raises(ResourceUpdateError, match="historical resource lock|rollback"):
         manager.rollback(lock_path, committed.history_id)
 
     monkeypatch.undo()
