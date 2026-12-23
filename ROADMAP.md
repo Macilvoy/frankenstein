@@ -1559,18 +1559,13 @@ is database-owned rather than held only in worker memory.
 
 This is **not** native process reattachment. `ProcessHarnessAdapter`
 intentionally declares no `LIVE_PROCESS_REATTACHMENT` capability because
-its process handle and output reader are in-memory. Hermes and OMP currently
-use this adapter, so a replacement worker must fail closed rather than claim
-it can safely poll or reattach to a process it cannot identify and supervise.
-The reservation remains held for explicit reconciliation; it is not silently
-released or assigned to another task.
-
-Next implementation work is a durable Windows native-process supervision
-protocol: verifiable process identity across worker restarts, output capture
-that survives parent-process exit, safe cancellation, and adapter-specific
-reattachment evidence. Only after that protocol exists should Hermes/OMP
-declare live process reattachment or undergo a real worker-kill/restart
-acceptance test.
+its process handle and output reader are in-memory. A replacement worker using
+that adapter must fail closed rather than claim it can safely poll or reattach
+to a process it cannot identify and supervise. The reservation remains held
+for explicit reconciliation; it is not silently released or assigned to
+another task. An explicitly configured provider may declare and implement the
+capability independently; that optional provider path is documented in
+`EXECUTION_PROVIDER_BOUNDARY.md`.
 
 
 ## M31 — Durable Windows native-process supervision
@@ -1590,15 +1585,15 @@ owned by the worker process. A replacement worker cannot safely reconstruct
 them. PID-only attachment or direct durable stdout redirection would create
 process-identity and secret-redaction vulnerabilities.
 
-The M31 architecture is specified in
-`docs/architecture/WINDOWS_DURABLE_PROCESS_SUPERVISION.md`. It proposes an
-on-demand same-user supervisor process per active native execution, connected
-through a protected local named pipe. The supervisor owns the native child,
-OS process handle, bounded streaming redaction, output spool, and cancellation.
-The worker reconnects using a protected execution-scoped capability and
-verifies supervisor and child process creation identities plus executable
-identity. Durable records exclude prompts, raw arguments, environment values,
-credentials, reconnect capabilities, and unredacted output.
+The original M31 design is retained as a historical record in
+`docs/architecture/WINDOWS_DURABLE_PROCESS_SUPERVISION.md`. The implemented
+bootstrap, trust, output, acknowledgement, and reconnect contracts are
+specified in `docs/architecture/WINDOWS_SUPERVISOR_BOOTSTRAP.md` and the
+provider-boundary documents. The supervisor owns its native child, process
+handles, bounded redacted output, and cancellation; the worker reconnects only
+through the authenticated execution-scoped provider. Durable records exclude
+prompts, raw arguments, environment values, credentials, reconnect
+capabilities, and unredacted output.
 
 This is deliberately not a persistent Frankenstein worker, boot-start
 daemon, or Windows service. The supervisor is launched only for an active
