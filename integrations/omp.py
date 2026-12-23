@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Callable
+from typing import Any, Callable
 from uuid import UUID, uuid4
 
 from .contracts import HarnessExecution, HarnessExecutionError, HarnessExecutionRequest, HarnessExecutionResult
 from .process_adapter import ProcessHarnessAdapter
-from .windows_supervisor_adapter import DetachedSupervisorAdapterBridge, DetachedSupervisorLaunch
 
 
 class OmpAdapter(ProcessHarnessAdapter):
@@ -21,34 +20,25 @@ class OmpAdapter(ProcessHarnessAdapter):
         *,
         data_dir=None,
         max_output_chars: int = 1_000_000,
-        detached_launch: Callable[[HarnessExecutionRequest, tuple[str, ...], str], DetachedSupervisorLaunch] | None = None,
-        detached_persistence_factory: Callable[[str], Callable[[bytes, int], bool]] | None = None,
-        detached_reconnect_provider=None,
+        execution_provider: Any | None = None,
     ) -> None:
         super().__init__(executable, data_dir=data_dir, max_output_chars=max_output_chars)
-        if (detached_launch is None) != (detached_persistence_factory is None):
-            raise ValueError("detached launch and output persistence providers must be configured together")
-        self._detached_bridge = (
-            DetachedSupervisorAdapterBridge(
-                harness_id=self.identifier,
-                launch=detached_launch,
-                command_builder=lambda request: tuple(self._build_command(request)),
-                persistence_factory=detached_persistence_factory,
-                reconnect_provider=detached_reconnect_provider,
-            )
-            if detached_launch is not None else None
-        )
+        if execution_provider is not None:
+            for method in ("start", "get_result", "cancel"):
+                if not callable(getattr(execution_provider, method, None)):
+                    raise TypeError(f"execution_provider must provide {method}()")
+        self._execution_provider = execution_provider
 
     @property
     def supports_adapter_restoration(self) -> bool:
         """True only when this adapter has an actual restoration provider configured."""
-        return self._detached_bridge is not None
+        return bool(self._execution_provider is not None and getattr(self._execution_provider, "supports_adapter_restoration", False) is True)
 
     @property
     def recovery_capabilities(self):
-        if self._detached_bridge is None:
+        if self._execution_provider is None:
             return frozenset()
-        return self._detached_bridge.recovery_capabilities
+        return frozenset(getattr(self._execution_provider, "recovery_capabilities", frozenset()))
 
     @property
     def command_name(self) -> str:
@@ -83,32 +73,37 @@ class OmpAdapter(ProcessHarnessAdapter):
         return command
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
-        if self._detached_bridge is None:
+        if self._execution_provider is None:
             return super().start(request)
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
         prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
-        return self._detached_bridge.start(prepared)
+        return self._execution_provider.start(prepared)
 
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
-        if self._detached_bridge is None:
+        if self._execution_provider is None:
             raise HarnessExecutionError("Detached supervisor recovery is not configured.")
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
         prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
-        return self._detached_bridge.restore_existing(prepared)
+        restore = getattr(self._execution_provider, "restore_existing", None)
+        if not callable(restore):
+            raise HarnessExecutionError("Execution provider does not support restoration.")
+        return restore(prepared)
 
     def get_result(self, execution_id: str) -> HarnessExecutionResult:
-        if self._detached_bridge is not None:
-            return self._detached_bridge.get_result(execution_id)
+        if self._execution_provider is not None:
+            return self._execution_provider.get_result(execution_id)
         return super().get_result(execution_id)
 
     def acknowledge_terminal(self, execution_id: str) -> None:
-        if self._detached_bridge is not None:
-            self._detached_bridge.acknowledge_terminal(execution_id)
+        if self._execution_provider is not None:
+            acknowledge = getattr(self._execution_provider, "acknowledge_terminal", None)
+            if callable(acknowledge):
+                acknowledge(execution_id)
 
     def cancel(self, execution_id: str) -> None:
-        if self._detached_bridge is not None:
-            self._detached_bridge.cancel(execution_id)
+        if self._execution_provider is not None:
+            self._execution_provider.cancel(execution_id)
             return
         super().cancel(execution_id)
