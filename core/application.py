@@ -544,6 +544,7 @@ def create_application(
     project_authorization_resolver: Any = None,
     artifact_redactor: Any = None,
     harness_registry: HarnessRegistry | None = None,
+    harness_registry_factory=None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
@@ -683,12 +684,10 @@ def create_application(
         worker_coordinator = None
         task_control_service = None
         orchestration = None
-        resolved_harness_registry = (
-            harness_registry if harness_registry is not None
-            else build_default_harness_registry()
-        )
-        if not isinstance(resolved_harness_registry, HarnessRegistry):
-            raise TypeError("harness_registry must be a HarnessRegistry")
+        if harness_registry is not None and harness_registry_factory is not None:
+            raise ValueError("Supply either harness_registry or harness_registry_factory, not both.")
+        if harness_registry_factory is not None and not callable(harness_registry_factory):
+            raise TypeError("harness_registry_factory must be callable")
         harness_execution_coordinator = None
 
         credential_configuration = (
@@ -764,6 +763,16 @@ def create_application(
                 "PostgreSQL credential connection factory configured. "
                 "Connection establishment and migrations remain caller-managed."
             )
+
+        if harness_registry_factory is not None:
+            resolved_harness_registry = harness_registry_factory(resolved_database_runtime)
+        else:
+            resolved_harness_registry = (
+                harness_registry if harness_registry is not None
+                else build_default_harness_registry()
+            )
+        if not isinstance(resolved_harness_registry, HarnessRegistry):
+            raise TypeError("harness registry composition must return a HarnessRegistry")
 
         if resolved_database_runtime is not None:
             # Construction is lazy: no database connection or migration
