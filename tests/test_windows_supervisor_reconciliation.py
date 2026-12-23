@@ -472,3 +472,14 @@ def test_root_reconciliation_rejects_manifest_task_binding_before_spool_open():
             attempt_id=ATTEMPT,
         )
     assert spool_store.opened == []
+
+
+def test_supervisor_reconciliation_error_exposes_only_stable_reason_code():
+    from integrations.windows_supervisor_reconciliation import SupervisorReconciliationError
+
+    error = SupervisorReconciliationError(
+        "Task/attempt identity does not exist.", code="task_attempt_missing",
+    )
+    assert error.code == "task_attempt_missing"
+    with pytest.raises(ValueError, match="Invalid supervisor reconciliation error code"):
+        SupervisorReconciliationError("unsafe", code="arbitrary-detail")
