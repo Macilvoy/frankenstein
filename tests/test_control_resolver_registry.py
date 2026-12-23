@@ -2,9 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from core.control.contracts import ControlOperation, ControlError
+from core.control.contracts import ControlOperation
 from core.control.recovery import (
-    ControlOperationResolution,
     ControlOperationResolverRegistry,
 )
 
