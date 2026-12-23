@@ -23,6 +23,8 @@ from core.context.openwiki import OpenWikiKnowledgeProvider
 from core.context.llmlingua import LLMLinguaCompressor
 from core.context.llmlingua_runtime import LLMLinguaRuntimeAdapter
 from core.environment import EnvironmentManager
+from core.environment.manager import EnvironmentDiagnosticSnapshot
+from core.environment.services import ServiceInspection, ServiceOperationResult
 from core.projects.location_registry import ProjectLocationRegistry
 from core.projects.runtime import load_registered_project_runtime
 from core.orchestrator.database import DatabaseRuntime
@@ -78,6 +80,47 @@ class ApplicationRuntime:
     authorization_evaluator: AuthorizationPolicyEvaluator | None = None
     policy_context_provider: Any = None
     project_authorization_resolver: Any = None
+
+    def inspect_environment(self) -> EnvironmentDiagnosticSnapshot:
+        """Return a read-only environment snapshot for headless interfaces."""
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.diagnose_environment()
+
+    def list_managed_services(self):
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.services.list_services()
+
+    def inspect_managed_service(self, identifier: str) -> ServiceInspection:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.services.inspect(identifier)
+
+    def start_managed_service(self, identifier: str) -> tuple[ServiceOperationResult, ServiceInspection]:
+        """Start a service and return its separately observed health state."""
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        operation = self.environment.services.start(identifier)
+        inspection = self.environment.services.health_check(identifier)
+        if operation.success and (inspection.state != "ready" or inspection.healthy is not True):
+            raise RuntimeError(
+                f"Service {identifier!r} did not become healthy after startup: "
+                f"{inspection.diagnostic or inspection.state}."
+            )
+        return operation, inspection
+
+    def stop_managed_service(self, identifier: str) -> tuple[ServiceOperationResult, ServiceInspection]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        operation = self.environment.services.stop(identifier)
+        inspection = self.environment.services.inspect(identifier)
+        if operation.success and inspection.state not in {"stopped", "not_installed"}:
+            raise RuntimeError(
+                f"Service {identifier!r} did not reach a stopped state: "
+                f"{inspection.diagnostic or inspection.state}."
+            )
+        return operation, inspection
 
     def start_required_services(
         self,
