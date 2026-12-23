@@ -131,6 +131,34 @@ def test_task_store_inventory_reports_valid_unreferenced_package(tmp_path):
     assert problems == ()
 
 
+def test_task_store_inventory_reports_replaced_version_as_unreferenced(tmp_path):
+    store = TaskResourceStore(tmp_path / "store")
+    old_content = "Previously pinned workflow."
+    new_content = "Replacement workflow."
+    old_reference = TaskResourceReference(
+        id="task.workflow",
+        type="workflow",
+        version="1.0.0",
+        checksum=hashlib.sha256(old_content.encode()).hexdigest(),
+    )
+    new_reference = TaskResourceReference(
+        id="task.workflow",
+        type="workflow",
+        version="2.0.0",
+        checksum=hashlib.sha256(new_content.encode()).hexdigest(),
+    )
+    store.install("task-001", old_reference, old_content)
+    store.install("task-001", new_reference, new_content)
+
+    orphaned, problems = store.scan_inventory(
+        (("task-001", new_reference),)
+    )
+
+    assert orphaned == (("task-001", old_reference),)
+    assert problems == ()
+    assert store.resolve("task-001", new_reference).content == new_content
+
+
 def test_task_store_inventory_detects_unresolved_staging_directory(tmp_path):
     store = TaskResourceStore(tmp_path / "store")
     staging = (
