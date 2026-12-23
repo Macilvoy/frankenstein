@@ -58,8 +58,8 @@ OutcomeResolver = Callable[[ControlOperation], ControlOperationResolution]
 class ControlOperationResolverRegistry:
     """Dispatch reconciliation to one resolver registered for an exact operation type.
 
-    Registration is explicit and immutable after construction. Missing operation
-    types remain unresolved; there is deliberately no generic success heuristic.
+    Registration is explicit and additive. Missing operation types remain
+    unresolved; there is deliberately no generic success heuristic.
     """
 
     def __init__(self, resolvers: Mapping[str, OutcomeResolver] | None = None) -> None:
@@ -224,7 +224,7 @@ class ManagedIntegrationInstallOutcomeResolver:
                 raise RuntimeError("Integration inspection returned a mismatched identifier.")
             observations.append((identifier, status.installed))
 
-        if any(installed is None for _, installed in observations):
+        if any(installed is None or not isinstance(installed, bool) for _, installed in observations):
             raise RuntimeError("At least one integration has no authoritative installed-state observation.")
         digest_input = json.dumps(observations, separators=(",", ":"), allow_nan=False)
         digest = hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
