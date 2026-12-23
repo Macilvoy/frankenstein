@@ -306,6 +306,19 @@ symlinks are permitted for these roots under the current trust model.
 Project-controlled resource lock paths remain subject to the stricter
 symlink and containment checks described above.
 
+Retry and parent/child task behavior is deliberately task-scoped. A retry
+creates another execution attempt for the existing task, so it retains the
+same request-level resource pins and does not create a second package owner.
+A child task is a separate persisted task row: its resource pins are read from
+its own request, independently of the parent's pins. The `parent_task_id`
+relationship does not implicitly copy resource references or share the
+parent's task-store namespace. The retention inventory enumerates both rows
+and preserves repository result order; it does not infer resource inheritance
+from task lineage. A user-reported regression covering separate parent and
+child pins passed as part of a 75-passed, 3-skipped focused resource suite on
+2026-12-23. This verifies inventory accounting, not an automatic child-resource
+installation or inheritance workflow.
+
 ### Task terminal states and resource retention
 
 The current task repository has no task-row deletion or archival operation.
