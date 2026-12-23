@@ -2111,6 +2111,19 @@ cannot satisfy task-store isolation. It must define compensation/retention
 behavior if package installation succeeds but child-task persistence fails.
 No implicit inheritance or cross-task resolution is introduced.
 
+**Task-resource publication interruption verification (2026-12-23):** The
+user-reported focused `test_task_resource_store.py`,
+`test_task_resource_retention.py`, `test_resource_service.py`, and
+`test_resource_updates.py` run passed **76 tests with 3 skipped in 11.81s**.
+A new failure-injection regression forces atomic package publication to fail
+and verifies that the published package is absent, the temporary staging
+directory is cleaned up, and a subsequent read-only inventory is complete and
+empty. Existing inventory checks continue to classify crash-left staging
+directories and valid packages without persisted task pins as incomplete or
+unreferenced evidence respectively. This verifies the injected publication
+exception path; it does not simulate abrupt process termination or coordinate
+task-row persistence with package installation. Pruning remains disabled.
+
 **Task retry and parent/child retention verification (2026-12-23):** The
 user-reported focused `test_task_resource_retention.py`,
 `test_resource_service.py`, `test_resource_updates.py`, and
