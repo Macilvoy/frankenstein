@@ -15,6 +15,16 @@ from integrations.windows_supervisor_capture import RedactedOutputSpool
 class SupervisorReconciliationError(RuntimeError):
     """Supervisor lifecycle cannot be reconciled with durable task state."""
 
+    def __init__(self, message: str, *, code: str = "reconciliation_failed") -> None:
+        super().__init__(message)
+        if code not in {
+            "task_attempt_missing", "attempt_not_current", "task_attempt_not_terminal",
+            "execution_id_mismatch", "conflicting_ack", "capture_not_finalized",
+            "reconciliation_failed",
+        }:
+            raise ValueError("Invalid supervisor reconciliation error code.")
+        self.code = code
+
 
 class PostgresSupervisorReconciliationStore:
     """Persist an idempotent acknowledgement only for the matching terminal attempt.
@@ -123,20 +133,20 @@ class PostgresSupervisorReconciliationStore:
                 row = cursor.fetchone()
                 if row is None:
                     raise SupervisorReconciliationError(
-                        "Task/attempt identity does not exist."
+                        "Task/attempt identity does not exist.", code="task_attempt_missing"
                     )
                 task_status, current_attempt_id, attempt_status, persisted_execution_id = row
                 if str(current_attempt_id) != str(attempt_uuid):
                     raise SupervisorReconciliationError(
-                        "Attempt is no longer the task's current attempt."
+                        "Attempt is no longer the task's current attempt.", code="attempt_not_current"
                     )
                 if task_status not in self._TERMINAL_TASKS or attempt_status not in self._TERMINAL_ATTEMPTS:
                     raise SupervisorReconciliationError(
-                        "Task and attempt must both be terminal before supervisor acknowledgement."
+                        "Task and attempt must both be terminal before supervisor acknowledgement.", code="task_attempt_not_terminal"
                     )
                 if persisted_execution_id != execution_id:
                     raise SupervisorReconciliationError(
-                        "Execution ID does not match persisted attempt identity."
+                        "Execution ID does not match persisted attempt identity.", code="execution_id_mismatch"
                     )
 
                 cursor.execute(
@@ -170,7 +180,7 @@ class PostgresSupervisorReconciliationStore:
                     str(stored[0]), str(stored[1]), stored[2], stored[3].strip(), stored[4]
                 ) != expected:
                     raise SupervisorReconciliationError(
-                        "Conflicting durable acknowledgement already exists."
+                        "Conflicting durable acknowledgement already exists.", code="conflicting_ack"
                     )
         return True
 
@@ -205,7 +215,7 @@ def build_supervisor_terminal_ack_callback(
     def persist() -> bool:
         if not capture.terminal or capture.failed:
             raise SupervisorReconciliationError(
-                "Output capture must be finalized successfully before acknowledgement."
+                "Output capture must be finalized successfully before acknowledgement.", code="capture_not_finalized"
             )
         return store.persist_terminal_ack(
             execution_id=verified_journal_record.execution_id,
