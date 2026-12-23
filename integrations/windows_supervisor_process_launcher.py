@@ -132,7 +132,27 @@ class WindowsSupervisorLaunch:
     def send_request(self) -> None:
         if self._closed or self._request_sent:
             raise WindowsSupervisorLaunchError("Supervisor launch request is closed or already sent.")
-        self.channel.send_request(self.request)
+        try:
+            self.channel.send_request(self.request)
+        except OSError as exc:
+            # A broken request pipe means the child closed its read end before
+            # consuming the one-shot frame. Surface its native exit code when
+            # available instead of hiding the startup failure behind WinError 109.
+            wait_process = getattr(self._backend, "wait_process", None)
+            get_exit_code = getattr(self._backend, "exit_code", None)
+            exit_code = None
+            try:
+                if callable(wait_process) and wait_process(self._process_handle, 0):
+                    if callable(get_exit_code):
+                        exit_code = get_exit_code(self._process_handle)
+            except Exception:
+                exit_code = None
+            if exit_code is not None:
+                raise WindowsSupervisorLaunchError(
+                    "Supervisor exited before consuming the bootstrap request "
+                    f"(pid={self.pid}, exit_code={exit_code})."
+                ) from exc
+            raise
         self._request_sent = True
 
     def receive_ready(self, *, timeout_seconds: float = 30.0):
@@ -296,6 +316,8 @@ class _WindowsSupervisorProcessBackend:
                     ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_wchar_p,
                     ctypes.c_void_p, ctypes.POINTER(_PROCESS_INFORMATION)], ctypes.c_int)
         self._bind(self._k, "GetProcessId", [ctypes.c_void_p], ctypes.c_ulong)
+        self._bind(self._k, "GetExitCodeProcess",
+                   [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)], ctypes.c_int)
         self._bind(self._k, "CloseHandle", [ctypes.c_void_p], ctypes.c_int)
         self._bind(self._k, "DeleteProcThreadAttributeList", [ctypes.c_void_p], None)
         self._bind(self._k, "TerminateProcess", [ctypes.c_void_p, ctypes.c_uint], ctypes.c_int)
@@ -383,6 +405,12 @@ class _WindowsSupervisorProcessBackend:
         if status < 0:
             raise WindowsSupervisorLaunchError("Could not query launched supervisor parent identity.")
         return int(info.InheritedFromUniqueProcessId)
+
+    def exit_code(self, process_handle: int) -> int:
+        code = ctypes.c_ulong()
+        if not self._k.GetExitCodeProcess(process_handle, ctypes.byref(code)):
+            self._raise("GetExitCodeProcess(supervisor)")
+        return int(code.value)
 
     def wait_process(self, process_handle: int, timeout_ms: int) -> bool:
         result = self._k.WaitForSingleObject(process_handle, timeout_ms)
