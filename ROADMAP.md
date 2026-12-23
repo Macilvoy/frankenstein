@@ -131,7 +131,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Migration 009 adds audited explicit reconciliation; live PostgreSQL tests cover both reuse/discard decisions and sequential cross-task reservation through the worker. Actual multi-turn Hermes/OMP continuity is verified. M31's detached Windows execution provider is optional experimental infrastructure, not a prerequisite for normal local execution. Native Hermes worker-process restart was verified on the target Windows machine; OMP launch, completion, output persistence, and terminal acknowledgement were verified, but its restart scenario was not exercised. Neither harness-specific restart acceptance is a release gate.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Migration 009 adds audited explicit reconciliation; live PostgreSQL tests cover both reuse/discard decisions and sequential cross-task reservation through the worker. Actual multi-turn Hermes/OMP continuity is verified. M31's detached Windows execution provider is optional experimental infrastructure, not a prerequisite for normal local execution. The opt-in native worker-kill/replacement acceptance has now passed on the target Windows machine for both Hermes/Qwen4 and OMP/Qwen4, including replacement-worker reattachment, durable output continuity, terminal task/attempt finalization, terminal ACK, and no redispatch. This closes the M31.4 acceptance gate but does not change the default process-local execution path or make detached supervision a release requirement.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -436,7 +436,7 @@ responsible for real-world validation.
 
 ## Phase 5 — Orchestration Engine
 
-**Status: substantial operational baseline implemented; end-to-end submit-to-result workflow and independent worker lifecycle remain incomplete.**
+**Status: core task lifecycle and on-demand worker lifecycle implemented; full workflow-resumption behavior and measured real-world quality/reliability/efficiency validation remain open.**
 
 The repository contains task lifecycle and persistence, typed task analysis,
 explicit human approval, evidence-backed model/harness discovery, routing
@@ -471,14 +471,13 @@ project-registry backup-recovery scenarios.
   now exists; it is intentionally user-approved and not automatic. Its
   multi-step durable workflow has no automatic resume after interruption
   between analysis, approval, and queue preparation.
-- Provide an explicit worker lifecycle independent of CLI terminal lifetime,
-  with dispatch of READY work, restart recovery, bounded shutdown, and
-  observable readiness.
+- Verify interruption/resume behavior across the durable submission → analysis → human approval → READY preparation workflow; the individual operations and on-demand worker lifecycle are implemented, but automatic continuation after interruption between preparation stages is not.
 - Complete task inspection, approval/rejection/revocation, cancellation,
   result and artifact retrieval through the CLI/shared control boundary.
 - Exercise representative end-to-end task workflows across planning,
   authorization, dispatch, recovery, result collection, and artifact
-  retrieval; complete task controls and interruption/resume behavior.
+  retrieval; validate interruption/resume behavior across the multi-step
+  preparation workflow and confirm task controls through the shared service boundary.
 - Establish measured task-quality, reliability, and efficiency baselines.
 
 
