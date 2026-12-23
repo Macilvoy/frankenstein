@@ -251,7 +251,7 @@ class TaskResourceStore:
                 if entry.is_symlink():
                     problems.append(f"Task resource store contains a symlink: {path}")
                     continue
-                if depth < 4:
+                if depth < 3:
                     if not entry.is_dir(follow_symlinks=False):
                         problems.append(f"Unexpected task resource store entry: {path}")
                         continue
@@ -272,6 +272,9 @@ class TaskResourceStore:
 
                 if not entry.is_dir(follow_symlinks=False):
                     problems.append(f"Unexpected task resource package entry: {path}")
+                    continue
+                if depth != 3 or len(parts) != 3:
+                    problems.append(f"Unexpected task resource package depth: {path}")
                     continue
                 task_id, type_directory, resource_id, version = parts + (entry.name,)
                 key = (task_id, reverse_types[type_directory], resource_id, version)
