@@ -2256,3 +2256,6 @@ those packages are already installed.
 
 
 **M33.2 follow-on — authorized reconnect reads (implementation added; verification pending, 2026-12-24):** The Control API now optionally composes the durable store and exposes authorized `operations.get` and `operations.events` commands. Event replay is cursor-based and bounded; operation queries fail closed without an injected authorizer or configured store. Regression coverage added; tests remain unrun.
+
+
+**M33.2 hardening — lifecycle validation (implementation added; verification pending, 2026-12-24):** Progress is preserved across non-progress transitions and success finalizes progress at 100%. Store identifiers and event envelopes are validated before database access; optimistic versions reject booleans and non-positive values. Operation/result contracts reject inconsistent error states. Regression coverage includes replay cursors and terminal-event rejection. Tests remain unrun.
