@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 from dataclasses import dataclass, field, replace
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
@@ -544,7 +544,7 @@ def create_application(
     project_authorization_resolver: Any = None,
     artifact_redactor: Any = None,
     harness_registry: HarnessRegistry | None = None,
-    harness_registry_factory=None,
+    harness_registry_factory: Callable[[DatabaseRuntime | None], HarnessRegistry] | None = None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
