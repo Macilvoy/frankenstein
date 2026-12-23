@@ -24,6 +24,7 @@ class Cursor:
         self.lock_acquired = False
         self.commits = 0
         self.lock_keys = []
+        self.fail_unlock = False
 
     def execute(self, sql, params=None):
         statement = " ".join(sql.split())
@@ -34,6 +35,8 @@ class Cursor:
             self.row = (not self.lock_acquired,)
             self.lock_acquired = True
         elif statement.startswith("SELECT pg_advisory_unlock"):
+            if self.fail_unlock:
+                raise RuntimeError("simulated unlock failure")
             self.lock_keys.append(params[0])
             self.row = (self.lock_acquired,)
             self.lock_acquired = False
@@ -114,6 +117,8 @@ class Connection:
     def __enter__(self):
         return self
     def __exit__(self, *args):
+        # Closing the fake connection releases its session-level lock.
+        self._cursor.lock_acquired = False
         return False
     def transaction(self):
         return self
@@ -440,3 +445,12 @@ def test_control_store_generic_append_cannot_forge_lifecycle_events(event_type):
     assert [event.event_type for event in store.list_events(
         "operation-1", after_sequence=0, limit=10,
     )] == ["operation.queued"]
+
+
+def test_control_store_preserves_handler_error_when_unlock_also_fails():
+    store, cursor = make_store()
+    cursor.fail_unlock = True
+    with pytest.raises(RuntimeError, match="simulated handler failure"):
+        with store.operation_exclusive_lock("operation-1"):
+            raise RuntimeError("simulated handler failure")
+    assert cursor.lock_acquired is False
