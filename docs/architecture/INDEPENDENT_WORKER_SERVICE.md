@@ -607,14 +607,15 @@ PID-reuse checks. Native target-Windows restart acceptance now passes for
 Hermes: the worker is terminated while the detached execution remains active,
 and a replacement worker reconnects to the same supervisor and durable output
 cursor without redispatch, then completes task finalization and terminal ACK.
-OMP restart acceptance remains outstanding. Keep reattachment opt-in for
-harness/deployment combinations that have not passed their own native test.
+OMP's restart scenario was not exercised. This does not block local execution:
+the detached Windows provider remains optional and is not planned as the
+default path. Do not add harness-specific acceptance behavior to the generic
+worker or coordinator.
 
 The CLI integration is opt-in and fails closed: omitting the supervisor
 deployment arguments retains the default process-local registry; supplying a
-partial trust tuple is rejected. The target-Windows worker-kill/replacement
-acceptance is still required before enabling this mode by default. Official
-references: Hermes CLI commands
+partial trust tuple is rejected. The detached provider remains opt-in; there is no plan to enable it
+by default. Official references: Hermes CLI commands
 (https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
 and Oh My Pi CLI reference
 (https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md).
@@ -643,6 +644,18 @@ acceptance test for this behavior; do not mark it complete based only on XML
 inspection or mocked tests.
 
 
-## M31 native detached-supervisor restart acceptance
+## M31 optional provider verification
 
-On 2026-12-23, the opt-in native Windows acceptance test passed for the configured Hermes/Qwen4 deployment (1 passed, 16 deselected; 562.86 seconds). It verified durable output before and after worker termination, replacement-worker recovery of the same execution and supervisor identity, no redispatch, successful task/attempt completion, and durable terminal supervisor acknowledgement. The test exposed missing `FILE_LIST_DIRECTORY` rights on trusted directory handles; the Windows handle adapter was corrected and its focused ACL/relative-open regression suite passed 70 tests in 0.68 seconds. OMP restart acceptance is not implied by the Hermes result.
+On 2026-12-23, the opt-in native Windows acceptance test passed for the
+configured Hermes/Qwen4 deployment (1 passed, 16 deselected; 562.86 seconds).
+It verified durable output continuity, replacement-worker recovery of the
+same execution, no redispatch, task/attempt completion, and terminal
+acknowledgement. The test exposed missing `FILE_LIST_DIRECTORY` rights on
+trusted directory handles; the Windows handle adapter was corrected and its
+focused ACL/relative-open regression suite passed 70 tests in 0.68 seconds.
+
+OMP launch, completion, output persistence, and terminal acknowledgement
+were verified, but its restart scenario was not exercised. That scenario is
+deferred and is not a release gate. The entire detached Windows provider is
+optional; ordinary local execution continues to use the native process
+adapters. See `EXECUTION_PROVIDER_BOUNDARY.md`.
