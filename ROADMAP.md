@@ -2390,3 +2390,11 @@ those packages are already installed.
 - Added live PostgreSQL coverage proving that closing the lock-owning session releases its advisory lock, so a replacement worker can acquire it.
 - Added live PostgreSQL coverage proving a terminal snapshot update rolls back when its corresponding lifecycle event insert fails; the operation remains running at its previous version and can subsequently complete with a fresh event ID.
 - Tests remain unrun pending consolidated verification.
+
+
+## M33.17 — Strict event replay lookup and cursor semantics (implementation added; verification pending, 2026-12-24)
+
+- Standalone `operations.events` storage now raises `ControlOperationNotFound` for unknown operation IDs instead of returning an indistinguishable empty event page.
+- Event replay verifies the cursor is not ahead of the latest durable sequence. The existence check, latest-sequence check, and page read share one read-only repeatable-read snapshot.
+- Added unit and live PostgreSQL acceptance coverage for unknown operations and future cursors in standalone event replay.
+- Tests remain unrun pending consolidated verification.
