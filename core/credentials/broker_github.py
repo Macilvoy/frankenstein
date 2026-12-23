@@ -318,8 +318,19 @@ def create_github_repository_metadata_invocation_service(
     service still obtains task, attempt, execution, project, role, and harness
     identity from the persisted repository snapshot on every invocation.
     """
-    if not isinstance(operation, GitHubRepositoryMetadataOperation):
-        raise TypeError("A trusted GitHub repository metadata operation is required.")
+    if (
+        not isinstance(operation, GitHubRepositoryMetadataOperation)
+        or not isinstance(
+            getattr(operation, "registration", None),
+            GitHubRepositoryRegistration,
+        )
+        or not isinstance(getattr(operation, "resolver", None), CredentialResolver)
+        or operation.resolver.lease_registry is None
+        or not isinstance(getattr(operation, "audit_storage", None), CredentialAuditStorage)
+        or operation.audit_storage.scope != "project"
+        or operation.audit_storage.owner_id != operation.registration.project_id
+    ):
+        raise TypeError("A fully initialized project-bound GitHub metadata operation is required.")
 
     from core.credentials.broker_dispatch import BrokerOperationRegistration
     from core.credentials.broker_service import create_broker_invocation_service
