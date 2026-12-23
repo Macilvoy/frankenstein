@@ -378,7 +378,7 @@ def _dispatch(
     if args.command == "services":
         action = args.service_action or "list"
         if action == "list":
-            return _print_services(environment)
+            return _print_services(environment, application)
         if action == "start":
             if application is not None:
                 result, inspection = application.start_managed_service(args.identifier)
