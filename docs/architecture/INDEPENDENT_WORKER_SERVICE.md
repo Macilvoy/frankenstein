@@ -3,19 +3,18 @@
 **Status:** Worker process service, application-runtime factory, foreground
 signal-aware host, CLI controls, strict JSON task-policy evaluator, durable
 execution-authorization operator controls, and opt-in same-user Windows Task
-Scheduler integration are implemented. The CLI worker now defaults to
-on-demand operation: it drains active work and exits after ten idle seconds.
-Use `--idle-timeout SECONDS` to change the grace period or `--persistent` for
-an explicitly long-running worker. Windows Task Scheduler registration is
-optional and its action explicitly selects persistent mode. A separate
-optional pywin32 SCM host now delegates to the same worker lifecycle; it is
-not yet installable because machine-wide service-profile, credential, project,
-and harness provisioning remains outstanding. M28.23/M28.24
-installation, watchdog recovery, graceful stop, and uninstall were verified
-on the target Windows machine (2026-12-21). Deployment-level execution
-recovery, external identity attestation, and adapter-specific recovery
-coverage remain limited. See `ROADMAP.md` for current verification and next
-steps.
+Scheduler integration are implemented. The CLI worker defaults to on-demand
+operation; persistent mode is explicit. Windows Task Scheduler registration
+is optional. A separate optional pywin32 SCM host delegates to the same worker
+lifecycle but is not yet installable because machine-wide service-profile,
+credential, project, and harness provisioning remains outstanding.
+M28.23/M28.24 installation, watchdog recovery, graceful stop, and uninstall
+were verified on the target Windows machine. M31's opt-in detached Windows
+supervisor path has now passed native Hermes worker-kill/replacement
+acceptance on 2026-12-23, including reattachment to the existing supervisor,
+durable output continuity, task finalization, and terminal ACK. OMP restart
+acceptance and external identity attestation remain outstanding. See
+`ROADMAP.md` for current verification and next steps.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
@@ -602,14 +601,13 @@ supervisor without launching a second harness. The ordinary default registry
 still uses process-local adapters and does not gain this capability.
 
 The code-level recovery path and live PostgreSQL lease eligibility have
-passed the focused regression suites, including negative manifest-identity
-and PID-reuse checks. This is not yet native worker-restart acceptance:
-the target-Windows exercise must terminate the worker process while real
-Hermes and OMP executions remain active, start a replacement worker with the
-same trusted deployment and stable worker identity, verify that it reconnects
-to the existing supervisor and durable output cursor without redispatch, then
-verify cancellation and terminal ACK behavior. Do not enable live
-reattachment by default until that exercise passes.
+passed focused regression suites, including negative manifest-identity and
+PID-reuse checks. Native target-Windows restart acceptance now passes for
+Hermes: the worker is terminated while the detached execution remains active,
+and a replacement worker reconnects to the same supervisor and durable output
+cursor without redispatch, then completes task finalization and terminal ACK.
+OMP restart acceptance remains outstanding. Keep reattachment opt-in for
+harness/deployment combinations that have not passed their own native test.
 
 The CLI integration is opt-in and fails closed: omitting the supervisor
 deployment arguments retains the default process-local registry; supplying a
@@ -642,3 +640,8 @@ restart an action that Task Scheduler had successfully launched and that
 later exited abnormally. The target-machine abnormal-exit exercise is the
 acceptance test for this behavior; do not mark it complete based only on XML
 inspection or mocked tests.
+
+
+## M31 native detached-supervisor restart acceptance
+
+On 2026-12-23, the opt-in native Windows acceptance test passed for the configured Hermes/Qwen4 deployment (1 passed, 16 deselected; 562.86 seconds). It verified durable output before and after worker termination, replacement-worker recovery of the same execution and supervisor identity, no redispatch, successful task/attempt completion, and durable terminal supervisor acknowledgement. The test exposed missing `FILE_LIST_DIRECTORY` rights on trusted directory handles; the Windows handle adapter was corrected and its focused ACL/relative-open regression suite passed 70 tests in 0.68 seconds. OMP restart acceptance is not implied by the Hermes result.
