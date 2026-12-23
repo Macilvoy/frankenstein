@@ -697,3 +697,6 @@ Added migration 013 and a PostgreSQL Control store for durable operation snapsho
 - The existing direct `dispatch` API remains unchanged for callers that do not opt into durable tracking.
 - This is synchronous tracked execution, not a background queue. An interruption after the running transition remains visible as running and is not blindly retried. Domain-specific reconciliation is required before any retry of external side effects.
 - Added regression tests for success, failure persistence, duplicate guard, and authorization-before-persistence. Tests remain unrun pending the consolidated pass.
+
+
+**M33.3 follow-on — operation discovery (implementation added; verification pending, 2026-12-24):** Added bounded PostgreSQL operation listing with optional lifecycle-state filtering and an authorized `operations.list` Control API command. This allows clients to discover queued/running work after reconnecting before inspecting individual snapshots and event streams. Regression coverage added; tests remain unrun.
