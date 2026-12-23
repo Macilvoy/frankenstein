@@ -232,3 +232,24 @@ def test_lifecycle_manifest_failure_never_resumes_suspended_child(tmp_path):
     assert child.closed
     assert journal.records == []
     assert "resume" not in events
+
+
+
+def test_terminal_ack_preserves_journal_enumeration_failure_stage(tmp_path):
+    from integrations.windows_process_supervision import SupervisorJournalDiscoveryError
+    from integrations.windows_supervisor_lifecycle import WindowsSupervisorLifecycleError
+
+    lifecycle, child, _events, journal = make_lifecycle(tmp_path)
+    child.exit_code = 0
+    journal.discover = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        SupervisorJournalDiscoveryError("journal_enumeration_failed")
+    )
+    stream = tempfile.TemporaryFile(mode="w+b")
+    capture = RedactedOutputSpool(stream, PassThroughRedactor())
+    capture.finish()
+
+    with pytest.raises(WindowsSupervisorLifecycleError) as raised:
+        lifecycle._persist_terminal_ack(child, capture)
+
+    assert raised.value.code == "journal_enumeration_failed"
+    capture.close()
