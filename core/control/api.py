@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
+from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -112,7 +112,10 @@ class ControlApi:
     @staticmethod
     def _plain(value: Any) -> Any:
         if is_dataclass(value):
-            return ControlApi._plain(asdict(value))
+            return {
+                item.name: ControlApi._plain(getattr(value, item.name))
+                for item in fields(value)
+            }
         if isinstance(value, tuple):
             return [ControlApi._plain(item) for item in value]
         if isinstance(value, list):
