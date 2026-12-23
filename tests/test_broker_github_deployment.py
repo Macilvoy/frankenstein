@@ -2,12 +2,10 @@ import json
 
 import pytest
 
+from core.credentials.authorization import CredentialAuthorizationRequest
 from core.credentials.broker_github_deployment import (
     GitHubBrokerDeploymentError,
     create_project_github_repository_metadata_operation,
-)
-from core.credentials.authorization import CredentialAuthorizationRequest
-from core.credentials.broker_github_deployment import (
     initialize_project_github_broker_credential,
     revoke_project_github_broker_credential,
 )
