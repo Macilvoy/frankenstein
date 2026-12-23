@@ -153,6 +153,58 @@ class PostgresControlStore:
                     )
         return operation
 
+    def create_running_operation(
+        self,
+        operation: ControlOperation,
+        *,
+        queued_event_id: str,
+        running_event_id: str,
+    ) -> ControlOperation:
+        """Atomically persist the queued and running lifecycle before side effects.
+
+        This removes the crash window in which a process could persist a queued
+        row, die before its running transition, and leave an operation that
+        cannot safely be distinguished from work that never started.
+        """
+        if not isinstance(operation, ControlOperation):
+            raise TypeError("A ControlOperation is required.")
+        self._validate_token(queued_event_id, "queued event identifier")
+        self._validate_token(running_event_id, "running event identifier")
+        if queued_event_id == running_event_id:
+            raise ValueError("Lifecycle event identifiers must be distinct.")
+        if operation.state != "queued":
+            raise ValueError("New durable operations must start in queued state.")
+        if operation.error is not None or operation.progress_percent is not None or operation.result:
+            raise ValueError("New durable operations cannot contain completion data.")
+        with self.database.connect(purpose="control.operation.create_running") as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"""INSERT INTO {self._operations}
+                            (operation_id, operation_type, state, submitted_at,
+                             request_context, version)
+                            VALUES (%s, %s, 'running', %s, %s::jsonb, 2)""",
+                        (operation.operation_id, operation.operation_type,
+                         operation.submitted_at,
+                         json.dumps(_json_value(operation.request_context), allow_nan=False)),
+                    )
+                    self._append_event(
+                        cursor, self._events, operation.operation_id, queued_event_id,
+                        "operation.queued", {"operation_type": operation.operation_type},
+                    )
+                    self._append_event(
+                        cursor, self._events, operation.operation_id, running_event_id,
+                        "operation.running", {"from_state": "queued", "to_state": "running"},
+                    )
+        return ControlOperation(
+            operation_id=operation.operation_id,
+            operation_type=operation.operation_type,
+            state="running",
+            submitted_at=operation.submitted_at,
+            version=2,
+            request_context=operation.request_context,
+        )
+
     def get_operation(self, operation_id: str) -> ControlOperation:
         self._validate_token(operation_id, "operation identifier")
         with self.database.connect(purpose="control.operation.read") as connection:
