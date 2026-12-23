@@ -92,7 +92,7 @@ def test_create_task_with_resources_leaves_identifiable_orphan_on_persistence_fa
 
     orphaned, problems = store.scan_inventory(())
     assert len(orphaned) == 1
-    assert orphaned[0].resource_id == reference.id
+    assert orphaned[0][1].id == reference.id
     assert problems == ()
     assert repository.tasks == []
 
@@ -133,7 +133,7 @@ def test_create_task_with_resources_reports_partial_installation_failure(
 
     orphaned, problems = store.scan_inventory(())
     assert len(orphaned) == 1
-    assert orphaned[0].resource_id == first.id
+    assert orphaned[0][1].id == first.id
     assert problems == ()
     assert repository.tasks == []
 
