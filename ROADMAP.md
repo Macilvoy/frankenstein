@@ -295,6 +295,16 @@ histories are then accepted by the retention inventory with both snapshots
 preserved. This verifies the two interrupted rollback boundaries, not
 cross-process concurrency or deletion safety; `safe_to_prune()` remains empty.
 
+History-entry payload validation: the user-reported focused
+`test_resource_service.py`, `test_resource_updates.py`,
+`test_task_resource_retention.py`, and `test_task_resource_store.py` run
+passed **73 tests with 3 skipped in 10.73s** on 2026-12-23. Each history entry
+now rejects missing required files and any unexpected file or directory;
+only the before/after snapshots, record, and recognized terminal marker files
+are accepted. A regression verifies an additional untracked payload makes
+retention inventory incomplete. This is validation of the history-entry
+layout, not a deletion policy; `safe_to_prune()` remains empty.
+
 Cross-process retention snapshot verification: the user-reported focused
 `test_resource_service.py`, `test_resource_updates.py`,
 `test_task_resource_retention.py`, and `test_task_resource_store.py` run
