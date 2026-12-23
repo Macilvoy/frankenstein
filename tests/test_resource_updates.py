@@ -333,9 +333,10 @@ def test_activation_does_not_link_to_history_after_external_lock_change(tmp_path
     # A valid YAML edit made outside the lifecycle manager is not a
     # descendant of the last committed transition.
     external_lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
-    external_lock["external_change"] = True
+    # A comment is a schema-valid external edit. It changes the lock bytes
+    # without introducing an unsupported field or changing resource validity.
     lock_path.write_text(
-        yaml.safe_dump(external_lock, sort_keys=False),
+        lock_path.read_text(encoding="utf-8") + "\n# external edit\n",
         encoding="utf-8",
     )
 
