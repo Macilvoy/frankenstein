@@ -253,6 +253,7 @@ is deliberately later. Phase 7 validation does not replace these steps.
 - Multiple checkout and worktree design.
 - Versioned resource package layout.
 - Resource composition and precedence foundations, including immutable task-scoped packages, SHA-256 pin verification, task isolation, and Task > Project > Global resolution.
+- Resource compatibility enforcement: PEP 440 `compatibility.frankenstein` constraints are checked during resource resolution, and registered project resources' `compatibility.harnesses` declarations are checked against the verified selected harness before preparation queues execution.
 - Credential references and secure-management foundations.
 - Project and resource architecture documentation.
 
@@ -268,6 +269,8 @@ is deliberately later. Phase 7 validation does not replace these steps.
 8. Update documentation to reflect actual implementation and test evidence.
 
 Task-scoped resource verification: the focused contract, store, context, analysis, preparation, resolver, project-runtime, context-application, and worker-recovery regression set passed **134 tests with 3 skipped** on 2026-12-23. This verifies the covered application/context propagation and recovery paths; it does not close the remaining resource lifecycle, retention, or end-to-end execution criteria.
+
+Resource compatibility verification: the user-reported focused resolver, catalog, project-runtime, task-preparation, context-application, and task-resource-context regression set passed **94 tests with 4 skipped in 4.99s** on 2026-12-23. This covers version-specifier validation and the selected-harness project-resource gate; it does not close the remaining resource lifecycle, retention, dispatch-time revalidation, or end-to-end execution criteria.
 
 ### Dependencies
 
