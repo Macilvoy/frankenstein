@@ -421,113 +421,117 @@ class ProjectResourceService:
                         config_dir,
                         config.manifest.get("resource_lock", "resource-lock.yaml"),
                     )
-                    references.extend(cls._read_lock_references(
-                        lock_path.read_bytes(), project_id=project.project_id,
-                        location_id=location.location_id, lock_kind="current",
-                    ))
+                    # Match the lock used by activation, rollback, and
+                    # recovery so this report cannot combine pre/post-transition
+                    # state from different filesystem moments.
+                    with ResourceUpdateManager._transition_lock(lock_path):
+                        references.extend(cls._read_lock_references(
+                            lock_path.read_bytes(), project_id=project.project_id,
+                            location_id=location.location_id, lock_kind="current",
+                        ))
 
-                    history_root = ResourceUpdateManager._history_root(lock_path)
-                    if history_root.is_symlink():
-                        raise ProjectResourceServiceError(
-                            "Resource lock history root must not be a symlink."
-                        )
-                    if history_root.exists():
-                        pending = tuple(history_root.glob(".pending-*"))
-                        if pending:
+                        history_root = ResourceUpdateManager._history_root(lock_path)
+                        if history_root.is_symlink():
                             raise ProjectResourceServiceError(
-                                "Resource lock history contains unresolved pending "
-                                "transition directories."
+                                "Resource lock history root must not be a symlink."
                             )
+                        if history_root.exists():
+                            pending = tuple(history_root.glob(".pending-*"))
+                            if pending:
+                                raise ProjectResourceServiceError(
+                                    "Resource lock history contains unresolved pending "
+                                    "transition directories."
+                                )
 
-                    history = ResourceLockHistory(history_root)
-                    entries = history.list_entries()
-                    by_id = {entry.history_id: entry for entry in entries}
-                    if len(by_id) != len(entries):
-                        raise ProjectResourceServiceError(
-                            "Resource lock history contains duplicate identities."
-                        )
-                    for entry in entries:
-                        if entry.parent_history_id == entry.history_id:
+                        history = ResourceLockHistory(history_root)
+                        entries = history.list_entries()
+                        by_id = {entry.history_id: entry for entry in entries}
+                        if len(by_id) != len(entries):
                             raise ProjectResourceServiceError(
-                                f"Resource lock history entry {entry.history_id} "
-                                "references itself as parent."
+                                "Resource lock history contains duplicate identities."
                             )
-                        if entry.parent_history_id is not None:
-                            parent = by_id.get(entry.parent_history_id)
-                            if parent is None:
+                        for entry in entries:
+                            if entry.parent_history_id == entry.history_id:
                                 raise ProjectResourceServiceError(
                                     f"Resource lock history entry {entry.history_id} "
-                                    "references a missing parent."
+                                    "references itself as parent."
                                 )
-                            if parent.status != "committed":
-                                raise ProjectResourceServiceError(
-                                    f"Resource lock history entry {entry.history_id} "
-                                    "references a non-committed parent."
-                                )
+                            if entry.parent_history_id is not None:
+                                parent = by_id.get(entry.parent_history_id)
+                                if parent is None:
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a missing parent."
+                                    )
+                                if parent.status != "committed":
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a non-committed parent."
+                                    )
 
-                    children_by_parent: dict[str, list[str]] = {}
-                    parent_counts = {entry.history_id: 0 for entry in entries}
-                    for entry in entries:
-                        if entry.parent_history_id is not None:
-                            children_by_parent.setdefault(
-                                entry.parent_history_id, []
-                            ).append(entry.history_id)
-                            parent_counts[entry.history_id] += 1
+                        children_by_parent: dict[str, list[str]] = {}
+                        parent_counts = {entry.history_id: 0 for entry in entries}
+                        for entry in entries:
+                            if entry.parent_history_id is not None:
+                                children_by_parent.setdefault(
+                                    entry.parent_history_id, []
+                                ).append(entry.history_id)
+                                parent_counts[entry.history_id] += 1
 
-                    ready = [
-                        history_id
-                        for history_id, parent_count in parent_counts.items()
-                        if parent_count == 0
-                    ]
-                    visited_history = 0
-                    while ready:
-                        history_id = ready.pop()
-                        visited_history += 1
-                        for child_id in children_by_parent.get(history_id, ()):
-                            parent_counts[child_id] -= 1
-                            if parent_counts[child_id] == 0:
-                                ready.append(child_id)
-                    if visited_history != len(entries):
-                        raise ProjectResourceServiceError(
-                            "Resource lock history contains a provenance cycle."
-                        )
-
-                    for entry in entries:
-                        if entry.status == "prepared":
+                        ready = [
+                            history_id
+                            for history_id, parent_count in parent_counts.items()
+                            if parent_count == 0
+                        ]
+                        visited_history = 0
+                        while ready:
+                            history_id = ready.pop()
+                            visited_history += 1
+                            for child_id in children_by_parent.get(history_id, ()):
+                                parent_counts[child_id] -= 1
+                                if parent_counts[child_id] == 0:
+                                    ready.append(child_id)
+                        if visited_history != len(entries):
                             raise ProjectResourceServiceError(
-                                f"Resource lock history entry {entry.history_id} "
-                                "has an unresolved prepared transition."
+                                "Resource lock history contains a provenance cycle."
                             )
-                        if entry.parent_history_id is not None:
-                            parent = by_id.get(entry.parent_history_id)
-                            if parent is None:
+
+                        for entry in entries:
+                            if entry.status == "prepared":
                                 raise ProjectResourceServiceError(
                                     f"Resource lock history entry {entry.history_id} "
-                                    "references a missing parent."
+                                    "has an unresolved prepared transition."
                                 )
-                            if parent.status != "committed":
+                            if entry.parent_history_id is not None:
+                                parent = by_id.get(entry.parent_history_id)
+                                if parent is None:
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a missing parent."
+                                    )
+                                if parent.status != "committed":
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a non-committed parent."
+                                    )
+                                if parent.after_sha256 != entry.before_sha256:
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history provenance is discontinuous "
+                                        f"between {parent.history_id} and {entry.history_id}."
+                                    )
+                            if entry.parent_history_id == entry.history_id:
                                 raise ProjectResourceServiceError(
                                     f"Resource lock history entry {entry.history_id} "
-                                    "references a non-committed parent."
+                                    "references itself as parent."
                                 )
-                            if parent.after_sha256 != entry.before_sha256:
-                                raise ProjectResourceServiceError(
-                                    f"Resource lock history provenance is discontinuous "
-                                    f"between {parent.history_id} and {entry.history_id}."
-                                )
-                        if entry.parent_history_id == entry.history_id:
-                            raise ProjectResourceServiceError(
-                                f"Resource lock history entry {entry.history_id} "
-                                "references itself as parent."
-                            )
-                        for side in (False, True):
-                            snapshot = history.read_snapshot(entry.history_id, after=side)
-                            references.extend(cls._read_lock_references(
-                                snapshot, project_id=project.project_id,
-                                location_id=location.location_id,
-                                lock_kind=f"history:{entry.history_id}:{'after' if side else 'before'}",
-                            ))
-                    inspected.append(identity)
+                            for side in (False, True):
+                                snapshot = history.read_snapshot(entry.history_id, after=side)
+                                references.extend(cls._read_lock_references(
+                                    snapshot, project_id=project.project_id,
+                                    location_id=location.location_id,
+                                    lock_kind=f"history:{entry.history_id}:{'after' if side else 'before'}",
+                                ))
+                        inspected.append(identity)
                 except Exception as exc:
                     problems.append(
                         f"{project.project_id}/{location.location_id}: {type(exc).__name__}: {exc}"
