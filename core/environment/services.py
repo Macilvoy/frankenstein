@@ -290,6 +290,81 @@ class ServiceManager:
         result = adapter.start()
         return self._validate_operation(spec, result, expected_state="ready")
 
+    def recover(
+        self,
+        identifier: str,
+        *,
+        max_attempts: int = 2,
+    ) -> ServiceOperationResult:
+        """Retry transient startup failures without destructive restart actions.
+
+        Only explicit unsuccessful adapter results are retried. Exceptions and
+        failed readiness checks stop recovery immediately; this method never
+        stops or kills a running service as an implicit recovery step.
+        """
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int):
+            raise TypeError("max_attempts must be an integer.")
+        if not 1 <= max_attempts <= 3:
+            raise ValueError("max_attempts must be between 1 and 3.")
+
+        spec = self.registry.get(identifier)
+        current = self.inspect(spec.identifier)
+        if current.ownership == "user_owned":
+            raise PermissionError("Automatic recovery is not allowed for user-owned services.")
+        if current.state == "ready" and current.healthy is True:
+            return ServiceOperationResult(
+                spec.identifier, True, "ready", "Service already healthy.", False,
+            )
+        if current.state not in {"installed", "stopped", "degraded"}:
+            raise RuntimeError(
+                f"Service cannot be recovered from state {current.state!r}."
+            )
+
+        changed = False
+        for attempt in range(1, max_attempts + 1):
+            try:
+                result = self.start(spec.identifier)
+            except Exception as exc:
+                return ServiceOperationResult(
+                    spec.identifier, False, current.state,
+                    f"Recovery stopped after {type(exc).__name__}; no further attempt was made.",
+                    changed,
+                )
+            changed = changed or result.changed
+            if result.success:
+                try:
+                    observed = self.health_check(spec.identifier)
+                except Exception as exc:
+                    return ServiceOperationResult(
+                        spec.identifier, False, current.state,
+                        f"Readiness verification failed: {type(exc).__name__}.",
+                        changed,
+                    )
+                if observed.state == "ready" and observed.healthy is True:
+                    return result
+                return ServiceOperationResult(
+                    spec.identifier, False, observed.state,
+                    "Startup reported success but readiness was not confirmed; no automatic restart was attempted.",
+                    changed,
+                )
+
+            try:
+                current = self.inspect(spec.identifier)
+            except Exception as exc:
+                return ServiceOperationResult(
+                    spec.identifier, False, "unknown",
+                    f"Recovery inspection failed: {type(exc).__name__}.",
+                    changed,
+                )
+            if current.state not in {"installed", "stopped", "degraded"}:
+                break
+
+        return ServiceOperationResult(
+            spec.identifier, False, current.state,
+            f"Bounded startup recovery exhausted after {min(attempt, max_attempts)} attempt(s).",
+            changed,
+        )
+
     def stop(self, identifier: str) -> ServiceOperationResult:
         spec = self.registry.get(identifier)
         adapter = self._require_adapter(spec.identifier)
