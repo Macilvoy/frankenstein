@@ -217,9 +217,15 @@ def build_detached_supervisor_host(
     except WindowsSupervisorCompositionError:
         raise
     except Exception as exc:
-        raise WindowsSupervisorCompositionError(
-            "Detached supervisor could not establish its trusted execution composition."
-        ) from exc
+        # Preserve a bounded, sanitized cause in the bootstrap diagnostic. The
+        # exception object/repr may contain request or credential material and
+        # must never cross the bootstrap channel.
+        cause_type = type(exc).__name__[:80]
+        cause_detail = " ".join(str(exc).replace("\\r", " ").replace("\\n", " ").split())[:240]
+        detail = f"Detached supervisor composition failed ({cause_type})"
+        if cause_detail:
+            detail += f": {cause_detail}"
+        raise WindowsSupervisorCompositionError(detail + ".") from exc
     finally:
         if working_handle is not None:
             working_handle.close()
