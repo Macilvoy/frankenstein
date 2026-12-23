@@ -315,6 +315,7 @@ def test_launcher_reports_native_exit_code_when_child_closes_request_pipe():
     assert backend.terminated == [9001]
     assert backend.closed == [9001]
 
+
 def test_launcher_reports_child_still_alive_after_broken_bootstrap_pipe():
     class BrokenRequestPipeApi(FakePipeApi):
         def write(self, handle, payload):
@@ -334,9 +335,9 @@ def test_launcher_reports_child_still_alive_after_broken_bootstrap_pipe():
     parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
     launched = WindowsSupervisorProcessLauncher(backend=backend).launch(
         make_request(),
-        supervisor_command=(r"C:\\Python\\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
-        working_directory=r"C:\\Projects\\frankenstein",
-        environment={"PATH": r"C:\\Python"},
+        supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+        working_directory=r"C:\Projects\frankenstein",
+        environment={"PATH": r"C:\Python"},
         channel_factory=lambda: (parent, child),
     )
     with pytest.raises(WindowsSupervisorLaunchError, match="remained alive after the 1500ms diagnostic wait"):
