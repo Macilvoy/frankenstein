@@ -1,4 +1,6 @@
-from core.orchestrator.migrations import _split_sql_statements
+from pathlib import Path
+
+from core.orchestrator.migrations import _migration_files, _split_sql_statements
 
 
 def test_migration_split_ignores_semicolons_in_full_line_comments() -> None:
@@ -17,3 +19,11 @@ def test_migration_split_ignores_comment_only_tail() -> None:
     assert _split_sql_statements(
         "CREATE TABLE example (id INTEGER);\n-- trailing note; not a statement\n"
     ) == ["CREATE TABLE example (id INTEGER)"]
+
+
+def test_control_operation_event_migration_is_discovered_in_order() -> None:
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    migrations = _migration_files(directory)
+
+    assert migrations[-1][0] == 13
+    assert migrations[-1][1] == "control_operations_events"
