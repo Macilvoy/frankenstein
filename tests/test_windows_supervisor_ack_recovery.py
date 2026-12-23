@@ -1,3 +1,4 @@
+import pytest
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -423,4 +424,174 @@ def test_live_reconnect_provider_rejects_terminal_supervisor_state(monkeypatch):
 
     import pytest
     with pytest.raises(recovery.SupervisorAckRecoveryError, match="not in a reattachable"):
+        provider.reconnect(task_id=identity.task_id, attempt_id=identity.attempt_id)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("execution_id", "f" * 32),
+        ("endpoint_id", "b" * 32),
+        ("supervisor_pid", 4321),
+        ("task_id", "00000000-0000-0000-0000-000000000003"),
+        ("attempt_id", "00000000-0000-0000-0000-000000000004"),
+        ("harness_id", "omp"),
+    ),
+)
+def test_live_reconnect_rejects_manifest_identity_mismatch(monkeypatch, field, value):
+    import integrations.windows_supervisor_ack_recovery as recovery
+
+    class AttestationStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, *_args):
+            return SimpleNamespace(
+                identity=WindowsDirectoryIdentity(3, 4),
+                directory_dacl_sddl="root-dacl",
+                file_dacl_sddl="file-dacl",
+            )
+
+    class RootProvisioner:
+        def __init__(self, _adapter):
+            pass
+
+        def open_existing(self, **_kwargs):
+            return _RootLease()
+
+    class CapabilityStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, _execution_id):
+            return b"c" * 32
+
+    class ManifestStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, execution_id, *, capability):
+            manifest = {
+                "execution_id": execution_id,
+                "endpoint_id": "a" * 32,
+                "supervisor_pid": 1234,
+                "supervisor_created_at_ns": 10_000,
+                "task_id": "00000000-0000-0000-0000-000000000001",
+                "attempt_id": "00000000-0000-0000-0000-000000000002",
+                "harness_id": "hermes",
+            }
+            manifest[field] = value
+            return SimpleNamespace(**manifest)
+
+    monkeypatch.setattr(recovery, "protected_dacl_sddl_matches", lambda *_args: True)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootAttestationStore", AttestationStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootProvisioner", RootProvisioner)
+    monkeypatch.setattr(recovery, "WindowsReconnectCapabilityStore", CapabilityStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisorManifestStore", ManifestStore)
+    monkeypatch.setattr(
+        recovery,
+        "WindowsSupervisorExecutionClient",
+        lambda **_kwargs: pytest.fail("IPC client must not be created for a mismatched manifest."),
+    )
+
+    identity = SupervisorLiveExecutionIdentity(
+        execution_id="e" * 32,
+        task_id="00000000-0000-0000-0000-000000000001",
+        attempt_id="00000000-0000-0000-0000-000000000002",
+        harness_id="hermes",
+        root_id="root-1",
+        endpoint_id="a" * 32,
+        supervisor_pid=1234,
+    )
+    provider = WindowsSupervisorLiveReconnectProvider(
+        database=_database(),
+        deployment=_deployment(),
+        adapter_factory=_Adapter,
+        process_inspector=SimpleNamespace(
+            inspect=lambda _pid: pytest.fail("Process inspection must follow manifest binding.")
+        ),
+        identity_loader=lambda _task, _attempt: identity,
+    )
+
+    with pytest.raises(
+        recovery.SupervisorAckRecoveryError,
+        match="Authenticated manifest does not match",
+    ):
+        provider.reconnect(task_id=identity.task_id, attempt_id=identity.attempt_id)
+
+
+def test_live_reconnect_rejects_supervisor_pid_reuse_before_creating_client(monkeypatch):
+    import integrations.windows_supervisor_ack_recovery as recovery
+
+    class AttestationStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, *_args):
+            return SimpleNamespace(
+                identity=WindowsDirectoryIdentity(3, 4),
+                directory_dacl_sddl="root-dacl",
+                file_dacl_sddl="file-dacl",
+            )
+
+    class RootProvisioner:
+        def __init__(self, _adapter):
+            pass
+
+        def open_existing(self, **_kwargs):
+            return _RootLease()
+
+    class CapabilityStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, _execution_id):
+            return b"c" * 32
+
+    class ManifestStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def load(self, execution_id, *, capability):
+            return SimpleNamespace(
+                execution_id=execution_id,
+                endpoint_id="a" * 32,
+                supervisor_pid=1234,
+                supervisor_created_at_ns=10_000,
+                task_id="00000000-0000-0000-0000-000000000001",
+                attempt_id="00000000-0000-0000-0000-000000000002",
+                harness_id="hermes",
+            )
+
+    monkeypatch.setattr(recovery, "protected_dacl_sddl_matches", lambda *_args: True)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootAttestationStore", AttestationStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisionRootProvisioner", RootProvisioner)
+    monkeypatch.setattr(recovery, "WindowsReconnectCapabilityStore", CapabilityStore)
+    monkeypatch.setattr(recovery, "WindowsSupervisorManifestStore", ManifestStore)
+    monkeypatch.setattr(
+        recovery,
+        "WindowsSupervisorExecutionClient",
+        lambda **_kwargs: pytest.fail("IPC client must not be created for a reused PID."),
+    )
+
+    identity = SupervisorLiveExecutionIdentity(
+        execution_id="e" * 32,
+        task_id="00000000-0000-0000-0000-000000000001",
+        attempt_id="00000000-0000-0000-0000-000000000002",
+        harness_id="hermes",
+        root_id="root-1",
+        endpoint_id="a" * 32,
+        supervisor_pid=1234,
+    )
+    provider = WindowsSupervisorLiveReconnectProvider(
+        database=_database(),
+        deployment=_deployment(),
+        adapter_factory=_Adapter,
+        process_inspector=SimpleNamespace(
+            inspect=lambda pid: SimpleNamespace(pid=pid, creation_time_100ns=101),
+        ),
+        identity_loader=lambda _task, _attempt: identity,
+    )
+
+    with pytest.raises(recovery.SupervisorAckRecoveryError, match="PID was reused"):
         provider.reconnect(task_id=identity.task_id, attempt_id=identity.attempt_id)
