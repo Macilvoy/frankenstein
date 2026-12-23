@@ -24,9 +24,9 @@ restart scenario was not exercised and is deferred. See
 The real PostgreSQL worker-to-native-harness path has been verified for both
 Hermes and Oh My Pi. The ordinary local path remains process-local and does
 not require the optional detached Windows supervisor. The M31 supervisor is
-frozen experimental infrastructure: Hermes worker-restart reattachment was
-verified on the target Windows machine; OMP launch, completion, durable output,
-and terminal acknowledgement were verified, but its restart scenario was not
+experimental infrastructure: Hermes worker-restart reattachment was verified
+on the target Windows machine; OMP launch, completion, durable output, and
+terminal acknowledgement were verified, but its restart scenario was not
 exercised. Neither result changes the default execution path or creates a
 release gate for OMP restart acceptance.
 
@@ -50,11 +50,12 @@ operations (`native_session_affinity.reserve`, `.record`, `.finish`, and
 `.get`) are registered in the local database operation allowlist and in all
 four exact-match credential policy layers.
 
-Use the verified same-user Task Scheduler or foreground host; do not block
-this work on SCM service installation, broker IPC, or managed credential
-delivery. The adapter-only smoke diagnostic and deterministic PostgreSQL
-worker tests remain useful component checks, but do not prove the complete
-worker-to-native-harness path.
+Use the foreground worker host for ordinary local execution. Same-user Windows
+Task Scheduler integration is an optional deployment feature; neither it nor
+the experimental detached supervisor is required for normal operation. Do not
+block local execution on SCM service installation, broker IPC, or managed
+credential delivery. The target-Windows real-harness worker path has been
+verified separately for Hermes and OMP; see the acceptance record below.
 
 ## Ownership
 
@@ -371,8 +372,8 @@ the Frankenstein worker identity. The task definition is operational
 configuration, not external identity attestation. Protect the executable,
 working directory, policy file, and parent directories with appropriate
 filesystem ACLs. Target-machine installation, scheduled start, sustained worker health,
-graceful stop, and uninstall are verified. Automatic restart after an
-abnormal worker exit remains pending M28.24.
+graceful stop, uninstall, and restart after abnormal worker exit are verified
+on the target Windows machine (M28.24).
 
 ## Bounded graceful-shutdown reporting
 
