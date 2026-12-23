@@ -344,3 +344,40 @@ def test_launcher_reports_child_still_alive_after_broken_bootstrap_pipe():
         launched.send_request()
     assert backend.waits == [1500]
     launched.close()
+
+
+
+def test_launcher_surfaces_bounded_child_startup_error_after_request_pipe_closes():
+    class BrokenRequestPipeApi(FakePipeApi):
+        def write(self, handle, payload):
+            if handle == 102:
+                raise OSError(109, "broken request pipe")
+            return super().write(handle, payload)
+
+    class ExitedProcessBackend(FakeProcessBackend):
+        def wait_process(self, process_handle, timeout_ms):
+            return True
+
+        def exit_code(self, process_handle):
+            return 1
+
+    pipes = BrokenRequestPipeApi()
+    backend = ExitedProcessBackend()
+    parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+    launched = WindowsSupervisorProcessLauncher(backend=backend).launch(
+        make_request(),
+        supervisor_command=(r"C:\\Python\\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+        working_directory=r"C:\\Projects\\frankenstein",
+        environment={"PATH": r"C:\\Python"},
+        channel_factory=lambda: (parent, child),
+    )
+    child.send_startup_error("FileNotFoundError", "Trusted deployment config was not found.")
+    with pytest.raises(
+        WindowsSupervisorLaunchError,
+        match="FileNotFoundError: Trusted deployment config was not found",
+    ):
+        launched.send_request()
+    launched.close()
+    child.close()
+    assert backend.terminated == [9001]
+    assert backend.closed == [9001]
