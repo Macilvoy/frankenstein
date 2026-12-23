@@ -216,11 +216,15 @@ def test_lifecycle_starts_and_cancels_execution_scoped_broker(tmp_path):
         return child
 
     lifecycle._child_factory = child_factory
-    lifecycle._broker_invocation_service_factory = (
-        lambda task_id, attempt_id: observed.update(
-            task_attempt=(task_id, attempt_id)
-        ) or object()
-    )
+    class InvocationService:
+        def invoke(self, request, *, task_id, attempt_id):
+            raise AssertionError("no broker request should be sent in this lifecycle test")
+
+    def make_invocation_service(task_id, attempt_id):
+        observed["task_attempt"] = (task_id, attempt_id)
+        return InvocationService()
+
+    lifecycle._broker_invocation_service_factory = make_invocation_service
 
     class BlockingBrokerApi:
         def __init__(self):
