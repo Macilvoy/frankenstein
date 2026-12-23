@@ -281,6 +281,74 @@ def test_activate_plan_atomically_updates_lock(tmp_path):
     assert activated["resources"][0]["checksum"]
 
 
+def test_sequential_activations_link_verified_history_provenance(tmp_path):
+    manager, roots = make_manager(tmp_path)
+    for version in ("1.0.0", "2.0.0", "3.0.0"):
+        make_package(
+            roots["global"],
+            "workflow.example",
+            version,
+            content=f"resource {version}",
+        )
+    lock_path = tmp_path / "resource-lock.yaml"
+    write_lock(lock_path, [
+        lock_entry("workflow.example", "1.0.0")
+    ])
+
+    first_plan = manager.preview_update(
+        lock_path, "workflow.example", "2.0.0"
+    )
+    first_id = manager.activate_plan(lock_path, first_plan)
+
+    second_plan = manager.preview_update(
+        lock_path, "workflow.example", "3.0.0"
+    )
+    second_id = manager.activate_plan(lock_path, second_plan)
+
+    entries = {entry.history_id: entry for entry in manager.list_history(lock_path)}
+    assert entries[first_id].parent_history_id is None
+    assert entries[second_id].parent_history_id == first_id
+    assert entries[second_id].status == "committed"
+
+
+def test_activation_does_not_link_to_history_after_external_lock_change(tmp_path):
+    manager, roots = make_manager(tmp_path)
+    for version in ("1.0.0", "2.0.0"):
+        make_package(
+            roots["global"],
+            "workflow.example",
+            version,
+            content=f"resource {version}",
+        )
+    lock_path = tmp_path / "resource-lock.yaml"
+    write_lock(lock_path, [
+        lock_entry("workflow.example", "1.0.0")
+    ])
+
+    first_plan = manager.preview_update(
+        lock_path, "workflow.example", "2.0.0"
+    )
+    first_id = manager.activate_plan(lock_path, first_plan)
+
+    # A valid YAML edit made outside the lifecycle manager is not a
+    # descendant of the last committed transition.
+    external_lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+    external_lock["external_change"] = True
+    lock_path.write_text(
+        yaml.safe_dump(external_lock, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    second_plan = manager.preview_update(
+        lock_path, "workflow.example", "1.0.0"
+    )
+    second_id = manager.activate_plan(lock_path, second_plan)
+
+    entries = {entry.history_id: entry for entry in manager.list_history(lock_path)}
+    assert entries[first_id].status == "committed"
+    assert entries[second_id].parent_history_id is None
+
+
 def test_activate_rejects_stale_plan_without_modifying_lock(tmp_path):
     manager, roots = make_manager(tmp_path)
     make_package(roots["global"], "workflow.example", "1.0.0")
