@@ -254,3 +254,47 @@ def test_service_registry_returns_deterministic_order() -> None:
     assert tuple(item.identifier for item in registry.list_all()) == (
         "alpha", "zeta"
     )
+
+
+def test_service_diagnostics_continue_after_missing_adapter() -> None:
+    registry = ServiceRegistry((
+        ManagedServiceSpec("alpha", "Alpha"),
+        ManagedServiceSpec("beta", "Beta"),
+    ))
+    adapter = FakeServiceAdapter(
+        "alpha",
+        ServiceInspection("alpha", "ready", "frankenstein_managed",
+                          active=True, healthy=True),
+    )
+    manager = ServiceManager(registry, {"alpha": adapter})
+
+    results = manager.diagnose_services()
+
+    assert tuple(item.identifier for item in results) == ("alpha", "beta")
+    assert results[0].state == "ready"
+    assert results[1].state == "unknown"
+    assert "No platform service adapter" in results[1].diagnostic
+
+
+def test_service_diagnostics_sanitize_adapter_health_check_failure() -> None:
+    class BrokenAdapter(FakeServiceAdapter):
+        def health_check(self):
+            raise OSError("sensitive path or configuration detail")
+
+    adapter = BrokenAdapter(
+        "sample-service",
+        ServiceInspection("sample-service", "installed"),
+    )
+    manager = ServiceManager(
+        ServiceRegistry((
+            ManagedServiceSpec("sample-service", "Sample service"),
+        )),
+        {"sample-service": adapter},
+    )
+
+    results = manager.diagnose_services()
+
+    assert len(results) == 1
+    assert results[0].state == "failed"
+    assert results[0].diagnostic == "Health check failed: OSError."
+    assert "sensitive path" not in results[0].diagnostic
