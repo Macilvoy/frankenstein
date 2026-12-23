@@ -169,3 +169,42 @@ def test_entrypoint_closes_a_valid_handle_when_the_other_environment_value_is_mi
         )
     assert pipes.closed == [7]
     assert env == {}
+
+def test_installed_entrypoint_loads_config_with_explicit_trust_anchors(monkeypatch, tmp_path):
+    import integrations.windows_supervisor_deployment as deployment_module
+    from integrations.windows_acl_handles import WindowsDirectoryIdentity
+    from integrations.windows_supervisor_entrypoint import main
+
+    deployment = object()
+    captured = {}
+
+    def load(path, **kwargs):
+        captured["path"] = path
+        captured["trust"] = kwargs
+        return deployment
+
+    def run(**kwargs):
+        captured["run"] = kwargs
+
+    monkeypatch.setattr(deployment_module, "load_trusted_deployment_config", load)
+    monkeypatch.setattr(deployment_module, "run_installed_supervisor_bootstrap", run)
+
+    config_path = tmp_path / "supervisor.json"
+    database_root = tmp_path / "database"
+    result = main([
+        "--deployment-config", str(config_path),
+        "--database-config-root", str(database_root),
+        "--trusted-directory-volume-serial", "123",
+        "--trusted-directory-file-index", "456",
+        "--trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    ])
+
+    assert result == 0
+    assert captured["path"] == str(config_path)
+    assert captured["trust"]["trusted_directory_identity"] == WindowsDirectoryIdentity(123, 456)
+    assert captured["run"] == {
+        "deployment": deployment,
+        "database_config_root": str(database_root),
+    }
+
