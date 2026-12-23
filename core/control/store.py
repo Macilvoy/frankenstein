@@ -209,6 +209,8 @@ class PostgresControlStore:
                         raise ControlOperationConflict("Invalid control operation state transition.")
                     if target_state == "succeeded":
                         progress_percent = 100.0
+                    elif progress_percent is None:
+                        progress_percent = current.progress_percent
                     cursor.execute(
                         f"""UPDATE {self._operations}
                             SET state = %s, progress_percent = %s, result = %s::jsonb,
