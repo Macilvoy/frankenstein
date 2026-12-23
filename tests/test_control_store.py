@@ -309,7 +309,7 @@ def test_control_store_operation_exclusive_lock_is_acquired_and_released():
 def test_control_store_operation_exclusive_lock_is_nonblocking_when_already_held():
     store, cursor = make_store()
     cursor.lock_acquired = True
-    with pytest.raises(ControlOperationConflict, match="already reconciling"):
+    with pytest.raises(ControlOperationConflict, match="already executing or reconciling"):
         with store.operation_exclusive_lock("operation-1"):
             pytest.fail("A contending reconciler must not enter the critical section")
     assert cursor.lock_acquired is True
