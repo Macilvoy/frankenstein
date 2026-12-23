@@ -2354,3 +2354,10 @@ those packages are already installed.
 - Session-level PostgreSQL advisory-lock acquisition and release each run in a short transaction that is explicitly committed before external work and after unlock. This ensures the lock spans execution/recovery without leaving a long-lived database transaction open.
 - Added coverage that acquisition is committed before entering the critical section, release is committed on normal exit, and the lock is still released when the handler raises.
 - Tests remain unrun pending consolidated verification.
+
+
+## M33.12 — Live PostgreSQL recovery acceptance coverage (implementation added; verification pending, 2026-12-24)
+
+- Added opt-in `tests/test_live_postgres_control_operations.py` using the existing Windows local PostgreSQL integration setup and a fresh disposable schema per module.
+- Covers atomic running-snapshot/event persistence and reconnect replay against real PostgreSQL; forces the second lifecycle event insert to fail and verifies the operation row plus first event both roll back; verifies advisory-lock contention across independent PostgreSQL sessions, operation-key isolation, and release/reacquisition.
+- Tests are not run. The suite remains opt-in under `FRANKENSTEIN_POSTGRES_INTEGRATION=1` and will be included in the consolidated verification pass.
