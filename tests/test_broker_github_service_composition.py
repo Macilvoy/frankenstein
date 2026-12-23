@@ -259,3 +259,36 @@ def test_project_bound_factory_converts_repository_failure_to_safe_error():
         assert "sensitive" not in str(exc)
     else:
         raise AssertionError("Unavailable task state was accepted.")
+
+
+
+def test_github_metadata_service_rejects_uninitialized_operation_instance():
+    operation = object.__new__(GitHubRepositoryMetadataOperation)
+    try:
+        create_github_repository_metadata_invocation_service(
+            repository=_Repository(),
+            operation=operation,
+            requester_id="frankenstein-worker",
+        )
+    except TypeError as exc:
+        assert "fully initialized project-bound" in str(exc)
+    else:
+        raise AssertionError("Uninitialized operation instance was accepted.")
+
+
+def test_project_bound_factory_rejects_uninitialized_operation_at_composition():
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    operation = object.__new__(GitHubRepositoryMetadataOperation)
+    try:
+        create_project_bound_github_repository_metadata_invocation_service_factory(
+            repository=_ProjectRepository(),
+            operations_by_project={"project-1": operation},
+            requester_id="frankenstein-worker",
+        )
+    except ValueError as exc:
+        assert "invalid binding" in str(exc)
+    else:
+        raise AssertionError("Uninitialized project operation was accepted.")
