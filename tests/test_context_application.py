@@ -240,6 +240,7 @@ def test_create_application_wires_project_authorization_and_artifact_redactor(
             raise AssertionError("composition test must not execute redaction")
 
     redactor = TrustedArtifactRedactor()
+    task_store = object()
 
     class StubContext:
         def __init__(self, **kwargs):
@@ -275,9 +276,11 @@ def test_create_application_wires_project_authorization_and_artifact_redactor(
         database_runtime=object(),
         project_authorization_resolver=resolver,
         artifact_redactor=redactor,
+        task_resource_store=task_store,
     )
     try:
         assert application.project_authorization_resolver is resolver
+        assert application.task_resource_store is task_store
         assert captured == {
             "repository_resolver": resolver,
             "service_resolver": resolver,
