@@ -461,6 +461,11 @@ class PostgresControlStore:
         self._validate_token(event_id, "control event identifier")
         if not isinstance(event_type, str) or not re.fullmatch(r"[a-z][a-z0-9_.]{0,127}", event_type):
             raise ValueError("Invalid control event type.")
+        if event_type in {
+            "operation.queued", "operation.running", "operation.progress",
+            "operation.succeeded", "operation.failed", "operation.cancelled",
+        }:
+            raise ValueError("Lifecycle events must be written through operation state transitions.")
         event_payload = {} if payload is None else payload
         if not isinstance(event_payload, Mapping):
             raise TypeError("Event payload must be a mapping.")
