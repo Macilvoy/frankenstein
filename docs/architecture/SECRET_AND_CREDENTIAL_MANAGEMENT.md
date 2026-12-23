@@ -586,3 +586,7 @@ A documented requirement is not automatically an implemented or verified capabil
 Mark individual capabilities complete only when their implementation and relevant tests provide evidence. Unit tests alone do not establish end-to-end security across real harness pipelines.
 
 Phase 3 remains in progress until its applicable credential-management foundations and lifecycle requirements are satisfied. Cross-system verification remains tracked against its later-phase dependencies.
+
+### Narrow brokered operation progress (2026-12-24)
+
+A fixed GitHub repository metadata operation now has an explicit project-bound deployment builder and an opt-in installed Windows supervisor callback. The builder requires a project-scoped logical credential reference, an exact project authorization rule for the fixed operation, an explicit provider instance, all four authorization layers, execution leases, project-owned lifecycle storage, and project-owned append-only audit storage. The installed callback selects only from the immutable project allowlist using persisted task/attempt identity. This does not complete general harness credential delivery, output-sink leakage verification, revocation during live native execution, or the remaining Phase 3 requirements. Native AppContainer MCP operation remains unverified; default credential delivery remains disabled.
