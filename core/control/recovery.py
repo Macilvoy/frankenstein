@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 from uuid import uuid4
@@ -30,14 +31,22 @@ class ControlOperationResolution:
             not isinstance(self.evidence_reference, str)
             or not self.evidence_reference.strip()
             or self.evidence_reference != self.evidence_reference.strip()
+            or len(self.evidence_reference) > 512
+            or any(ord(character) < 32 for character in self.evidence_reference)
         ):
-            raise ValueError("A non-empty evidence reference is required.")
+            raise ValueError("A valid evidence reference of at most 512 characters is required.")
         if not isinstance(self.result, Mapping):
             raise TypeError("Reconciliation result must be a mapping.")
+        try:
+            json.dumps(dict(self.result), allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Reconciliation result must contain JSON-safe values.") from exc
         if self.state == "failed" and not isinstance(self.error, ControlError):
             raise ValueError("A failed reconciliation requires a structured error.")
         if self.state == "succeeded" and self.error is not None:
             raise ValueError("A successful reconciliation cannot contain an error.")
+        if self.state == "failed" and self.result:
+            raise ValueError("A failed reconciliation cannot contain success result data.")
         if not isinstance(self.observed_at, datetime) or self.observed_at.tzinfo is None:
             raise ValueError("Reconciliation observation time must be timezone-aware.")
 
