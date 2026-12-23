@@ -1352,7 +1352,7 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
     assert str(metadata["harness_execution_id"])
 
 
-def test_execution_without_recovery_capability_is_not_eligible_for_reattachment(
+def test_execution_without_recovery_capability_is_not_eligible_for_reattachment_copy2(
     live_database,
 ):
     task_id, _, _ = _insert_recoverable_execution(
@@ -2451,7 +2451,7 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
     assert str(metadata["harness_execution_id"])
 
 
-def test_execution_without_recovery_capability_is_not_eligible_for_reattachment(
+def test_execution_without_recovery_capability_is_not_eligible_for_reattachment_copy3(
     live_database,
 ):
     task_id, _, _ = _insert_recoverable_execution(
