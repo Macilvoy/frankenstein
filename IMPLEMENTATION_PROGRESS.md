@@ -660,3 +660,8 @@ Added standalone CLI operations for environment inspection, dry-run integration 
 ## M32.5 — Shared application-service ownership and diagnostic hardening (implementation added; verification pending, 2026-12-24)
 
 CLI environment and service operations now delegate through ApplicationRuntime when composed. The typed environment snapshot is exported publicly, and integration runtime inspection failures are sanitized to exception types. Regression tests were added but remain unrun pending the consolidated regression pass.
+
+
+## M32.6 — Bounded non-destructive service recovery (implementation added; verification pending, 2026-12-24)
+
+Added an explicit bounded retry path for transient service startup failures, exposed through ApplicationRuntime and the CLI. Recovery never kills or stops a running process and refuses user-owned services. Tests were added but remain unrun pending the consolidated regression pass.
