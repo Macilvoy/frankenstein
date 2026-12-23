@@ -184,3 +184,47 @@ def test_live_advisory_lock_is_released_when_owning_postgres_connection_closes(l
     # PostgreSQL releases session locks when their owning connection closes.
     with store.operation_exclusive_lock(operation_id):
         pass
+
+
+def test_live_terminal_transition_and_event_are_one_atomic_commit(live_database):
+    import psycopg
+
+    store = PostgresControlStore(live_database)
+    store.create_operation(
+        _operation("op-live-event-owner"),
+        event_id="evt-live-terminal-collision",
+    )
+    running = store.create_running_operation(
+        _operation("op-live-terminal-atomic"),
+        queued_event_id="evt-live-terminal-queued",
+        running_event_id="evt-live-terminal-running",
+    )
+
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        store.transition_operation(
+            "op-live-terminal-atomic",
+            target_state="succeeded",
+            event_id="evt-live-terminal-collision",
+            result={"ready": True},
+            expected_version=running.version,
+        )
+
+    unchanged = store.get_operation("op-live-terminal-atomic")
+    assert unchanged.state == "running"
+    assert unchanged.version == 2
+    assert [event.event_type for event in store.list_events(
+        "op-live-terminal-atomic", after_sequence=0, limit=10,
+    )] == ["operation.queued", "operation.running"]
+
+    completed = store.transition_operation(
+        "op-live-terminal-atomic",
+        target_state="succeeded",
+        event_id="evt-live-terminal-success",
+        result={"ready": True},
+        expected_version=running.version,
+    )
+    assert completed.state == "succeeded"
+    assert completed.version == 3
+    assert [event.event_type for event in store.list_events(
+        "op-live-terminal-atomic", after_sequence=0, limit=10,
+    )] == ["operation.queued", "operation.running", "operation.succeeded"]
