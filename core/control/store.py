@@ -24,10 +24,17 @@ class ControlOperationConflict(ControlStoreError):
 
 def _json_value(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return {key: _json_value(item) for key, item in value.items()}
+        normalized: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError("Control store JSON object keys must be strings.")
+            normalized[key] = _json_value(item)
+        return normalized
     if isinstance(value, (tuple, list)):
         return [_json_value(item) for item in value]
     if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Control store datetimes must include a timezone.")
         return value.astimezone(timezone.utc).isoformat()
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
