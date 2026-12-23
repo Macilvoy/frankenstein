@@ -712,3 +712,14 @@ Added migration 013 and a PostgreSQL Control store for durable operation snapsho
 - Delegates command-specific permission to an injected policy callback and fails closed on provider/policy errors.
 - Exported the adapter from `core.control`; added regression tests for valid identity, actor spoofing, expired/future assertions, sensitive payloads, and policy failure.
 - Production identity-provider and policy composition remain explicit application setup; no implicit identity trust or default allow policy was introduced. Tests remain unrun pending consolidated verification.
+
+
+## M33.5 — Evidence-gated interrupted-operation reconciliation (implementation added; verification pending, 2026-12-24)
+
+- Added `ControlOperationResolution` and `ControlOperationReconciler` with an injected authoritative domain outcome resolver.
+- Reconciliation is permitted only for `running` operations; queued and terminal operations are rejected.
+- A resolver must return a conclusive `succeeded` or `failed` outcome plus an evidence reference. Unknown outcomes leave the operation running.
+- Terminal transition uses the observed operation version, so concurrent state changes prevent stale reconciliation.
+- Evidence reference and observation timestamp are persisted in the same terminal lifecycle event. Event metadata cannot overwrite reserved lifecycle fields.
+- Added authorized `operations.reconcile` Control API command; it is unavailable unless an explicit reconciler using the API's same operation store is configured.
+- No automatic retry, command replay, or process restart is performed. Added regression tests for confirmed success/failure, unknown outcomes, invalid states/evidence, authorization, and audit-event integrity. Tests remain unrun pending the consolidated verification pass.
