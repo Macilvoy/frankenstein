@@ -123,33 +123,24 @@ class WindowsBrokerMcpServer:
             try:
                 response = self._client.request(broker_request)
             except WindowsBrokerIpcError:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": request_id,
-                    "result": {
-                        "isError": True,
-                        "content": [{"type": "text", "text": "Credential broker unavailable."}],
-                    },
+                self._cached_tool_result = {
+                    "isError": True,
+                    "content": [{"type": "text", "text": "Credential broker unavailable."}],
                 }
+                return {"jsonrpc": "2.0", "id": request_id, "result": self._cached_tool_result}
             if not isinstance(response, BrokerResponse):
-                return {
-                    "jsonrpc": "2.0",
-                    "id": request_id,
-                    "result": {
-                        "isError": True,
-                        "content": [{"type": "text", "text": "Credential broker returned an invalid response."}],
-                    },
+                self._cached_tool_result = {
+                    "isError": True,
+                    "content": [{"type": "text", "text": "Credential broker returned an invalid response."}],
                 }
+                return {"jsonrpc": "2.0", "id": request_id, "result": self._cached_tool_result}
             if response.outcome != "success":
                 code = response.error_code or "operation_failed"
-                return {
-                    "jsonrpc": "2.0",
-                    "id": request_id,
-                    "result": {
-                        "isError": True,
-                        "content": [{"type": "text", "text": f"Operation failed: {code}"}],
-                    },
+                self._cached_tool_result = {
+                    "isError": True,
+                    "content": [{"type": "text", "text": f"Operation failed: {code}"}],
                 }
+                return {"jsonrpc": "2.0", "id": request_id, "result": self._cached_tool_result}
             rendered = json.dumps(
                 dict(response.result or {}),
                 ensure_ascii=False,
