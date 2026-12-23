@@ -601,3 +601,35 @@ def test_detached_recovery_rejects_missing_supervisor_identity_before_restore():
 
     assert executions.poll_calls == []
     assert executions.start_calls == []
+
+
+def test_terminal_finalization_check_accepts_already_finalized_current_attempt():
+    attempt = make_terminal_attempt("succeeded")
+    (
+        worker,
+        repository,
+        orchestration,
+        coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+    repository.task.status = __import__(
+        "core.orchestrator.models", fromlist=["TaskStatus"]
+    ).TaskStatus.COMPLETED
+
+    assert worker._task_attempt_is_finalized(TASK_ID, ATTEMPT_ID) is True
+    assert orchestration.finalize_calls == []
+
+
+def test_terminal_finalization_check_rejects_nonterminal_task():
+    attempt = make_terminal_attempt("succeeded")
+    (
+        worker,
+        repository,
+        orchestration,
+        coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+
+    assert worker._task_attempt_is_finalized(TASK_ID, ATTEMPT_ID) is False
