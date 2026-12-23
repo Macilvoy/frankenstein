@@ -4,6 +4,7 @@ import pytest
 
 from core.control.contracts import ControlOperation, ControlError
 from core.control.recovery import (
+    ControlOperationResolution,
     ControlOperationResolverRegistry,
 )
 
