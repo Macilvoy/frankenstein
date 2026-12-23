@@ -136,7 +136,6 @@ def test_output_request_enforces_protocol_bounds():
         instance.read_output(0, max_bytes=0)
 
 
-
 def test_terminal_acknowledgement_surfaces_bounded_supervisor_failure_stage():
     response = (
         b'{"acknowledged":false,"stage":"persist_terminal_ack",'
@@ -158,6 +157,6 @@ def test_terminal_acknowledgement_accepts_safe_journal_stage_code():
     )
     with pytest.raises(
         WindowsSupervisorClientError,
-        match=r"persist_terminal_ack (WindowsSupervisorLifecycleError/journal_discovery_failed)",
+        match=r"persist_terminal_ack \(WindowsSupervisorLifecycleError/journal_discovery_failed\)",
     ):
         client(lambda: FakePipeApi(response)).acknowledge_terminal()
