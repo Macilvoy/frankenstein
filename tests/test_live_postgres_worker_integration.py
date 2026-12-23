@@ -3785,7 +3785,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             with live_database.connect(purpose="supervisor.terminal_ack") as connection:
                 with connection.cursor() as cursor:
                     cursor.execute(
-                        f\\"\\"\\"SELECT state
+                        f"""SELECT state
                             FROM "{live_database.settings.schema}".frank_supervisor_terminal_ack_outbox
                             WHERE execution_id=%s\\"\\"\\",
                         (original_execution_id,),
