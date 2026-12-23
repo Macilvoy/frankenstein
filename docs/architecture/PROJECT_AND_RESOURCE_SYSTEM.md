@@ -361,3 +361,32 @@ return task descriptions. User-reported focused resource regression passed
 must define an explicit retention policy and update the authoritative reference
 inventory before resource cleanup is considered. This behavior does not
 authorize pruning; `safe_to_prune()` remains empty.
+
+
+### Coordinated task-resource submission
+
+The explicit `OrchestrationService.create_task_with_resources(request, resources)`
+submission path coordinates task-owned package publication with task-row creation
+without changing the existing `create_task()` behavior. It validates the task
+request and requires a configured task resource store; the supplied content
+mapping must contain exactly the resource IDs pinned by the request, with
+string keys and text content. Project authorization is performed before any
+package is installed. The service then allocates the task identity, installs
+each checksum-verified package into that task's isolated namespace, and only
+after all package installations succeed persists the task row and initial
+event through the task repository.
+
+This ordering avoids persisting a task whose required package installation has
+not completed. It does not create a transaction across the filesystem and
+PostgreSQL: a failure after one or more packages have been published but before
+the task row is persisted leaves valid unreferenced packages, which the
+read-only retention inventory reports separately. A partial installation
+failure has the same orphan-evidence behavior. No automatic deletion or
+compensating filesystem cleanup is attempted. Conversely, the existing
+`create_task()` path remains available for requests that do not use this
+coordinated content-submission API; callers using it with task-resource pins
+must ensure the pinned packages are already installed. The user-reported
+combined submission/resource/retention/context/authorization regression passed
+**105 tests with 2 skipped in 6.38s on 2026-12-23**. This verifies the
+submission success and failure paths plus the separate-process retention-lock
+regression; it does not establish cross-system atomicity or authorize pruning.
