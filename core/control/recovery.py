@@ -285,7 +285,7 @@ class ControlOperationReconciler:
         self.outcome_resolver = outcome_resolver
 
     def reconcile(self, operation_id: str) -> ControlOperation:
-        lock = getattr(self.store, "reconciliation_lock", None)
+        lock = getattr(self.store, "operation_exclusive_lock", None)
         if not callable(lock):
             raise TypeError("The operation store must provide a reconciliation lock.")
         # The lock serializes the full observe-and-commit sequence across worker
