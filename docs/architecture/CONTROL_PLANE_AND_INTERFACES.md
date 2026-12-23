@@ -387,6 +387,10 @@ This is durable outcome tracking, not a background job queue. If the process exi
 
 Authorized clients can use `operations.list` to inspect the most recently submitted durable operations, optionally filtered by lifecycle state. The result limit is bounded to 1–1000 and ordering is deterministic by submission time and operation ID. This makes queued/running operations discoverable after a client reconnects; it does not imply automatic recovery or retry.
 
+### 17.9. Evidence-gated interrupted-operation reconciliation
+
+`ControlOperationReconciler` is an opt-in dependency for `ControlApi.operations.reconcile`. It accepts only running operations and delegates outcome inspection to an injected domain-authoritative resolver. The resolver must return a conclusive succeeded/failed observation and a non-empty evidence reference. The reconciler performs a version-checked terminal transition and stores the evidence reference and observation time in the same lifecycle event. If the resolver cannot determine the outcome, it raises and the operation remains running. It never re-executes the original command, starts a replacement process, or retries a side effect. The reconciler must be composed with the same `PostgresControlStore` instance used by the API.
+
 
 Operation progress is monotonic: updates while running must include an explicit percentage and may not move backwards. Completion sets progress to 100%.
 
