@@ -893,7 +893,7 @@ class HarnessWorker:
                     raise HarnessWorkerError("Execution coordinator cannot restore the configured adapter.")
                 # Rebuild the same task-scoped request, then ask the adapter to
                 # authenticate and restore its in-memory record around the existing
-                # supervisor. This path must never start a new native execution.
+                # existing execution. This path must never start a new one.
                 if events is None:
                     events = self._repository.list_events(task_id)
                 if context_result is None:
@@ -935,8 +935,8 @@ class HarnessWorker:
                     metadata={},
                 )
 
-            # First poll occurs only after authenticated restoration when the
-            # configured adapter requires explicit restoration.
+            # First poll occurs only after the configured adapter has restored
+            # any adapter-owned state required for this existing execution.
             result = self._executions.poll(
                 task_id,
                 attempt_id,
