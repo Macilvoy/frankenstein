@@ -232,3 +232,21 @@ def test_control_store_lists_recent_operations_with_optional_state_filter() -> N
     assert [item.state for item in running] == ["running"]
     with pytest.raises(ValueError, match="state filter"):
         store.list_operations(state="unknown")
+
+
+def test_control_store_requires_monotonic_explicit_running_progress() -> None:
+    store, _ = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    store.transition_operation(
+        "operation-1", target_state="running", event_id="event-2",
+        progress_percent=60,
+    )
+    with pytest.raises(ValueError, match="cannot move backwards"):
+        store.transition_operation(
+            "operation-1", target_state="running", event_id="event-3",
+            progress_percent=40,
+        )
+    with pytest.raises(ValueError, match="requires progress_percent"):
+        store.transition_operation(
+            "operation-1", target_state="running", event_id="event-4",
+        )
