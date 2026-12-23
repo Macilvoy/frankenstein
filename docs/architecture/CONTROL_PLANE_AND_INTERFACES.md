@@ -374,3 +374,10 @@ The durable store validates operation/event identifiers and JSON event payloads 
 ### 17.5. Public operation version
 
 Every operation snapshot exposes its persisted monotonically increasing `version`. Clients use this value as `expected_version` on subsequent transitions to detect stale state. The version is returned by both initial operation reads and post-transition snapshots; it is not a server-only concurrency field.
+
+
+### 17.6. Tracked mutation execution
+
+`ControlApi.dispatch_tracked(command, operation_id=...)` provides an explicit synchronous execution path for authorized mutating commands. It records queued and running states before invoking the existing application handler, then atomically records the terminal result and event. The caller supplies an operation identifier as a duplicate-execution guard. A reused identifier is rejected and must be inspected through `operations.get`; it never triggers a second side effect. The ordinary `dispatch` path remains available and does not implicitly persist operations.
+
+This is durable outcome tracking, not a background job queue. If the process exits after the running transition and before terminal persistence, the operation remains running and is intentionally not replayed automatically. Recovery policy for interrupted external side effects must be explicit and domain-specific; the generic Control API will not blindly retry them.
