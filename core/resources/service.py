@@ -440,7 +440,40 @@ class ProjectResourceService:
                             )
 
                     history = ResourceLockHistory(history_root)
-                    for entry in history.list_entries():
+                    entries = history.list_entries()
+                    by_id = {entry.history_id: entry for entry in entries}
+                    if len(by_id) != len(entries):
+                        raise ProjectResourceServiceError(
+                            "Resource lock history contains duplicate identities."
+                        )
+                    for entry in entries:
+                        if entry.status == "prepared":
+                            raise ProjectResourceServiceError(
+                                f"Resource lock history entry {entry.history_id} "
+                                "has an unresolved prepared transition."
+                            )
+                        if entry.parent_history_id is not None:
+                            parent = by_id.get(entry.parent_history_id)
+                            if parent is None:
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history entry {entry.history_id} "
+                                    "references a missing parent."
+                                )
+                            if parent.status != "committed":
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history entry {entry.history_id} "
+                                    "references a non-committed parent."
+                                )
+                            if parent.after_sha256 != entry.before_sha256:
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history provenance is discontinuous "
+                                    f"between {parent.history_id} and {entry.history_id}."
+                                )
+                        if entry.parent_history_id == entry.history_id:
+                            raise ProjectResourceServiceError(
+                                f"Resource lock history entry {entry.history_id} "
+                                "references itself as parent."
+                            )
                         for side in (False, True):
                             snapshot = history.read_snapshot(entry.history_id, after=side)
                             references.extend(cls._read_lock_references(
