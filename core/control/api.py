@@ -199,10 +199,10 @@ class ControlApi:
                         command, "operation_conflict",
                         "The operation identifier has already been used; inspect its persisted status before taking further action.",
                     )
-                store.create_operation(operation, event_id=f"evt-{uuid4().hex}")
-                running = store.transition_operation(
-                    operation_id, target_state="running",
-                    event_id=f"evt-{uuid4().hex}", expected_version=1,
+                running = store.create_running_operation(
+                    operation,
+                    queued_event_id=f"evt-{uuid4().hex}",
+                    running_event_id=f"evt-{uuid4().hex}",
                 )
                 result = self._dispatch(command, authorization_checked=True)
                 if result.success:
