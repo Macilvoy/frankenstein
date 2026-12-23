@@ -661,12 +661,22 @@ def test_worker_preserves_bounded_execution_ack_failure_stage():
         worker._acknowledge_execution_completion(session)
 
 
-def test_shared_execution_layers_have_no_platform_or_harness_specific_supervisor_dependencies():
-    integrations = Path(__file__).parents[1] / "integrations"
-    for filename in ("worker.py", "execution.py", "hermes.py", "omp.py"):
-        source = (integrations / filename).read_text(encoding="utf-8")
+def test_shared_execution_layers_have_no_platform_or_harness_specific_branches():
+    root = Path(__file__).parents[1]
+    shared_files = (
+        root / "core" / "orchestrator" / "workers.py",
+        root / "integrations" / "worker.py",
+        root / "integrations" / "execution.py",
+        root / "integrations" / "hermes.py",
+        root / "integrations" / "omp.py",
+    )
+    for path in shared_files:
+        source = path.read_text(encoding="utf-8").lower()
         assert "integrations.windows_" not in source
         assert "detached_windows_supervisor" not in source
         assert "supervisor_pid" not in source
         assert "supervisor_endpoint_id" not in source
         assert "supervisor_root_id" not in source
+        assert "harness_id == \"codex\"" not in source
+        assert "harness_id == \"hermes\"" not in source
+        assert "harness_id == \"omp\"" not in source
