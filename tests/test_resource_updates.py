@@ -434,6 +434,61 @@ def test_rollback_restores_previous_lock_and_records_transition(tmp_path):
     assert by_id[rollback_id].parent_history_id == activation_id
 
 
+
+def test_rollback_then_activation_preserves_provenance_branch(tmp_path):
+    manager, roots = make_manager(tmp_path)
+    for version in ("1.0.0", "2.0.0", "3.0.0"):
+        make_package(
+            roots["global"],
+            "workflow.example",
+            version,
+            content=f"resource {version}",
+        )
+    lock_path = tmp_path / "resource-lock.yaml"
+    write_lock(lock_path, [
+        lock_entry("workflow.example", "1.0.0")
+    ])
+
+    first_plan = manager.preview_update(
+        lock_path, "workflow.example", "2.0.0"
+    )
+    first_id = manager.activate_plan(lock_path, first_plan)
+    second_plan = manager.preview_update(
+        lock_path, "workflow.example", "3.0.0"
+    )
+    second_id = manager.activate_plan(lock_path, second_plan)
+
+    # Roll back the current head (3.0.0) to its committed predecessor
+    # (2.0.0), then activate 3.0.0 again from the restored state.
+    rollback_id = manager.rollback(lock_path, second_id)
+    assert yaml.safe_load(lock_path.read_bytes())["resources"][0]["version"] == "2.0.0"
+
+    reactivation_plan = manager.preview_update(
+        lock_path, "workflow.example", "3.0.0"
+    )
+    reactivation_id = manager.activate_plan(lock_path, reactivation_plan)
+
+    entries = {
+        entry.history_id: entry for entry in manager.list_history(lock_path)
+    }
+    first = entries[first_id]
+    second = entries[second_id]
+    rollback = entries[rollback_id]
+    reactivation = entries[reactivation_id]
+
+    assert first.parent_history_id is None
+    assert second.parent_history_id == first_id
+    assert rollback.operation == "rollback"
+    assert rollback.parent_history_id == second_id
+    assert rollback.before_sha256 == second.after_sha256
+    assert rollback.after_sha256 == second.before_sha256
+    assert reactivation.parent_history_id == rollback_id
+    assert reactivation.before_sha256 == rollback.after_sha256
+    assert reactivation.status == "committed"
+    assert yaml.safe_load(lock_path.read_bytes())["resources"][0]["version"] == "3.0.0"
+
+
+
 def test_rollback_rejects_stale_active_lock_without_modifying_it(tmp_path):
     manager, roots = make_manager(tmp_path)
     make_package(roots["global"], "workflow.example", "1.0.0")
