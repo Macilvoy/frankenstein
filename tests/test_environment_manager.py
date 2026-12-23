@@ -381,7 +381,13 @@ def test_service_recovery_retries_only_explicit_transient_failures() -> None:
                 return ServiceOperationResult(
                     self.identifier, False, "installed", "transient failure", False,
                 )
-            return super().start()
+            self.inspection = ServiceInspection(
+                self.identifier, "ready", "frankenstein_managed",
+                active=True, healthy=True,
+            )
+            return ServiceOperationResult(
+                self.identifier, True, "ready", changed=True,
+            )
 
     adapter = TransientAdapter(
         "sample-service",
