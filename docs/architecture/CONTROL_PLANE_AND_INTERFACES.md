@@ -426,3 +426,6 @@ Both the combined reconnect read and standalone event replay now distinguish an 
 
 
 Generic event append is restricted from writing the reserved lifecycle event types (`operation.queued`, `operation.running`, `operation.progress`, and terminal operation events). Those events can only be created by the transactional operation creation/transition methods, so the replay log cannot claim a state transition that the durable snapshot did not make.
+
+
+If the command/resolver raises and advisory-lock cleanup also encounters a database error, the original command/resolver exception is preserved. Exiting the connection scope closes the lock-owning PostgreSQL session, which releases the session-level lock; cleanup errors do not replace the primary failure.
