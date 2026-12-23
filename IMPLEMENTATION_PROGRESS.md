@@ -843,3 +843,8 @@ Reconciliation result evidence now uses recursive Control JSON validation and im
 ## M33.28 — Store-level finite progress enforcement (implementation added; verification pending, 2026-12-24)
 
 Aligned transition-time progress validation with the ControlOperation contract: NaN and infinities are rejected before database access. Added regression tests; not run.
+
+
+## M33.29 — Operation snapshot timestamp predicate alignment (implementation added; verification pending, 2026-12-24)
+
+Source review found that `ControlOperation.submitted_at` still checked only for a non-null `tzinfo`, while the other Control timestamp contracts required a non-null `utcoffset()`. This contradicted both the shared validation helper and the existing regression case. Updated the operation contract to use `_is_aware_datetime`, aligning command, result, event, and operation timestamp validation. Tests remain unrun pending consolidated verification.
