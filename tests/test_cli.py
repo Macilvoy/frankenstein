@@ -1123,3 +1123,62 @@ def test_worker_run_rejects_partial_supervisor_trust_configuration():
     with pytest.raises(ValueError, match="all installer trust anchors"):
         _supervisor_deployment_cli_options(args)
 
+def test_cli_application_composes_installed_supervisors_before_execution_coordinator(monkeypatch):
+    from integrations.registry import build_default_harness_registry
+    import core.cli as cli
+
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-a",
+        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    ])
+    database = object()
+    registry = build_default_harness_registry()
+    recovery = lambda: "recovered"
+    captured = {}
+
+    class Application:
+        diagnostics = []
+
+        def start_required_services(self):
+            captured["services_started"] = True
+
+        def close(self):
+            pass
+
+    def compose(**kwargs):
+        captured["composition_kwargs"] = kwargs
+        return SimpleNamespace(
+            harness_registry=registry,
+            startup_recovery=recovery,
+        )
+
+    monkeypatch.setattr(
+        "integrations.windows_supervisor_deployment.load_trusted_deployment_config",
+        lambda path, **kwargs: captured.setdefault("deployment", object()),
+    )
+    monkeypatch.setattr(
+        "integrations.windows_supervisor_worker_composition.build_installed_windows_supervisor_worker_composition",
+        compose,
+    )
+
+    def create_app(**kwargs):
+        captured["application_kwargs"] = kwargs
+        if kwargs["harness_registry_factory"] is not None:
+            assert kwargs["harness_registry_factory"](database) is registry
+        return Application()
+
+    monkeypatch.setattr(cli, "create_application", create_app)
+    application = cli._create_cli_application(args)
+
+    assert application._windows_supervisor_startup_recovery is recovery
+    assert application._windows_supervisor_recover_before_ready is True
+    assert captured["composition_kwargs"]["database"] is database
+    assert captured["composition_kwargs"]["worker_id"] == "worker-a"
+    assert captured["composition_kwargs"]["root_id"] == "root-a"
+    assert captured["services_started"] is True
+
