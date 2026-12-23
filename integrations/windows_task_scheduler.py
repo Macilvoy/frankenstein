@@ -32,6 +32,7 @@ class WindowsTaskScheduler:
         policy_path: str | Path,
         executable: str | Path | None = None,
         working_directory: str | Path | None = None,
+        supervisor_options: Sequence[str] = (),
         runner: Callable[..., subprocess.CompletedProcess] | None = None,
     ) -> None:
         if not isinstance(worker_id, str) or not worker_id.strip():
@@ -39,6 +40,12 @@ class WindowsTaskScheduler:
         self.worker_id = worker_id
         self.policy_path = Path(policy_path).resolve()
         self.working_directory = Path(working_directory or Path.cwd()).resolve()
+        if isinstance(supervisor_options, (str, bytes)) or not isinstance(supervisor_options, Sequence) or any(
+            not isinstance(item, str) or not item or "\x00" in item
+            for item in supervisor_options
+        ):
+            raise ValueError("supervisor_options must be a sequence of non-empty strings")
+        self.supervisor_options = tuple(supervisor_options)
         self._runner = runner or subprocess.run
         digest = hashlib.sha256(worker_id.encode("utf-8")).hexdigest()[:24]
         self.ownership_description = self.DESCRIPTION_PREFIX + digest
@@ -50,18 +57,21 @@ class WindowsTaskScheduler:
                 self.arguments = [
                     "worker", "run", "--worker-id", worker_id, "--persistent",
                     "--authorization-policy", str(self.policy_path),
+                    *self.supervisor_options,
                 ]
             else:
                 self.executable = Path(sys.executable).resolve()
                 self.arguments = [
                     "-m", "core.cli", "worker", "run", "--worker-id", worker_id, "--persistent",
                     "--authorization-policy", str(self.policy_path),
+                    *self.supervisor_options,
                 ]
         else:
             self.executable = Path(executable).resolve()
             self.arguments = [
                 "worker", "run", "--worker-id", worker_id, "--persistent",
                 "--authorization-policy", str(self.policy_path),
+                *self.supervisor_options,
             ]
 
     @staticmethod
