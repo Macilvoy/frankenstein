@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from core.orchestrator.database import DatabaseRuntime
+from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.registry import HarnessRegistry
 from integrations.windows_supervisor_ack_recovery import (
     WindowsSupervisorLiveReconnectProvider,
@@ -40,6 +41,11 @@ def build_installed_windows_supervisor_worker_composition(
     deployment: WindowsSupervisorDeploymentConfig,
     worker_id: str,
     root_id: str,
+    deployment_config_path: str | Path,
+    trusted_directory_identity: WindowsDirectoryIdentity,
+    trusted_directory_dacl_sddl: str,
+    trusted_file_dacl_sddl: str,
+    database_config_root: str | Path | None = None,
     supervisor_executable: str | Path | None = None,
     supervisor_working_directory: str | Path | None = None,
     hermes_executable: str | None = None,
@@ -62,11 +68,30 @@ def build_installed_windows_supervisor_worker_composition(
     if deployment.resolve_root(root_id) is None:
         raise ValueError("root_id is not present in the verified deployment")
 
+    config_path = Path(deployment_config_path)
+    db_config_root = Path(database_config_root) if database_config_root is not None else deployment.config_root
+    if not config_path.is_absolute() or not config_path.name:
+        raise ValueError("deployment_config_path must be an absolute file path")
+    if not db_config_root.is_absolute():
+        raise ValueError("database_config_root must be absolute")
+    if not isinstance(trusted_directory_identity, WindowsDirectoryIdentity):
+        raise TypeError("trusted_directory_identity must be a WindowsDirectoryIdentity")
+    if not trusted_directory_dacl_sddl or not trusted_file_dacl_sddl:
+        raise ValueError("Installer-supplied deployment directory and file DACLs are required")
+
     executable = Path(supervisor_executable or sys.executable).resolve()
     working_directory = Path(
         supervisor_working_directory or Path(__file__).resolve().parents[1]
     ).resolve()
-    supervisor_command = (str(executable), "-m", "integrations.windows_supervisor_entrypoint")
+    supervisor_command = (
+        str(executable), "-m", "integrations.windows_supervisor_entrypoint",
+        "--deployment-config", str(config_path),
+        "--database-config-root", str(db_config_root),
+        "--trusted-directory-volume-serial", str(trusted_directory_identity.volume_serial_number),
+        "--trusted-directory-file-index", str(trusted_directory_identity.file_index),
+        "--trusted-directory-dacl-sddl", trusted_directory_dacl_sddl,
+        "--trusted-file-dacl-sddl", trusted_file_dacl_sddl,
+    )
 
     hermes_launch = WindowsSupervisorDetachedLaunchProvider(
         deployment=deployment,
