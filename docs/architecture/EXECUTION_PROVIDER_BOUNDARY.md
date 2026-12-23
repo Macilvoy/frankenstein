@@ -52,6 +52,8 @@ sufficient. Do not introduce infrastructure for hypothetical scale.
 ## Current implementation
 
 - `HarnessExecutionProvider` defines the neutral start/result/cancel boundary.
+  The execution coordinator persists the adapter-declared recovery capabilities
+  with the attempt so lease recovery does not branch on harness or OS.
 - `ExecutionCompletionStore` defines optional durable acknowledgement
   persistence. A provider-specific registry composition injects its store;
   the shared execution coordinator does not import a platform implementation.
