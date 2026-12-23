@@ -79,3 +79,101 @@ def test_task_scoped_factory_fails_closed_when_registration_is_missing():
         assert str(exc) == "operation_not_registered"
     else:
         raise AssertionError("Missing project operation was accepted.")
+
+
+
+def _active_snapshot(project_id="project-1"):
+    from types import SimpleNamespace
+    from core.orchestrator.models import AttemptStatus, TaskStatus
+
+    task = SimpleNamespace(
+        id="task-1", status=TaskStatus.EXECUTING,
+        current_attempt_id="attempt-1",
+        request=SimpleNamespace(project_id=project_id),
+    )
+    attempt = SimpleNamespace(
+        id="attempt-1", task_id="task-1", status=AttemptStatus.RUNNING,
+        metadata={"dispatch_state": "started"},
+    )
+    return task, attempt
+
+
+class _ProjectRepository:
+    def __init__(self, snapshot=None):
+        self.snapshot = snapshot or _active_snapshot()
+        self.calls = []
+
+    def get_broker_execution_snapshot(self, task_id, attempt_id):
+        self.calls.append((task_id, attempt_id))
+        return self.snapshot
+
+
+def _project_operation(project_id="project-1"):
+    operation = object.__new__(GitHubRepositoryMetadataOperation)
+    operation.registration = type("Registration", (), {"project_id": project_id})()
+    return operation
+
+
+def test_project_bound_factory_selects_only_persisted_project_registration():
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    operation = _project_operation()
+    repository = _ProjectRepository()
+    factory = create_project_bound_github_repository_metadata_invocation_service_factory(
+        repository=repository,
+        operations_by_project={"project-1": operation},
+        requester_id="frankenstein-worker",
+    )
+
+    service = factory("task-1", "attempt-1")
+
+    assert repository.calls == [("task-1", "attempt-1")]
+    assert service._dispatcher._registry.resolve(
+        "github.repository.read_metadata.v1"
+    ) is operation
+
+
+def test_project_bound_factory_rejects_unregistered_persisted_project():
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    operation = _project_operation()
+    repository = _ProjectRepository(_active_snapshot("project-2"))
+    factory = create_project_bound_github_repository_metadata_invocation_service_factory(
+        repository=repository,
+        operations_by_project={"project-1": operation},
+        requester_id="frankenstein-worker",
+    )
+
+    try:
+        factory("task-1", "attempt-1")
+    except BrokerOperationError as exc:
+        assert str(exc) == "project_operation_not_registered"
+    else:
+        raise AssertionError("Unregistered project operation was accepted.")
+
+
+def test_project_bound_factory_rejects_noncurrent_attempt_before_composition():
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    operation = _project_operation()
+    task, attempt = _active_snapshot()
+    task.current_attempt_id = "attempt-2"
+    repository = _ProjectRepository((task, attempt))
+    factory = create_project_bound_github_repository_metadata_invocation_service_factory(
+        repository=repository,
+        operations_by_project={"project-1": operation},
+        requester_id="frankenstein-worker",
+    )
+
+    try:
+        factory("task-1", "attempt-1")
+    except BrokerOperationError as exc:
+        assert str(exc) == "attempt_not_current"
+    else:
+        raise AssertionError("Stale attempt operation was composed.")
