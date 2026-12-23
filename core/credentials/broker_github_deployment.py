@@ -169,3 +169,45 @@ def initialize_project_github_broker_credential(
         raise GitHubBrokerDeploymentError(
             "GitHub broker credential lifecycle initialization failed."
         ) from None
+
+
+
+def revoke_project_github_broker_credential(
+    *,
+    operation: GitHubRepositoryMetadataOperation,
+    request: CredentialAuthorizationRequest,
+):
+    """Revoke the registered project credential and invalidate active leases."""
+    try:
+        if not isinstance(operation, GitHubRepositoryMetadataOperation):
+            raise GitHubBrokerDeploymentError("Invalid GitHub broker operation.")
+        if not isinstance(request, CredentialAuthorizationRequest):
+            raise GitHubBrokerDeploymentError("Invalid lifecycle authorization request.")
+        registration = operation.registration
+        if (
+            request.operation != "revoke"
+            or request.credential_id != registration.credential_id
+            or request.project_id != registration.project_id
+        ):
+            raise GitHubBrokerDeploymentError(
+                "Lifecycle revocation request does not match the broker registration."
+            )
+        reference = operation.resolver.scope_resolver.resolve(
+            registration.credential_id,
+            allowed_scopes=("project",),
+            project_id=registration.project_id,
+        )
+        manager = CredentialLifecycleManager(
+            storage=operation.resolver.lifecycle_storages["project"],
+            authorizer=operation.resolver.authorizer,
+            provider_registry=operation.resolver.provider_registry,
+            lease_registry=operation.resolver.lease_registry,
+            audit_storage=operation.audit_storage,
+        )
+        return manager.revoke(reference, request)
+    except GitHubBrokerDeploymentError:
+        raise
+    except Exception:
+        raise GitHubBrokerDeploymentError(
+            "GitHub broker credential lifecycle revocation failed."
+        ) from None
