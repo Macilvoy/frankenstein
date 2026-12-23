@@ -107,7 +107,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Migration 009 adds audited explicit reconciliation; live PostgreSQL tests cover both reuse/discard decisions and sequential cross-task reservation through the worker. Actual multi-turn Hermes/OMP continuity and worker-process restart recovery still require runtime verification.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Migration 009 adds audited explicit reconciliation; live PostgreSQL tests cover both reuse/discard decisions and sequential cross-task reservation through the worker. Actual multi-turn Hermes/OMP continuity is verified; native Hermes worker-process restart recovery is now target-Windows verified under M31. OMP worker-process restart acceptance remains outstanding.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
@@ -1981,6 +1981,25 @@ The launcher diagnostic now waits up to 1.5 seconds on the retained native proce
 
 **M31.4 terminal-ACK journal discovery diagnostics (component regression verified, 2026-12-23):** The native Hermes worker-restart acceptance now reaches the intended full execution path: Hermes completes, the output marker is durably captured, the replacement worker reattaches to the original supervisor, and the task/attempt finalize successfully. The remaining failure is supervisor terminal ACK persistence. The lifecycle reported the bounded code `journal_discovery_failed`; journal discovery has now been split into directory verification, child-name enumeration, and authenticated record verification, with safe stage codes propagated through lifecycle, control-plane, and client validation. The user-reported focused Windows regression passed **92 passed in 1.15s** across process supervision, lifecycle, control, client, and related tests. This is diagnostic/component verification only: the native acceptance still needs another run to identify the exact failing journal operation and verify durable ACK. Do not treat the completed task or worker reattachment as proof that terminal ACK is complete.
 
-### M31 follow-up — trusted journal directory enumeration rights (implementation added; target-Windows verification pending)
+### M31 — detached Windows supervisor restart acceptance (Hermes verified)
 
-The native restart acceptance reached task completion and durable output, but terminal ACK persistence failed during authenticated journal discovery. The underlying Windows issue was that trusted directory handles were opened without `FILE_LIST_DIRECTORY` (`0x0001`), so `NtQueryDirectoryFile` could not enumerate journal entries. The handle adapter and native relative opener now request this right on directory handles (including volume/traversal anchors and read-only trusted child directories); file handles retain their explicit per-file access masks. A target-Windows opt-in test now enumerates a child through an anchored directory handle. Run the focused handle/relative-open suites before retrying native restart acceptance.
+**Status: target-Windows Hermes acceptance complete (2026-12-23).** The native
+`test_windows_worker_process_restart_reattaches_real_detached_supervisor`
+acceptance passed with the installed Hermes/Qwen4 harness (1 passed, 16
+deselected; 562.86 seconds). It exercised detached launch, durable output
+capture, forced termination of the original worker, replacement-worker startup,
+reattachment to the same live supervisor and execution, output continuity,
+terminal task/attempt finalization, and durable supervisor terminal ACK. The
+replacement did not redispatch or create a second harness execution.
+
+The acceptance exposed a Windows handle-rights defect: trusted directory
+handles lacked `FILE_LIST_DIRECTORY` (`0x0001`), preventing
+`NtQueryDirectoryFile` from enumerating authenticated journal records during
+terminal ACK. Directory-handle access was corrected while retaining explicit
+per-file access masks and handle-relative traversal. The focused Windows ACL
+handle and NT-relative-open regression suite passed 70 tests in 0.68 seconds.
+
+This verifies the configured Windows Hermes deployment only. OMP restart
+acceptance remains outstanding and must be run separately before claiming
+equivalent OMP restart behavior. Detached supervision remains explicit
+deployment composition; this result does not enable it by default.
