@@ -12,12 +12,12 @@ from core.resources.task_store import TaskResourceStore
 
 
 class _Cursor:
-    def __init__(self, rows):
+    def __init__(self, rows, database):
         self.rows = rows
-        self.query = None
+        self.database = database
 
     def execute(self, query, params=None):
-        self.query = query
+        self.database.last_query = query
 
     def fetchall(self):
         return self.rows
@@ -30,8 +30,8 @@ class _Cursor:
 
 
 class _Connection:
-    def __init__(self, rows):
-        self.cursor_instance = _Cursor(rows)
+    def __init__(self, rows, database):
+        self.cursor_instance = _Cursor(rows, database)
 
     def cursor(self):
         return self.cursor_instance
@@ -49,11 +49,12 @@ class _Database:
     def __init__(self, rows):
         self.rows = rows
         self.purposes = []
+        self.last_query = None
 
     @contextmanager
     def connect(self, *, purpose):
         self.purposes.append(purpose)
-        yield _Connection(self.rows)
+        yield _Connection(self.rows, self)
 
 
 def _pin():
@@ -91,6 +92,10 @@ def test_task_resource_reference_inventory_returns_only_task_ids_and_pins():
     )
     assert database.purposes == ["task.resource.retention.inventory"]
     assert "private" not in repr(result)
+    normalized_query = " ".join(database.last_query.lower().split())
+    assert "select id, request from" in normalized_query
+    assert "where" not in normalized_query
+    assert "status" not in normalized_query
 
 
 def test_task_resource_reference_inventory_fails_closed_on_malformed_request():
