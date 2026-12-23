@@ -69,6 +69,7 @@ class ApplicationRuntime:
     _closed: bool = False
     database_runtime: DatabaseRuntime | None = None
     task_repository: PostgresTaskRepository | None = None
+    task_resource_store: TaskResourceStore | None = None
     worker_coordinator: WorkerCoordinator | None = None
     task_control_service: TaskControlService | None = None
     orchestration: OrchestrationService | None = None
@@ -516,6 +517,26 @@ class ApplicationRuntime:
             location_id=location_id,
         )
 
+    def resource_retention_inventory(self):
+        """Return a read-only inventory using all configured reference sources.
+
+        The task repository and task resource store are always forwarded
+        together when configured. Supplying only one deliberately produces
+        an incomplete inventory in ProjectResourceService; the application
+        never silently omits task references from a configured subsystem.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        if self.location_registry is None:
+            raise RuntimeError("Project location registry is not configured.")
+        from core.resources.service import ProjectResourceService
+
+        return ProjectResourceService.retention_inventory(
+            registry=self.location_registry,
+            task_repository=self.task_repository,
+            task_resource_store=self.task_resource_store,
+        )
+
     def _build_context_result(
         self,
         request: ContextRequest,
@@ -860,6 +881,7 @@ def create_application(
 
             orchestration = OrchestrationService(
                 task_repository=task_repository,
+            task_resource_store=task_resource_store,
                 worker_coordinator=worker_coordinator,
                 control_service=task_control_service,
                 project_authorization_resolver=project_authorization_resolver,
