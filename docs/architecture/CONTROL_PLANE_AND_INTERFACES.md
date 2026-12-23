@@ -364,3 +364,8 @@ Migration 013 adds PostgreSQL-backed control operation snapshots and per-operati
 ### 17.3. Authorized operation recovery queries
 
 The in-process Control API can be composed with a PostgresControlStore to expose `operations.get` and `operations.events`. Both queries require the injected command authorizer; no implicit actor trust or unauthenticated operation lookup is provided. Event reads accept an exclusive sequence cursor and a bounded page size (1–1000), allowing a reconnecting client to fetch the current operation snapshot and replay only events after its last acknowledged sequence. If no durable store is configured, these commands fail safely rather than silently returning empty state.
+
+
+### 17.4. Lifecycle invariants and validation
+
+The durable store validates operation/event identifiers and JSON event payloads before opening a database connection. Event sequence pagination is exclusive (`sequence > after_sequence`) and bounded. Repeated running-state updates emit `operation.progress` events and increment the operation version. Progress is preserved unless explicitly updated; successful completion sets it to 100%. Error metadata is valid only on failed operations.
