@@ -182,7 +182,7 @@ class WindowsSupervisorExecutionClient:
 
     def acknowledge_terminal(self) -> None:
         value = self._request("ack_terminal")
-        if set(value) == {"acknowledged", "stage", "error_type"}:
+        if set(value) == {"acknowledged", "stage", "error_type", "error_code"}:
             if (
                 value["acknowledged"] is False
                 and value["stage"] in {
@@ -191,10 +191,17 @@ class WindowsSupervisorExecutionClient:
                 }
                 and isinstance(value["error_type"], str)
                 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}", value["error_type"])
+                and value["error_code"] in {
+                    "terminal_not_ready", "callback_unavailable", "persistence_failed",
+                    "task_attempt_missing", "attempt_not_current",
+                    "task_attempt_not_terminal", "execution_id_mismatch",
+                    "conflicting_ack", "capture_not_finalized",
+                    "reconciliation_failed", "confirmation_missing",
+                }
             ):
                 raise WindowsSupervisorClientError(
                     "Supervisor rejected terminal ACK at "
-                    f"{value['stage']} ({value['error_type']})."
+                    f"{value['stage']} ({value['error_type']}/{value['error_code']})."
                 )
             raise WindowsSupervisorClientError("Supervisor ACK error response is invalid.")
         if set(value) != {"acknowledged"} or value["acknowledged"] is not True:
