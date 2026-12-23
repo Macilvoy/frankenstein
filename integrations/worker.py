@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping
 
 from core.orchestrator.models import AttemptStatus, TaskStatus
 from integrations.windows_supervisor_ack_outbox import PostgresSupervisorAckOutbox
+from integrations.windows_supervisor_reconciliation import PostgresSupervisorReconciliationStore
 from core.orchestrator.native_sessions import (
     NativeSessionAffinityRepository,
     native_session_scope_hash,
@@ -140,6 +141,10 @@ class HarnessWorker:
         )
         self._supervisor_ack_outbox = (
             PostgresSupervisorAckOutbox(database)
+            if database is not None else None
+        )
+        self._supervisor_reconciliation = (
+            PostgresSupervisorReconciliationStore(database)
             if database is not None else None
         )
         self._workers = worker_coordinator
@@ -1412,10 +1417,26 @@ class HarnessWorker:
         try:
             acknowledge(session.task_id, session.attempt_id)
         except Exception as exc:
-            raise HarnessWorkerError(
-                "Remote supervisor ACK failed "
-                f"({type(exc).__name__}); retain the terminal execution for reconciliation."
-            ) from exc
+            # The supervisor commits its authenticated journal/capture ACK to
+            # PostgreSQL before replying. If the pipe response is lost after
+            # that commit, confirm the durable evidence rather than retrying an
+            # ACK against a supervisor that has already shut down.
+            evidence = getattr(self, "_supervisor_reconciliation", None)
+            confirmed = False
+            if evidence is not None:
+                try:
+                    confirmed = evidence.has_terminal_ack(
+                        execution_id=session.execution_id,
+                        task_id=session.task_id,
+                        attempt_id=session.attempt_id,
+                    )
+                except Exception:
+                    confirmed = False
+            if not confirmed:
+                raise HarnessWorkerError(
+                    "Remote supervisor ACK failed "
+                    f"({type(exc).__name__}); no durable supervisor ACK evidence exists."
+                ) from exc
         outbox = getattr(self, "_supervisor_ack_outbox", None)
         if outbox is not None:
             try:
