@@ -3721,11 +3721,28 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             except Exception:
                 return False
 
-        wait_until(
-            has_live_output,
-            "at least one durable redacted output batch",
-            seconds=min(timeout_seconds, 300),
-        )
+        try:
+            wait_until(
+                has_live_output,
+                "at least one durable redacted output batch",
+                seconds=min(timeout_seconds, 90),
+            )
+        except AssertionError as exc:
+            current_attempt = read_attempt()
+            try:
+                worker_status = json.loads(
+                    first_status_file.read_text(encoding="utf-8")
+                )
+            except (OSError, ValueError):
+                worker_status = None
+            captured_output = output_store.output_bytes()
+            pytest.fail(
+                f"{exc} attempt_status={current_attempt.status.value}; "
+                f"attempt_metadata={current_attempt.metadata!r}; "
+                f"durable_output_bytes={len(captured_output)}; "
+                f"worker_health={worker_status!r}; "
+                f"worker_log={log_text(first_log_path)[-12000:]}"
+            )
         pre_restart_output = output_store.output_bytes()
         assert pre_restart_output, "No output was durably captured before worker termination."
 
@@ -3874,7 +3891,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 if stop_file is not None:
                     stop_file.write_text("stop", encoding="ascii")
                 try:
-                    process.wait(timeout=max(60, min(timeout_seconds, 300)))
+                    process.wait(timeout=60)
                 except subprocess.TimeoutExpired:
                     # The detached supervisor is independent and continues
                     # its bounded harness run; only this isolated worker is
