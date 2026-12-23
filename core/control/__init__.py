@@ -25,6 +25,7 @@ __all__ = [
     "ControlOperationResolution",
     "ControlOperationResolverRegistry",
     "ManagedServiceOutcomeResolver",
+    "ManagedIntegrationInstallOutcomeResolver",
     "AuthenticatedControlAuthorizer",
     "ControlApi",
     "ControlOperationConflict",
