@@ -295,6 +295,18 @@ histories are then accepted by the retention inventory with both snapshots
 preserved. This verifies the two interrupted rollback boundaries, not
 cross-process concurrency or deletion safety; `safe_to_prune()` remains empty.
 
+Cross-process retention snapshot verification: the user-reported focused
+`test_resource_service.py`, `test_resource_updates.py`,
+`test_task_resource_retention.py`, and `test_task_resource_store.py` run
+passed **72 tests with 3 skipped in 13.37s** on 2026-12-23. Retention inventory
+now acquires the same per-checkout transition lock used by activation,
+rollback, and recovery while reading the active lock and history. A spawned
+independent process test holds that lock and verifies inventory waits rather
+than reporting a mixed snapshot. This serializes inventory against
+Frankenstein-managed transitions; arbitrary external filesystem edits remain
+outside the guarantee. Inventory remains read-only and `safe_to_prune()`
+remains empty.
+
 Recovery-to-retention integration verification: the user-reported focused `test_resource_service.py`, `test_resource_updates.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` run passed **68 tests with 3 skipped in 6.92s** on 2026-12-23. Both explicit recovery outcomes are covered: finalize a prepared transition when the active lock matches its after snapshot, and abandon it when the active lock matches its before snapshot. In both cases the reconciled terminal entry and both verified snapshots are accepted by the read-only retention inventory. The first test attempt exposed an invalid YAML fixture (literal backslash-n sequences); the fixture was corrected before this passing run. This does not authorize pruning; `safe_to_prune()` remains empty.
 
 ### Dependencies
