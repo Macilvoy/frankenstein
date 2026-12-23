@@ -505,8 +505,14 @@ def test_tracked_request_context_rejects_path_like_service_and_integration_selec
         _command("integrations.install", {"integrations": ["../private"]}),
         operation_id="op-invalid-integration-selector",
     )
+    empty_integration_set = api.dispatch_tracked(
+        _command("integrations.install", {"integrations": []}),
+        operation_id="op-empty-integration-set",
+    )
     assert service.success is False and service.error.code == "invalid_request"
     assert integration.success is False and integration.error.code == "invalid_request"
+    assert empty_integration_set.success is False
+    assert empty_integration_set.error.code == "invalid_request"
     assert store.operations == {}
 
 
