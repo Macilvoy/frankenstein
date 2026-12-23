@@ -274,7 +274,11 @@ The focused resource regression set passed 73 tests with 3 skipped on
 
 `ApplicationRuntime.resource_retention_inventory()` is the application-facing entry point for this report. It forwards the runtime's configured task repository and the same task resource store used by context construction. If exactly one of those task-reference sources is configured, the inventory is incomplete rather than silently omitting task pins. The focused application/resource-retention regression set passed 38 tests with 2 skipped on 2026-12-23.
 
-When task-resource retention sources are supplied, the same report also enumerates persisted task resource pins through the task repository and scans the task resource store without following symlinks. Referenced packages are resolved against their exact task/type/ID/version pin and checksum. Valid packages with no persisted task reference are listed separately as unreferenced; staging directories, malformed package layouts or manifests, checksum mismatches, unexpected entries, symlinks, and missing referenced packages make the inventory incomplete. Repository enumeration or store-scan failures also fail closed. This scan is read-only and does not infer that an unreferenced package is safe to delete. A
+When task-resource retention sources are supplied, the same report also enumerates persisted task resource pins through the task repository and scans the task resource store without following symlinks. Referenced packages are resolved against their exact task/type/ID/version pin and checksum. Valid packages with no persisted task reference are listed separately as unreferenced,
+including an older version when a newer version of the same task/resource is pinned; staging directories, malformed package layouts or manifests, checksum mismatches, unexpected entries, symlinks, and missing referenced packages make the inventory incomplete. Repository enumeration or store-scan failures also fail closed. A regression installs two versions of one task resource,
+pins the newer version, and verifies the older package is reported as unreferenced
+while the pinned version still resolves. The focused resource regression set
+passed 74 tests with 3 skipped on 2026-12-23. This scan is read-only and does not infer that an unreferenced package is safe to delete. A
 failure in one checkout does not prevent inspection of other registered
 checkouts.
 
