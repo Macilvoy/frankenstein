@@ -8,6 +8,7 @@ owned by the launcher layer; this module never places payloads in argv or disk.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import struct
 import threading
@@ -21,6 +22,7 @@ from integrations.windows_supervisor_bootstrap import (
 
 _FRAME = struct.Struct("!I")
 _MAX_READY_BYTES = 4096
+_MAX_STARTUP_DIAGNOSTIC_BYTES = 2048
 
 
 class SupervisorBootstrapTransportError(RuntimeError):
@@ -130,6 +132,52 @@ class WindowsSupervisorBootstrapChannel:
             raw = self._read_frame(maximum=MAX_BOOTSTRAP_BYTES)
             request = SupervisorBootstrapRequest.from_json(raw)
             return request
+
+    def send_startup_error(self, error_type: str, detail: str) -> None:
+        """Send a bounded, sanitized failure that occurred before request consumption."""
+        if self._role != "supervisor":
+            raise SupervisorBootstrapTransportError(
+                "Only the supervisor endpoint may send a startup diagnostic."
+            )
+        if (not isinstance(error_type, str) or not error_type
+                or not isinstance(detail, str) or not detail):
+            raise ValueError("startup diagnostic fields must be non-empty strings")
+        payload = json.dumps(
+            {"kind": "startup_error", "error_type": error_type[:80], "detail": detail[:240]},
+            ensure_ascii=True, separators=(",", ":"), sort_keys=True,
+        ).encode("utf-8")
+        with self._lock:
+            self._ensure_open()
+            if self._sent:
+                raise SupervisorBootstrapTransportError("Bootstrap response can be sent only once.")
+            self._sent = True
+            self._write_frame(payload, maximum=_MAX_STARTUP_DIAGNOSTIC_BYTES)
+
+    def receive_startup_error(self) -> str | None:
+        """Read a child startup diagnostic after the request pipe has failed."""
+        if self._role != "parent":
+            raise SupervisorBootstrapTransportError(
+                "Only the parent endpoint may receive a startup diagnostic."
+            )
+        with self._lock:
+            self._ensure_open()
+            if self._received:
+                raise SupervisorBootstrapTransportError("Bootstrap response can be received only once.")
+            self._received = True
+            raw = self._read_frame(maximum=_MAX_STARTUP_DIAGNOSTIC_BYTES)
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        if (not isinstance(value, dict)
+                or set(value) != {"kind", "error_type", "detail"}
+                or value.get("kind") != "startup_error"
+                or not isinstance(value.get("error_type"), str)
+                or not isinstance(value.get("detail"), str)):
+            return None
+        error_type = value["error_type"][:80]
+        detail = value["detail"][:240].replace("\\r", " ").replace("\\n", " ")
+        return f"{error_type}: {detail}"
 
     def send_ready(self, ready: SupervisorBootstrapReady) -> None:
         if self._role != "supervisor":
