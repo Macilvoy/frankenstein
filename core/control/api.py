@@ -139,26 +139,35 @@ class ControlApi:
         except Exception:
             return self._failure(command, "internal_error", "The application encountered an unexpected error.")
 
-    @classmethod
-    def _tracked_request_context(cls, command: ControlCommand) -> dict[str, Any]:
-        """Extract only stable, non-secret selectors needed for reconciliation."""
+    def _tracked_request_context(self, command: ControlCommand) -> dict[str, Any]:
+        """Extract stable selectors, snapshotting default integration targets."""
         payload = command.payload
         if command.name in {"services.start", "services.stop"}:
-            cls._only(payload, {"identifier"})
-            return {"identifier": cls._identifier(payload)}
+            self._only(payload, {"identifier"})
+            return {"identifier": self._identifier(payload)}
         if command.name == "services.recover":
-            cls._only(payload, {"identifier", "max_attempts"})
-            identifier = cls._identifier(payload)
+            self._only(payload, {"identifier", "max_attempts"})
+            identifier = self._identifier(payload)
             attempts = payload.get("max_attempts", 2)
             if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 3:
                 raise ValueError("max_attempts must be an integer between 1 and 3.")
             return {"identifier": identifier}
         if command.name == "integrations.install":
-            cls._only(payload, {"integrations", "offline", "wheelhouse"})
-            identifiers = cls._identifiers(payload)
-            if identifiers == ():
+            self._only(payload, {"integrations", "offline", "wheelhouse"})
+            identifiers = self._identifiers(payload)
+            if identifiers is None:
+                environment = getattr(self.application, "environment", self.application)
+                list_integrations = getattr(environment, "list_integrations", None)
+                if not callable(list_integrations):
+                    raise ValueError("The default integration target set cannot be resolved.")
+                identifiers = tuple(
+                    spec.identifier for spec in list_integrations()
+                    if spec.default_install
+                )
+            if not identifiers:
                 raise ValueError("Tracked integration installation requires at least one selector.")
-            return {"integrations": list(identifiers) if identifiers is not None else None}
+            validated = self._identifiers({"integrations": identifiers})
+            return {"integrations": list(validated)}
         raise ValueError("Unsupported tracked operation type.")
 
     def dispatch_tracked(
