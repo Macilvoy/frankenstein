@@ -15,7 +15,7 @@ from core.orchestrator.models import TaskResourceReference
 from core.resources.task_store import TaskResourceStore
 from core.resources.catalog import ResourceCatalog
 from core.resources.resolver import ResourceResolver
-from core.resources.updates import ResourceUpdateManager
+from core.resources.updates import ResourceUpdateError, ResourceUpdateManager
 from core.resources.service import (
     ProjectResourceService,
     ProjectResourceServiceError,
@@ -146,6 +146,103 @@ def test_read_only_service_operations_do_not_update_registry_verification_time(t
 
     assert after == before
 
+
+
+@pytest.mark.parametrize(
+    ("failure_point", "expected_classification", "action"),
+    [
+        ("replace", "not_applied", "abandon"),
+        ("commit", "applied_uncommitted", "finalize"),
+    ],
+)
+def test_interrupted_rollback_recovery_is_accepted_by_retention_inventory(
+    tmp_path,
+    monkeypatch,
+    failure_point,
+    expected_classification,
+    action,
+):
+    import core.resources.updates as updates_module
+
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    before = lock_path.read_bytes()
+    after = before + b"\\n# committed state\\n"
+
+    history = ResourceLockHistory(
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    committed = history.prepare_transition(
+        before, after, operation="activate"
+    )
+    history.mark_committed(committed.history_id)
+    lock_path.write_bytes(after)
+
+    roots = {
+        name: tmp_path / f"rollback-{name}"
+        for name in ("builtin", "global", "project")
+    }
+    for root in roots.values():
+        root.mkdir()
+    manager = ResourceUpdateManager(
+        catalog=ResourceCatalog(**{
+            f"{name}_root": root for name, root in roots.items()
+        }),
+        resolver=ResourceResolver(**{
+            f"{name}_root": root for name, root in roots.items()
+        }),
+    )
+
+    if failure_point == "replace":
+        def fail_replace(_source, _destination):
+            raise OSError("simulated interruption before lock replacement")
+
+        monkeypatch.setattr(updates_module.os, "replace", fail_replace)
+    else:
+        original_mark_committed = ResourceLockHistory.mark_committed
+
+        def fail_rollback_commit(self, history_id):
+            if history_id != committed.history_id:
+                raise OSError("simulated interruption before commit marker")
+            return original_mark_committed(self, history_id)
+
+        monkeypatch.setattr(
+            ResourceLockHistory, "mark_committed", fail_rollback_commit
+        )
+
+    with pytest.raises(ResourceUpdateError, match="rollback"):
+        manager.rollback(lock_path, committed.history_id)
+
+    monkeypatch.undo()
+    inspections = manager.inspect_recovery(lock_path)
+    rollback_inspection = next(
+        item for item in inspections
+        if item.history_id != committed.history_id
+    )
+    assert rollback_inspection.classification == expected_classification
+    assert rollback_inspection.available_actions == (action,)
+
+    reconciled = manager.reconcile_recovery(
+        lock_path, rollback_inspection.history_id, action
+    )
+    assert reconciled.status == (
+        "abandoned" if action == "abandon" else "committed"
+    )
+    assert manager.inspect_recovery(lock_path) == ()
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+    assert inventory.complete, inventory.problems
+    assert any(
+        item.lock_kind == f"history:{rollback_inspection.history_id}:before"
+        for item in inventory.references
+    )
+    assert any(
+        item.lock_kind == f"history:{rollback_inspection.history_id}:after"
+        for item in inventory.references
+    )
+    assert inventory.safe_to_prune == ()
 
 
 @pytest.mark.parametrize(
