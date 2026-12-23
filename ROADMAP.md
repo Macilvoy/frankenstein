@@ -2412,3 +2412,9 @@ those packages are already installed.
 - Refined the exclusive-lock context so an exception from the command or resolver remains the primary failure if unlock SQL or its commit also fails.
 - On cleanup failure during an active exception, leaving the connection scope closes the owning PostgreSQL session and releases its session-level lock. On normal exit, cleanup failures remain visible to the caller.
 - Added a regression test simulating both handler and unlock failure. Tests remain unrun.
+
+
+## M33.20 — Exact-boundary reconnect pagination regression (implementation added; verification pending, 2026-12-24)
+
+- Added explicit API coverage for a final reconnect page containing exactly the requested number of events. The lookahead event is absent, so `has_more` must remain false even though the returned page is full.
+- This complements coverage for a page with additional events and a partial final page. Tests remain unrun.
