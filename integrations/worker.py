@@ -11,8 +11,6 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping
 
 from core.orchestrator.models import AttemptStatus, TaskStatus
-from integrations.windows_supervisor_ack_outbox import PostgresSupervisorAckOutbox
-from integrations.windows_supervisor_reconciliation import PostgresSupervisorReconciliationStore
 from core.orchestrator.native_sessions import (
     NativeSessionAffinityRepository,
     native_session_scope_hash,
@@ -137,14 +135,6 @@ class HarnessWorker:
         database = getattr(repository, "database", None)
         self._native_session_affinities = (
             NativeSessionAffinityRepository(database)
-            if database is not None else None
-        )
-        self._supervisor_ack_outbox = (
-            PostgresSupervisorAckOutbox(database)
-            if database is not None else None
-        )
-        self._supervisor_reconciliation = (
-            PostgresSupervisorReconciliationStore(database)
             if database is not None else None
         )
         self._workers = worker_coordinator
@@ -875,32 +865,13 @@ class HarnessWorker:
                 if callable(supports_restoration)
                 else callable(restore_existing)
             )
-            detached_supervisor = (
-                metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+            identity_validator = getattr(
+                self._executions, "validate_recovery_identity", None
             )
-            if detached_supervisor:
-                # Detached executions are identified by their authenticated
-                # supervisor endpoint, not by the worker-owned native process
-                # manifest fields used by the legacy in-process adapters.
-                supervisor_pid = metadata.get("supervisor_pid")
-                supervisor_identity_complete = (
-                    isinstance(metadata.get("supervisor_root_id"), str)
-                    and bool(metadata["supervisor_root_id"].strip())
-                    and isinstance(metadata.get("supervisor_endpoint_id"), str)
-                    and len(metadata["supervisor_endpoint_id"]) == 32
-                    and all(ch in "0123456789abcdef" for ch in metadata["supervisor_endpoint_id"])
-                    and isinstance(supervisor_pid, str)
-                    and supervisor_pid.isascii()
-                    and supervisor_pid.isdigit()
-                    and int(supervisor_pid) > 0
-                    and (harness_id != "omp" or bool(metadata.get("native_session_id")))
-                )
-                if not restore_required:
-                    raise HarnessWorkerError(
-                        "Detached supervisor recovery requires explicit adapter restoration."
-                    )
+            if callable(identity_validator):
+                identity_complete = identity_validator(harness_id, metadata)
             else:
-                supervisor_identity_complete = all(
+                identity_complete = all(
                     isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                     for key in (
                         "native_process_id", "native_manifest_path", "native_session_id",
@@ -910,7 +881,7 @@ class HarnessWorker:
                 metadata.get("dispatch_state") != "started"
                 or not isinstance(metadata.get("harness_execution_id"), str)
                 or not metadata["harness_execution_id"].strip()
-                or not supervisor_identity_complete
+                or not identity_complete
                 or attempt.started_at is None
             ):
                 raise HarnessWorkerError(
@@ -929,7 +900,7 @@ class HarnessWorker:
                     context_builder = getattr(self, "_context_builder", None)
                     if not callable(context_builder):
                         raise HarnessWorkerError(
-                            "Live supervisor recovery requires the trusted context builder."
+                            "Live execution recovery requires the trusted context builder."
                         )
                     context_result = self._invoke_context_builder(task, events)
                     if task.request.project_id is not None and getattr(context_result, "project_id", None) != task.request.project_id:
@@ -976,12 +947,6 @@ class HarnessWorker:
                 **dict(getattr(execution, "metadata", {}) or {}),
                 "recovered": "true",
             }
-            if not detached_supervisor:
-                recovered_metadata.update({
-                    "process_id": str(metadata["native_process_id"]),
-                    "manifest_path": str(metadata["native_manifest_path"]),
-                    "event_log_path": str(metadata.get("native_event_log_path", "")),
-                })
             recovered_session_id = metadata.get("native_session_id")
             if not isinstance(recovered_session_id, str) or not recovered_session_id:
                 recovered_session_id = getattr(execution, "native_session_id", None)
@@ -1339,7 +1304,7 @@ class HarnessWorker:
                 else type(exc).__name__
             )
             raise HarnessWorkerError(
-                "Task finalization is durable but supervisor acknowledgement remains "
+                "Task finalization is durable but execution acknowledgement remains "
                 f"pending: {detail}"
             ) from exc
         self._forget_session(session)
@@ -1384,28 +1349,25 @@ class HarnessWorker:
         }
 
     def _persist_terminal_ack_intent(self, session: HarnessWorkerSession) -> None:
-        """Durably record detached reconnect identity before task finalization."""
-        required = getattr(self._executions, "supervisor_ack_required", None)
-        if not callable(required) or not required(session.task_id, session.attempt_id):
+        """Persist any adapter-required completion acknowledgement before finalization."""
+        persist = getattr(self._executions, "persist_completion_ack_intent", None)
+        if not callable(persist):
             return
-        outbox = getattr(self, "_supervisor_ack_outbox", None)
-        if outbox is None:
-            raise HarnessWorkerError(
-                "Detached supervisor ACK requires the PostgreSQL durable outbox."
-            )
         try:
-            outbox.record_pending(task_id=session.task_id, attempt_id=session.attempt_id)
+            persist(session.task_id, session.attempt_id)
         except Exception as exc:
             raise HarnessWorkerError(
-                "Detached supervisor reconnect identity could not be persisted; "
-                "task finalization and remote ACK were withheld."
+                "Execution completion acknowledgement intent could not be persisted; "
+                "task finalization was withheld."
             ) from exc
 
     def _acknowledge_terminal_supervisor(
         self, session: HarnessWorkerSession
     ) -> None:
-        """Acknowledge detached capture only after task/lease finalization."""
-        acknowledge = getattr(self._executions, "acknowledge_terminal", None)
+        """Complete an adapter-owned acknowledgement after task finalization."""
+        acknowledge = getattr(self._executions, "acknowledge_completion", None)
+        if not callable(acknowledge):
+            acknowledge = getattr(self._executions, "acknowledge_terminal", None)
         if not callable(acknowledge):
             getattr(self, "_terminal_ack_pending", set()).discard(
                 (session.task_id, session.attempt_id)
@@ -1417,52 +1379,11 @@ class HarnessWorker:
         try:
             acknowledge(session.task_id, session.attempt_id)
         except Exception as exc:
-            # The supervisor commits its authenticated journal/capture ACK to
-            # PostgreSQL before replying. If the pipe response is lost after
-            # that commit, confirm the durable evidence rather than retrying an
-            # ACK against a supervisor that has already shut down.
-            evidence = getattr(self, "_supervisor_reconciliation", None)
-            confirmed = False
-            if evidence is not None:
-                try:
-                    confirmed = evidence.has_terminal_ack(
-                        execution_id=session.execution_id,
-                        task_id=session.task_id,
-                        attempt_id=session.attempt_id,
-                    )
-                except Exception:
-                    confirmed = False
-            if not confirmed:
-                # The execution coordinator exposes only a bounded diagnostic
-                # from the authenticated supervisor ACK protocol. Preserve it
-                # here so startup/IPC persistence failures can be distinguished
-                # without forwarding arbitrary exception representations.
-                detail = " ".join(str(exc).split())[:600]
-                safe_detail = (
-                    f": {detail}"
-                    if isinstance(exc, Exception)
-                    and detail.startswith("Supervisor terminal acknowledgement failed:")
-                    else ""
-                )
-                raise HarnessWorkerError(
-                    "Remote supervisor ACK failed "
-                    f"({type(exc).__name__}){safe_detail}; "
-                    "no durable supervisor ACK evidence exists."
-                ) from exc
-        outbox = getattr(self, "_supervisor_ack_outbox", None)
-        if outbox is not None:
-            try:
-                marked = outbox.mark_acknowledged(session.execution_id)
-            except Exception as exc:
-                raise HarnessWorkerError(
-                    "Remote supervisor ACK succeeded but the durable outbox update failed "
-                    f"({type(exc).__name__}); retry the idempotent ACK."
-                ) from exc
-            if marked is not True:
-                raise HarnessWorkerError(
-                    "Remote supervisor ACK succeeded but its durable outbox record "
-                    "could not be marked acknowledged."
-                )
+            detail = " ".join(str(exc).split())[:600]
+            raise HarnessWorkerError(
+                "Execution completion acknowledgement remains pending: "
+                f"{type(exc).__name__}: {detail}"
+            ) from exc
         getattr(self, "_terminal_ack_pending", set()).discard(
             (session.task_id, session.attempt_id)
         )
