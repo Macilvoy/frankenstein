@@ -10,6 +10,30 @@ The user should focus on ideas and outcomes. Frankenstein should handle the tech
 
 The roadmap prioritizes reducing total task cost and effort, not merely reducing prompt tokens.
 
+## Local-first architecture constraints
+
+Frankenstein is a single-user application running on the user's own machine.
+It is not a multi-tenant SaaS, distributed worker fleet, or horizontally scaled
+service. Architecture and operational complexity must be proportionate to that
+deployment model.
+
+- The orchestration core must not branch on operating system, harness, or model.
+- The worker and execution coordinator use platform-neutral contracts.
+- Harness adapters translate generic requests to native harness commands and
+  results; they do not own orchestration policy.
+- Optional execution providers may implement process supervision, persistence,
+  or recovery, but those providers must be injected behind a generic contract.
+- The default local path uses ordinary native harness processes and must not
+  require a detached supervisor, IPC service, Task Scheduler, AppContainer,
+  Job Object, or platform-specific deployment.
+- Restart recovery should use the simplest reliable local mechanism. If a
+  native execution cannot be identified safely, preserve an uncertain state
+  rather than adding duplicate distributed-systems machinery.
+- Real-harness smoke tests validate adapter compatibility. Generic fake-provider
+  tests validate orchestration, worker recovery, output continuity, and
+  finalization. Platform-provider acceptance is optional and isolated.
+- Do not add harness-specific timing or output thresholds to generic tests.
+
 ## Development principles
 
 - Local-first execution, with cloud escalation when it provides meaningful value.
@@ -107,7 +131,7 @@ elsewhere in the roadmap.
      checks. Recovery support must remain adapter-specific and fail closed.
    - Specify and implement a trusted, model-isolated broker for narrowly
      registered authenticated operations. Keep raw managed-credential
-     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Migration 009 adds audited explicit reconciliation; live PostgreSQL tests cover both reuse/discard decisions and sequential cross-task reservation through the worker. Actual multi-turn Hermes/OMP continuity is verified; native Hermes worker-process restart recovery is now target-Windows verified under M31. OMP worker-process restart acceptance remains outstanding.
+     delivery disabled. M28.31 verifies redaction at the shared process and Codex JSONL persistence sinks. M28.34 adds and locally verifies the internal GitHub metadata handler; M28.35 adds strict transport-independent protocol framing. M28.36 adds immutable in-process registration/dispatch. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies named-pipe AppContainer peer identification and server-side rejection of a same-user non-AppContainer process on the target Windows machine. M28.43 defines the real-harness compatibility gate. M29 verifies the complete Windows WorkerService-to-Hermes/OMP-to-PostgreSQL execution paths on the target machine; both installed native harnesses completed real worker-dispatched tasks with persisted results on 2026-12-22. Production IPC mediation, helper-process policy, cross-task session reuse, and broader end-to-end verification remain outstanding. M30 now includes worker dispatch integration: the task request factory can opt in with an explicit affinity key; the worker reserves the project/checkout/harness/model/role-scoped session, injects the prior native session ID, persists only the scope digest, records the returned session ID, and releases only after terminal confirmation. Migration 007 stores project IDs as text, with migration 008 upgrading already-created schemas. Migration 009 adds audited explicit reconciliation; live PostgreSQL tests cover both reuse/discard decisions and sequential cross-task reservation through the worker. Actual multi-turn Hermes/OMP continuity is verified. M31's detached Windows execution provider is optional experimental infrastructure, not a prerequisite for normal local execution. Native Hermes worker-process restart was verified on the target Windows machine; OMP launch, completion, output persistence, and terminal acknowledgement were verified, but its restart scenario was not exercised. Neither harness-specific restart acceptance is a release gate.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
