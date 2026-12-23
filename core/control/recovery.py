@@ -98,6 +98,80 @@ class ControlOperationResolverRegistry:
         return tuple(sorted(self._resolvers))
 
 
+class ManagedServiceOutcomeResolver:
+    """Resolve managed-service lifecycle operations from a fresh service observation.
+
+    The durable request context supplies only the registered service identifier.
+    The ServiceManager remains the authority for adapter selection and observed
+    service state; no process command or lifecycle mutation is invoked here.
+    """
+
+    _SERVICE_OPERATIONS = frozenset({
+        "services.start", "services.stop", "services.recover",
+    })
+
+    def __init__(self, service_manager) -> None:
+        if service_manager is None or not callable(getattr(service_manager, "inspect", None)):
+            raise TypeError("A managed ServiceManager is required.")
+        if not callable(getattr(service_manager, "health_check", None)):
+            raise TypeError("The managed ServiceManager must expose health_check().")
+        self.service_manager = service_manager
+
+    def __call__(self, operation: ControlOperation) -> ControlOperationResolution:
+        if not isinstance(operation, ControlOperation):
+            raise TypeError("A ControlOperation is required.")
+        if operation.operation_type not in self._SERVICE_OPERATIONS:
+            raise ValueError("Managed service resolver received an unsupported operation type.")
+        identifier = operation.request_context.get("identifier")
+        if (
+            not isinstance(identifier, str) or not identifier
+            or identifier.strip() != identifier
+        ):
+            raise RuntimeError("The durable operation has no valid managed-service selector.")
+
+        inspection = (
+            self.service_manager.inspect(identifier)
+            if operation.operation_type == "services.stop"
+            else self.service_manager.health_check(identifier)
+        )
+        from core.environment.services import ServiceInspection
+        if not isinstance(inspection, ServiceInspection):
+            raise TypeError("Managed service inspection returned an invalid observation.")
+        if inspection.identifier.casefold() != identifier.casefold():
+            raise RuntimeError("Managed service inspection returned a mismatched identifier.")
+
+        if operation.operation_type == "services.stop":
+            if inspection.state in {"stopped", "not_installed"}:
+                return ControlOperationResolution(
+                    state="succeeded",
+                    evidence_reference=f"managed-service:{identifier}:state:{inspection.state}",
+                    result={"identifier": identifier, "observed_state": inspection.state},
+                )
+            if inspection.state in {"installed", "starting", "ready", "degraded", "unhealthy", "failed", "stopping"}:
+                return ControlOperationResolution(
+                    state="failed",
+                    evidence_reference=f"managed-service:{identifier}:state:{inspection.state}",
+                    error=ControlError("service_not_stopped", "The managed service is not in a stopped state."),
+                )
+        else:
+            if inspection.state == "ready" and inspection.healthy is True:
+                return ControlOperationResolution(
+                    state="succeeded",
+                    evidence_reference=f"managed-service:{identifier}:healthy",
+                    result={
+                        "identifier": identifier, "observed_state": inspection.state,
+                        "healthy": True,
+                    },
+                )
+            if inspection.state in {"not_installed", "installed", "stopped", "degraded", "unhealthy", "failed"}:
+                return ControlOperationResolution(
+                    state="failed",
+                    evidence_reference=f"managed-service:{identifier}:state:{inspection.state}",
+                    error=ControlError("service_not_ready", "The managed service is not confirmed healthy."),
+                )
+        raise RuntimeError("Managed service outcome is ambiguous; the operation remains unresolved.")
+
+
 class ControlOperationReconciler:
     """Resolve interrupted running operations from domain-authoritative evidence.
 
