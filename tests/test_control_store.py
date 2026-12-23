@@ -22,6 +22,7 @@ class Cursor:
         self.operations = {}
         self.events = []
         self.lock_acquired = False
+        self.commits = 0
 
     def execute(self, sql, params=None):
         statement = " ".join(sql.split())
@@ -111,6 +112,8 @@ class Connection:
         return self
     def cursor(self):
         return self._cursor
+    def commit(self):
+        self._cursor.commits += 1
 
 
 def make_store():
@@ -307,7 +310,9 @@ def test_control_store_operation_exclusive_lock_is_acquired_and_released():
     store, cursor = make_store()
     with store.operation_exclusive_lock("operation-1"):
         assert cursor.lock_acquired is True
+        assert cursor.commits == 1  # acquisition SELECT transaction already ended
     assert cursor.lock_acquired is False
+    assert cursor.commits == 2  # unlock SELECT transaction also ended
 
 
 def test_control_store_operation_exclusive_lock_is_nonblocking_when_already_held():
