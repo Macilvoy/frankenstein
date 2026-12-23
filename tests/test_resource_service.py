@@ -182,6 +182,68 @@ def test_retention_inventory_includes_both_snapshots_of_valid_history(tmp_path):
     assert inventory.safe_to_prune == ()
 
 
+
+def test_retention_inventory_validates_history_parent_checksum_continuity(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    before = lock_path.read_bytes()
+    first_after_data = yaml.safe_load(before.decode("utf-8"))
+    first_after_data["resources"][0]["version"] = "2.0.0"
+    first_after = yaml.safe_dump(
+        first_after_data, sort_keys=False
+    ).encode("utf-8")
+    second_after_data = yaml.safe_load(first_after.decode("utf-8"))
+    second_after_data["resources"][0]["version"] = "3.0.0"
+    second_after = yaml.safe_dump(
+        second_after_data, sort_keys=False
+    ).encode("utf-8")
+    history = ResourceLockHistory(
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    first = history.prepare_transition(
+        before, first_after, operation="activate"
+    )
+    history.mark_committed(first.history_id)
+    # The second transition claims a different before snapshot, so its
+    # parent link cannot be trusted even though both records are intact.
+    divergent_before = before + b"\\n# out-of-band edit\\n"
+    second = history.prepare_transition(
+        divergent_before,
+        second_after,
+        operation="activate",
+        parent_history_id=first.history_id,
+    )
+    history.mark_committed(second.history_id)
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert any("provenance is discontinuous" in item for item in inventory.problems)
+    assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_fails_closed_for_unresolved_prepared_history(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    raw = lock_path.read_bytes()
+    history = ResourceLockHistory(
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    history.prepare_transition(
+        raw, raw + b"\\n# proposed\\n", operation="activate"
+    )
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert any("unresolved prepared transition" in item for item in inventory.problems)
+    assert inventory.safe_to_prune == ()
+
+
 def test_retention_inventory_fails_closed_for_corrupt_history_snapshot(tmp_path):
     checkout = make_project(tmp_path)
     registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
