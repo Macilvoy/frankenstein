@@ -358,8 +358,10 @@ class DetachedSupervisorAdapterBridge:
         try:
             record.handoff.acknowledge_terminal()
         except Exception as exc:
+            detail = " ".join(str(exc).split())[:180]
             raise DetachedSupervisorAdapterError(
-                "Worker task finalization succeeded but supervisor acknowledgement failed."
+                "Worker task finalization succeeded but supervisor acknowledgement failed "
+                f"({type(exc).__name__}): {detail}"
             ) from exc
         record.launch.close()
 
