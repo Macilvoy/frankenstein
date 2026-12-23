@@ -136,6 +136,7 @@ def build_detached_supervisor_host(
     parent_handle = None
     root_lease = None
     working_handle = None
+    stage = "open_trusted_parent"
     try:
         parent_handle = filesystem.open_directory(root_trust.parent_path)
         if not filesystem.handle_is_directory(parent_handle):
@@ -150,6 +151,7 @@ def build_detached_supervisor_host(
         ):
             raise WindowsSupervisorCompositionError("Configured supervision parent DACL changed.")
 
+        stage = "load_root_attestation"
         attestation_store = WindowsSupervisionRootAttestationStore(
             filesystem,
             parent_handle,
@@ -160,6 +162,7 @@ def build_detached_supervisor_host(
         attestation = attestation_store.load(
             root_trust.root_path.name, root_trust.root_path,
         )
+        stage = "reopen_attested_supervision_root"
         root_lease = WindowsSupervisorRootProvisioner(filesystem).open_existing(
             parent_handle=parent_handle,
             parent_identity=root_trust.parent_identity,
@@ -168,6 +171,7 @@ def build_detached_supervisor_host(
             attestation=attestation,
         )
 
+        stage = "verify_working_directory"
         working_path = Path(request.working_directory)
         working_handle = filesystem.open_directory(working_path)
         if (not filesystem.handle_is_directory(working_handle)
@@ -179,6 +183,7 @@ def build_detached_supervisor_host(
         working_handle.close()
         working_handle = None
 
+        stage = "resolve_redaction_profile"
         redactor_factory = redactor_factory_resolver(
             request.redaction_profile, request.redaction_material,
         )
@@ -186,6 +191,7 @@ def build_detached_supervisor_host(
             raise WindowsSupervisorCompositionError(
                 "Configured redaction profile did not provide a redactor factory."
             )
+        stage = "build_execution_spec"
         spec = WindowsSupervisorExecutionSpec(
             command=request.command,
             working_directory=working_path,
@@ -198,6 +204,7 @@ def build_detached_supervisor_host(
             user_sid=user_sid,
             output_limit_bytes=request.output_limit_bytes,
         )
+        stage = "create_execution_lifecycle"
         lifecycle = WindowsSupervisorExecutionLifecycle.from_trusted_root(
             root_lease=root_lease,
             adapter=filesystem,
@@ -217,15 +224,12 @@ def build_detached_supervisor_host(
     except WindowsSupervisorCompositionError:
         raise
     except Exception as exc:
-        # Preserve a bounded, sanitized cause in the bootstrap diagnostic. The
-        # exception object/repr may contain request or credential material and
-        # must never cross the bootstrap channel.
+        # Never forward exception messages: OS/provider errors can embed
+        # paths, request fields, or credential material. Stage + type localize
+        # the failure without disclosing exception contents.
         cause_type = type(exc).__name__[:80]
-        cause_detail = " ".join(str(exc).replace("\\r", " ").replace("\\n", " ").split())[:240]
-        detail = f"Detached supervisor composition failed ({cause_type})"
-        if cause_detail:
-            detail += f": {cause_detail}"
-        raise WindowsSupervisorCompositionError(detail + ".") from exc
+        detail = f"Detached supervisor composition failed during {stage} ({cause_type})."
+        raise WindowsSupervisorCompositionError(detail) from exc
     finally:
         if working_handle is not None:
             working_handle.close()
