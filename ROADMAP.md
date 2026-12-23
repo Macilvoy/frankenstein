@@ -2430,3 +2430,10 @@ those packages are already installed.
 
 - Tracked integration installation now rejects an explicit empty selector list before acquiring the operation lock or persisting an operation. Omitted selectors continue to mean the Environment Manager default-install set; an empty list is a no-op and cannot produce a meaningful recovery target.
 - Added API regression coverage that no durable operation is created for an empty tracked target set. Tests remain unrun.
+
+
+## M33.23 — Stable default integration target snapshots (implementation added; verification pending, 2026-12-24)
+
+- Tracked integration installation now resolves the Environment Manager's default-install catalog before dispatch and persists the exact identifier list in `request_context`. Recovery no longer re-derives a potentially changed default set after a crash.
+- Explicit empty selector lists are rejected before operation creation; omitted selectors remain the default-install request.
+- Added API coverage proving the dispatched target set and persisted context match the submission-time catalog, plus resolver coverage proving later registry defaults do not replace persisted selectors. Tests remain unrun.
