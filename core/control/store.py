@@ -53,7 +53,8 @@ def _operation(row: tuple[Any, ...]) -> ControlOperation:
         progress_percent=row[4],
         result=_mapping(row[5] or {}),
         error=error,
-        version=row[9] if len(row) > 9 else 1,
+        version=row[11] if len(row) > 11 else (row[9] if len(row) > 9 else 1),
+        request_context=_mapping(row[10] or {}) if len(row) > 11 else {},
     )
 
 
@@ -140,9 +141,10 @@ class PostgresControlStore:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         f"""INSERT INTO {self._operations}
-                            (operation_id, operation_type, state, submitted_at)
-                            VALUES (%s, %s, 'queued', %s)""",
-                        (operation.operation_id, operation.operation_type, operation.submitted_at),
+                            (operation_id, operation_type, state, submitted_at, request_context)
+                            VALUES (%s, %s, 'queued', %s, %s::jsonb)""",
+                        (operation.operation_id, operation.operation_type, operation.submitted_at,
+                         json.dumps(_json_value(operation.request_context), allow_nan=False)),
                     )
                     self._append_event(
                         cursor, self._events, operation.operation_id, event_id,
@@ -157,7 +159,7 @@ class PostgresControlStore:
                 cursor.execute(
                     f"""SELECT operation_id, operation_type, state, submitted_at,
                                progress_percent, result, error_code,
-                               error_message, error_retryable, version
+                               error_message, error_retryable, request_context, version
                         FROM {self._operations} WHERE operation_id = %s""",
                     (operation_id,),
                 )
@@ -257,7 +259,7 @@ class PostgresControlStore:
                     if row is None:
                         raise ControlOperationNotFound("Control operation was not found.")
                     current = _operation(row)
-                    version = row[9]
+                    version = row[11] if len(row) > 11 else row[9]
                     if expected_version is not None and expected_version != version:
                         raise ControlOperationConflict("Control operation version changed.")
                     if target_state not in self._TRANSITIONS[current.state]:
