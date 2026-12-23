@@ -7,6 +7,7 @@ not implement task lifecycle, planning, or execution independently.
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 import json
 import os
 import shlex
@@ -37,6 +38,17 @@ def _build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("status", help="Show managed service status.")
     commands.add_parser("doctor", help="Inspect managed services and runtime health.")
+
+    environment_commands = commands.add_parser(
+        "environment", help="Inspect and prepare managed runtime dependencies."
+    ).add_subparsers(dest="environment_action", required=True)
+    environment_commands.add_parser("inspect", help="Show dependency, integration, and service state.")
+    environment_plan = environment_commands.add_parser("plan", help="Preview integration installation without changes.")
+    environment_plan.add_argument("integrations", nargs="*", help="Optional integration identifiers.")
+    environment_install = environment_commands.add_parser("install", help="Install declared integration dependencies.")
+    environment_install.add_argument("integrations", nargs="*", help="Optional integration identifiers.")
+    environment_install.add_argument("--offline", action="store_true", help="Do not access package indexes.")
+    environment_install.add_argument("--wheelhouse", type=Path, help="Use this local wheelhouse.")
 
     services = commands.add_parser("services", help="Inspect or operate managed services.")
     service_actions = services.add_subparsers(dest="service_action")
@@ -295,6 +307,29 @@ def _dispatch(
 ) -> int:
     if args.command in (None, "status"):
         return _print_services(environment)
+
+    if args.command == "environment":
+        action = args.environment_action
+        if action == "inspect":
+            snapshot = (
+                application.inspect_environment()
+                if application is not None
+                else environment.diagnose_environment()
+            )
+            print(json.dumps(asdict(snapshot), indent=2, sort_keys=True, default=str))
+            return 0
+        if action == "plan":
+            plan = environment.plan_installation(args.integrations or None)
+            print(json.dumps(plan, indent=2, sort_keys=True, default=str))
+            return 0
+        if action == "install":
+            results = environment.ensure_integrations(
+                args.integrations or None,
+                wheelhouse=args.wheelhouse,
+                offline=args.offline,
+            )
+            print(json.dumps(results, indent=2, sort_keys=True, default=str))
+            return 0 if all(item.get("success") for item in results) else 1
 
     if args.command == "doctor":
         failures = []
