@@ -241,6 +241,7 @@ class _StoreAdapter:
         self.root_identity = ("volume", 10)
         self.directory_dacl = "D:P(A;;FA;;;USER)"
         self.file_dacl = "D:AI(A;;FA;;;USER)"
+        self.expected_file_dacl = "D:P(A;;FA;;;USER)"
         self.files = {}
 
     def handle_is_directory(self, handle):
@@ -277,6 +278,9 @@ class _StoreAdapter:
         return (stat.st_dev, stat.st_ino)
     def read_file_handle_dacl_sddl(self, handle):
         return self.file_dacl
+    def write_file_handle_dacl_sddl(self, handle, sddl):
+        assert self.file_handle_is_regular(handle)
+        self.file_dacl = sddl
     def file_handle_open_fd(self, handle, flags):
         return os.open(handle.path, flags)
 
@@ -292,7 +296,7 @@ def _capability_store():
         adapter, root,
         expected_directory_identity=adapter.root_identity,
         expected_directory_dacl_sddl=adapter.directory_dacl,
-        expected_file_dacl_sddl=adapter.file_dacl,
+        expected_file_dacl_sddl=adapter.expected_file_dacl,
     )
     return store, adapter
 
@@ -389,7 +393,11 @@ def test_native_windows_capability_store_uses_inherited_handle_verified_dacl(tmp
             root,
             expected_directory_identity=directory_identity,
             expected_directory_dacl_sddl=directory_dacl,
-            expected_file_dacl_sddl=inherited_file_dacl,
+            expected_file_dacl_sddl=(
+            "D:P" + inherited_file_dacl[4:]
+            if inherited_file_dacl.startswith("D:AI")
+            else "D:P" + inherited_file_dacl[2:]
+        ),
         )
         capability = os.urandom(32)
         store.store("native-store-test", capability)
