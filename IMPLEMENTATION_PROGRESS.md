@@ -758,3 +758,8 @@ Added one-transaction, read-only repeatable-read reconnect snapshots so operatio
 ## M33.11 — Advisory-lock transaction boundary hardening (implementation added; verification pending, 2026-12-24)
 
 Fixed the session advisory-lock context to explicitly commit the acquisition SELECT before yielding to external execution or inspection, and commit the unlock SELECT after release. The lock remains session-scoped while the database transaction is not held open during external work. Added normal and exceptional cleanup coverage. Tests not run.
+
+
+## M33.12 — Live PostgreSQL recovery acceptance coverage (implementation added; verification pending, 2026-12-24)
+
+Added opt-in live PostgreSQL acceptance coverage for atomic running-state creation, consistent reconnect reads, rollback of both the operation and first event when the second event insert fails, and cross-session advisory-lock contention/isolation/release. The tests use a disposable schema and the existing Windows local database bootstrap. Not run; reserved for consolidated verification.
