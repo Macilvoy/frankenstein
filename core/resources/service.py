@@ -15,6 +15,7 @@ from core.resources.history import (
     ResourceLockHistoryError,
 )
 from core.resources.resolver import ResourceResolver
+from core.orchestrator.models import TaskResourceReference
 from core.resources.updates import (
     ResourceRecoveryInspection,
     ResourceUpdateError,
@@ -39,6 +40,15 @@ class ResourceVersionReference:
 
 
 @dataclass(frozen=True)
+class TaskResourceVersionReference:
+    task_id: str
+    resource_type: str
+    resource_id: str
+    version: str
+    checksum: str
+
+
+@dataclass(frozen=True)
 class ResourceRetentionInventory:
     """Read-only reference inventory; never authorizes deletion by itself."""
 
@@ -46,6 +56,7 @@ class ResourceRetentionInventory:
     references: tuple[ResourceVersionReference, ...]
     inspected_locations: tuple[tuple[str, UUID], ...]
     problems: tuple[str, ...]
+    task_references: tuple[TaskResourceVersionReference, ...] = ()
 
     @property
     def safe_to_prune(self) -> tuple[ResourceVersionReference, ...]:
@@ -327,21 +338,51 @@ class ProjectResourceService:
         cls,
         *,
         registry: ProjectLocationRegistry,
+        task_repository=None,
+        task_resource_store=None,
     ) -> ResourceRetentionInventory:
         """Inspect all registered checkouts, active locks, and both history snapshots.
 
         Any inaccessible checkout, pending transition directory, malformed
-        lock, or invalid history snapshot makes the inventory incomplete.
-        Only validated canonical history entries are counted. No version is
-        ever marked safe to prune; this inventory is not a deletion authority.
+        lock, invalid history snapshot, or unavailable task-reference source
+        makes the inventory incomplete. When task repository and store are
+        supplied together, every persisted task pin is resolved and verified.
+        No version is ever marked safe to prune.
         """
         references: list[ResourceVersionReference] = []
         inspected: list[tuple[str, UUID]] = []
         problems: list[str] = []
+        task_references: list[TaskResourceVersionReference] = []
+        if (task_repository is None) != (task_resource_store is None):
+            problems.append(
+                "Task resource inventory requires both task_repository and task_resource_store."
+            )
+        elif task_repository is not None:
+            try:
+                task_rows = task_repository.list_task_resource_references()
+                for task_id, pins in task_rows:
+                    for pin in pins:
+                        if not isinstance(pin, TaskResourceReference):
+                            raise TypeError("Task repository returned an invalid resource pin.")
+                        task_resource_store.resolve(task_id, pin)
+                        task_references.append(TaskResourceVersionReference(
+                            task_id=task_id,
+                            resource_type=pin.type,
+                            resource_id=pin.id,
+                            version=pin.version,
+                            checksum=pin.checksum,
+                        ))
+            except Exception as exc:
+                problems.append(
+                    f"Task resource inventory failed: {type(exc).__name__}: {exc}"
+                )
         try:
             projects = registry.list_projects()
         except Exception as exc:
-            return ResourceRetentionInventory(False, (), (), (f"Cannot enumerate projects: {exc}",))
+            return ResourceRetentionInventory(
+                False, (), (), (f"Cannot enumerate projects: {exc}",),
+                tuple(task_references),
+            )
 
         for project in projects:
             for location in project.locations:
@@ -400,4 +441,5 @@ class ProjectResourceService:
             references=tuple(references),
             inspected_locations=tuple(inspected),
             problems=tuple(problems),
+            task_references=tuple(task_references),
         )
