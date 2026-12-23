@@ -53,8 +53,8 @@ def _operation(row: tuple[Any, ...]) -> ControlOperation:
         progress_percent=row[4],
         result=_mapping(row[5] or {}),
         error=error,
-        version=row[11] if len(row) > 11 else (row[9] if len(row) > 9 else 1),
-        request_context=_mapping(row[10] or {}) if len(row) > 11 else {},
+        version=row[10] if len(row) > 10 else (row[9] if len(row) > 9 else 1),
+        request_context=_mapping(row[9] or {}) if len(row) > 10 else {},
     )
 
 
@@ -259,7 +259,7 @@ class PostgresControlStore:
                     if row is None:
                         raise ControlOperationNotFound("Control operation was not found.")
                     current = _operation(row)
-                    version = row[11] if len(row) > 11 else row[9]
+                    version = row[10] if len(row) > 10 else row[9]
                     if expected_version is not None and expected_version != version:
                         raise ControlOperationConflict("Control operation version changed.")
                     if target_state not in self._TRANSITIONS[current.state]:
