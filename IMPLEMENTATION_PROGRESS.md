@@ -723,3 +723,9 @@ Added migration 013 and a PostgreSQL Control store for durable operation snapsho
 - Evidence reference and observation timestamp are persisted in the same terminal lifecycle event. Event metadata cannot overwrite reserved lifecycle fields.
 - Added authorized `operations.reconcile` Control API command; it is unavailable unless an explicit reconciler using the API's same operation store is configured.
 - No automatic retry, command replay, or process restart is performed. Added regression tests for confirmed success/failure, unknown outcomes, invalid states/evidence, authorization, and audit-event integrity. Tests remain unrun pending the consolidated verification pass.
+
+
+
+## M33.6 — Exact-type operation outcome resolver registry (implementation added; verification pending, 2026-12-24)
+
+Added `ControlOperationResolverRegistry` to dispatch interrupted-operation reconciliation only to a resolver registered for the exact operation type. Unknown operation types have no fallback; duplicate registrations and invalid resolver outputs are rejected. Exported the registry and added focused contract tests. No concrete service/integration resolver is claimed: durable operation snapshots do not yet retain the safe target selector needed to identify which external resource must be inspected. The next implementation slice is a versioned allowlisted operation-request context, followed by domain resolvers that query the owning subsystem. Tests remain unrun pending the consolidated regression pass.
