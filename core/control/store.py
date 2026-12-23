@@ -270,7 +270,7 @@ class PostgresControlStore:
         event_payload = {} if payload is None else payload
         if not isinstance(event_payload, Mapping):
             raise TypeError("Event payload must be a mapping.")
-        serialized_payload = json.dumps(_json_value(event_payload), allow_nan=False)
+        json.dumps(_json_value(event_payload), allow_nan=False)
         with self.database.connect(purpose="control.event.append") as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
