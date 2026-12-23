@@ -684,3 +684,31 @@ def test_tracked_dispatch_terminal_write_failure_leaves_recoverable_running_oper
     assert recovered.state == "succeeded"
     assert recovered.version == 3
     assert side_effects == ["postgresql"]
+
+
+def test_tracked_dispatch_does_not_start_side_effect_when_running_record_cannot_commit():
+    class CreationFailureStore(MemoryControlStore):
+        def create_running_operation(self, operation, *, queued_event_id, running_event_id):
+            raise RuntimeError("simulated database failure before dispatch")
+
+    side_effects = []
+
+    class Application:
+        def start_managed_service(self, identifier):
+            side_effects.append(identifier)
+            return (
+                ServiceOperationResult(identifier, True, "ready"),
+                ServiceInspection(identifier, "ready", healthy=True),
+            )
+
+    api = ControlApi(
+        Application(), authorizer=lambda command: True,
+        operation_store=CreationFailureStore(),
+    )
+    result = api.dispatch_tracked(
+        _command("services.start", {"identifier": "postgresql"}),
+        operation_id="op-no-record-no-side-effect",
+    )
+    assert result.success is False
+    assert result.error.code == "operation_failed"
+    assert side_effects == []
