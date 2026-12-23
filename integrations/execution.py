@@ -456,9 +456,8 @@ class HarnessExecutionCoordinator:
         # Persist only explicitly approved execution identifiers. Provider-
         # specific metadata translation stays with the assigned adapter.
         serializer = getattr(adapter, "persisted_execution_metadata", None)
-        if callable(serializer):
-            persisted_metadata = serializer(execution)
-        else:
+        persisted_metadata = serializer(execution) if callable(serializer) else None
+        if persisted_metadata is None:
             native_metadata = getattr(execution, "metadata", None)
             persisted_metadata = {}
             if isinstance(native_metadata, dict):
