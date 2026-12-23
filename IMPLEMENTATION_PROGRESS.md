@@ -768,3 +768,8 @@ Added opt-in live PostgreSQL acceptance coverage for atomic running-state creati
 ## M33.13 — Control store credential-boundary integration (implementation added; verification pending, 2026-12-24)
 
 Added all nine exact database connection purposes used by `PostgresControlStore` to the local runtime allowlist and each of the four credential-policy layers. Scope remains the established local Frankenstein system requester/project/task/harness and PostgreSQL profile. Added tests that verify every Control store purpose is allowed by the runtime and all credential-policy layers. This closes a real integration blocker found by source review; tests not run.
+
+
+## M33.14 — Reconnect cursor integrity (implementation added; verification pending, 2026-12-24)
+
+Added an in-transaction latest-sequence check to reconnect. Future cursors are rejected, preventing a client from advancing beyond the event stream and missing subsequently appended events. Added unit and opt-in live PostgreSQL coverage. Tests not run.
