@@ -2224,3 +2224,11 @@ those packages are already installed.
 - Exported the immutable EnvironmentDiagnosticSnapshot as a public environment contract.
 - Sanitized integration runtime inspection exceptions to exception type only, preventing arbitrary adapter exception text from disclosing local paths/configuration in environment diagnostics.
 - Added snapshot completeness, diagnostic redaction, and application-boundary delegation regressions. Tests remain unrun pending the consolidated regression pass.
+
+
+## M32.6 — Bounded non-destructive service recovery (implementation added; verification pending, 2026-12-24)
+
+- Added explicit ServiceManager.recover() with a strict one-to-three attempt bound. Only explicit transient adapter failures are retried while inspection confirms a startable state.
+- Exceptions and failed readiness checks stop recovery immediately. No automatic stop, process kill, or restart is performed; user-owned services are refused.
+- Exposed recovery through ApplicationRuntime and `frank services recover ID --attempts N`.
+- Added transient retry, readiness-failure no-restart, user-owned refusal, and attempt-bound regressions. Tests remain unrun pending the consolidated regression pass.
