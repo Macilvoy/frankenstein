@@ -287,6 +287,7 @@ def test_direct_child_open_defaults_to_final_target_access():
         adapter._constants.READ_CONTROL
         | adapter._constants.WRITE_DAC
         | 0x80
+        | 0x1
         | 0x20
         | 0x00100000
     )
@@ -335,7 +336,7 @@ def test_win32con_does_not_need_file_read_attributes_constant():
     adapter, fake = make_adapter()
     assert not hasattr(fake.con, "FILE_READ_ATTRIBUTES")
     handle = adapter.open_directory(Path("C:/private"))
-    assert fake.open_calls[0][1] == 0x00020000 | 0x00040000 | 0x80
+    assert fake.open_calls[0][1] == 0x00020000 | 0x00040000 | 0x80 | 0x1
     handle.close()
 
 
