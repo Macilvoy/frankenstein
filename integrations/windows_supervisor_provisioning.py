@@ -100,8 +100,10 @@ def provision_current_user_supervisor_deployment(
     try:
         if not adapter.handle_is_directory(base_handle) or adapter.handle_is_reparse_point(base_handle):
             raise WindowsAclError("Per-user Frankenstein data root is not a safe directory.")
-        user_account = os.environ.get("USERDOMAIN", "") + chr(92) + os.environ.get("USERNAME", "")
-        if not user_account.strip("\\\\"):
+        domain = os.environ.get("USERDOMAIN", "").strip()
+        username = os.environ.get("USERNAME", "").strip()
+        user_account = (domain + chr(92) + username) if domain else username
+        if not user_account:
             raise WindowsAclError("Could not resolve the current interactive Windows account.")
         policy = ProvisioningAclPolicy(
             path=config_root,
