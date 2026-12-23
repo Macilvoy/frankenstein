@@ -255,6 +255,14 @@ class PostgresControlStore:
                         raise ControlOperationConflict("Control operation version changed.")
                     if target_state not in self._TRANSITIONS[current.state]:
                         raise ControlOperationConflict("Invalid control operation state transition.")
+                    if target_state == current.state and progress_percent is None:
+                        raise ValueError("A running-state update requires progress_percent.")
+                    if (
+                        progress_percent is not None
+                        and current.progress_percent is not None
+                        and progress_percent < current.progress_percent
+                    ):
+                        raise ValueError("Operation progress cannot move backwards.")
                     if target_state == "succeeded":
                         progress_percent = 100.0
                     elif progress_percent is None:
