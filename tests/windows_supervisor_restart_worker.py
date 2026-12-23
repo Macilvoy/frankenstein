@@ -111,7 +111,7 @@ def main() -> int:
             prompt=(
                 "Do not use tools, modify files, or execute commands. "
                 "Write a continuous, detailed explanation of the importance "
-                "of reliable software systems, using at least 1200 words. "
+                "of reliable software systems, using approximately 100 words. "
                 f"Include this exact marker near the end: {args.marker}"
             ),
             model_id=args.model_id,
