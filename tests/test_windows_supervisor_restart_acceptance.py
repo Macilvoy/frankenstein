@@ -23,3 +23,20 @@ def test_restart_acceptance_uses_separate_first_output_and_overall_deadlines():
     assert '"720" if harness_id == "hermes" else "900"' in source
     assert "overall_deadline = time.monotonic() + timeout_seconds" in source
     assert "seconds=first_output_timeout_seconds" in source
+
+def test_restart_acceptance_reports_every_failure_phase_with_consolidated_state():
+    source = Path(__file__).with_name("test_live_postgres_worker_integration.py").read_text(
+        encoding="utf-8"
+    )
+    assert "def failure_report(exc: BaseException) -> str:" in source
+    assert 'f"phase={phase}"' in source
+    assert '"traceback:"' in source
+    assert "attempt_metadata=" in source
+    assert "ack_outbox=" in source
+    assert "durable_output_tail=" in source
+    assert "initial_worker_health" in source
+    assert "replacement_worker_health" in source
+    assert "initial_worker_log_tail" in source
+    assert "replacement_worker_log_tail" in source
+    assert "except BaseException as exc:" in source
+    assert "pytest.fail(failure_report(exc), pytrace=False)" in source
