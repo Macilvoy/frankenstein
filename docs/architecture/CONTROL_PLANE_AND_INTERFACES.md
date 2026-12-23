@@ -1,6 +1,6 @@
 ﻿# Control Plane and User Interfaces
 
-**Status:** Shared application/runtime foundations and a transport-neutral Control API contract/dispatcher exist; persistent operation storage, transport, authentication integration, events, and dashboard remain outstanding
+**Status:** Shared application/runtime foundations, a transport-neutral Control API dispatcher, PostgreSQL-backed operation/event persistence, authorized reconnect reads, and opt-in tracked mutation execution exist; network transport, production authentication integration, and dashboard remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
