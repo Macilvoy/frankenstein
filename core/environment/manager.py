@@ -11,10 +11,12 @@ import threading
 import time
 import venv
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from core.environment.postgresql import WindowsPostgreSQLAdapter
 from core.environment.services import (
+    ServiceInspection,
     ServiceManager,
     ServiceRegistry,
     create_default_service_registry,
@@ -95,6 +97,16 @@ print(json.dumps({
 }))
 raise SystemExit(0 if ok else 3)
 """
+
+
+@dataclass(frozen=True)
+class EnvironmentDiagnosticSnapshot:
+    """Read-only, interface-neutral view of managed environment state."""
+
+    dependencies: tuple[DependencyInspection, ...]
+    integrations: tuple[IntegrationStatus, ...]
+    services: tuple[ServiceInspection, ...]
+    closed: bool
 
 
 class EnvironmentManager:
@@ -811,6 +823,39 @@ class EnvironmentManager:
             active=active,
             healthy=healthy,
             diagnostic="; ".join(diagnostics),
+        )
+
+    def diagnose_environment(self) -> EnvironmentDiagnosticSnapshot:
+        """Collect dependency, integration, and service state without mutation."""
+        dependencies = []
+        for spec in self.registry.dependencies_for():
+            try:
+                dependencies.append(self.inspect_dependency(spec))
+            except Exception as exc:
+                dependencies.append(DependencyInspection(
+                    identifier=spec.identifier,
+                    status="unhealthy",
+                    environment_path="",
+                    diagnostic=f"Dependency inspection failed: {type(exc).__name__}.",
+                ))
+        integrations = []
+        for spec in self.registry.list_all():
+            try:
+                integrations.append(self.inspect_integration(spec.identifier))
+            except Exception as exc:
+                integrations.append(IntegrationStatus(
+                    identifier=spec.identifier,
+                    registered=True,
+                    enabled=False,
+                    enabled_by_default=spec.default_enabled,
+                    healthy=False,
+                    diagnostic=f"Integration inspection failed: {type(exc).__name__}.",
+                ))
+        return EnvironmentDiagnosticSnapshot(
+            dependencies=tuple(dependencies),
+            integrations=tuple(integrations),
+            services=self.services.diagnose_services(),
+            closed=self._closed,
         )
 
     def diagnose_integrations(self) -> tuple[IntegrationStatus, ...]:
