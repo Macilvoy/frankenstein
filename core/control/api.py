@@ -130,8 +130,8 @@ class ControlApi:
     ) -> ControlResult:
         """Execute one authorized mutation with a durable operation lifecycle.
 
-        The caller supplies a stable operation_id as its idempotency key. An
-        existing operation is returned without re-executing its side effect.
+        The caller supplies a stable operation_id as a duplicate-execution guard.
+        Existing identifiers are rejected; inspect their stored status separately.
         """
         if not isinstance(command, ControlCommand):
             raise TypeError("dispatch_tracked requires a ControlCommand.")
