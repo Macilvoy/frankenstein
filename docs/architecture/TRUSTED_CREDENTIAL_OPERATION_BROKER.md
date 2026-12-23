@@ -711,6 +711,30 @@ Portable tests now cover AppContainer profile identity and cleanup, child
 profile/Job lifetime ordering, broker listener cancellation, and supervisor
 composition of the execution-scoped broker endpoint.
 
+### 6.12 M28.52 project credential graph validation
+
+The project-bound GitHub operation composition gate now validates the full
+credential dependency graph before a handler can enter the supervisor's
+immutable project allowlist. In addition to a real project registration,
+execution lease registry, and project-owned audit storage, composition
+requires all four independent authorization policies (user, project, task,
+and harness), the exact logical credential reference in that project's
+reference registry, an explicitly registered provider for that reference,
+and project lifecycle storage owned by the same project.
+
+This is an early deployment-composition check, not a replacement for runtime
+authorization or lifecycle checks. The resolver continues to authorize each
+request before reference lookup, resolve only the explicitly permitted
+project scope, validate lifecycle state, and register values in an
+execution-bound lease. Missing or mismatched dependencies fail closed before
+the broker service is composed. Credential delivery remains disabled unless
+the caller explicitly supplies this service factory to the AppContainer
+supervisor lifecycle.
+
+Regression coverage now constructs a complete project-scoped dependency
+graph and rejects a missing authorization layer and cross-project lifecycle
+storage. Tests remain unrun pending the consolidated regression pass.
+
 ### 6.9 M28.46 stdio MCP tool bridge
 
 `integrations/windows_broker_mcp_server.py` implements a minimal stdio MCP
