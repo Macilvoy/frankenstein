@@ -43,6 +43,21 @@ from integrations.windows_supervisor_ipc import WindowsSupervisorPipeService
 class WindowsSupervisorLifecycleError(RuntimeError):
     """A supervisor lifecycle could not be established or completed safely."""
 
+    _CODES = frozenset({
+        "lifecycle_failed",
+        "terminal_precondition_failed",
+        "journal_discovery_failed",
+        "journal_terminal_append_failed",
+        "journal_digest_failed",
+        "postgres_reconciliation_failed",
+    })
+
+    def __init__(self, message: str, *, code: str = "lifecycle_failed") -> None:
+        if code not in self._CODES:
+            raise ValueError("Unsupported supervisor lifecycle error code.")
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass(frozen=True, slots=True)
 class WindowsSupervisorExecutionSpec:
@@ -259,33 +274,84 @@ class WindowsSupervisorExecutionLifecycle:
 
     def _persist_terminal_ack(self, child: Any, capture: RedactedOutputSpool) -> bool:
         if not capture.terminal or capture.failed or child.poll_exit_code() is None:
-            raise WindowsSupervisorLifecycleError("Terminal acknowledgement requires exited child and finalized capture.")
-        records = self._journal_store.discover(self.execution_id, capability=self._capability)
+            raise WindowsSupervisorLifecycleError(
+                "Terminal acknowledgement requires exited child and finalized capture.",
+                code="terminal_precondition_failed",
+            )
+        try:
+            records = self._journal_store.discover(
+                self.execution_id, capability=self._capability,
+            )
+        except Exception as exc:
+            raise WindowsSupervisorLifecycleError(
+                "Authenticated journal discovery failed during terminal acknowledgement.",
+                code="journal_discovery_failed",
+            ) from exc
         if not records:
-            raise WindowsSupervisorLifecycleError("Authenticated lifecycle journal is missing.")
+            raise WindowsSupervisorLifecycleError(
+                "Authenticated lifecycle journal is missing.",
+                code="journal_discovery_failed",
+            )
         tail = records[-1]
         if tail.state == "running":
-            self._journal_store.append(
-                self.execution_id, sequence=tail.sequence + 1,
-                state="terminal", capability=self._capability,
-            )
-            records = self._journal_store.discover(self.execution_id, capability=self._capability)
+            try:
+                self._journal_store.append(
+                    self.execution_id, sequence=tail.sequence + 1,
+                    state="terminal", capability=self._capability,
+                )
+            except Exception as exc:
+                raise WindowsSupervisorLifecycleError(
+                    "Terminal journal transition could not be persisted.",
+                    code="journal_terminal_append_failed",
+                ) from exc
+            try:
+                records = self._journal_store.discover(
+                    self.execution_id, capability=self._capability,
+                )
+            except Exception as exc:
+                raise WindowsSupervisorLifecycleError(
+                    "Terminal journal transition could not be verified.",
+                    code="journal_discovery_failed",
+                ) from exc
+            if not records:
+                raise WindowsSupervisorLifecycleError(
+                    "Terminal journal transition is missing after persistence.",
+                    code="journal_discovery_failed",
+                )
             tail = records[-1]
         if tail.state != "terminal":
-            raise WindowsSupervisorLifecycleError("Journal is not in a terminal-acknowledgeable state.")
-        digest = self._journal_store.record_digest(
-            self.execution_id, sequence=tail.sequence, capability=self._capability,
-        )
-        persisted = self._reconciliation_store.persist_terminal_ack(
-            execution_id=self.execution_id,
-            task_id=self.spec.task_id,
-            attempt_id=self.spec.attempt_id,
-            journal_sequence=tail.sequence,
-            journal_sha256=digest,
-            capture_sequence=capture.capture_sequence,
-        )
+            raise WindowsSupervisorLifecycleError(
+                "Journal is not in a terminal-acknowledgeable state.",
+                code="journal_discovery_failed",
+            )
+        try:
+            digest = self._journal_store.record_digest(
+                self.execution_id, sequence=tail.sequence, capability=self._capability,
+            )
+        except Exception as exc:
+            raise WindowsSupervisorLifecycleError(
+                "Authenticated terminal journal digest could not be verified.",
+                code="journal_digest_failed",
+            ) from exc
+        try:
+            persisted = self._reconciliation_store.persist_terminal_ack(
+                execution_id=self.execution_id,
+                task_id=self.spec.task_id,
+                attempt_id=self.spec.attempt_id,
+                journal_sequence=tail.sequence,
+                journal_sha256=digest,
+                capture_sequence=capture.capture_sequence,
+            )
+        except Exception as exc:
+            raise WindowsSupervisorLifecycleError(
+                "PostgreSQL terminal reconciliation could not be persisted.",
+                code="postgres_reconciliation_failed",
+            ) from exc
         if persisted is not True:
-            raise WindowsSupervisorLifecycleError("PostgreSQL did not confirm durable terminal acknowledgement.")
+            raise WindowsSupervisorLifecycleError(
+                "PostgreSQL did not confirm durable terminal acknowledgement.",
+                code="postgres_reconciliation_failed",
+            )
         self._acknowledged = True
         return True
 
