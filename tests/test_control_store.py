@@ -250,3 +250,35 @@ def test_control_store_requires_monotonic_explicit_running_progress() -> None:
         store.transition_operation(
             "operation-1", target_state="running", event_id="event-4",
         )
+
+
+def test_control_store_persists_reconciliation_metadata_without_overriding_lifecycle_fields() -> None:
+    import json
+
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    store.transition_operation(
+        "operation-1", target_state="running", event_id="event-2",
+    )
+    store.transition_operation(
+        "operation-1", target_state="succeeded", event_id="event-3",
+        result={"service_state": "running"}, expected_version=2,
+        event_payload={
+            "reconciled": True,
+            "evidence_reference": "service-inspection:postgresql:healthy",
+        },
+    )
+
+    event_payload = json.loads(cursor.events[-1][4])
+    assert event_payload["from_state"] == "running"
+    assert event_payload["to_state"] == "succeeded"
+    assert event_payload["reconciled"] is True
+    assert event_payload["evidence_reference"] == (
+        "service-inspection:postgresql:healthy"
+    )
+
+    with pytest.raises(ValueError, match="cannot override lifecycle fields"):
+        store.transition_operation(
+            "operation-1", target_state="succeeded", event_id="event-4",
+            event_payload={"to_state": "failed"},
+        )
