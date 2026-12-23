@@ -91,6 +91,33 @@ def persist(store):
     )
 
 
+def test_has_terminal_ack_confirms_only_matching_current_terminal_execution():
+    store, state = make_store()
+    state["ack"] = (TASK, ATTEMPT, 4, DIGEST, 19)
+    # The fake cursor returns the joined identity for the evidence lookup.
+    original_connect = store.database.connect
+    def connect(*, purpose):
+        connection = original_connect(purpose=purpose)
+        original_cursor = connection.cursor
+        def cursor():
+            value = original_cursor()
+            original_execute = value.execute
+            def execute(sql, params=()):
+                if "JOIN" in sql and "frank_supervisor_reconciliations" in sql:
+                    value.row = ("completed", ATTEMPT, "succeeded", EXECUTION, TASK, ATTEMPT)
+                else:
+                    original_execute(sql, params)
+            value.execute = execute
+            return value
+        connection.cursor = cursor
+        return connection
+    store.database.connect = connect
+
+    assert store.has_terminal_ack(
+        execution_id=EXECUTION, task_id=TASK, attempt_id=ATTEMPT,
+    ) is True
+
+
 def test_persist_terminal_ack_binds_authenticated_tail_to_current_terminal_attempt():
     store, state = make_store()
 
