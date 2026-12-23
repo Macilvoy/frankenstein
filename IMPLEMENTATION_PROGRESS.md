@@ -748,3 +748,8 @@ Added authorized `operations.reconnect` to return an operation snapshot plus a b
 ## M33.9 — Crash-window closure and reconnect pagination (implementation added; verification pending, 2026-12-24)
 
 Tracked dispatch now atomically persists the running operation snapshot and both queued/running events in one transaction before any external side effect. This eliminates the stranded-queued crash window. Added a crash-window acceptance test that simulates terminal-write loss after a single side effect, then recovers the running operation from authoritative evidence without repeating the command. Reconnect pagination now uses a one-event lookahead for exact `has_more` semantics, with coverage for continuation and final pages. Fixed a missing resolver-test import. No tests run.
+
+
+## M33.10 — Snapshot-consistent reconnect and pre-side-effect persistence guard (implementation added; verification pending, 2026-12-24)
+
+Added one-transaction, read-only repeatable-read reconnect snapshots so operation state and replay events come from the same database view. The one-event pagination lookahead is read inside that same snapshot. Added coverage for the store reconnect query and for ensuring an external side effect never begins when the durable running record cannot be committed. Tests not run.
