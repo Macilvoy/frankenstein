@@ -114,12 +114,15 @@ An override replaces the inherited resource in the active resolved resource set.
 The original global resource remains available as provenance, not as an additional
 active resource.
 
+### Task-scoped resources
+
+Tasks may carry explicit `TaskResourceReference` pins containing a stable resource ID, type, version, and SHA-256 checksum. The task resource store accepts package content rather than arbitrary caller-supplied filesystem paths, verifies the pinned checksum, and stores packages in task-isolated locations. A task pin takes precedence over project and global resources with the same ID. A missing store, missing package, or checksum mismatch fails closed; the resolver does not silently fall back to a lower-priority resource. Mandatory built-in resources remain protected by the existing collision rules.
+
+Task resource references are persisted with the task request and propagated into both preparation-time and worker-time context requests. This keeps the selected resource identity available across the application and recovery boundary. Task-scoped resources do not mutate persistent project or global resources.
+
 ### Remaining inheritance capabilities
 
-The following capabilities require further implementation or integration:
-
-- Task-level resource overrides and task-scoped resolution.
-- Complete verification of deterministic composition across Global, Project, and Task scopes.
+- Complete verification of deterministic composition across all supported Global, Project, and Task combinations and mandatory built-in constraints.
 - Explicit resource extension mechanisms, if introduced, must define conflict resolution and preserve provenance. They must never implicitly merge instructions.
 
 Implicit merging of instructions is prohibited. Resource composition must remain explicit, deterministic, inspectable, and traceable.
@@ -173,6 +176,10 @@ The repository includes implemented foundations and services for:
 - Project discovery and registered-checkout resolution.
 - Versioned resource packages, loading, composition, and resource lifecycle
   transitions with validated history/retention inventory.
+- Immutable task-scoped resource packages with SHA-256 pin verification,
+  task isolation, fail-closed resolution, Task > Project > Global precedence,
+  durable task-request serialization, and propagation through preparation-
+  time and worker-time context construction.
 - Credential references, scoped resolution, authorization, delivery
   preparation, leases, lifecycle, audit, and archive foundations.
 - Integration of trusted project/checkout context into task preparation
@@ -192,9 +199,10 @@ The following areas require continued implementation, integration, or verificati
 - Continue adversarial and deployment-level verification of relocation,
   missing-checkout recovery, concurrent registry access, and atomic
   persistence across supported filesystems and platforms.
-- Complete any remaining resource update/pinning/rollback/provenance
-  integration gaps and verify retention inventory against all reference
-  sources before enabling deletion or pruning.
+- Complete remaining resource update/rollback/provenance integration gaps and
+  verify retention inventory against all reference sources before enabling
+  deletion or pruning. Task-scoped content pinning and context propagation are
+  implemented; broader lifecycle and retention coverage remain open.
 - Complete end-to-end task/worker integration, including dispatch-time
   revalidation of the selected project and checkout.
 - Validate project-scoped policy and identity-provider configuration in
