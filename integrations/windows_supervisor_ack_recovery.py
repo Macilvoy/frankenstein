@@ -360,8 +360,14 @@ class WindowsSupervisorLiveReconnectProvider:
                 api_factory=self._api_factory,
             )
             status = client.status()
-            if status.state not in {"running", "output_draining"}:
-                raise SupervisorAckRecoveryError("Supervisor is not in a reattachable live state.")
+            if status.state not in {"running", "output_draining", "terminal"}:
+                raise SupervisorAckRecoveryError(
+                    "Supervisor is not in a recoverable execution state."
+                )
+            # A detached supervisor deliberately remains alive after child exit
+            # until terminal acknowledgement. A replacement worker must be able
+            # to restore that terminal endpoint, drain the finalized spool, and
+            # complete task finalization/ACK without launching another harness.
             return ReconnectedSupervisorExecution(identity, client, manifest)
         finally:
             try:
