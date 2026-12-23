@@ -66,6 +66,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--authorization-policy", type=Path,
         default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
     )
+    def add_supervisor_deployment_arguments(target):
+        target.add_argument("--supervisor-deployment-config", type=Path)
+        target.add_argument("--supervisor-root-id")
+        target.add_argument("--supervisor-trusted-directory-volume-serial", type=int)
+        target.add_argument("--supervisor-trusted-directory-file-index", type=int)
+        target.add_argument("--supervisor-trusted-directory-dacl-sddl")
+        target.add_argument("--supervisor-trusted-file-dacl-sddl")
+
+    add_supervisor_deployment_arguments(worker_install)
     worker_start = worker_actions.add_parser(
         "start", help="Start the installed Windows scheduled worker now."
     )
@@ -106,6 +115,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
         help="Deployment-owned task authorization policy JSON file.",
     )
+    add_supervisor_deployment_arguments(worker_run)
 
     tasks = commands.add_parser("task", help="Create or inspect orchestration tasks.")
     task_actions = tasks.add_subparsers(dest="task_action", required=True)
@@ -317,10 +327,12 @@ def _dispatch(
                 args, "authorization_policy",
                 Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
             )
+            supervisor_options = _supervisor_deployment_cli_options(args)
             manager = WindowsTaskScheduler(
                 args.worker_id,
                 policy_path=policy_path,
                 working_directory=Path.cwd(),
+                supervisor_options=supervisor_options if args.worker_action == "install" else (),
             )
             if args.worker_action == "install":
                 if not policy_path.is_file():
@@ -402,6 +414,8 @@ def _dispatch(
             max_consecutive_failures=args.max_consecutive_failures,
             maximum_backoff_seconds=args.maximum_backoff,
             idle_timeout_seconds=(None if args.persistent else args.idle_timeout),
+            startup_recovery=getattr(application, "_windows_supervisor_startup_recovery", None),
+            recover_before_ready=bool(getattr(application, "_windows_supervisor_recover_before_ready", False)),
         )
 
         def _ready(snapshot):
@@ -914,7 +928,35 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             print(f"Error: {exc}", file=sys.stderr)
 
 
-def _create_cli_application() -> ApplicationRuntime:
+def _supervisor_deployment_cli_options(args) -> tuple[str, ...]:
+    """Validate and serialize explicit installer trust anchors for worker CLI."""
+    names = (
+        "supervisor_deployment_config", "supervisor_root_id",
+        "supervisor_trusted_directory_volume_serial",
+        "supervisor_trusted_directory_file_index",
+        "supervisor_trusted_directory_dacl_sddl",
+        "supervisor_trusted_file_dacl_sddl",
+    )
+    values = {name: getattr(args, name, None) for name in names}
+    if values["supervisor_deployment_config"] is None:
+        if any(value is not None for name, value in values.items() if name != "supervisor_deployment_config"):
+            raise ValueError("Supervisor trust anchors require --supervisor-deployment-config.")
+        return ()
+    missing = [name for name, value in values.items() if value is None]
+    if missing:
+        raise ValueError("Detached supervisor configuration requires all installer trust anchors.")
+    pairs = (
+        ("--supervisor-deployment-config", str(values["supervisor_deployment_config"])),
+        ("--supervisor-root-id", values["supervisor_root_id"]),
+        ("--supervisor-trusted-directory-volume-serial", str(values["supervisor_trusted_directory_volume_serial"])),
+        ("--supervisor-trusted-directory-file-index", str(values["supervisor_trusted_directory_file_index"])),
+        ("--supervisor-trusted-directory-dacl-sddl", values["supervisor_trusted_directory_dacl_sddl"]),
+        ("--supervisor-trusted-file-dacl-sddl", values["supervisor_trusted_file_dacl_sddl"]),
+    )
+    return tuple(item for pair in pairs for item in pair)
+
+
+def _create_cli_application(args=None) -> ApplicationRuntime:
     """Compose the shared runtime and start configured required services."""
     config_root = Path(__file__).resolve().parents[1] / "config"
     required_configuration = (
@@ -924,10 +966,47 @@ def _create_cli_application() -> ApplicationRuntime:
     )
     database_configured = all(path.is_file() for path in required_configuration)
 
+    registry_factory = None
+    composition_holder = {}
+    if args is not None and getattr(args, "command", None) == "worker" and getattr(args, "worker_action", None) == "run":
+        supervisor_options = _supervisor_deployment_cli_options(args)
+        if supervisor_options:
+            from integrations.windows_acl_handles import WindowsDirectoryIdentity
+            from integrations.windows_supervisor_deployment import load_trusted_deployment_config
+            from integrations.windows_supervisor_worker_composition import (
+                build_installed_windows_supervisor_worker_composition,
+            )
+
+            def registry_factory(database):
+                if database is None:
+                    raise RuntimeError("Detached Windows supervisors require configured PostgreSQL.")
+                deployment = load_trusted_deployment_config(
+                    args.supervisor_deployment_config,
+                    trusted_directory_identity=WindowsDirectoryIdentity(
+                        args.supervisor_trusted_directory_volume_serial,
+                        args.supervisor_trusted_directory_file_index,
+                    ),
+                    trusted_directory_dacl_sddl=args.supervisor_trusted_directory_dacl_sddl,
+                    trusted_file_dacl_sddl=args.supervisor_trusted_file_dacl_sddl,
+                )
+                composition = build_installed_windows_supervisor_worker_composition(
+                    database=database,
+                    deployment=deployment,
+                    worker_id=args.worker_id,
+                    root_id=args.supervisor_root_id,
+                )
+                composition_holder["value"] = composition
+                return composition.harness_registry
+
     application = create_application(
         auto_activate_integrations=False,
         database_bootstrap_config_root=(config_root if database_configured else None),
+        harness_registry_factory=registry_factory,
     )
+    composition = composition_holder.get("value")
+    if composition is not None:
+        application._windows_supervisor_startup_recovery = composition.startup_recovery
+        application._windows_supervisor_recover_before_ready = True
     try:
         application.start_required_services()
     except Exception:
@@ -957,7 +1036,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     try:
-        application = _create_cli_application()
+        application = _create_cli_application(args)
     except Exception as exc:
         print(
             f"Frankenstein startup failed: {type(exc).__name__}: {exc}",
