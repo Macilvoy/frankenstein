@@ -156,6 +156,8 @@ class ControlApi:
         if command.name == "integrations.install":
             cls._only(payload, {"integrations", "offline", "wheelhouse"})
             identifiers = cls._identifiers(payload)
+            if identifiers == ():
+                raise ValueError("Tracked integration installation requires at least one selector.")
             return {"integrations": list(identifiers) if identifiers is not None else None}
         raise ValueError("Unsupported tracked operation type.")
 
