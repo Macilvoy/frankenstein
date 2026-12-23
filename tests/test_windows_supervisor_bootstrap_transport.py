@@ -147,3 +147,15 @@ def test_bootstrap_pipe_never_retries_after_partial_write_or_read_failure():
         supervisor.receive_request()
     with pytest.raises(SupervisorBootstrapTransportError, match="only once"):
         supervisor.receive_request()
+
+
+
+def test_ready_channel_surfaces_bounded_startup_diagnostic():
+    api = FakePipeApi()
+    parent, supervisor = WindowsSupervisorBootstrapChannel.create_pair(api=api)
+    supervisor.send_startup_error("RuntimeError", "trusted root reopen failed")
+    with pytest.raises(
+        SupervisorBootstrapTransportError,
+        match="Supervisor startup failed: RuntimeError: trusted root reopen failed",
+    ):
+        parent.receive_ready(expected_nonce=make_request().nonce)
