@@ -317,3 +317,16 @@ prove that native child creation, DPAPI/root reopening, PostgreSQL
 reconciliation, live Hermes/OMP execution, and worker-kill/replacement all
 work together on the target Windows installation. The native acceptance
 exercise remains mandatory before enabling live reattachment by default.
+
+### Cancellation after live reattachment
+
+A restored adapter record retains the authenticated supervisor client and the
+durable output cursor. Cancellation after reattachment is sent through that
+existing supervisor's authenticated control endpoint; it does not launch or
+terminate a replacement process from the worker. The adapter records the
+accepted cancellation locally so that a subsequent terminal supervisor status
+is translated to a cancelled execution result, after which the ordinary
+worker-owned task finalization and terminal-ACK ordering applies. A focused
+regression now covers cancellation and output continuity on a restored record;
+target-Windows cancellation during an actual worker restart remains part of
+the native acceptance exercise.
