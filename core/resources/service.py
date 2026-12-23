@@ -57,6 +57,7 @@ class ResourceRetentionInventory:
     inspected_locations: tuple[tuple[str, UUID], ...]
     problems: tuple[str, ...]
     task_references: tuple[TaskResourceVersionReference, ...] = ()
+    unreferenced_task_packages: tuple[TaskResourceVersionReference, ...] = ()
 
     @property
     def safe_to_prune(self) -> tuple[ResourceVersionReference, ...]:
@@ -353,6 +354,7 @@ class ProjectResourceService:
         inspected: list[tuple[str, UUID]] = []
         problems: list[str] = []
         task_references: list[TaskResourceVersionReference] = []
+        unreferenced_task_packages: list[TaskResourceVersionReference] = []
         if (task_repository is None) != (task_resource_store is None):
             problems.append(
                 "Task resource inventory requires both task_repository and task_resource_store."
@@ -360,10 +362,12 @@ class ProjectResourceService:
         elif task_repository is not None:
             try:
                 task_rows = task_repository.list_task_resource_references()
+                persisted_pins = []
                 for task_id, pins in task_rows:
                     for pin in pins:
                         if not isinstance(pin, TaskResourceReference):
                             raise TypeError("Task repository returned an invalid resource pin.")
+                        persisted_pins.append((task_id, pin))
                         task_resource_store.resolve(task_id, pin)
                         task_references.append(TaskResourceVersionReference(
                             task_id=task_id,
@@ -372,6 +376,22 @@ class ProjectResourceService:
                             version=pin.version,
                             checksum=pin.checksum,
                         ))
+                orphaned, store_problems = task_resource_store.scan_inventory(
+                    tuple(persisted_pins)
+                )
+                for task_id, pin in orphaned:
+                    task_references_orphan = TaskResourceVersionReference(
+                        task_id=task_id,
+                        resource_type=pin.type,
+                        resource_id=pin.id,
+                        version=pin.version,
+                        checksum=pin.checksum,
+                    )
+                    unreferenced_task_packages.append(task_references_orphan)
+                problems.extend(
+                    f"Task resource store inventory: {problem}"
+                    for problem in store_problems
+                )
             except Exception as exc:
                 problems.append(
                     f"Task resource inventory failed: {type(exc).__name__}: {exc}"
@@ -442,4 +462,5 @@ class ProjectResourceService:
             inspected_locations=tuple(inspected),
             problems=tuple(problems),
             task_references=tuple(task_references),
+            unreferenced_task_packages=tuple(unreferenced_task_packages),
         )
