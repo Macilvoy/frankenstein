@@ -210,3 +210,105 @@ class TaskResourceStore:
             content_path=content_path,
             source="task",
         )
+
+
+    def scan_inventory(
+        self,
+        referenced: tuple[tuple[str, TaskResourceReference], ...],
+    ) -> tuple[tuple[tuple[str, TaskResourceReference], ...], tuple[str, ...]]:
+        """Verify every stored package and report unreferenced packages safely.
+
+        The walk never follows symlinks. Any staging directory, unexpected
+        filesystem entry, malformed package, or unreadable path is reported
+        as an inventory problem rather than silently ignored.
+        """
+        expected = {
+            (
+                task_id,
+                reference.type,
+                reference.id,
+                reference.version,
+            ): reference
+            for task_id, reference in referenced
+        }
+        found: set[tuple[str, str, str, str]] = set()
+        orphaned: list[tuple[str, TaskResourceReference]] = []
+        problems: list[str] = []
+        reverse_types = {directory: kind for kind, directory in TYPE_DIRECTORIES.items()}
+
+        def visit(directory: Path, depth: int, parts: tuple[str, ...]) -> None:
+            try:
+                entries = sorted(os.scandir(directory), key=lambda item: item.name)
+            except OSError as exc:
+                problems.append(f"Cannot inspect task resource directory {directory}: {exc}")
+                return
+
+            for entry in entries:
+                path = Path(entry.path)
+                if entry.name.startswith(".staging-"):
+                    problems.append(f"Unresolved task resource staging directory: {path}")
+                    continue
+                if entry.is_symlink():
+                    problems.append(f"Task resource store contains a symlink: {path}")
+                    continue
+                if depth < 4:
+                    if not entry.is_dir(follow_symlinks=False):
+                        problems.append(f"Unexpected task resource store entry: {path}")
+                        continue
+                    if depth == 0:
+                        try:
+                            self._validate_task_id(entry.name)
+                        except ResourceResolutionError as exc:
+                            problems.append(f"Invalid task resource directory {path}: {exc}")
+                            continue
+                    elif depth == 1 and entry.name not in reverse_types:
+                        problems.append(f"Unknown task resource type directory: {path}")
+                        continue
+                    visit(path, depth + 1, parts + (entry.name,))
+                    continue
+
+                if not entry.is_dir(follow_symlinks=False):
+                    problems.append(f"Unexpected task resource package entry: {path}")
+                    continue
+                task_id, type_directory, resource_id, version = parts + (entry.name,)
+                key = (task_id, reverse_types[type_directory], resource_id, version)
+                found.add(key)
+                try:
+                    package_entries = {item.name: item for item in os.scandir(path)}
+                    if set(package_entries) != {"resource.json", _CONTENT_NAME}:
+                        raise ResourceResolutionError(
+                            "Task resource package has missing or unexpected files."
+                        )
+                    for item in package_entries.values():
+                        if item.is_symlink() or not item.is_file(follow_symlinks=False):
+                            raise ResourceResolutionError(
+                                "Task resource package contains an unsafe file."
+                            )
+                    manifest = json.loads(
+                        Path(package_entries["resource.json"].path).read_text(encoding="utf-8")
+                    )
+                    if not isinstance(manifest, dict):
+                        raise ResourceResolutionError("Task resource manifest must be an object.")
+                    reference = expected.get(key)
+                    if reference is None:
+                        reference = TaskResourceReference(
+                            id=manifest.get("id"),
+                            type=manifest.get("type"),
+                            version=manifest.get("version"),
+                            checksum=manifest.get("checksum"),
+                        )
+                    self.resolve(task_id, reference)
+                    if key not in expected:
+                        orphaned.append((task_id, reference))
+                except Exception as exc:
+                    problems.append(
+                        f"Invalid task resource package {path}: {type(exc).__name__}: {exc}"
+                    )
+
+        visit(self.root, 0, ())
+        for key in expected.keys() - found:
+            problems.append(
+                "Persisted task resource reference has no package: "
+                + "/".join(key)
+            )
+        return tuple(orphaned), tuple(problems)
