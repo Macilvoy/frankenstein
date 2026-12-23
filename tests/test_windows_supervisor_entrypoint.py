@@ -206,6 +206,7 @@ def test_installed_entrypoint_loads_config_with_explicit_trust_anchors(monkeypat
     assert captured["run"] == {
         "deployment": deployment,
         "database_config_root": str(database_root),
+        "database_schema": None,
     }
 
 
