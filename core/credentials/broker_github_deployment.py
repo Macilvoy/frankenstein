@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Iterable
 
 from core.credentials.audit_storage import CredentialAuditStorage
-from core.credentials.authorization import CredentialAuthorizer
+from core.credentials.authorization import CredentialAuthorizer, CredentialAuthorizationRequest
+from core.credentials.lifecycle_manager import CredentialLifecycleManager
 from core.credentials.broker_github import (
     GitHubRepositoryMetadataOperation,
     GitHubRepositoryRegistration,
@@ -118,4 +119,53 @@ def create_project_github_repository_metadata_operation(
     except Exception:
         raise GitHubBrokerDeploymentError(
             "Trusted GitHub broker deployment inputs are unavailable or invalid."
+        ) from None
+
+
+
+def initialize_project_github_broker_credential(
+    *,
+    operation: GitHubRepositoryMetadataOperation,
+    request: CredentialAuthorizationRequest,
+):
+    """Explicitly initialize the operation's credential under all four policies.
+
+    Initialization is deliberately separate from deployment composition. The
+    supplied request must identify the same project and credential and use the
+    lifecycle operation name; every authorization layer must explicitly allow
+    it. Provider validation, durable lifecycle creation, and audit barriers are
+    delegated to CredentialLifecycleManager.
+    """
+    try:
+        if not isinstance(operation, GitHubRepositoryMetadataOperation):
+            raise GitHubBrokerDeploymentError("Invalid GitHub broker operation.")
+        if not isinstance(request, CredentialAuthorizationRequest):
+            raise GitHubBrokerDeploymentError("Invalid lifecycle authorization request.")
+        registration = operation.registration
+        if (
+            request.operation != "initialize"
+            or request.credential_id != registration.credential_id
+            or request.project_id != registration.project_id
+        ):
+            raise GitHubBrokerDeploymentError(
+                "Lifecycle initialization request does not match the broker registration."
+            )
+        reference = operation.resolver.scope_resolver.resolve(
+            registration.credential_id,
+            allowed_scopes=("project",),
+            project_id=registration.project_id,
+        )
+        manager = CredentialLifecycleManager(
+            storage=operation.resolver.lifecycle_storages["project"],
+            authorizer=operation.resolver.authorizer,
+            provider_registry=operation.resolver.provider_registry,
+            lease_registry=operation.resolver.lease_registry,
+            audit_storage=operation.audit_storage,
+        )
+        return manager.initialize(reference, request)
+    except GitHubBrokerDeploymentError:
+        raise
+    except Exception:
+        raise GitHubBrokerDeploymentError(
+            "GitHub broker credential lifecycle initialization failed."
         ) from None
