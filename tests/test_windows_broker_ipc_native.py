@@ -142,10 +142,14 @@ def test_native_appcontainer_client_is_authenticated_and_dispatched(tmp_path):
     execution_id = "a" * 32
     endpoint_id = "b" * 32
     user_sid = current_process_user_sid()
+    pipe_name = rf"\\.\pipe\frankenstein-broker-{endpoint_id}"
     child = WindowsAppContainerChildProcess.create_suspended(
         [sys.executable, "-c", _CLIENT_SOURCE],
         cwd=tmp_path,
-        environment=_environment(tmp_path),
+        environment={
+            **_environment(tmp_path),
+            "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE": pipe_name,
+        },
         execution_id=execution_id,
     )
     invocation = InvocationRecorder()
@@ -156,26 +160,19 @@ def test_native_appcontainer_client_is_authenticated_and_dispatched(tmp_path):
     )
     try:
         assert listening.wait(5), "broker named pipe did not become ready"
-        # The server is already listening and authenticates the connected PID
-        # against the package SID and this exact Job Object before reading.
-        child_environment = os.environ.copy()
-        child_environment["FRANKENSTEIN_CREDENTIAL_BROKER_PIPE"] = server.pipe_name
-        # The suspended child environment is immutable after CreateProcess;
-        # launch a fresh execution with the broker endpoint in its environment.
-        child.close()
-        child = WindowsAppContainerChildProcess.create_suspended(
-            [sys.executable, "-c", _CLIENT_SOURCE],
-            cwd=tmp_path,
-            environment={
-                **_environment(tmp_path),
-                "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE": server.pipe_name,
-            },
-            execution_id=execution_id,
+        child.resume()
+        assert child.wait(15) == 0
+        output = child.stdout.read().decode("utf-8", errors="replace")
+        response = json.loads(output.strip())
+        assert response["result"] == {"authenticated": True}
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+        assert errors == []
+        assert server.authenticated_client_pid == child.pid
+        assert len(invocation.calls) == 1
+        assert invocation.calls[0][1:] == (
+            "task-native-broker", "attempt-native-broker",
         )
-        # The endpoint DACL/package SID and Job handle belong to the first
-        # profile/child. A fresh child would have a different package SID, so
-        # this test must not replace the authenticated process.
-        raise AssertionError("native test setup must inject the pipe before child creation")
     finally:
         if thread.is_alive():
             server.cancel()
