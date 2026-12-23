@@ -440,3 +440,8 @@ Tracked dispatch authorizes the command before reading the Environment Manager's
 ### M33.25 — Strict JSON payload normalization (implementation added; verification pending, 2026-12-24)
 
 Control event and operation JSON normalization now rejects non-string object keys instead of allowing the JSON encoder to silently coerce them, and rejects naive datetimes instead of interpreting them in the host's local timezone. Aware datetimes are normalized to UTC. Added regression coverage for rejection before database access and deterministic UTC serialization. Tests remain unrun pending consolidated verification.
+
+
+### M33.26 — Control contract timestamp and progress validation (implementation added; verification pending, 2026-12-24)
+
+Control command/result/event/operation timestamps now require a genuinely aware datetime with a non-null UTC offset; a custom tzinfo object that returns no offset is rejected. Operation progress rejects NaN and positive/negative infinity. Added contract regression coverage. Tests remain unrun.
