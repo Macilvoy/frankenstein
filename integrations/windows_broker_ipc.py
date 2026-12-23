@@ -11,6 +11,7 @@ import hmac
 import os
 import re
 import struct
+import threading
 from ctypes import wintypes
 from typing import Any
 from uuid import UUID
@@ -31,6 +32,9 @@ ERROR_PIPE_CONNECTED = 535
 ERROR_MORE_DATA = 234
 ERROR_BROKEN_PIPE = 109
 ERROR_NO_DATA = 232
+ERROR_OPERATION_ABORTED = 995
+ERROR_NOT_FOUND = 1168
+THREAD_TERMINATE = 0x0001
 PIPE_ACCESS_DUPLEX = 0x00000003
 FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
 PIPE_TYPE_MESSAGE = 0x00000004
@@ -121,6 +125,10 @@ class WindowsBrokerPipeApi:
         k.IsProcessInJob.restype = wintypes.BOOL
         k.CloseHandle.argtypes = [wintypes.HANDLE]
         k.CloseHandle.restype = wintypes.BOOL
+        k.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.OpenThread.restype = wintypes.HANDLE
+        k.CancelSynchronousIo.argtypes = [wintypes.HANDLE]
+        k.CancelSynchronousIo.restype = wintypes.BOOL
         k.LocalFree.argtypes = [ctypes.c_void_p]
         k.LocalFree.restype = ctypes.c_void_p
         a.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
@@ -325,6 +333,25 @@ class WindowsBrokerPipeApi:
         if handle and not self.kernel32.CloseHandle(handle):
             raise self._error("CloseHandle(broker pipe)")
 
+    def cancel_synchronous_io(self, thread_id: int) -> None:
+        thread = self.kernel32.OpenThread(THREAD_TERMINATE, False, thread_id)
+        if not thread:
+            error = ctypes.get_last_error()
+            if error == ERROR_INVALID_PARAMETER:
+                return
+            raise WindowsBrokerIpcError(
+                f"OpenThread(broker server) failed (Windows error {error})."
+            )
+        try:
+            if not self.kernel32.CancelSynchronousIo(thread):
+                error = ctypes.get_last_error()
+                if error not in (ERROR_NOT_FOUND, ERROR_OPERATION_ABORTED):
+                    raise WindowsBrokerIpcError(
+                        f"CancelSynchronousIo(broker server) failed (Windows error {error})."
+                    )
+        finally:
+            self.kernel32.CloseHandle(thread)
+
     def connect_client(self, pipe_name: str, timeout_ms: int = 5000) -> int:
         if not self.kernel32.WaitNamedPipeW(pipe_name, timeout_ms):
             raise self._error("WaitNamedPipeW(broker)")
@@ -423,14 +450,32 @@ class WindowsBrokerPipeServer:
         self.pipe_name = rf"\\.\pipe\frankenstein-broker-{endpoint_id}"
         self.authenticated_client_pid: int | None = None
         self._served = False
+        self._server_thread_id: int | None = None
+        self._active = False
+
+    def cancel(self) -> None:
+        """Cancel a blocked synchronous connect/read/write on the serving thread."""
+        thread_id = self._server_thread_id
+        if not self._active or thread_id is None:
+            return
+        api = self._api
+        if api is None:
+            return
+        cancel = getattr(api, "cancel_synchronous_io", None)
+        if not callable(cancel):
+            raise WindowsBrokerIpcError("Broker API cannot cancel blocked synchronous I/O.")
+        cancel(thread_id)
 
     def serve_once(self, *, on_listening=None) -> BrokerResponse:
         if self._served:
             raise WindowsBrokerIpcError("This execution-scoped broker endpoint is already consumed.")
         self._served = True
         api = self._api or WindowsBrokerPipeApi()
+        self._api = api
         handle = api.create_server(self.pipe_name, self.user_sid, self.package_sid)
         connected = False
+        self._server_thread_id = threading.get_native_id()
+        self._active = True
         try:
             if on_listening is not None:
                 on_listening()
@@ -465,7 +510,11 @@ class WindowsBrokerPipeServer:
                 if connected:
                     api.disconnect(handle)
             finally:
-                api.close(handle)
+                try:
+                    api.close(handle)
+                finally:
+                    self._active = False
+                    self._server_thread_id = None
 
 
 class WindowsBrokerPipeClient:
