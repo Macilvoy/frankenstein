@@ -133,3 +133,22 @@ def test_mcp_stdio_server_handles_notifications_and_jsonrpc_messages():
     assert [row["id"] for row in rows] == [7, 8]
     assert rows[0]["result"] == {}
     assert rows[1]["result"]["tools"][0]["name"] == _TOOL_NAME
+
+
+
+def test_mcp_stdio_rejects_oversized_single_line_message():
+    client = FakeBrokerClient(BrokerResponse(
+        request_id="11111111-1111-4111-8111-111111111111",
+        outcome="success",
+        result={},
+    ))
+    server = WindowsBrokerMcpServer(
+        r"\\.\pipe\frankenstein-broker-" + "f" * 32,
+        client_factory=lambda _pipe: client,
+    )
+    incoming = io.BytesIO(b" " * (16 * 1024) + b"\n")
+    outgoing = io.BytesIO()
+    server.serve(incoming, outgoing)
+    response = json.loads(outgoing.getvalue())
+    assert response["error"]["code"] == -32700
+    assert client.calls == []
