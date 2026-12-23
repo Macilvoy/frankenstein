@@ -228,3 +228,9 @@ def test_live_terminal_transition_and_event_are_one_atomic_commit(live_database)
     assert [event.event_type for event in store.list_events(
         "op-live-terminal-atomic", after_sequence=0, limit=10,
     )] == ["operation.queued", "operation.running", "operation.succeeded"]
+
+
+def test_live_event_replay_rejects_unknown_operation(live_database):
+    store = PostgresControlStore(live_database)
+    with pytest.raises(ControlOperationNotFound):
+        store.list_events("op-live-does-not-exist", after_sequence=0, limit=10)
