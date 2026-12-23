@@ -2275,3 +2275,6 @@ those packages are already installed.
 
 
 **M33.3 follow-on — operation discovery (implementation added; verification pending, 2026-12-24):** Added bounded PostgreSQL operation listing with optional lifecycle-state filtering and an authorized `operations.list` Control API command. This allows clients to discover queued/running work after reconnecting before inspecting individual snapshots and event streams. Regression coverage added; tests remain unrun.
+
+
+**M33.2 lifecycle invariant refinement (implementation added; verification pending, 2026-12-24):** Running-state progress events now require an explicit percentage and reject regressions. Successful completion still finalizes progress at 100%. Regression coverage added; tests remain unrun.
