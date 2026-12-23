@@ -77,7 +77,7 @@ class PostgresControlStore:
 
     _TRANSITIONS = {
         "queued": frozenset({"running", "cancelled"}),
-        "running": frozenset({"succeeded", "failed", "cancelled"}),
+        "running": frozenset({"running", "succeeded", "failed", "cancelled"}),
         "succeeded": frozenset(),
         "failed": frozenset(),
         "cancelled": frozenset(),
@@ -224,9 +224,14 @@ class PostgresControlStore:
                     payload = {"from_state": current.state, "to_state": target_state}
                     if progress_percent is not None:
                         payload["progress_percent"] = progress_percent
+                    event_type = (
+                        "operation.progress"
+                        if target_state == current.state
+                        else f"operation.{target_state}"
+                    )
                     self._append_event(
                         cursor, self._events, operation_id, event_id,
-                        f"operation.{target_state}", payload,
+                        event_type, payload,
                     )
                     cursor.execute(
                         f"""SELECT operation_id, operation_type, state, submitted_at,
