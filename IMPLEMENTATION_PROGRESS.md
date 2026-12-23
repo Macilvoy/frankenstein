@@ -635,3 +635,8 @@ sequence rather than treating old test counts as current.
 - Documented the explicit PowerShell command for running both live PostgreSQL integration modules and the separate installed Hermes/OMP process-adapter smoke test.
 - The installed Hermes/OMP smoke script still uses an in-memory attempt repository and does not validate PostgreSQL authorization or the full WorkerService path. The new live PostgreSQL tests use a deterministic adapter and do not launch a model. These two checks are complementary, not interchangeable.
 - **Verification pending:** user must run the opt-in live PostgreSQL suite against their configured local database and the installed Hermes/OMP process smoke test. No local PostgreSQL or installed harness was accessible through GitHub.
+
+
+## M32.1 — Environment Manager contract regression baseline (implementation added; verification pending, 2026-12-24)
+
+Added `tests/test_environment_manager.py` with focused contracts for dependency validation, integration dependency deduplication, deterministic service registry ordering, healthy service reuse, managed-service startup, user-owned service protection, persistent-service shutdown protection, missing adapters, and adapter identity validation. This establishes an initial regression boundary around existing Environment Manager primitives; it does not establish full lifecycle, installation, recovery, or CLI completion. Tests remain unrun pending the consolidated regression pass.
