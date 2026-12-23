@@ -12,6 +12,7 @@ from integrations.windows_supervisor_worker_composition import (
 def test_installed_worker_composition_shares_database_and_enables_both_reconnectors(
     tmp_path, monkeypatch,
 ):
+    import sys
     import integrations.windows_supervisor_worker_composition as composition_module
 
     database = DatabaseRuntime(
@@ -74,6 +75,12 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
     monkeypatch.setattr(
         composition_module, "WindowsSupervisorPendingAckRecovery", AckRecovery,
     )
+    venv_python = tmp_path / "venv" / "Scripts" / "python.exe"
+    base_python = tmp_path / "base" / "python.exe"
+    site_packages = tmp_path / "venv" / "Lib" / "site-packages"
+    site_packages.mkdir(parents=True)
+    monkeypatch.setattr(sys, "executable", str(venv_python))
+    monkeypatch.setattr(sys, "_base_executable", str(base_python), raising=False)
 
     result = build_installed_windows_supervisor_worker_composition(
         database=database,
@@ -85,13 +92,24 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
         trusted_directory_dacl_sddl="D:P(A;;FA;;;SY)",
         trusted_file_dacl_sddl="D:P(A;;FA;;;SY)",
         database_config_root=tmp_path / "database-config",
-        supervisor_executable=Path("C:/Python/python.exe"),
         supervisor_working_directory=tmp_path,
     )
 
     assert {provider._harness_id for provider in launchers} == {"hermes", "omp"}
     assert all(provider.kwargs["deployment"] is deployment for provider in launchers)
     assert all(provider.kwargs["worker_id"] == "worker-a" for provider in launchers)
+    assert all(
+        provider.kwargs["supervisor_command"][0] == str(base_python.resolve())
+        and "-m" in provider.kwargs["supervisor_command"]
+        and "integrations.windows_supervisor_entrypoint"
+        in provider.kwargs["supervisor_command"]
+        for provider in launchers
+    )
+    assert all(
+        str(site_packages.resolve()) in provider.kwargs["supervisor_environment"]["PYTHONPATH"]
+        and str(tmp_path.resolve()) in provider.kwargs["supervisor_environment"]["PYTHONPATH"]
+        for provider in launchers
+    )
     assert all(
         "--deployment-config" in provider.kwargs["supervisor_command"]
         and "--database-config-root" in provider.kwargs["supervisor_command"]
