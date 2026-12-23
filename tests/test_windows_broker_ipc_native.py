@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import threading
+import uuid
 from pathlib import Path
 
 import pytest
@@ -139,8 +140,8 @@ def _start_server(child, invocation, endpoint_id, user_sid, errors, listening):
     reason="requires explicit target-Windows broker IPC acceptance opt-in",
 )
 def test_native_appcontainer_client_is_authenticated_and_dispatched(tmp_path):
-    execution_id = "a" * 32
-    endpoint_id = "b" * 32
+    execution_id = uuid.uuid4().hex
+    endpoint_id = uuid.uuid4().hex
     user_sid = current_process_user_sid()
     pipe_name = rf"\\.\pipe\frankenstein-broker-{endpoint_id}"
     child = WindowsAppContainerChildProcess.create_suspended(
@@ -190,12 +191,12 @@ def test_native_same_user_non_appcontainer_peer_is_rejected_before_dispatch(tmp_
         [sys.executable, "-c", "pass"],
         cwd=tmp_path,
         environment=_environment(tmp_path),
-        execution_id="c" * 32,
+        execution_id=uuid.uuid4().hex,
     )
     invocation = InvocationRecorder()
     errors = []
     listening = threading.Event()
-    endpoint_id = "d" * 32
+    endpoint_id = uuid.uuid4().hex
     server, thread = _start_server(
         child, invocation, endpoint_id, user_sid, errors, listening,
     )
