@@ -98,6 +98,34 @@ def test_task_resource_reference_inventory_returns_only_task_ids_and_pins():
     assert "status" not in normalized_query
 
 
+def test_task_resource_reference_inventory_keeps_parent_and_child_pins_separate():
+    parent_content = "Parent workflow."
+    child_content = "Child instruction."
+    parent_pin = {
+        "id": "parent.workflow",
+        "type": "workflow",
+        "version": "1.0.0",
+        "checksum": hashlib.sha256(parent_content.encode()).hexdigest(),
+    }
+    child_pin = {
+        "id": "child.instructions",
+        "type": "instruction",
+        "version": "2.0.0",
+        "checksum": hashlib.sha256(child_content.encode()).hexdigest(),
+    }
+    repository, _ = _repository([
+        ("parent-task", {"request": "parent", "task_resources": [parent_pin]}),
+        ("child-task", {"request": "child", "task_resources": [child_pin]}),
+    ])
+
+    result = repository.list_task_resource_references()
+
+    assert result == (
+        ("child-task", (TaskResourceReference(**child_pin),)),
+        ("parent-task", (TaskResourceReference(**parent_pin),)),
+    )
+
+
 def test_task_resource_reference_inventory_fails_closed_on_malformed_request():
     repository, _ = _repository([("task-001", {"task_resources": "not-a-list"})])
 
