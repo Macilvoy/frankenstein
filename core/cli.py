@@ -56,6 +56,9 @@ def _build_parser() -> argparse.ArgumentParser:
     for action in ("start", "stop"):
         action_parser = service_actions.add_parser(action, help=f"{action.title()} a managed service.")
         action_parser.add_argument("identifier", help="Registered service identifier.")
+    recover_service = service_actions.add_parser("recover", help="Retry transient service startup failures safely.")
+    recover_service.add_argument("identifier", help="Registered service identifier.")
+    recover_service.add_argument("--attempts", type=int, choices=(1, 2, 3), default=2)
 
     workers = commands.add_parser("worker", help="Run an independent task worker.")
     worker_actions = workers.add_subparsers(dest="worker_action", required=True)
@@ -382,6 +385,20 @@ def _dispatch(
             else:
                 result = environment.services.start(args.identifier)
                 inspection = environment.services.health_check(args.identifier)
+            print(f"{result.identifier}: {inspection.state}")
+            if result.diagnostic:
+                print(result.diagnostic)
+            return 0 if result.success else 1
+        if action == "recover":
+            if application is not None:
+                result, inspection = application.recover_managed_service(
+                    args.identifier, max_attempts=args.attempts,
+                )
+            else:
+                result = environment.services.recover(
+                    args.identifier, max_attempts=args.attempts,
+                )
+                inspection = environment.services.inspect(args.identifier)
             print(f"{result.identifier}: {inspection.state}")
             if result.diagnostic:
                 print(result.diagnostic)
