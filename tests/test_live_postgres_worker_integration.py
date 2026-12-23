@@ -3812,10 +3812,16 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 worker_status = None
             current_attempt = read_attempt()
             current_task = repository.get_task(task_id)
+            captured_output = output_store.output_bytes()
+            output_tail = captured_output[-512:].decode(
+                "utf-8", errors="replace",
+            ).replace("\\r", " ").replace("\\n", " ")
             pytest.fail(
                 f"{exc} attempt_status={current_attempt.status.value}; "
                 f"task_status={current_task.status.value}; "
                 f"attempt_metadata={current_attempt.metadata!r}; "
+                f"durable_output_bytes={len(captured_output)}; "
+                f"durable_output_tail={output_tail!r}; "
                 f"worker_health={worker_status!r}; "
                 f"worker_log={log_text(replacement_log_path)[-12000:]}"
             )
