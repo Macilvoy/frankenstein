@@ -1,0 +1,276 @@
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from typing import Any, Mapping
+
+from core.control.contracts import ControlError, ControlEvent, ControlOperation
+from core.orchestrator.database import DatabaseRuntime
+
+
+class ControlStoreError(RuntimeError):
+    """A durable Control API operation could not be read or changed."""
+
+
+class ControlOperationNotFound(ControlStoreError):
+    """The requested durable operation does not exist."""
+
+
+class ControlOperationConflict(ControlStoreError):
+    """The operation state changed or the requested transition is invalid."""
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _json_value(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_json_value(item) for item in value]
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc).isoformat()
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    raise TypeError("Control store payload contains a non-JSON value.")
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, Mapping):
+        raise ControlStoreError("Persisted control JSON value is invalid.")
+    return value
+
+
+def _operation(row: tuple[Any, ...]) -> ControlOperation:
+    error = None
+    if row[7] is not None:
+        error = ControlError(row[7], row[8], row[9])
+    return ControlOperation(
+        operation_id=row[0],
+        operation_type=row[1],
+        state=row[2],
+        submitted_at=row[3],
+        progress_percent=row[4],
+        result=_mapping(row[5] or {}),
+        error=error,
+    )
+
+
+def _event(row: tuple[Any, ...]) -> ControlEvent:
+    return ControlEvent(
+        event_id=row[0],
+        sequence=row[1],
+        event_type=row[2],
+        occurred_at=row[3],
+        payload=_mapping(row[4] or {}),
+    )
+
+
+class PostgresControlStore:
+    """Durable operation snapshots and replayable events.
+
+    This store is non-owning: migrations and connection lifecycle remain the
+    caller's responsibility. Every state change and its event share a single
+    database transaction. Event sequence numbers are allocated while holding
+    the parent operation row lock.
+    """
+
+    _TRANSITIONS = {
+        "queued": frozenset({"running", "cancelled"}),
+        "running": frozenset({"succeeded", "failed", "cancelled"}),
+        "succeeded": frozenset(),
+        "failed": frozenset(),
+        "cancelled": frozenset(),
+    }
+
+    def __init__(self, database: DatabaseRuntime) -> None:
+        if not isinstance(database, DatabaseRuntime):
+            raise TypeError("A DatabaseRuntime is required.")
+        schema = database.settings.schema
+        if not isinstance(schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
+            raise ValueError("Invalid database schema.")
+        self.database = database
+        self._schema = f'"{schema}"'
+
+    @property
+    def _operations(self) -> str:
+        return f"{self._schema}.frank_control_operations"
+
+    @property
+    def _events(self) -> str:
+        return f"{self._schema}.frank_control_events"
+
+    @staticmethod
+    def _append_event(cursor, events: str, operation_id: str, event_id: str,
+                      event_type: str, payload: Mapping[str, Any]) -> ControlEvent:
+        cursor.execute(
+            f"SELECT COALESCE(MAX(sequence), 0) + 1 FROM {events} WHERE operation_id = %s",
+            (operation_id,),
+        )
+        sequence = cursor.fetchone()[0]
+        occurred_at = datetime.now(timezone.utc)
+        cursor.execute(
+            f"""INSERT INTO {events}
+                (event_id, operation_id, sequence, event_type, occurred_at, payload)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb)""",
+            (event_id, operation_id, sequence, event_type, occurred_at,
+             json.dumps(_json_value(payload), allow_nan=False)),
+        )
+        return ControlEvent(event_id, sequence, event_type, occurred_at, payload)
+
+    def create_operation(self, operation: ControlOperation, *, event_id: str) -> ControlOperation:
+        if not isinstance(operation, ControlOperation):
+            raise TypeError("A ControlOperation is required.")
+        if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", event_id):
+            raise ValueError("Invalid control event identifier.")
+        if operation.state != "queued":
+            raise ValueError("New durable operations must start in queued state.")
+        if operation.error is not None or operation.progress_percent is not None or operation.result:
+            raise ValueError("New durable operations cannot contain completion data.")
+        with self.database.connect(purpose="control.operation.create") as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"""INSERT INTO {self._operations}
+                            (operation_id, operation_type, state, submitted_at)
+                            VALUES (%s, %s, 'queued', %s)""",
+                        (operation.operation_id, operation.operation_type, operation.submitted_at),
+                    )
+                    self._append_event(
+                        cursor, self._events, operation.operation_id, event_id,
+                        "operation.queued", {"operation_type": operation.operation_type},
+                    )
+        return operation
+
+    def get_operation(self, operation_id: str) -> ControlOperation:
+        with self.database.connect(purpose="control.operation.read") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT operation_id, operation_type, state, submitted_at,
+                               progress_percent, result, error_code, error_code,
+                               error_message, error_retryable
+                        FROM {self._operations} WHERE operation_id = %s""",
+                    (operation_id,),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            raise ControlOperationNotFound("Control operation was not found.")
+        # Keep the persisted column projection explicit and stable.
+        return _operation((row[0], row[1], row[2], row[3], row[4], row[5],
+                           row[6], row[7], row[8], row[9]))
+
+    def transition_operation(
+        self,
+        operation_id: str,
+        *,
+        target_state: str,
+        event_id: str,
+        progress_percent: float | None = None,
+        result: Mapping[str, Any] | None = None,
+        error: ControlError | None = None,
+        expected_version: int | None = None,
+    ) -> ControlOperation:
+        if target_state not in self._TRANSITIONS:
+            raise ValueError("Invalid target operation state.")
+        if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", event_id):
+            raise ValueError("Invalid control event identifier.")
+        if result is not None and not isinstance(result, Mapping):
+            raise TypeError("Operation result must be a mapping.")
+        if target_state == "failed" and not isinstance(error, ControlError):
+            raise ValueError("Failed operations require a structured error.")
+        if target_state != "failed" and error is not None:
+            raise ValueError("Only failed operations may carry an error.")
+        if target_state not in {"succeeded", "failed"} and (result or progress_percent is not None):
+            raise ValueError("Only terminal operations may carry result or progress data.")
+        with self.database.connect(purpose="control.operation.transition") as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"""SELECT operation_id, operation_type, state, submitted_at,
+                                   progress_percent, result, error_code, error_message,
+                                   error_retryable, version
+                            FROM {self._operations}
+                            WHERE operation_id = %s FOR UPDATE""",
+                        (operation_id,),
+                    )
+                    row = cursor.fetchone()
+                    if row is None:
+                        raise ControlOperationNotFound("Control operation was not found.")
+                    current = _operation(row[:9])
+                    version = row[9]
+                    if expected_version is not None and expected_version != version:
+                        raise ControlOperationConflict("Control operation version changed.")
+                    if target_state not in self._TRANSITIONS[current.state]:
+                        raise ControlOperationConflict("Invalid control operation state transition.")
+                    if target_state == "succeeded":
+                        progress_percent = 100.0
+                    cursor.execute(
+                        f"""UPDATE {self._operations}
+                            SET state = %s, progress_percent = %s, result = %s::jsonb,
+                                error_code = %s, error_message = %s, error_retryable = %s,
+                                updated_at = clock_timestamp(), version = version + 1
+                            WHERE operation_id = %s""",
+                        (target_state, progress_percent,
+                         json.dumps(_json_value(result or {}), allow_nan=False),
+                         error.code if error else None, error.message if error else None,
+                         error.retryable if error else None, operation_id),
+                    )
+                    payload = {"from_state": current.state, "to_state": target_state}
+                    if progress_percent is not None:
+                        payload["progress_percent"] = progress_percent
+                    self._append_event(
+                        cursor, self._events, operation_id, event_id,
+                        f"operation.{target_state}", payload,
+                    )
+                    cursor.execute(
+                        f"""SELECT operation_id, operation_type, state, submitted_at,
+                                   progress_percent, result, error_code, error_message,
+                                   error_retryable
+                            FROM {self._operations} WHERE operation_id = %s""",
+                        (operation_id,),
+                    )
+                    updated = _operation(cursor.fetchone())
+        return updated
+
+    def append_event(
+        self, operation_id: str, *, event_id: str, event_type: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> ControlEvent:
+        if not isinstance(payload or {}, Mapping):
+            raise TypeError("Event payload must be a mapping.")
+        with self.database.connect(purpose="control.event.append") as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT state FROM {self._operations} WHERE operation_id = %s FOR UPDATE",
+                        (operation_id,),
+                    )
+                    row = cursor.fetchone()
+                    if row is None:
+                        raise ControlOperationNotFound("Control operation was not found.")
+                    if row[0] in {"succeeded", "failed", "cancelled"}:
+                        raise ControlOperationConflict("Terminal operations cannot receive new events.")
+                    return self._append_event(
+                        cursor, self._events, operation_id, event_id,
+                        event_type, payload or {},
+                    )
+
+    def list_events(
+        self, operation_id: str, *, after_sequence: int = 0, limit: int = 100,
+    ) -> tuple[ControlEvent, ...]:
+        if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
+            raise ValueError("Invalid event cursor.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("Invalid event page size.")
+        with self.database.connect(purpose="control.events.read") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT e.event_id, e.sequence, e.event_type, e.occurred_at, e.payload
+                        FROM {self._events} e
+                        JOIN {self._operations} o ON o.operation_id = e.operation_id
+                        WHERE e.operation_id = %s AND e.sequence > %s
+                        ORDER BY e.sequence ASC LIMIT %s""",
+                    (operation_id, after_sequence, limit),
+                )
+                rows = cursor.fetchall()
+        return tuple(_event(row) for row in rows)
