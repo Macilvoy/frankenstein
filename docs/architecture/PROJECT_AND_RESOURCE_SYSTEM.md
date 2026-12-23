@@ -319,6 +319,18 @@ child pins passed as part of a 75-passed, 3-skipped focused resource suite on
 2026-12-23. This verifies inventory accounting, not an automatic child-resource
 installation or inheritance workflow.
 
+
+There is currently no dedicated child-task creation or resource-inheritance
+service. If a future workflow intentionally reuses a parent's task resource,
+it must explicitly resolve and verify the parent's package, install the
+verified content under the child's task ID, and persist the exact reference
+in the child's request. Copying only the reference is insufficient because
+the task store enforces task-ID isolation. The workflow must also define
+failure handling for a package installed before child-task persistence (the
+read-only inventory will classify such a package as unreferenced). Until that
+workflow exists, callers must provide and install child-owned resources
+explicitly; no implicit inheritance or cross-task fallback is supported.
+
 ### Task terminal states and resource retention
 
 The current task repository has no task-row deletion or archival operation.
