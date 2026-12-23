@@ -24,6 +24,7 @@ from core.context.optimization import optimize_context
 from core.context.code_intelligence import LocalCodeIntelligence
 from core.context.providers import MemoryProvider, KnowledgeProvider, ProviderContextRecord
 from core.projects.runtime import ProjectRuntime
+from core.resources.task_store import TaskResourceStore
 
 
 class ContextAssemblyError(RuntimeError):
@@ -50,11 +51,13 @@ class ContextEngine:
         knowledge_provider: KnowledgeProvider | None = None,
         semantic_compressor: SemanticCompressor | None = None,
         environment_manager: EnvironmentManager | None = None,
+        task_resource_store: TaskResourceStore | None = None,
     ) -> None:
         self.retriever = retriever or RepositoryRetriever()
         self.memory_provider = memory_provider
         self.knowledge_provider = knowledge_provider
         self.environment_manager = environment_manager
+        self.task_resource_store = task_resource_store
         self._owns_semantic_compressor = (
             semantic_compressor is None and environment_manager is None
         )
@@ -147,6 +150,51 @@ class ContextEngine:
                 ),
             )
 
+
+        if request.task_resources:
+            if self.task_resource_store is None:
+                raise ContextAssemblyError(
+                    "Task resources were requested but no trusted task resource store is configured."
+                )
+            if not request.source_restrictions.permits("resource"):
+                raise ContextAssemblyError(
+                    "Task resources are pinned but resource context is excluded."
+                )
+            mandatory_ids = set()
+            if project_runtime is not None:
+                mandatory_ids = {
+                    item.manifest.get("id")
+                    for item in project_runtime.resources.resources
+                    if item.manifest.get("metadata", {}).get("mandatory") is True
+                }
+            for reference in request.task_resources:
+                if reference.id in mandatory_ids:
+                    raise ContextAssemblyError(
+                        f"Task resource '{reference.id}' cannot shadow a mandatory built-in resource."
+                    )
+                try:
+                    resolved = self.task_resource_store.resolve(
+                        request.task_id, reference
+                    )
+                except Exception as exc:
+                    raise ContextAssemblyError(
+                        f"Cannot resolve pinned task resource '{reference.id}@{reference.version}'."
+                    ) from exc
+                self._add(
+                    items,
+                    request,
+                    category="resource",
+                    title=str(resolved.manifest.get("name") or reference.id),
+                    content=resolved.content,
+                    provenance=ContextProvenance(
+                        source_category="resource",
+                        source_name="task",
+                        resource_id=reference.id,
+                        package_path=str(resolved.package_path),
+                        content_path=str(resolved.content_path),
+                        data_class=request.security_context.source_data_classes.get("resource"),
+                    ),
+                )
 
         if project_runtime is not None:
             self._add_project_context(items, request, project_runtime)
