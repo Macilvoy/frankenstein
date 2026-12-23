@@ -52,6 +52,9 @@ sufficient. Do not introduce infrastructure for hypothetical scale.
 ## Current implementation
 
 - `HarnessExecutionProvider` defines the neutral start/result/cancel boundary.
+- `ExecutionCompletionStore` defines optional durable acknowledgement
+  persistence. A provider-specific registry composition injects its store;
+  the shared execution coordinator does not import a platform implementation.
 - Hermes and OMP adapters accept an optional provider without importing the
   Windows supervisor implementation.
 - The Windows detached supervisor remains an opt-in provider composed by
@@ -64,6 +67,9 @@ sufficient. Do not introduce infrastructure for hypothetical scale.
   treated as proof of support.
 - Provider-specific persisted execution metadata is serialized by the adapter,
   not by the generic execution coordinator.
+- Optional completion persistence is attached to the registry composition and
+  is only used when an adapter explicitly declares that it needs a completion
+  acknowledgement.
 
 ## Deferred
 
