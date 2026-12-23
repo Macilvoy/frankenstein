@@ -762,12 +762,26 @@ Oh My Pi registration in `.omp/mcp.json` (or the active profile's
 }
 ```
 
-For OMP, configure `mcp.shared: false` in its `config.yml` layer while
-this execution-scoped broker is enabled. OMP otherwise hosts MCP servers in
-its per-user daemon; the broker client must instead run inside the harness
-execution so it inherits the AppContainer token and Job Object membership.
-The current stdio server uses the handshake-era MCP protocol, so OMP creates
-a session-owned server process when sharing is disabled.
+For OMP, configure this in its `config.yml` layer while this
+execution-scoped broker is enabled:
+
+```yaml
+mcp:
+  shared: false
+```
+
+OMP otherwise hosts MCP servers in its per-user daemon; the broker client must
+instead run inside the harness execution so it inherits the AppContainer token
+and Job Object membership. The current stdio server uses the handshake-era
+MCP protocol, so OMP creates a session-owned server process when sharing is
+disabled. OMP's `--config <file>` overlays can supply this setting without
+persisting it, provided the overlay is created in a location readable by the
+AppContainer.
+
+Upstream configuration references:
+- Hermes Agent: https://hermesagent.com/docs/user-guide/features/mcp
+- Oh My Pi MCP configuration: https://github.com/dankalish/oh-my-pi/blob/main/docs/mcp-config.md
+- Oh My Pi one-shot config overlays: https://github.com/dankalish/oh-my-pi/blob/main/docs/config-usage.md
 
 Hermes and OMP configuration is intentionally not mutated by this module.
 The snippets are operator configuration, not proof of runtime compatibility.
