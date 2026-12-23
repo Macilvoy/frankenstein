@@ -260,8 +260,8 @@ is deliberately later. Phase 7 validation does not replace these steps.
 ### Remaining work
 
 1. Reconcile implementation with the full project-location lifecycle contract.
-2. Complete resource lifecycle and retention integration.
-3. Complete resource update, rollback, and provenance verification; task-scoped content installation, checksum pinning, isolation, precedence, and application/worker context propagation are implemented and regression-tested.
+2. Complete remaining resource lifecycle and retention integration, including full reference-source coverage and explicit recovery/rollback lifecycle cases. The application-level read-only inventory now composes project locks/history with persisted task pins and task-store scanning.
+3. Continue resource update, rollback, and provenance verification. Task-scoped content installation, checksum pinning, isolation, precedence, and application/worker context propagation are implemented. Activation history now links to a verified predecessor only when its resulting checksum matches the next transition's starting checksum; external lock edits start a new root branch.
 4. Continue integration of project and resource state with runtime/task lifecycle, including any remaining dispatch-time revalidation and retention-reference coverage.
 5. Complete credential lifecycle and authorization integration where not already implemented.
 6. Complete real output-sink secret-leakage tests once harness execution pipelines exist.
@@ -277,6 +277,8 @@ Dispatch-time resource compatibility verification: the user-reported focused tas
 Task-resource retention inventory verification: the user-reported focused resource-service, task-resource-retention, task-resource-contract, and task-resource-store regression set passed **32 tests with 2 skipped in 1.83s** on 2026-12-23. The read-only inventory now cross-checks persisted task pins against task-store packages, verifies package identity and checksums, and reports valid unreferenced packages separately. Staging, malformed, tampered, and symlinked package entries are reported as inventory problems. This does not authorize deletion: pruning remains disabled, and the inventory remains incomplete when required reference sources or package evidence cannot be validated.
 
 Application-level retention integration verification: the user-reported `test_context_application.py`, `test_resource_service.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` regression set passed **38 tests with 2 skipped in 2.66s** on 2026-12-23. `ApplicationRuntime.resource_retention_inventory()` now composes the registered-project inventory with the configured task repository and task store; the application retains the configured store, and supplying only one task-reference source fails closed. This verifies the application composition path, not deletion safety or full resource lifecycle completion.
+
+Resource history provenance/retention verification: the user-reported focused `test_resource_service.py`, `test_resource_updates.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` regression set passed **64 tests with 3 skipped in 5.78s** on 2026-12-23. The retention inventory now rejects unresolved prepared transitions, missing or non-committed parents, and parent/child checksum discontinuity; it continues to include both snapshots for validated entries. A schema-valid out-of-band lock edit creates a new provenance root rather than a false parent link. This remains a read-only inventory, not deletion authorization; `safe_to_prune()` remains empty. The focused run verifies the implemented chain checks but does not establish complete reference coverage or authorize pruning.
 
 ### Dependencies
 
