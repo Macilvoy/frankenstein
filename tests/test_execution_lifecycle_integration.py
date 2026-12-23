@@ -808,3 +808,64 @@ def test_execution_coordinator_rejects_restore_for_nonrunning_attempt():
     with pytest.raises(Exception, match="not eligible for live restoration"):
         coordinator.restore_existing(request)
     assert adapter.started == []
+
+
+def test_execution_coordinator_uses_generic_completion_store_contract():
+    task_id, attempt_id = str(uuid4()), str(uuid4())
+    execution_id = "provider-completion-store-execution"
+    task = SimpleNamespace(
+        id=task_id, current_attempt_id=attempt_id, status=TaskStatus.COMPLETED,
+    )
+    attempt = ExecutionAttempt(
+        task_id=task_id,
+        id=attempt_id,
+        status=AttemptStatus.SUCCEEDED,
+        role_id="implementation",
+        harness_id="hermes",
+        model_id="test-model",
+        started_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(timezone.utc),
+        metadata={"harness_execution_id": execution_id},
+    )
+    repository = MemoryRepository(task, attempt)
+
+    class AcknowledgingAdapter(MemoryAdapter):
+        identifier = "hermes"
+
+        def __init__(self):
+            super().__init__(identifier="hermes")
+            self.acknowledged = []
+
+        def acknowledge_terminal(self, value):
+            self.acknowledged.append(value)
+
+    class CompletionStore:
+        def __init__(self):
+            self.intents = []
+            self.marked = []
+
+        def persist_intent(self, current_task_id, current_attempt_id):
+            self.intents.append((current_task_id, current_attempt_id))
+            return True
+
+        def has_terminal_ack(self, **_kwargs):
+            return False
+
+        def mark_acknowledged(self, current_execution_id):
+            self.marked.append(current_execution_id)
+            return True
+
+    adapter = AcknowledgingAdapter()
+    store = CompletionStore()
+    registry = MemoryRegistry(adapter)
+    registry.completion_store = store
+    coordinator = HarnessExecutionCoordinator(
+        repository=repository,
+        registry=registry,
+    )
+
+    assert coordinator.persist_completion_ack_intent(task_id, attempt_id) is True
+    assert coordinator.acknowledge_completion(task_id, attempt_id) is True
+    assert store.intents == [(task_id, attempt_id)]
+    assert adapter.acknowledged == [execution_id]
+    assert store.marked == [execution_id]
