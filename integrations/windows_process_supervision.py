@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from integrations.windows_acl import protected_dacl_sddl_matches
+
 MANIFEST_VERSION = 1
 MAX_MANIFEST_BYTES = 64 * 1024
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -399,7 +401,9 @@ class WindowsReconnectCapabilityStore:
             raise SupervisorManifestError("Capability storage root cannot be a reparse point.")
         if adapter.handle_identity(self._directory) != self._directory_identity:
             raise SupervisorManifestError("Capability storage root identity changed.")
-        if adapter.read_handle_dacl_sddl(self._directory) != self._directory_dacl:
+        if not protected_dacl_sddl_matches(
+            adapter.read_handle_dacl_sddl(self._directory), self._directory_dacl,
+        ):
             raise SupervisorManifestError("Capability storage root DACL does not match policy.")
 
     @staticmethod
@@ -451,7 +455,9 @@ class WindowsReconnectCapabilityStore:
                 raise SupervisorManifestError("Created capability file is a reparse point.")
             if not self._adapter.file_handle_is_regular(created):
                 raise SupervisorManifestError("Capability target is not a regular file.")
-            if self._adapter.read_file_handle_dacl_sddl(created) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Capability file DACL does not match policy.")
             created_identity = self._adapter.file_handle_identity(created)
             fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
@@ -560,7 +566,9 @@ class WindowsSupervisorManifestStore:
             raise SupervisorManifestError("Manifest storage root is a reparse point.")
         if self._adapter.handle_identity(self._directory) != self._directory_identity:
             raise SupervisorManifestError("Manifest storage root identity changed.")
-        if self._adapter.read_handle_dacl_sddl(self._directory) != self._directory_dacl:
+        if not protected_dacl_sddl_matches(
+            self._adapter.read_handle_dacl_sddl(self._directory), self._directory_dacl,
+        ):
             raise SupervisorManifestError("Manifest storage root DACL changed.")
 
     @staticmethod
