@@ -42,13 +42,29 @@ def _apply_created_file_dacl(adapter: Any, handle: Any, expected_sddl: str) -> N
     # clears SE_DACL_PROTECTED. Accept only that precise inherited form (with
     # the auto-inherited marker optionally present); never repair changed ACEs.
     if actual.startswith("D:AI"):
-        inherited_as_protected = "D:P" + actual[4:]
+        inherited_body = actual[4:]
     elif actual.startswith("D:"):
-        inherited_as_protected = "D:P" + actual[2:]
+        inherited_body = actual[2:]
     else:
-        inherited_as_protected = ""
+        inherited_body = ""
+    import re
+    ace_pattern = re.compile(r"\\(([^()]*)\\)")
+    matches = list(ace_pattern.finditer(inherited_body))
+    inherited_aces: list[str] = []
+    if matches and "".join(match.group(0) for match in matches) == inherited_body:
+        for match in matches:
+            fields = match.group(1).split(";")
+            if len(fields) != 6 or fields[1] not in {"", "ID"}:
+                inherited_aces = []
+                break
+            # OI/CI directory ACEs become ID-only ACEs on child files.
+            # Strip only that inheritance marker before comparing the exact
+            # ordered ACE list to the attested file policy.
+            fields[1] = ""
+            inherited_aces.append("(" + ";".join(fields) + ")")
+    inherited_as_protected = "D:P" + "".join(inherited_aces) if inherited_aces else ""
     if not protected_dacl_sddl_matches(inherited_as_protected, expected_sddl):
-        raise SupervisorManifestError("Created file inherited a DACL outside the attested policy.")
+        raise SupervisorManifestError("Created file DACL is outside the attested policy.")
     writer = getattr(adapter, "write_file_handle_dacl_sddl", None)
     if not callable(writer):
         raise SupervisorManifestError("Adapter cannot protect a newly-created file DACL.")
