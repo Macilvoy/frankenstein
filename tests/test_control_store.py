@@ -454,3 +454,42 @@ def test_control_store_preserves_handler_error_when_unlock_also_fails():
         with store.operation_exclusive_lock("operation-1"):
             raise RuntimeError("simulated handler failure")
     assert cursor.lock_acquired is False
+
+
+
+def test_control_store_rejects_non_string_json_object_keys_before_database_access():
+    store, cursor = make_store()
+    with pytest.raises(TypeError, match="keys must be strings"):
+        store.append_event(
+            "operation-1", event_id="event-invalid-key",
+            event_type="operation.output", payload={1: "ambiguous"},
+        )
+    assert cursor.commits == 0
+    assert cursor.events == []
+
+
+def test_control_store_rejects_naive_datetimes_in_event_payloads():
+    store, cursor = make_store()
+    with pytest.raises(ValueError, match="must include a timezone"):
+        store.append_event(
+            "operation-1", event_id="event-naive-time",
+            event_type="operation.output",
+            payload={"observed_at": datetime(2026, 12, 24, 1, 0, 0)},
+        )
+    assert cursor.commits == 0
+    assert cursor.events == []
+
+
+def test_control_store_normalizes_aware_event_datetimes_to_utc():
+    import json
+    from datetime import timedelta
+
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-created")
+    observed = datetime(2026, 12, 24, 3, 0, tzinfo=timezone(timedelta(hours=2)))
+    store.append_event(
+        "operation-1", event_id="event-aware-time",
+        event_type="operation.observation", payload={"observed_at": observed},
+    )
+    payload = json.loads(cursor.events[-1][4])
+    assert payload["observed_at"] == "2026-12-24T01:00:00+00:00"
