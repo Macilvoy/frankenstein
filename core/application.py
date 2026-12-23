@@ -127,6 +127,22 @@ class ApplicationRuntime:
             )
         return operation, inspection
 
+    def recover_managed_service(
+        self, identifier: str, *, max_attempts: int = 2,
+    ) -> tuple[ServiceOperationResult, ServiceInspection]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        operation = self.environment.services.recover(
+            identifier, max_attempts=max_attempts,
+        )
+        inspection = self.environment.services.inspect(identifier)
+        if operation.success and (inspection.state != "ready" or inspection.healthy is not True):
+            raise RuntimeError(
+                f"Service {identifier!r} recovery did not establish readiness: "
+                f"{inspection.diagnostic or inspection.state}."
+            )
+        return operation, inspection
+
     def stop_managed_service(self, identifier: str) -> tuple[ServiceOperationResult, ServiceInspection]:
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
