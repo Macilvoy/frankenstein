@@ -792,9 +792,11 @@ class HarnessExecutionCoordinator:
         attempt = self._attempt(task_id, attempt_id)
         if not attempt.harness_id or not self._execution_id(attempt):
             return False
-        return callable(
-            getattr(self._adapter(attempt.harness_id), "acknowledge_terminal", None)
-        )
+        adapter = self._adapter(attempt.harness_id)
+        required = getattr(adapter, "requires_completion_acknowledgement", None)
+        if required is not None:
+            return required is True
+        return callable(getattr(adapter, "acknowledge_terminal", None))
 
     def persist_completion_ack_intent(self, task_id: str, attempt_id: str) -> bool:
         """Persist an adapter completion-ack intent before task finalization."""
