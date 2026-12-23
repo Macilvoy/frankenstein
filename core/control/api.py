@@ -390,19 +390,23 @@ class ControlApi:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000.")
         store = self._operation_store()
+        # Read one look-ahead event so an exactly-full final page is not
+        # incorrectly advertised as having more data.
         events = store.list_events(
-            operation_id, after_sequence=after_sequence, limit=limit,
+            operation_id, after_sequence=after_sequence, limit=limit + 1,
         )
         operation = store.get_operation(operation_id)
+        has_more = len(events) > limit
+        page = events[:limit]
         next_sequence = max(
-            (event.sequence for event in events),
+            (event.sequence for event in page),
             default=after_sequence,
         )
         return {
             "operation": self._plain(operation),
-            "events": self._plain(events),
+            "events": self._plain(page),
             "next_sequence": next_sequence,
-            "has_more": len(events) == limit,
+            "has_more": has_more,
         }
 
     def _operations_events(self, payload: Mapping[str, Any]) -> dict:
