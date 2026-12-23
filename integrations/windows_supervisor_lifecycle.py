@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import threading
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -130,6 +131,8 @@ class WindowsSupervisorExecutionLifecycle:
         child_factory: Callable[..., Any],
         redactor_factory: Callable[[], Any],
         pipe_service_factory: Callable[[str, bytes, str], Any],
+        broker_endpoint_id: str | None = None,
+        broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
     ) -> None:
         if not isinstance(spec, WindowsSupervisorExecutionSpec):
             raise TypeError("spec must be a WindowsSupervisorExecutionSpec")
@@ -165,6 +168,18 @@ class WindowsSupervisorExecutionLifecycle:
         self._child_factory = child_factory
         self._redactor_factory = redactor_factory
         self._pipe_service_factory = pipe_service_factory
+        if broker_invocation_service_factory is not None and not callable(broker_invocation_service_factory):
+            raise TypeError("broker_invocation_service_factory must be callable")
+        if broker_invocation_service_factory is not None:
+            if not isinstance(broker_endpoint_id, str) or not re.fullmatch(r"[0-9a-f]{32}", broker_endpoint_id):
+                raise ValueError("broker_endpoint_id must be lowercase UUID hex when broker mediation is enabled")
+        elif broker_endpoint_id is not None:
+            raise ValueError("broker_endpoint_id requires broker_invocation_service_factory")
+        self._broker_endpoint_id = broker_endpoint_id
+        self._broker_invocation_service_factory = broker_invocation_service_factory
+        self._broker_server: Any | None = None
+        self._broker_thread: threading.Thread | None = None
+        self._broker_error: BaseException | None = None
         self.manifest: Any | None = None
         self.capture: RedactedOutputSpool | None = None
         self._child: Any | None = None
@@ -188,6 +203,7 @@ class WindowsSupervisorExecutionLifecycle:
         inspector: Any | None = None,
         api_factory: Callable[[], Any] | None = None,
         appcontainer_isolation: bool = False,
+        broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
     ) -> "WindowsSupervisorExecutionLifecycle":
         """Build every durable store from one already-provisioned root lease."""
         if root_lease is None or adapter is None:
@@ -288,6 +304,8 @@ class WindowsSupervisorExecutionLifecycle:
             child_factory=selected_child_factory,
             redactor_factory=redactor_factory,
             pipe_service_factory=create_pipe,
+            broker_endpoint_id=endpoint_id if broker_invocation_service_factory is not None else None,
+            broker_invocation_service_factory=broker_invocation_service_factory,
         )
 
     def _persist_terminal_ack(self, child: Any, capture: RedactedOutputSpool) -> bool:
@@ -397,10 +415,19 @@ class WindowsSupervisorExecutionLifecycle:
         primary_error: BaseException | None = None
         try:
             self._capability_store.store(self.execution_id, self._capability)
+            child_environment = dict(self.spec.environment)
+            if self._broker_invocation_service_factory is not None:
+                if not hasattr(self, "_appcontainer_isolation") or not self._appcontainer_isolation:
+                    raise WindowsSupervisorLifecycleError(
+                        "Trusted broker mediation requires AppContainer execution isolation."
+                    )
+                child_environment["FRANKENSTEIN_CREDENTIAL_BROKER_PIPE"] = (
+                    rf"\\.\pipe\frankenstein-broker-{self._broker_endpoint_id}"
+                )
             child = self._child_factory(
                 self.spec.command,
                 cwd=self.spec.working_directory,
-                environment=dict(self.spec.environment),
+                environment=child_environment,
             )
             self._child = child
             output_path = "output-" + self.execution_id + ".spool"
@@ -421,6 +448,39 @@ class WindowsSupervisorExecutionLifecycle:
             pipe_service = self._pipe_service_factory(
                 self.execution_id, self._capability, manifest.endpoint_id,
             )
+            if self._broker_invocation_service_factory is not None:
+                from integrations.windows_broker_ipc import WindowsBrokerPipeServer
+
+                invocation_service = self._broker_invocation_service_factory(
+                    self.spec.task_id, self.spec.attempt_id,
+                )
+                self._broker_server = WindowsBrokerPipeServer(
+                    endpoint_id=self._broker_endpoint_id,
+                    user_sid=self.spec.user_sid,
+                    package_sid=child.package_sid,
+                    job_handle=child.job_handle,
+                    task_id=self.spec.task_id,
+                    attempt_id=self.spec.attempt_id,
+                    invocation_service=invocation_service,
+                )
+                listening = threading.Event()
+
+                def serve_broker() -> None:
+                    try:
+                        self._broker_server.serve_once(on_listening=listening.set)
+                    except BaseException as exc:
+                        self._broker_error = exc
+
+                self._broker_thread = threading.Thread(
+                    target=serve_broker,
+                    name=f"frankenstein-broker-{self.execution_id[:8]}",
+                    daemon=True,
+                )
+                self._broker_thread.start()
+                if not listening.wait(5.0):
+                    raise WindowsSupervisorLifecycleError(
+                        "Credential broker pipe did not become ready before harness launch."
+                    )
             pump = WindowsSupervisorOutputPump(
                 (child.stdout, child.stderr), capture, cancel=child.cancel,
             )
@@ -444,6 +504,18 @@ class WindowsSupervisorExecutionLifecycle:
                 on_ready=on_ready,
             )
             exit_code = runtime.run()
+            if self._broker_server is not None and self._broker_thread is not None:
+                if self._broker_thread.is_alive():
+                    self._broker_server.cancel()
+                self._broker_thread.join(timeout=5.0)
+                if self._broker_thread.is_alive():
+                    raise WindowsSupervisorLifecycleError(
+                        "Credential broker server did not stop after harness termination."
+                    )
+                if self._broker_error is not None:
+                    raise WindowsSupervisorLifecycleError(
+                        "Credential broker request failed during harness execution."
+                    ) from self._broker_error
             records = self._journal_store.discover(self.execution_id, capability=self._capability)
             if not self._acknowledged or not records or records[-1].state != "terminal":
                 raise WindowsSupervisorLifecycleError("Runtime exited without a durable terminal acknowledgement.")
@@ -464,6 +536,12 @@ class WindowsSupervisorExecutionLifecycle:
                     pass
             raise
         finally:
+            if self._broker_server is not None and self._broker_thread is not None and self._broker_thread.is_alive():
+                try:
+                    self._broker_server.cancel()
+                    self._broker_thread.join(timeout=5.0)
+                except Exception:
+                    pass
             if child is not None:
                 try:
                     child.close()
