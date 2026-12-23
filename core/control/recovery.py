@@ -251,6 +251,21 @@ class ManagedIntegrationInstallOutcomeResolver:
         )
 
 
+def create_environment_operation_resolver_registry(environment_manager) -> ControlOperationResolverRegistry:
+    """Compose the authoritative service and integration resolvers for one EnvironmentManager."""
+    if environment_manager is None:
+        raise TypeError("An EnvironmentManager is required.")
+    service_manager = getattr(environment_manager, "services", None)
+    service_resolver = ManagedServiceOutcomeResolver(service_manager)
+    integration_resolver = ManagedIntegrationInstallOutcomeResolver(environment_manager)
+    return ControlOperationResolverRegistry({
+        "services.start": service_resolver,
+        "services.stop": service_resolver,
+        "services.recover": service_resolver,
+        "integrations.install": integration_resolver,
+    })
+
+
 class ControlOperationReconciler:
     """Resolve interrupted running operations from domain-authoritative evidence.
 
