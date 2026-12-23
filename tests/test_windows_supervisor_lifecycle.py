@@ -35,6 +35,8 @@ class FakeChild:
         self.resumed = False
         self.closed = False
         self.exit_code = None
+        self.package_sid = "S-1-15-2-100-200-300"
+        self.job_handle = 999
 
     @property
     def pid(self):
@@ -199,6 +201,58 @@ def test_lifecycle_persists_prerequisites_before_resume_and_waits_for_postgres_a
     assert events.index("postgres-ack") < events.index("acknowledged")
     assert child.closed
 
+
+
+def test_lifecycle_starts_and_cancels_execution_scoped_broker(tmp_path):
+    from integrations.windows_broker_ipc import WindowsBrokerIpcError
+
+    lifecycle, child, _events, _journal = make_lifecycle(tmp_path)
+    observed = {}
+    lifecycle._appcontainer_isolation = True
+    lifecycle._broker_endpoint_id = "d" * 32
+
+    def child_factory(command, *, cwd, environment):
+        observed["environment"] = dict(environment)
+        return child
+
+    lifecycle._child_factory = child_factory
+    lifecycle._broker_invocation_service_factory = (
+        lambda task_id, attempt_id: observed.update(
+            task_attempt=(task_id, attempt_id)
+        ) or object()
+    )
+
+    class BlockingBrokerApi:
+        def __init__(self):
+            self.cancelled = threading.Event()
+            self.closed = []
+
+        def create_server(self, pipe_name, user_sid, package_sid):
+            observed["pipe"] = (pipe_name, user_sid, package_sid)
+            return 55
+
+        def connect(self, handle):
+            self.cancelled.wait(5)
+            raise WindowsBrokerIpcError("cancelled")
+
+        def cancel_synchronous_io(self, thread_id):
+            self.cancelled.set()
+
+        def close(self, handle):
+            self.closed.append(handle)
+
+    api = BlockingBrokerApi()
+    lifecycle._broker_pipe_api_factory = lambda: api
+
+    result = lifecycle.run()
+
+    assert result.acknowledged is True
+    assert observed["environment"]["FRANKENSTEIN_CREDENTIAL_BROKER_PIPE"] == (
+        rf"\\.\pipe\frankenstein-broker-{'d' * 32}"
+    )
+    assert observed["task_attempt"] == (TASK, ATTEMPT)
+    assert observed["pipe"][2] == child.package_sid
+    assert api.closed == [55]
 
 
 def test_terminal_ack_reports_journal_discovery_stage_without_raw_acl_error(tmp_path):
