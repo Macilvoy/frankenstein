@@ -240,6 +240,21 @@ class HarnessExecutionProvider(Protocol):
         ...
 
 
+class ExecutionCompletionStore(Protocol):
+    """Optional durable store for providers requiring post-finalization ACKs."""
+
+    def persist_intent(self, task_id: str, attempt_id: str) -> bool:
+        ...
+
+    def has_terminal_ack(
+        self, *, execution_id: str, task_id: str, attempt_id: str
+    ) -> bool:
+        ...
+
+    def mark_acknowledged(self, execution_id: str) -> bool:
+        ...
+
+
 class HarnessAdapterError(RuntimeError):
     """Base error for harness adapter operations."""
 
