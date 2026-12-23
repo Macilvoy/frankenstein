@@ -224,6 +224,50 @@ def test_retention_inventory_validates_history_parent_checksum_continuity(tmp_pa
     assert inventory.safe_to_prune == ()
 
 
+
+def test_retention_inventory_fails_closed_for_cyclic_history_provenance(tmp_path):
+    import json
+
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    history_root = (
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    history = ResourceLockHistory(history_root)
+    first_snapshot = b"schema_version: 1\\nresources: []\\n"
+    second_snapshot = first_snapshot + b"# second state\\n"
+
+    first = history.prepare_transition(
+        first_snapshot, second_snapshot, operation="activate"
+    )
+    history.mark_committed(first.history_id)
+    second = history.prepare_transition(
+        second_snapshot,
+        first_snapshot,
+        operation="rollback",
+        parent_history_id=first.history_id,
+    )
+    history.mark_committed(second.history_id)
+
+    # Simulate a structurally valid but corrupted record graph. Both edges
+    # have continuous snapshot checksums, so only cycle detection catches it.
+    first_record_path = history_root / first.history_id / "record.json"
+    first_record = json.loads(first_record_path.read_text(encoding="utf-8"))
+    first_record["parent_history_id"] = second.history_id
+    first_record_path.write_text(
+        json.dumps(first_record, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert any("provenance cycle" in item for item in inventory.problems)
+    assert inventory.safe_to_prune == ()
+
+
+
 def test_retention_inventory_fails_closed_for_unresolved_prepared_history(tmp_path):
     checkout = make_project(tmp_path)
     registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
