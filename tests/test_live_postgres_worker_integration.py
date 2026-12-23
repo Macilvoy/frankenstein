@@ -3746,7 +3746,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
 
         wait_until(lease_expired, "crashed worker lease expiry", seconds=45)
 
-        replacement, replacement_log, replacement_ready, replacement_log_path, replacement_stop = (
+        replacement, replacement_log, replacement_ready, replacement_log_path, replacement_stop, replacement_status_file = (
             launch_worker("replacement-worker")
         )
         wait_until(
