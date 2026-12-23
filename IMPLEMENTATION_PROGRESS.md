@@ -838,3 +838,8 @@ Hardened Control contract timestamps to require a real UTC offset and rejected n
 ## M33.27 — Immutable reconciliation evidence snapshots (implementation added; verification pending, 2026-12-24)
 
 Reconciliation result evidence now uses recursive Control JSON validation and immutable nested snapshots; invalid mapping keys and invalid observation timezone offsets are rejected. Added tests; not run.
+
+
+## M33.28 — Store-level finite progress enforcement (implementation added; verification pending, 2026-12-24)
+
+Aligned transition-time progress validation with the ControlOperation contract: NaN and infinities are rejected before database access. Added regression tests; not run.
