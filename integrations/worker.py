@@ -149,8 +149,8 @@ class HarnessWorker:
         self._accepting_work = True
         self._shutdown_requested = False
         self._active_sessions = {}
-        self._terminal_ack_pending: set[tuple[str, str]] = set()
-        self._terminal_affinity_finished: set[tuple[str, str]] = set()
+        self._completion_ack_pending: set[tuple[str, str]] = set()
+        self._completion_affinity_finished: set[tuple[str, str]] = set()
 
     def _build_auth_context(
         self,
@@ -893,7 +893,7 @@ class HarnessWorker:
                     raise HarnessWorkerError("Execution coordinator cannot restore the configured adapter.")
                 # Rebuild the same task-scoped request, then ask the adapter to
                 # authenticate and restore its in-memory record around the existing
-                # supervisor. This path must never call start() or launch a process.
+                # supervisor. This path must never start a new native execution.
                 if events is None:
                     events = self._repository.list_events(task_id)
                 if context_result is None:
@@ -936,7 +936,7 @@ class HarnessWorker:
                 )
 
             # First poll occurs only after authenticated restoration when the
-            # configured adapter supports the detached-supervisor contract.
+            # configured adapter requires explicit restoration.
             result = self._executions.poll(
                 task_id,
                 attempt_id,
@@ -1012,7 +1012,7 @@ class HarnessWorker:
         session: HarnessWorkerSession,
     ) -> tuple[HarnessWorkerSession, Any]:
         """Renew the lease, then poll and reconcile native execution."""
-        retried = self._retry_terminal_acknowledgement(session)
+        retried = self._retry_completion_acknowledgement(session)
         if retried is not None:
             return session, retried
         renewed = self.heartbeat(session)
@@ -1088,7 +1088,7 @@ class HarnessWorker:
                     "Unable to verify task controls before finalization."
                 ) from exc
 
-            self._persist_terminal_ack_intent(renewed)
+            self._persist_execution_completion_intent(renewed)
             if pending is not None:
                 try:
                     acknowledged = self._orchestration.apply_worker_control(
@@ -1106,7 +1106,7 @@ class HarnessWorker:
                         "Retain the latest session and reconcile task state."
                     )
             else:
-                # A detached supervisor can be independently reconciled by the
+                # An adapter-managed execution can be independently reconciled by the
                 # startup recovery path before this worker's first terminal poll.
                 # In that case PostgreSQL may already contain the terminal
                 # attempt and finalized task. Re-finalizing through the expired
@@ -1126,9 +1126,9 @@ class HarnessWorker:
                             "Reconcile task and lease state before continuing."
                         ) from exc
 
-            self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
+            self._completion_ack_pending.add((renewed.task_id, renewed.attempt_id))
             self._finish_terminal_affinity_once(renewed)
-            self._acknowledge_terminal_supervisor(renewed)
+            self._acknowledge_execution_completion(renewed)
 
         if normalized in terminal:
             self._forget_session(renewed)
@@ -1150,7 +1150,7 @@ class HarnessWorker:
         describing the checkpoint. A None action means no control
         was pending.
         """
-        retried = self._retry_terminal_acknowledgement(session)
+        retried = self._retry_completion_acknowledgement(session)
         if retried is not None:
             return session, {
                 "action": "terminal_ack_retry",
@@ -1242,7 +1242,7 @@ class HarnessWorker:
                 ),
             }
 
-        self._persist_terminal_ack_intent(renewed)
+        self._persist_execution_completion_intent(renewed)
         try:
             acknowledged = self._orchestration.apply_worker_control(
                 renewed.lease
@@ -1258,9 +1258,9 @@ class HarnessWorker:
                 "Control request disappeared before acknowledgement."
             )
 
-        self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
+        self._completion_ack_pending.add((renewed.task_id, renewed.attempt_id))
         self._finish_terminal_affinity_once(renewed)
-        self._acknowledge_terminal_supervisor(renewed)
+        self._acknowledge_execution_completion(renewed)
         self._forget_session(renewed)
         return renewed, {
             "action": action,
@@ -1271,11 +1271,11 @@ class HarnessWorker:
             "execution_status": normalized,
         }
 
-    def _retry_terminal_acknowledgement(
+    def _retry_completion_acknowledgement(
         self, session: HarnessWorkerSession
     ) -> Any | None:
         """Retry post-finalization work without renewing an already released lease."""
-        pending = getattr(self, "_terminal_ack_pending", set())
+        pending = getattr(self, "_completion_ack_pending", set())
         key = (session.task_id, session.attempt_id)
         if key not in pending:
             return None
@@ -1296,7 +1296,7 @@ class HarnessWorker:
                 f"({type(exc).__name__}); retain the execution for reconciliation."
             ) from exc
         try:
-            self._acknowledge_terminal_supervisor(session)
+            self._acknowledge_execution_completion(session)
         except Exception as exc:
             detail = (
                 " ".join(str(exc).split())[:360]
@@ -1314,10 +1314,10 @@ class HarnessWorker:
         self, session: HarnessWorkerSession
     ) -> None:
         key = (session.task_id, session.attempt_id)
-        finished = getattr(self, "_terminal_affinity_finished", None)
+        finished = getattr(self, "_completion_affinity_finished", None)
         if finished is None:
             finished = set()
-            self._terminal_affinity_finished = finished
+            self._completion_affinity_finished = finished
         if key not in finished:
             self._finish_native_session_affinity(
                 session.task_id, session.attempt_id
@@ -1348,7 +1348,7 @@ class HarnessWorker:
             AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
         }
 
-    def _persist_terminal_ack_intent(self, session: HarnessWorkerSession) -> None:
+    def _persist_execution_completion_intent(self, session: HarnessWorkerSession) -> None:
         """Persist any adapter-required completion acknowledgement before finalization."""
         persist = getattr(self._executions, "persist_completion_ack_intent", None)
         if not callable(persist):
@@ -1361,7 +1361,7 @@ class HarnessWorker:
                 "task finalization was withheld."
             ) from exc
 
-    def _acknowledge_terminal_supervisor(
+    def _acknowledge_execution_completion(
         self, session: HarnessWorkerSession
     ) -> None:
         """Complete an adapter-owned acknowledgement after task finalization."""
@@ -1369,10 +1369,10 @@ class HarnessWorker:
         if not callable(acknowledge):
             acknowledge = getattr(self._executions, "acknowledge_terminal", None)
         if not callable(acknowledge):
-            getattr(self, "_terminal_ack_pending", set()).discard(
+            getattr(self, "_completion_ack_pending", set()).discard(
                 (session.task_id, session.attempt_id)
             )
-            getattr(self, "_terminal_affinity_finished", set()).discard(
+            getattr(self, "_completion_affinity_finished", set()).discard(
                 (session.task_id, session.attempt_id)
             )
             return
@@ -1384,10 +1384,10 @@ class HarnessWorker:
                 "Execution completion acknowledgement remains pending: "
                 f"{type(exc).__name__}: {detail}"
             ) from exc
-        getattr(self, "_terminal_ack_pending", set()).discard(
+        getattr(self, "_completion_ack_pending", set()).discard(
             (session.task_id, session.attempt_id)
         )
-        getattr(self, "_terminal_affinity_finished", set()).discard(
+        getattr(self, "_completion_affinity_finished", set()).discard(
             (session.task_id, session.attempt_id)
         )
 
