@@ -112,7 +112,7 @@ class ControlApi:
     @staticmethod
     def _plain(value: Any) -> Any:
         if is_dataclass(value):
-            return asdict(value)
+            return ControlApi._plain(asdict(value))
         if isinstance(value, tuple):
             return [ControlApi._plain(item) for item in value]
         if isinstance(value, list):
