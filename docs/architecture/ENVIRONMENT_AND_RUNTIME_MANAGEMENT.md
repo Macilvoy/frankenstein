@@ -328,3 +328,13 @@ the adapter operation result alongside a separately observed service state;
 a successful process-level operation is not treated as proof of readiness or
 shutdown. The CLI and future Control API should use this application boundary
 rather than duplicate lifecycle rules.
+
+
+## 17. Standalone environment CLI
+
+The headless CLI exposes `frank environment inspect`, `frank environment plan`,
+and `frank environment install`. Inspection is read-only and uses the shared
+ApplicationRuntime snapshot when available. Planning is a dry run. Installation
+is an explicit operator action, supports a local wheelhouse and offline mode,
+and returns a non-zero exit code if any selected integration fails. Installation
+never changes integration activation policy.
