@@ -200,8 +200,12 @@ def test_interrupted_rollback_recovery_is_accepted_by_retention_inventory(
     )
 
     if failure_point == "replace":
-        def fail_replace(_source, _destination):
-            raise OSError("simulated interruption before lock replacement")
+        original_replace = updates_module.os.replace
+
+        def fail_replace(source, destination):
+            if Path(destination) == lock_path:
+                raise OSError("simulated interruption before lock replacement")
+            return original_replace(source, destination)
 
         monkeypatch.setattr(updates_module.os, "replace", fail_replace)
     else:
