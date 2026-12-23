@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from uuid import uuid4
 
 import pytest
@@ -133,6 +134,45 @@ def test_server_authenticates_execution_identity_before_read_and_dispatch():
     assert api.events[-2:] == ["write", "flush"]
     assert api.disconnected == [17]
     assert api.closed == [17]
+
+
+def test_server_cancellation_unblocks_pending_connect_and_closes_pipe():
+    class BlockingConnectApi(FakeServerApi):
+        def __init__(self):
+            super().__init__()
+            self.cancelled = threading.Event()
+
+        def connect(self, handle):
+            self.events.append("connect-blocked")
+            self.cancelled.wait(5)
+            raise WindowsBrokerIpcError("connect cancelled")
+
+        def cancel_synchronous_io(self, thread_id):
+            assert type(thread_id) is int and thread_id > 0
+            self.events.append("cancel")
+            self.cancelled.set()
+
+    api = BlockingConnectApi()
+    endpoint = make_server(api)
+    ready = threading.Event()
+    failures = []
+
+    def serve():
+        try:
+            endpoint.serve_once(on_listening=ready.set)
+        except BaseException as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve)
+    thread.start()
+    assert ready.wait(2)
+    endpoint.cancel()
+    thread.join(2)
+    assert not thread.is_alive()
+    assert failures == []
+    assert "cancel" in api.events
+    assert api.closed == [17]
+    assert api.disconnected == []
 
 
 def test_wrong_process_identity_is_rejected_before_request_read():
