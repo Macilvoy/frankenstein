@@ -222,6 +222,47 @@ class PostgresControlStore:
         # Keep the persisted column projection explicit and stable.
         return _operation(row)
 
+    def reconnect_operation(
+        self,
+        operation_id: str,
+        *,
+        after_sequence: int = 0,
+        limit: int = 100,
+    ) -> tuple[ControlOperation, tuple[ControlEvent, ...]]:
+        """Read a consistent operation snapshot and event page from one MVCC view.
+
+        One lookahead event is included so callers can report exact pagination
+        state without a second query or a race with concurrent event writers.
+        """
+        self._validate_token(operation_id, "operation identifier")
+        if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
+            raise ValueError("Invalid event cursor.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("Invalid reconnect page size.")
+        with self.database.connect(purpose="control.operation.reconnect") as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    cursor.execute(
+                        f"""SELECT operation_id, operation_type, state, submitted_at,
+                                   progress_percent, result, error_code, error_message,
+                                   error_retryable, request_context, version
+                            FROM {self._operations} WHERE operation_id = %s""",
+                        (operation_id,),
+                    )
+                    operation_row = cursor.fetchone()
+                    if operation_row is None:
+                        raise ControlOperationNotFound("Control operation was not found.")
+                    cursor.execute(
+                        f"""SELECT e.event_id, e.sequence, e.event_type, e.occurred_at, e.payload
+                            FROM {self._events} e
+                            WHERE e.operation_id = %s AND e.sequence > %s
+                            ORDER BY e.sequence ASC LIMIT %s""",
+                        (operation_id, after_sequence, limit + 1),
+                    )
+                    event_rows = cursor.fetchall()
+        return _operation(operation_row), tuple(_event(row) for row in event_rows)
+
     def list_operations(
         self, *, state: str | None = None, limit: int = 100,
     ) -> tuple[ControlOperation, ...]:
