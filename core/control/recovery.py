@@ -54,6 +54,50 @@ class ControlOperationResolution:
 OutcomeResolver = Callable[[ControlOperation], ControlOperationResolution]
 
 
+class ControlOperationResolverRegistry:
+    """Dispatch reconciliation to one resolver registered for an exact operation type.
+
+    Registration is explicit and immutable after construction. Missing operation
+    types remain unresolved; there is deliberately no generic success heuristic.
+    """
+
+    def __init__(self, resolvers: Mapping[str, OutcomeResolver] | None = None) -> None:
+        self._resolvers: dict[str, OutcomeResolver] = {}
+        for operation_type, resolver in (resolvers or {}).items():
+            self.register(operation_type, resolver)
+
+    def register(self, operation_type: str, resolver: OutcomeResolver) -> None:
+        if (
+            not isinstance(operation_type, str)
+            or not operation_type
+            or operation_type.strip() != operation_type
+            or len(operation_type) > 128
+        ):
+            raise ValueError("A valid exact operation type is required.")
+        if not callable(resolver):
+            raise TypeError("An operation outcome resolver must be callable.")
+        if operation_type in self._resolvers:
+            raise ValueError(f"An outcome resolver is already registered for {operation_type}.")
+        self._resolvers[operation_type] = resolver
+
+    def __call__(self, operation: ControlOperation) -> ControlOperationResolution:
+        if not isinstance(operation, ControlOperation):
+            raise TypeError("Resolver registry requires a ControlOperation.")
+        resolver = self._resolvers.get(operation.operation_type)
+        if resolver is None:
+            raise RuntimeError(
+                f"No authoritative outcome resolver is registered for {operation.operation_type}."
+            )
+        resolution = resolver(operation)
+        if not isinstance(resolution, ControlOperationResolution):
+            raise TypeError("The operation-specific resolver returned an invalid resolution.")
+        return resolution
+
+    @property
+    def operation_types(self) -> tuple[str, ...]:
+        return tuple(sorted(self._resolvers))
+
+
 class ControlOperationReconciler:
     """Resolve interrupted running operations from domain-authoritative evidence.
 
