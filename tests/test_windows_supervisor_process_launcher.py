@@ -371,13 +371,20 @@ def test_launcher_surfaces_bounded_child_startup_error_after_request_pipe_closes
         environment={"PATH": r"C:\Python"},
         channel_factory=lambda: (parent, child),
     )
-    child.send_startup_error("FileNotFoundError", "Trusted deployment config was not found.")
+    # launch() closes the parent's copy of the inherited child handles after
+    # CreateProcessW. Model the child process with a fresh endpoint over those
+    # same native handles; the original parent-side wrapper is intentionally
+    # unusable after ownership has transferred.
+    child_writer = WindowsSupervisorBootstrapChannel(
+        read_handle=101, write_handle=104, role="supervisor", api=pipes,
+    )
+    child_writer.send_startup_error("FileNotFoundError", "Trusted deployment config was not found.")
     with pytest.raises(
         WindowsSupervisorLaunchError,
         match="FileNotFoundError: Trusted deployment config was not found",
     ):
         launched.send_request()
     launched.close()
-    child.close()
+    child_writer.close()
     assert backend.terminated == [9001]
     assert backend.closed == [9001]
