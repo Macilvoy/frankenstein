@@ -3829,18 +3829,30 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         original_execution_id = initial_attempt.metadata["harness_execution_id"]
         output_store = PostgresSupervisorOutputStore(live_database, original_execution_id)
 
+        # Hermes emits substantial incremental text, while OMP can first
+        # persist a short status/output frame ("Working...") before its final
+        # response. Require a pre-marker durable frame for both, but do not
+        # impose Hermes' larger text threshold on OMP.
+        minimum_pre_restart_output_bytes = 1 if harness_id == "omp" else 256
+
         def has_live_output():
             current = read_attempt()
-            if current.status != AttemptStatus.RUNNING:
-                return False
             try:
                 payload = output_store.output_bytes()
-                return (
-                    len(payload) >= 256
-                    and marker.encode("utf-8") not in payload
-                )
             except Exception:
                 return False
+            if current.status != AttemptStatus.RUNNING:
+                if marker.encode("utf-8") in payload:
+                    raise AssertionError(
+                        "Harness completed before the worker-crash window; "
+                        "its marker is already in durable output, so restart "
+                        "reattachment was not exercised."
+                    )
+                return False
+            return (
+                len(payload) >= minimum_pre_restart_output_bytes
+                and marker.encode("utf-8") not in payload
+            )
 
         try:
             wait_until(
