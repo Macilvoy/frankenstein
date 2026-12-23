@@ -765,11 +765,26 @@ class ResourceUpdateManager:
         history = ResourceLockHistory(self._history_root(lock_path))
 
         try:
+            # Link this activation to the latest committed transition only
+            # when that transition's resulting snapshot is exactly the
+            # currently active lock. If the lock was edited outside the
+            # lifecycle manager, do not invent a provenance relationship.
+            committed_entries = tuple(
+                item for item in history.list_entries()
+                if item.status == "committed"
+            )
+            parent_history_id = None
+            if committed_entries:
+                latest_committed = committed_entries[-1]
+                if latest_committed.after_sha256 == plan.original_lock_sha256:
+                    parent_history_id = latest_committed.history_id
+
             entry = history.prepare_transition(
                 current_bytes,
                 serialized,
                 operation="activate",
                 summary=summary,
+                parent_history_id=parent_history_id,
             )
         except (ResourceLockHistoryError, OSError, ValueError) as exc:
             raise ResourceUpdateError(
