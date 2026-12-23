@@ -600,6 +600,12 @@ def test_tracked_execution_excludes_concurrent_reconciliation_until_command_fini
     )))
     worker.start()
     assert entered.wait(timeout=5)
+    duplicate = api.dispatch_tracked(
+        _command("services.start", {"identifier": "postgresql"}),
+        operation_id="op-exclusive",
+    )
+    assert duplicate.success is False
+    assert duplicate.error.code == "operation_conflict"
     with pytest.raises(ControlOperationConflict, match="already executing or reconciling"):
         reconciler.reconcile("op-exclusive")
     release.set()
