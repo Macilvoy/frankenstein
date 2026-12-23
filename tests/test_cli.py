@@ -1199,3 +1199,71 @@ def test_worker_provision_supervisor_parses_explicit_root_id():
     assert args.command == "worker"
     assert args.worker_action == "provision-supervisor"
     assert args.root_id == "frankenstein-worker-01"
+
+
+def test_cli_parses_environment_inspection_and_installation_commands():
+    parser = _build_parser()
+    inspect = parser.parse_args(["environment", "inspect"])
+    plan = parser.parse_args(["environment", "plan", "hindsight"])
+    install = parser.parse_args([
+        "environment", "install", "hindsight", "--offline",
+        "--wheelhouse", "C:/packages/wheels",
+    ])
+
+    assert (inspect.command, inspect.environment_action) == ("environment", "inspect")
+    assert plan.integrations == ["hindsight"]
+    assert install.integrations == ["hindsight"]
+    assert install.offline is True
+    assert install.wheelhouse == Path("C:/packages/wheels")
+
+
+def test_cli_environment_inspect_uses_application_snapshot(capsys):
+    snapshot = SimpleNamespace(
+        dependencies=(), integrations=(), services=(), closed=False,
+    )
+    calls = []
+
+    class Application:
+        def inspect_environment(self):
+            calls.append("inspect")
+            return snapshot
+
+    args = _build_parser().parse_args(["environment", "inspect"])
+    environment = SimpleNamespace(diagnose_environment=lambda: None)
+
+    assert _dispatch(args, environment, application=Application()) == 0
+    assert calls == ["inspect"]
+    assert '"closed": false' in capsys.readouterr().out
+
+
+def test_cli_environment_plan_is_read_only(capsys):
+    calls = []
+
+    class Environment:
+        def plan_installation(self, identifiers):
+            calls.append(("plan", identifiers))
+            return ({"integration": "hindsight", "action": "reuse"},)
+
+        def ensure_integrations(self, *args, **kwargs):
+            raise AssertionError("planning must not install dependencies")
+
+    args = _build_parser().parse_args(["environment", "plan", "hindsight"])
+    assert _dispatch(args, Environment()) == 0
+    assert calls == [("plan", ["hindsight"])]
+    assert '"action": "reuse"' in capsys.readouterr().out
+
+
+def test_cli_environment_install_returns_failure_for_partial_installation(capsys):
+    calls = []
+
+    class Environment:
+        def ensure_integrations(self, identifiers, *, wheelhouse, offline):
+            calls.append((identifiers, wheelhouse, offline))
+            return ({"integration": "hindsight", "success": False, "status": "failed"},)
+
+    args = _build_parser().parse_args([
+        "environment", "install", "hindsight", "--offline",
+    ])
+    assert _dispatch(args, Environment()) == 1
+    assert calls == (["hindsight"], None, True)
+    assert '"status": "failed"' in capsys.readouterr().out
