@@ -125,6 +125,9 @@ def test_control_store_transitions_atomically_and_replays_ordered_events() -> No
     assert [event[2] for event in cursor.events] == [
         "operation.queued", "operation.running", "operation.progress",
     ]
+    replayed = store.list_events("operation-1", after_sequence=1, limit=10)
+    assert [event.sequence for event in replayed] == [2, 3]
+    assert replayed[-1].event_type == "operation.progress"
 
 
 def test_control_store_rejects_stale_and_terminal_transitions() -> None:
