@@ -282,6 +282,8 @@ Resource history provenance/retention verification: the user-reported focused `t
 
 Rollback provenance regression: the user-reported focused `test_resource_updates.py`, `test_resource_service.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` run passed **65 tests with 3 skipped in 7.85s** on 2026-12-23. The added scenario activates 1.0.0 → 2.0.0 → 3.0.0, rolls back the current head to 2.0.0, then reactivates 3.0.0. It verifies rollback parentage, reversed snapshot checksum continuity, and that the new activation links to the rollback entry. This verifies that rollback does not sever the provenance chain; it does not authorize pruning or close full reference-source coverage.
 
+Resource provenance-cycle verification: the user-reported focused `test_resource_service.py`, `test_resource_updates.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` regression set passed **66 tests with 3 skipped in 6.18s** on 2026-12-23. The retention inventory now detects cycles across the complete recorded parent graph in addition to checking parent existence/status and snapshot checksum continuity. The regression creates a cycle with individually continuous checksum links, ensuring graph validation—not only local edge validation—rejects it. Retention remains read-only and `safe_to_prune()` remains empty.
+
 ### Dependencies
 
 Some end-to-end security tests depend on the execution and output pipelines introduced by later phases. They must remain explicitly tracked rather than being incorrectly marked complete.
