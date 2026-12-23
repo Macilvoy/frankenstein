@@ -1136,17 +1136,25 @@ class HarnessWorker:
                         "Retain the latest session and reconcile task state."
                     )
             else:
-                try:
-                    self._orchestration.finalize_execution(
-                        renewed.lease,
-                        renewed.attempt_id,
-                        actor=self._worker_id,
-                    )
-                except Exception as exc:
-                    raise HarnessWorkerError(
-                        "Terminal execution could not be finalized. "
-                        "Reconcile task and lease state before continuing."
-                    ) from exc
+                # A detached supervisor can be independently reconciled by the
+                # startup recovery path before this worker's first terminal poll.
+                # In that case PostgreSQL may already contain the terminal
+                # attempt and finalized task. Re-finalizing through the expired
+                # worker lease is invalid; continue directly to durable ACK.
+                if not self._task_attempt_is_finalized(
+                    renewed.task_id, renewed.attempt_id,
+                ):
+                    try:
+                        self._orchestration.finalize_execution(
+                            renewed.lease,
+                            renewed.attempt_id,
+                            actor=self._worker_id,
+                        )
+                    except Exception as exc:
+                        raise HarnessWorkerError(
+                            "Terminal execution could not be finalized. "
+                            "Reconcile task and lease state before continuing."
+                        ) from exc
 
             self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
             self._finish_terminal_affinity_once(renewed)
@@ -1328,6 +1336,30 @@ class HarnessWorker:
                 session.task_id, session.attempt_id
             )
             finished.add(key)
+
+    def _task_attempt_is_finalized(self, task_id: str, attempt_id: str) -> bool:
+        """Return true only when PostgreSQL already records this current terminal attempt."""
+        task_reader = getattr(self._repository, "get_task", None)
+        attempts_reader = getattr(self._repository, "get_attempts", None)
+        if not callable(task_reader) or not callable(attempts_reader):
+            return False
+        task = task_reader(task_id)
+        if task is None or str(getattr(task, "current_attempt_id", "")) != str(attempt_id):
+            return False
+        if getattr(task, "status", None) not in {
+            TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED,
+            TaskStatus.WAITING,
+        }:
+            return False
+        attempts = attempts_reader(task_id)
+        attempt = next(
+            (item for item in attempts if str(getattr(item, "id", "")) == str(attempt_id)),
+            None,
+        )
+        return attempt is not None and getattr(attempt, "status", None) in {
+            AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+            AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
+        }
 
     def _persist_terminal_ack_intent(self, session: HarnessWorkerSession) -> None:
         """Durably record detached reconnect identity before task finalization."""
