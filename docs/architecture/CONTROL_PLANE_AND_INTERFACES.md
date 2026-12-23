@@ -1,6 +1,6 @@
 ﻿# Control Plane and User Interfaces
 
-**Status:** Shared application/runtime foundations, a transport-neutral Control API dispatcher, PostgreSQL-backed operation/event persistence, authorized reconnect reads, and opt-in tracked mutation execution exist; network transport, production authentication integration, and dashboard remain outstanding
+**Status:** Shared application/runtime foundations, a transport-neutral Control API dispatcher, PostgreSQL-backed operation/event persistence, authorized reconnect reads, and opt-in tracked mutation execution exist; network transport, production identity-provider/policy composition, and dashboard remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
@@ -389,3 +389,8 @@ Authorized clients can use `operations.list` to inspect the most recently submit
 
 
 Operation progress is monotonic: updates while running must include an explicit percentage and may not move backwards. Completion sets progress to 100%.
+
+
+### 17.8. Authenticated command identity binding
+
+`AuthenticatedControlAuthorizer` adapts the existing trusted `AuthenticatedPrincipalProvider` contract to the Control API authorizer callback. It verifies that the principal is current and unexpired, binds `ControlCommand.actor` to the provider-asserted subject, rejects sensitive authorization payload keys, and delegates command-level permission to an injected policy callback. It fails closed on provider or policy errors. The provider and policy remain explicit composition dependencies; this adapter does not create an identity provider or infer permissions.
