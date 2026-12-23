@@ -1103,7 +1103,7 @@ def test_worker_run_parses_and_serializes_installer_supervisor_trust():
 
     options = _supervisor_deployment_cli_options(args)
     assert options == (
-        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+        "--supervisor-deployment-config", str(Path("C:/ProgramData/Frankenstein/supervisor.json")),
         "--supervisor-root-id", "root-a",
         "--supervisor-trusted-directory-volume-serial", "123",
         "--supervisor-trusted-directory-file-index", "456",
