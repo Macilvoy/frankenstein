@@ -83,6 +83,12 @@ class Cursor:
             self.row = None
             self.rows = []
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
     def fetchone(self):
         return self.row
 
