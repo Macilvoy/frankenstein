@@ -1,6 +1,7 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
@@ -658,3 +659,14 @@ def test_worker_preserves_bounded_execution_ack_failure_stage():
         match=r"Execution completion acknowledgement failed: AdapterCompletionError",
     ):
         worker._acknowledge_execution_completion(session)
+
+
+def test_shared_worker_has_no_platform_or_harness_specific_supervisor_dependencies():
+    source = Path(__file__).parents[1].joinpath(
+        "integrations", "worker.py"
+    ).read_text(encoding="utf-8")
+    assert "integrations.windows_" not in source
+    assert "detached_windows_supervisor" not in source
+    assert "supervisor_pid" not in source
+    assert "supervisor_endpoint_id" not in source
+    assert "supervisor_root_id" not in source
