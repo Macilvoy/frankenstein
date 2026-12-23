@@ -28,7 +28,8 @@ class Cursor:
             self.operations[params[0]] = {
                 "id": params[0], "type": params[1], "state": "queued",
                 "submitted": params[2], "progress": None, "result": {},
-                "code": None, "message": None, "retryable": None, "version": 1,
+                "code": None, "message": None, "retryable": None,
+                "request_context": __import__("json").loads(params[3]), "version": 1,
             }
         elif statement.startswith("SELECT COALESCE(MAX(sequence)"):
             self.row = (self.sequence + 1,)
@@ -46,7 +47,7 @@ class Cursor:
             self.rows = [
                 (item["id"], item["type"], item["state"], item["submitted"],
                  item["progress"], item["result"], item["code"], item["message"],
-                 item["retryable"], item["version"])
+                 item["retryable"], item["request_context"], item["version"])
                 for item in values[:params[-1]]
             ]
         elif "FROM" in statement and "frank_control_operations" in statement:
@@ -57,7 +58,7 @@ class Cursor:
                 self.row = (
                     item["id"], item["type"], item["state"], item["submitted"],
                     item["progress"], item["result"], item["code"], item["message"],
-                    item["retryable"], item["version"],
+                    item["retryable"], item["request_context"], item["version"],
                 )
         elif statement.startswith("UPDATE") and "frank_control_operations" in statement:
             item = self.operations[params[6]]
@@ -105,7 +106,7 @@ def make_store():
 def operation():
     return ControlOperation(
         "operation-1", "environment.install", "queued",
-        datetime.now(timezone.utc),
+        datetime.now(timezone.utc), request_context={"identifier": "postgresql"},
     )
 
 
@@ -116,6 +117,7 @@ def test_control_store_creates_operation_and_initial_event() -> None:
     snapshot = store.get_operation("operation-1")
     assert snapshot.state == "queued"
     assert snapshot.version == 1
+    assert snapshot.request_context == {"identifier": "postgresql"}
     assert cursor.operations["operation-1"]["state"] == "queued"
     assert cursor.events[0][1:3] == (1, "operation.queued")
 
