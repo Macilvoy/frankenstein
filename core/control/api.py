@@ -8,7 +8,8 @@ from typing import Any, Callable, Mapping
 
 from core.application import ApplicationRuntime
 from core.control.contracts import ControlCommand, ControlError, ControlOperation, ControlResult
-from core.control.store import ControlOperationNotFound, PostgresControlStore
+from core.control.store import ControlOperationConflict, ControlOperationNotFound, PostgresControlStore
+from core.control.recovery import ControlOperationReconciler
 
 
 Authorizer = Callable[[ControlCommand], bool]
@@ -34,6 +35,7 @@ class ControlApi:
         *,
         authorizer: Authorizer | None = None,
         operation_store: PostgresControlStore | None = None,
+        operation_reconciler: ControlOperationReconciler | None = None,
     ) -> None:
         if application is None:
             raise ValueError("An application runtime is required.")
@@ -42,6 +44,11 @@ class ControlApi:
         if operation_store is not None and not isinstance(operation_store, PostgresControlStore):
             raise TypeError("operation_store must be a PostgresControlStore.")
         self.operation_store = operation_store
+        if operation_reconciler is not None and not isinstance(operation_reconciler, ControlOperationReconciler):
+            raise TypeError("operation_reconciler must be a ControlOperationReconciler.")
+        if operation_reconciler is not None and operation_store is not operation_reconciler.store:
+            raise ValueError("The operation reconciler must use the configured operation store.")
+        self.operation_reconciler = operation_reconciler
         self._handlers = {
             "environment.inspect": self._environment_inspect,
             "environment.plan_installation": self._environment_plan,
@@ -54,6 +61,7 @@ class ControlApi:
             "operations.get": self._operations_get,
             "operations.list": self._operations_list,
             "operations.events": self._operations_events,
+            "operations.reconcile": self._operations_reconcile,
         }
 
     def dispatch(self, command: ControlCommand) -> ControlResult:
@@ -116,6 +124,8 @@ class ControlApi:
             return ControlResult(command.command_id, True, data=data)
         except ControlOperationNotFound:
             return self._failure(command, "not_found", "The control operation was not found.")
+        except ControlOperationConflict:
+            return self._failure(command, "operation_conflict", "The control operation changed or cannot be reconciled in its current state.")
         except PermissionError:
             return self._failure(command, "forbidden", "The operation is not permitted.")
         except KeyError:
@@ -324,6 +334,16 @@ class ControlApi:
         if not isinstance(operation_id, str) or not operation_id.strip() or operation_id != operation_id.strip():
             raise ValueError("A trimmed operation_id is required.")
         return {"operation": self._plain(self._operation_store().get_operation(operation_id))}
+
+    def _operations_reconcile(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"operation_id"})
+        operation_id = payload.get("operation_id")
+        if not isinstance(operation_id, str) or not operation_id.strip() or operation_id != operation_id.strip():
+            raise ValueError("A trimmed operation_id is required.")
+        if self.operation_reconciler is None:
+            raise RuntimeError("An authoritative operation reconciler is not configured.")
+        operation = self.operation_reconciler.reconcile(operation_id)
+        return {"operation": self._plain(operation)}
 
     def _operations_events(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"operation_id", "after_sequence", "limit"})
