@@ -326,6 +326,11 @@ class ContextEngine:
             if not isinstance(resource_id, str) or not resource_id:
                 resource_id = resource.package_path.name
 
+            # A task pin is the highest-precedence package for its ID.
+            # Mandatory built-ins are rejected earlier and cannot be shadowed.
+            if resource_id in {item.id for item in request.task_resources}:
+                continue
+
             self._add(
                 items,
                 request,
