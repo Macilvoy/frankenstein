@@ -1,0 +1,256 @@
+from __future__ import annotations
+
+import pytest
+
+from core.environment.integrations import (
+    IntegrationRegistry,
+    IntegrationSpec,
+)
+from core.environment.models import DependencySpec
+from core.environment.services import (
+    ManagedServiceSpec,
+    ServiceInspection,
+    ServiceManager,
+    ServiceOperationResult,
+    ServiceRegistry,
+)
+
+
+class FakeServiceAdapter:
+    def __init__(self, identifier: str, inspection: ServiceInspection) -> None:
+        self.identifier = identifier
+        self.inspection = inspection
+        self.install_calls = 0
+        self.start_calls = 0
+        self.stop_calls = 0
+        self.health_calls = 0
+
+    def inspect(self) -> ServiceInspection:
+        return self.inspection
+
+    def install(self) -> ServiceOperationResult:
+        self.install_calls += 1
+        self.inspection = ServiceInspection(
+            self.identifier, "installed", "frankenstein_managed"
+        )
+        return ServiceOperationResult(
+            self.identifier, True, "installed", changed=True
+        )
+
+    def start(self) -> ServiceOperationResult:
+        self.start_calls += 1
+        self.inspection = ServiceInspection(
+            self.identifier, "ready", "frankenstein_managed",
+            active=True, healthy=True,
+        )
+        return ServiceOperationResult(
+            self.identifier, True, "ready", changed=True
+        )
+
+    def stop(self) -> ServiceOperationResult:
+        self.stop_calls += 1
+        self.inspection = ServiceInspection(
+            self.identifier, "stopped", "frankenstein_managed",
+            active=False, healthy=False,
+        )
+        return ServiceOperationResult(
+            self.identifier, True, "stopped", changed=True
+        )
+
+    def health_check(self) -> ServiceInspection:
+        self.health_calls += 1
+        return self.inspection
+
+
+def _manager(
+    *,
+    ownership: str = "frankenstein_managed",
+    state: str = "installed",
+    persistence: str = "on_demand",
+) -> tuple[ServiceManager, FakeServiceAdapter]:
+    spec = ManagedServiceSpec(
+        "sample-service",
+        "Sample service",
+        persistence=persistence,
+    )
+    adapter = FakeServiceAdapter(
+        "sample-service",
+        ServiceInspection(
+            "sample-service",
+            state,
+            ownership,
+            active=state == "ready",
+            healthy=state == "ready",
+        ),
+    )
+    return (
+        ServiceManager(ServiceRegistry((spec,)), {"sample-service": adapter}),
+        adapter,
+    )
+
+
+def test_dependency_spec_exposes_exact_requirement() -> None:
+    spec = DependencySpec(
+        "sample-dependency",
+        "sample-package",
+        "sample_package",
+        ">=1.2,<2",
+    )
+
+    assert spec.requirement == "sample-package>=1.2,<2"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"identifier": "Bad_ID"}, "identifier"),
+        ({"distribution": "bad package"}, "distribution"),
+        ({"import_name": "not-valid!"}, "import"),
+        ({"version_specifier": "latest"}, "version"),
+        ({"install_timeout_seconds": 1}, "timeout"),
+        ({"constraints": ("not a requirement",)}, "constraint"),
+    ],
+)
+def test_dependency_spec_rejects_malformed_requirements(kwargs, message) -> None:
+    values = {
+        "identifier": "sample-dependency",
+        "distribution": "sample-package",
+        "import_name": "sample_package",
+    }
+    values.update(kwargs)
+
+    with pytest.raises(ValueError, match=message):
+        DependencySpec(**values)
+
+
+def test_integration_registry_deduplicates_dependency_definitions() -> None:
+    dependency = DependencySpec(
+        "shared-dependency", "shared-package", "shared_package"
+    )
+    registry = IntegrationRegistry((
+        IntegrationSpec(
+            "integration-a", "Integration A", "A", "python_package",
+            dependencies=(dependency,),
+        ),
+        IntegrationSpec(
+            "integration-b", "Integration B", "B", "python_package",
+            dependencies=(dependency,),
+        ),
+    ))
+
+    assert registry.dependencies_for() == (dependency,)
+    assert registry.dependencies_for(("integration-b",)) == (dependency,)
+
+
+def test_service_manager_reuses_healthy_existing_service_without_starting() -> None:
+    manager, adapter = _manager(state="ready")
+
+    result = manager.start("sample-service")
+
+    assert result.success is True
+    assert result.changed is False
+    assert result.state == "ready"
+    assert adapter.start_calls == 0
+
+
+def test_service_manager_starts_installed_frankenstein_owned_service() -> None:
+    manager, adapter = _manager()
+
+    result = manager.start("sample-service")
+
+    assert result.success is True
+    assert result.changed is True
+    assert result.state == "ready"
+    assert adapter.start_calls == 1
+
+
+def test_service_manager_reuses_ready_user_owned_service_but_never_starts_it() -> None:
+    manager, adapter = _manager(
+        ownership="user_owned",
+        state="ready",
+    )
+
+    result = manager.start("sample-service")
+
+    assert result.success is True
+    assert result.changed is False
+    assert result.diagnostic == "Existing user-owned service reused."
+    assert adapter.start_calls == 0
+
+
+def test_service_manager_refuses_to_start_stopped_user_owned_service() -> None:
+    manager, adapter = _manager(
+        ownership="user_owned",
+        state="stopped",
+    )
+
+    with pytest.raises(PermissionError, match="user-owned"):
+        manager.start("sample-service")
+
+    assert adapter.start_calls == 0
+
+
+def test_service_manager_refuses_to_stop_non_frankenstein_owned_service() -> None:
+    manager, adapter = _manager(
+        ownership="system_managed",
+        state="ready",
+    )
+
+    with pytest.raises(PermissionError, match="Only Frankenstein-managed"):
+        manager.stop("sample-service")
+
+    assert adapter.stop_calls == 0
+
+
+def test_service_manager_refuses_automatic_stop_for_persistent_service() -> None:
+    manager, adapter = _manager(
+        ownership="frankenstein_managed",
+        state="ready",
+        persistence="persistent",
+    )
+
+    with pytest.raises(PermissionError, match="Persistent services"):
+        manager.stop("sample-service")
+
+    assert adapter.stop_calls == 0
+
+
+def test_service_manager_requires_explicit_adapter_for_lifecycle_operations() -> None:
+    manager = ServiceManager(
+        registry=ServiceRegistry((
+            ManagedServiceSpec("sample-service", "Sample service"),
+        )),
+    )
+
+    inspection = manager.inspect("sample-service")
+    assert inspection.state == "unknown"
+
+    with pytest.raises(RuntimeError, match="No service adapter"):
+        manager.start("sample-service")
+
+
+def test_service_manager_rejects_adapter_identity_mismatch() -> None:
+    adapter = FakeServiceAdapter(
+        "other-service",
+        ServiceInspection("other-service", "installed"),
+    )
+    manager = ServiceManager(
+        registry=ServiceRegistry((
+            ManagedServiceSpec("sample-service", "Sample service"),
+        )),
+        adapters={"sample-service": adapter},
+    )
+
+    with pytest.raises(ValueError, match="mismatched identifier"):
+        manager.inspect("sample-service")
+
+
+def test_service_registry_returns_deterministic_order() -> None:
+    registry = ServiceRegistry((
+        ManagedServiceSpec("zeta", "Zeta"),
+        ManagedServiceSpec("alpha", "Alpha"),
+    ))
+
+    assert tuple(item.identifier for item in registry.list_all()) == (
+        "alpha", "zeta"
+    )
