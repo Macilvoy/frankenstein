@@ -258,3 +258,45 @@ def test_worker_passes_approved_events_to_context_builder():
 
     assert result.task_id == task.id
     assert calls == [(task, events)]
+
+
+
+def test_factory_revalidates_project_resource_compatibility_before_dispatch():
+    task = _task()
+    calls = []
+    factory = TaskExecutionRequestFactory(
+        location_registry=LocationRegistry(None, ""),
+        project_resource_compatibility_validator=(
+            lambda current_task, harness_id: calls.append((current_task.id, harness_id))
+        ),
+    )
+
+    factory(task, _attempt(task), _context(task), events=_events(task))
+
+    assert calls == [(task.id, "codex")]
+
+
+def test_factory_blocks_dispatch_when_project_resource_compatibility_changed():
+    task = _task()
+
+    def reject(current_task, harness_id):
+        raise RuntimeError("resource no longer supports selected harness")
+
+    factory = TaskExecutionRequestFactory(
+        location_registry=LocationRegistry(None, ""),
+        project_resource_compatibility_validator=reject,
+    )
+
+    with pytest.raises(
+        TaskExecutionRequestFactoryError,
+        match="compatibility changed or failed validation",
+    ):
+        factory(task, _attempt(task), _context(task), events=_events(task))
+
+
+def test_factory_rejects_non_callable_project_resource_compatibility_validator():
+    with pytest.raises(TypeError, match="must be callable"):
+        TaskExecutionRequestFactory(
+            location_registry=LocationRegistry(None, ""),
+            project_resource_compatibility_validator="invalid",
+        )
