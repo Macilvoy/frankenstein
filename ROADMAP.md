@@ -2244,3 +2244,12 @@ those packages are already installed.
 
 
 **M33.1 hardening — command outcome and data minimization (implementation added; verification pending, 2026-12-24):** Control results now reflect failed underlying service operations and partial integration-install failures instead of reporting dispatch success. The response normalizer recursively serializes immutable dataclasses, redacts local runtime paths, and withholds raw adapter diagnostics. Tests were added for typed snapshot serialization, failure propagation, and path/diagnostic redaction; not run pending consolidated regression.
+
+
+## M33.2 — Durable Control operation and event lifecycle (implementation added; verification pending, 2026-12-24)
+
+- Added PostgreSQL migration 013 for durable operation snapshots and ordered per-operation events.
+- Added `PostgresControlStore` with transactional operation creation, constrained state transitions, version checks, event append, progress updates, and paginated replay.
+- Event sequence allocation occurs under the parent operation row lock. State changes and lifecycle events commit atomically; terminal operations cannot be mutated or receive later events.
+- Store is non-owning and uses the caller-managed `DatabaseRuntime`; it does not apply migrations or create an independent connection pool.
+- Added tests for creation, reads, replay, state transitions, progress, optimistic concurrency, failure metadata, and missing/terminal operation handling. Tests remain unrun pending consolidated verification.
