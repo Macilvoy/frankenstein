@@ -1,6 +1,6 @@
 ﻿# Environment and Runtime Management
 
-**Status:** Proposed architecture; limited required-service startup/readiness integration exists in the application runtime, full manager lifecycle remains outstanding
+**Status:** Foundational implementation exists; full lifecycle diagnostics, headless application-service operations, and end-to-end verification remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
