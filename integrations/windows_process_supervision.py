@@ -482,7 +482,9 @@ class WindowsReconnectCapabilityStore:
                 raise SupervisorManifestError("Stored capability is not a regular file.")
             if self._adapter.file_handle_identity(reopened) != created_identity:
                 raise SupervisorManifestError("Stored capability file identity changed.")
-            if self._adapter.read_file_handle_dacl_sddl(reopened) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(reopened), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Stored capability file DACL does not match policy.")
             fd = self._adapter.file_handle_open_fd(reopened, os.O_RDONLY)
             try:
@@ -509,7 +511,9 @@ class WindowsReconnectCapabilityStore:
                 raise SupervisorManifestError("Stored capability is a reparse point.")
             if not self._adapter.file_handle_is_regular(handle):
                 raise SupervisorManifestError("Stored capability is not a regular file.")
-            if self._adapter.read_file_handle_dacl_sddl(handle) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(handle), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Stored capability file DACL does not match policy.")
             fd = self._adapter.file_handle_open_fd(handle, os.O_RDONLY)
             try:
@@ -610,7 +614,9 @@ class WindowsSupervisorManifestStore:
                 raise SupervisorManifestError("Manifest file is a reparse point.")
             if not self._adapter.file_handle_is_regular(handle):
                 raise SupervisorManifestError("Manifest target is not a regular file.")
-            if self._adapter.read_file_handle_dacl_sddl(handle) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(handle), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Manifest file DACL does not match policy.")
             return handle
         except BaseException:
@@ -695,7 +701,9 @@ class WindowsSupervisorManifestStore:
                 raise SupervisorManifestError("Created manifest file is a reparse point.")
             if not self._adapter.file_handle_is_regular(created):
                 raise SupervisorManifestError("Created manifest target is not a regular file.")
-            if self._adapter.read_file_handle_dacl_sddl(created) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Created manifest file DACL does not match policy.")
             identity = self._adapter.file_handle_identity(created)
             fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
@@ -846,7 +854,9 @@ class WindowsSupervisorJournalStore:
             raise SupervisorManifestError("Journal root is a reparse point.")
         if self._adapter.handle_identity(self._directory) != self._directory_identity:
             raise SupervisorManifestError("Journal root identity changed.")
-        if self._adapter.read_handle_dacl_sddl(self._directory) != self._directory_dacl:
+        if not protected_dacl_sddl_matches(
+            self._adapter.read_handle_dacl_sddl(self._directory), self._directory_dacl,
+        ):
             raise SupervisorManifestError("Journal root DACL changed.")
 
     @staticmethod
@@ -923,7 +933,9 @@ class WindowsSupervisorJournalStore:
         try:
             if self._adapter.file_handle_is_reparse_point(handle) or not self._adapter.file_handle_is_regular(handle):
                 raise SupervisorManifestError("Journal record is not a regular non-reparse file.")
-            if self._adapter.read_file_handle_dacl_sddl(handle) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(handle), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Journal record DACL does not match policy.")
             fd = self._adapter.file_handle_open_fd(handle, os.O_RDONLY)
             try:
@@ -988,7 +1000,9 @@ class WindowsSupervisorJournalStore:
         try:
             if self._adapter.file_handle_is_reparse_point(created) or not self._adapter.file_handle_is_regular(created):
                 raise SupervisorManifestError("Created journal target is not a regular non-reparse file.")
-            if self._adapter.read_file_handle_dacl_sddl(created) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Created journal record DACL does not match policy.")
             identity = self._adapter.file_handle_identity(created)
             fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
