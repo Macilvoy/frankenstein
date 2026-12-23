@@ -204,6 +204,7 @@ class ApplicationRuntime:
                     task_description=task.request.request,
                     project_id=task.request.project_id,
                     checkout_location_id=task.request.checkout_id,
+                    task_resources=task.request.task_resources,
                 ),
                 location_id=location_id,
             )
@@ -304,6 +305,7 @@ class ApplicationRuntime:
                 context_requirements=tuple(dict.fromkeys(
                     (*task.request.explicit_requirements, *approved_capabilities)
                 )),
+                task_resources=task.request.task_resources,
             )
             return self._build_context_result(
                 context_request,
