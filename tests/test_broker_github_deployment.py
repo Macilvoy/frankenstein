@@ -6,6 +6,8 @@ from core.credentials.broker_github_deployment import (
     GitHubBrokerDeploymentError,
     create_project_github_repository_metadata_operation,
 )
+from core.credentials.authorization import CredentialAuthorizationRequest
+from core.credentials.broker_github_deployment import initialize_project_github_broker_credential
 from core.credentials.providers import EnvironmentCredentialProvider
 
 
@@ -29,32 +31,27 @@ def _write_configs(tmp_path, *, credential_scope="project", include_project_rule
     }
     if not include_project_rule:
         project_rule["project_id"] = "another-project"
+    user_rule = {
+        "credential_id": "github-read", "requester_id": "frankenstein-worker",
+        "requester_kind": "system", "operation": "github.repository.read_metadata.v1",
+        "role": "reviewer", "harness": "hermes",
+    }
+    task_rule = {
+        "task_id": "task-1", "project_id": "project-1",
+        "credential_id": "github-read", "operation": "github.repository.read_metadata.v1",
+        "role": "reviewer", "harness": "hermes",
+    }
+    harness_rule = {
+        "harness": "hermes", "credential_id": "github-read",
+        "operation": "github.repository.read_metadata.v1", "role": "reviewer",
+    }
     policies = {
         "schema_version": 1,
         "layers": {
-            "user": {"allow": [{
-                "credential_id": "github-read",
-                "requester_id": "frankenstein-worker",
-                "requester_kind": "system",
-                "operation": "github.repository.read_metadata.v1",
-                "role": "reviewer",
-                "harness": "hermes",
-            }]},
-            "project": {"allow": [project_rule]},
-            "task": {"allow": [{
-                "task_id": "task-1",
-                "project_id": "project-1",
-                "credential_id": "github-read",
-                "operation": "github.repository.read_metadata.v1",
-                "role": "reviewer",
-                "harness": "hermes",
-            }]},
-            "harness": {"allow": [{
-                "harness": "hermes",
-                "credential_id": "github-read",
-                "operation": "github.repository.read_metadata.v1",
-                "role": "reviewer",
-            }]},
+            "user": {"allow": [user_rule, {**user_rule, "operation": "initialize"}]},
+            "project": {"allow": [project_rule, {**project_rule, "operation": "initialize"}]},
+            "task": {"allow": [task_rule, {**task_rule, "operation": "initialize"}]},
+            "harness": {"allow": [harness_rule, {**harness_rule, "operation": "initialize"}]},
         },
     }
     references_path = tmp_path / "credential-references.json"
@@ -120,4 +117,48 @@ def test_deployment_rejects_missing_explicit_provider(tmp_path):
             providers=(),
             lifecycle_directory=tmp_path / "lifecycle",
             audit_directory=tmp_path / "audit",
+        )
+
+
+def _initialization_request(**overrides):
+    values = {
+        "credential_id": "github-read",
+        "execution_id": "credential-bootstrap",
+        "role": "reviewer",
+        "harness": "hermes",
+        "operation": "initialize",
+        "requester_id": "frankenstein-worker",
+        "requester_kind": "system",
+        "project_id": "project-1",
+        "task_id": "task-1",
+    }
+    values.update(overrides)
+    return CredentialAuthorizationRequest(**values)
+
+
+def test_broker_credential_requires_explicit_authorized_initialization(tmp_path):
+    operation = _compose(tmp_path)
+    record = initialize_project_github_broker_credential(
+        operation=operation, request=_initialization_request()
+    )
+
+    assert record.status == "active"
+    assert record.last_operation == "created"
+
+
+def test_broker_credential_initialization_rejects_mismatched_project(tmp_path):
+    operation = _compose(tmp_path)
+    with pytest.raises(GitHubBrokerDeploymentError):
+        initialize_project_github_broker_credential(
+            operation=operation,
+            request=_initialization_request(project_id="another-project"),
+        )
+
+
+def test_broker_credential_initialization_requires_policy_permission(tmp_path):
+    operation = _compose(tmp_path)
+    with pytest.raises(GitHubBrokerDeploymentError):
+        initialize_project_github_broker_credential(
+            operation=operation,
+            request=_initialization_request(requester_id="untrusted-process"),
         )
