@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from core.control.api import ControlApi
+from core.control.contracts import (
+    ControlCommand,
+    ControlError,
+    ControlEvent,
+    ControlOperation,
+    ControlResult,
+)
+
+
+def _command(name: str, payload=None, *, actor="operator") -> ControlCommand:
+    return ControlCommand(
+        command_id="command-1",
+        name=name,
+        actor=actor,
+        payload=payload or {},
+    )
+
+
+def test_control_command_freezes_and_validates_json_payload() -> None:
+    payload = {"integrations": ["hindsight"]}
+    command = _command("environment.plan_installation", payload)
+
+    payload["integrations"].append("unexpected")
+
+    assert command.payload["integrations"] == ["hindsight"]
+    with pytest.raises(TypeError, match="non-JSON"):
+        _command("environment.inspect", {"path": object()})
+
+
+def test_control_contracts_validate_event_sequence_and_operation_failure() -> None:
+    now = datetime.now(timezone.utc)
+
+    with pytest.raises(ValueError, match="positive integer"):
+        ControlEvent("event-1", 0, "service.ready", now)
+
+    with pytest.raises(ValueError, match="require a structured error"):
+        ControlOperation("operation-1", "dependency.install", "failed", now)
+
+    result = ControlResult(
+        "command-1", False,
+        error=ControlError("operation_failed", "Operation failed."),
+    )
+    assert result.success is False
+    assert result.error.code == "operation_failed"
+
+
+def test_control_api_dispatches_environment_inspection_without_domain_logic() -> None:
+    snapshot = SimpleNamespace(dependencies=(), integrations=(), services=(), closed=False)
+
+    class Application:
+        def inspect_environment(self):
+            return snapshot
+
+    result = ControlApi(Application()).dispatch(_command("environment.inspect"))
+
+    assert result.success is True
+    assert result.data["closed"] is False
+    assert result.data["dependencies"] == ()
+
+
+def test_control_api_requires_authorization_for_mutating_commands() -> None:
+    calls = []
+
+    class Application:
+        def start_managed_service(self, identifier):
+            calls.append(identifier)
+            return SimpleNamespace(success=True), SimpleNamespace(state="ready")
+
+    result = ControlApi(Application()).dispatch(
+        _command("services.start", {"identifier": "postgresql"})
+    )
+
+    assert result.success is False
+    assert result.error.code == "forbidden"
+    assert calls == []
+
+
+def test_control_api_authorizes_and_delegates_service_start() -> None:
+    calls = []
+
+    class Application:
+        def start_managed_service(self, identifier):
+            calls.append(identifier)
+            return (
+                SimpleNamespace(identifier=identifier, success=True, state="ready"),
+                SimpleNamespace(identifier=identifier, state="ready", healthy=True),
+            )
+
+    result = ControlApi(
+        Application(),
+        authorizer=lambda command: command.actor == "operator",
+    ).dispatch(_command("services.start", {"identifier": "postgresql"}))
+
+    assert result.success is True
+    assert calls == ["postgresql"]
+    assert result.data["service"]["healthy"] is True
+
+
+def test_control_api_rejects_extra_fields_and_sanitizes_internal_errors() -> None:
+    class Application:
+        def inspect_managed_service(self, identifier):
+            raise OSError("C:/private/secret.json")
+
+    api = ControlApi(Application())
+    invalid = api.dispatch(_command(
+        "services.inspect",
+        {"identifier": "postgresql", "include_secrets": True},
+    ))
+    failed = api.dispatch(_command(
+        "services.inspect",
+        {"identifier": "postgresql"},
+    ))
+
+    assert invalid.success is False
+    assert invalid.error.code == "invalid_request"
+    assert failed.success is False
+    assert failed.error.code == "internal_error"
+    assert "secret" not in failed.error.message
