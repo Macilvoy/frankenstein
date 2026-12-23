@@ -408,3 +408,8 @@ Example:
 ```
 
 Copy the printed supervisor arguments into the subsequent `worker install` and `worker run` commands, alongside the required `--worker-id`. This first-time provisioning operation does not itself install or start the worker.
+
+
+## Diagnosing bootstrap request-pipe closure
+
+If a worker records an ambiguous detached dispatch with a bootstrap-pipe write failure (for example, Windows `WinError 109`), the child closed its inherited request-pipe read end before consuming the one-shot bootstrap frame. The process launcher now checks the retained native process handle at that point and includes the child's exit code when the process has already exited. This distinguishes an early child startup/import/configuration failure from a pipe transport failure without logging the bootstrap payload, environment values, or credentials. Use the worker's bounded `dispatch_error_detail` and `dispatch_error_cause_type` fields together with the launcher exit code for diagnosis. Do not reprovision the create-once supervisor deployment while investigating this failure.
