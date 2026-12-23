@@ -31,7 +31,6 @@ from integrations.windows_service_provisioning import ProvisioningAclPolicy
 from integrations.windows_supervisor_deployment import (
     WindowsSupervisorDeploymentConfig,
     WindowsSupervisorRootTrust,
-    current_process_user_sid,
 )
 
 
@@ -101,12 +100,12 @@ def provision_current_user_supervisor_deployment(
     try:
         if not adapter.handle_is_directory(base_handle) or adapter.handle_is_reparse_point(base_handle):
             raise WindowsAclError("Per-user Frankenstein data root is not a safe directory.")
-        user_account = os.environ.get("USERDOMAIN", "") + "\\\\" + os.environ.get("USERNAME", "")
+        user_account = os.environ.get("USERDOMAIN", "") + chr(92) + os.environ.get("USERNAME", "")
         if not user_account.strip("\\\\"):
             raise WindowsAclError("Could not resolve the current interactive Windows account.")
         policy = ProvisioningAclPolicy(
             path=config_root,
-            principals=("SYSTEM", "BUILTIN\\Administrators", user_sid),
+            principals=("SYSTEM", "BUILTIN\\Administrators", user_account),
             service_rights="full-control",
         )
         compiled = compile_protected_directory_dacl(policy, adapter)
@@ -131,7 +130,7 @@ def provision_current_user_supervisor_deployment(
 
         root_policy = ProvisioningAclPolicy(
             path=root_path,
-            principals=("SYSTEM", "BUILTIN\\Administrators", user_sid),
+            principals=("SYSTEM", "BUILTIN\\Administrators", user_account),
             service_rights="full-control",
         )
         root_lease = WindowsSupervisionRootProvisioner(adapter).create(
