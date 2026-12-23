@@ -2331,3 +2331,11 @@ those packages are already installed.
 - Added a non-blocking PostgreSQL session advisory lock keyed by operation ID and shared by tracked dispatch and recovery. It spans the original command handler or authoritative outcome inspection plus terminal write, preventing reconciliation of an active command and concurrent duplicate dispatch, without holding a database transaction open during external work.
 - Reconciliation re-reads the operation only after acquiring the lock, then retains the expected-version terminal transition as a final stale-write guard. Lock contention returns an operation conflict; if the original process dies, PostgreSQL releases its session lock while the durable operation remains running and becomes eligible for explicit reconciliation. Unknown outcomes release the lock and leave the operation running.
 - Added tests for reconnect authorization/cursors, lock acquisition/contention/release, and concurrent single-flight reconciliation. Tests remain unrun pending consolidated verification.
+
+
+## M33.9 — Crash-window closure and reconnect pagination (implementation added; verification pending, 2026-12-24)
+
+- Replaced the two-transaction queued-then-running dispatch preamble with `PostgresControlStore.create_running_operation`. It inserts the running snapshot and both queued/running lifecycle events atomically before invoking the external command handler. A crash before commit leaves no operation and no side effect; a crash after commit leaves a recoverable running operation.
+- Added a simulated terminal-persistence-loss acceptance test: the command side effect occurs once, terminal persistence fails, the durable operation remains running, and explicit authoritative reconciliation completes it without replaying the side effect.
+- Corrected reconnect pagination to fetch one lookahead event, so `has_more` is accurate even when a final page is exactly full. Added multi-page and final-page tests.
+- Fixed a missing import in the resolver-registry tests discovered during source review. Tests remain unrun pending consolidated verification.
