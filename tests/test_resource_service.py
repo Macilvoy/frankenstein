@@ -202,6 +202,14 @@ def test_reconciled_recovery_history_is_accepted_by_retention_inventory(
     )
     assert reconciled.status == expected_status
 
+    # Repeating the same explicit action is idempotent after the terminal
+    # marker has been durably written.
+    repeated = manager.reconcile_recovery(
+        lock_path, prepared.history_id, action
+    )
+    assert repeated.status == expected_status
+    assert manager.inspect_recovery(lock_path) == ()
+
     inventory = ProjectResourceService.retention_inventory(registry=registry)
 
     assert inventory.complete, inventory.problems
