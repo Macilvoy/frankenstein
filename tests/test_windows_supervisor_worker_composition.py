@@ -80,6 +80,11 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
         deployment=deployment,
         worker_id="worker-a",
         root_id="root-a",
+        deployment_config_path=tmp_path / "supervisor.json",
+        trusted_directory_identity=WindowsDirectoryIdentity(123, 456),
+        trusted_directory_dacl_sddl="D:P(A;;FA;;;SY)",
+        trusted_file_dacl_sddl="D:P(A;;FA;;;SY)",
+        database_config_root=tmp_path / "database-config",
         supervisor_executable=Path("C:/Python/python.exe"),
         supervisor_working_directory=tmp_path,
     )
@@ -87,6 +92,12 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
     assert {provider._harness_id for provider in launchers} == {"hermes", "omp"}
     assert all(provider.kwargs["deployment"] is deployment for provider in launchers)
     assert all(provider.kwargs["worker_id"] == "worker-a" for provider in launchers)
+    assert all(
+        "--deployment-config" in provider.kwargs["supervisor_command"]
+        and "--database-config-root" in provider.kwargs["supervisor_command"]
+        and "--trusted-directory-volume-serial" in provider.kwargs["supervisor_command"]
+        for provider in launchers
+    )
     assert len(reconnectors) == 1
     assert reconnectors[0].kwargs == {
         "database": database,
