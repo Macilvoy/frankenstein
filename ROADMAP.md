@@ -2443,3 +2443,6 @@ those packages are already installed.
 
 - Reordered tracked dispatch so authorization completes before request-context construction, including reading the default integration catalog. Unauthorized callers cannot trigger domain registry inspection or infer its availability from validation outcomes.
 - Added a regression test that denies an integration-install command and asserts the registry is never inspected. Tests remain unrun.
+
+
+- **M33.25 — Strict Control JSON payload normalization (implementation added; verification pending, 2026-12-24):** Reject non-string JSON object keys and naive datetimes; normalize aware datetimes to UTC. Regression coverage added; verification remains deferred.
