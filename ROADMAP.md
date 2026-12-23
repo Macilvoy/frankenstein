@@ -2455,3 +2455,6 @@ those packages are already installed.
 
 
 - **M33.28 — Store-level finite progress enforcement (implementation added; verification pending, 2026-12-24):** Reject NaN and infinite progress at the PostgreSQL store boundary before database access. Regression coverage added; not run.
+
+
+- **M33.29 — Operation snapshot timestamp predicate alignment (implementation added; verification pending, 2026-12-24):** Route `ControlOperation.submitted_at` through the shared genuine-awareness predicate, closing the source/test mismatch for custom `tzinfo` implementations with no UTC offset. Tests remain unrun.
