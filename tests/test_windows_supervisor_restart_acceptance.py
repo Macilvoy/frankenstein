@@ -13,3 +13,13 @@ def test_restart_worker_helper_compiles_and_exposes_graceful_cleanup():
     assert "service.request_shutdown()" in source
     assert "service.run_forever()" in source
     assert "Thread(" in source
+
+
+def test_restart_acceptance_uses_separate_first_output_and_overall_deadlines():
+    source = Path(__file__).with_name("test_live_postgres_worker_integration.py").read_text(
+        encoding="utf-8"
+    )
+    assert "FRANKENSTEIN_SUPERVISOR_FIRST_OUTPUT_TIMEOUT_SECONDS" in source
+    assert '"720" if harness_id == "hermes" else "900"' in source
+    assert "overall_deadline = time.monotonic() + timeout_seconds" in source
+    assert "seconds=first_output_timeout_seconds" in source
