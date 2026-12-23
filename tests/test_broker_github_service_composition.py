@@ -7,8 +7,16 @@ from core.credentials.broker_github import (
     BrokerOperationError,
     GitHubRepositoryRegistration,
 )
+from pathlib import Path
+
 from core.credentials.resolver import CredentialResolver
 from core.credentials.audit_storage import CredentialAuditStorage
+from core.credentials.authorization import CredentialAuthorizer
+from core.credentials.leases import CredentialLeaseRegistry
+from core.credentials.providers import EnvironmentCredentialProvider
+from core.credentials.references import CredentialReference, CredentialReferenceRegistry
+from core.credentials.scope import CredentialProviderRegistry, CredentialScopeResolver
+from core.credentials.state import CredentialLifecycleStorage
 
 
 class _Repository:
@@ -119,12 +127,47 @@ def _project_operation(project_id="project-1"):
         repository="example-repo",
         credential_id="github-read",
     )
-    resolver = object.__new__(CredentialResolver)
-    object.__setattr__(resolver, "lease_registry", object())
+    class _Allow:
+        def authorize(self, _request):
+            return True
+
+    reference = CredentialReference(
+        id="github-read",
+        scope="project",
+        provider="env",
+        key="GITHUB_READ_TOKEN",
+    )
+    project_registry = CredentialReferenceRegistry((reference,))
+    scope_resolver = CredentialScopeResolver(
+        user_registry=CredentialReferenceRegistry(()),
+        project_registries={project_id: project_registry},
+    )
+    resolver = CredentialResolver(
+        scope_resolver=scope_resolver,
+        authorizer=CredentialAuthorizer(
+            user_policy=_Allow(),
+            project_policy=_Allow(),
+            task_policy=_Allow(),
+            harness_policy=_Allow(),
+        ),
+        provider_registry=CredentialProviderRegistry((
+            EnvironmentCredentialProvider({"GITHUB_READ_TOKEN": "test-secret"}),
+        )),
+        lifecycle_storages={
+            "project": CredentialLifecycleStorage(
+                Path("unused-test-lifecycle"),
+                permitted_scope="project",
+                owner_id=project_id,
+            ),
+        },
+        lease_registry=CredentialLeaseRegistry(),
+    )
     operation.resolver = resolver
-    operation.audit_storage = object.__new__(CredentialAuditStorage)
-    operation.audit_storage.scope = "project"
-    operation.audit_storage.owner_id = project_id
+    operation.audit_storage = CredentialAuditStorage(
+        Path("unused-test-audit"),
+        scope="project",
+        owner_id=project_id,
+    )
     return operation
 
 
