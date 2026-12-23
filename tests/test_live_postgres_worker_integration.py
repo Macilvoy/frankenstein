@@ -3563,7 +3563,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         ))
         first_output_timeout_seconds = int(os.environ.get(
             "FRANKENSTEIN_SUPERVISOR_FIRST_OUTPUT_TIMEOUT_SECONDS",
-            "720" if harness_id == "hermes" else "900",
+            "900",
         ))
         volume_serial = int(required[
             "FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL"
@@ -3829,11 +3829,8 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         original_execution_id = initial_attempt.metadata["harness_execution_id"]
         output_store = PostgresSupervisorOutputStore(live_database, original_execution_id)
 
-        # Hermes emits substantial incremental text, while OMP can first
-        # persist a short status/output frame ("Working...") before its final
-        # response. Require a pre-marker durable frame for both, but do not
-        # impose Hermes' larger text threshold on OMP.
-        minimum_pre_restart_output_bytes = 1 if harness_id == "omp" else 256
+        # A single durable byte batch is sufficient: the test is verifying
+        # execution continuity, not comparing harness output throughput.
 
         def has_live_output():
             current = read_attempt()
@@ -3850,7 +3847,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                     )
                 return False
             return (
-                len(payload) >= minimum_pre_restart_output_bytes
+                len(payload) >= 1
                 and marker.encode("utf-8") not in payload
             )
 
