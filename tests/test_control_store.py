@@ -408,3 +408,12 @@ def test_control_store_event_replay_rejects_unknown_operation():
     store, _ = make_store()
     with pytest.raises(ControlOperationNotFound):
         store.list_events("operation-missing", after_sequence=0, limit=10)
+
+
+def test_control_store_event_replay_rejects_cursor_ahead_of_stream():
+    store, _ = make_store()
+    store.create_running_operation(
+        operation(), queued_event_id="event-queued", running_event_id="event-running",
+    )
+    with pytest.raises(ValueError, match="ahead of the operation event stream"):
+        store.list_events("operation-1", after_sequence=3, limit=10)
