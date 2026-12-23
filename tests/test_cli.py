@@ -975,14 +975,25 @@ def test_worker_install_uses_scheduler_without_starting_application(monkeypatch,
 
     monkeypatch.setattr("integrations.windows_task_scheduler.WindowsTaskScheduler", StubScheduler)
     monkeypatch.setattr(
+        "integrations.windows_supervisor_deployment.load_trusted_deployment_config",
+        lambda path, **kwargs: SimpleNamespace(resolve_root=lambda root_id: object()),
+    )
+    monkeypatch.setattr(
         "core.cli._create_cli_application",
         lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
     )
     assert main([
         "worker", "install", "--worker-id", "worker-a",
         "--authorization-policy", str(policy),
+        "--supervisor-deployment-config", str(tmp_path / "supervisor.json"),
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
     ]) == 0
     assert calls[0][0:2] == ("init", "worker-a")
+    assert "--supervisor-deployment-config" in calls[0][2]["supervisor_options"]
     assert calls[-1] == ("install",)
     assert "no password is stored" in capsys.readouterr().out.casefold()
 
