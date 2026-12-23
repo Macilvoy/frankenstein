@@ -1,4 +1,8 @@
-from core.control.recovery import ControlOperationReconciler, ControlOperationResolution
+from core.control.recovery import (
+    ControlOperationReconciler,
+    ControlOperationResolution,
+    ControlOperationResolverRegistry,
+)
 from core.control.auth import AuthenticatedControlAuthorizer
 from core.control.api import ControlApi
 from core.control.store import (
@@ -18,6 +22,7 @@ from core.control.contracts import (
 __all__ = [
     "ControlOperationReconciler",
     "ControlOperationResolution",
+    "ControlOperationResolverRegistry",
     "AuthenticatedControlAuthorizer",
     "ControlApi",
     "ControlOperationConflict",
