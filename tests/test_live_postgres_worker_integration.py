@@ -99,64 +99,13 @@ def live_database():
 
 
 def _insert_task(database: DatabaseRuntime, *, status: str, attempt_id=None):
-    task_id = uuid4()
-    now = datetime.now(timezone.utc)
-    request = {
-        "request": "isolated live PostgreSQL worker integration test",
-        "intended_outcome": "",
-        "explicit_requirements": [],
-        "acceptance_criteria": [],
-        "project_id": None,
-        "checkout_id": None,
-        "user_constraints": [],
-        "authorization_requirements": [],
-    }
-
-    with database.connect(purpose="task.create") as connection:
-        with connection.cursor() as cursor:
-                cursor.execute(
-                    f"""
-                    SELECT t.status, a.status, a.harness_id, a.metadata,
-                           (a.status = 'running' AND t.status IN ('waiting', 'executing')
-                            AND COALESCE(a.metadata->>'recovery_blocked', 'false') <> 'true') AS active_status_valid,
-                           (a.status = 'executing' AND t.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')) AS terminal_status_valid,
-                           COALESCE(a.metadata->>'recovery_blocked', 'false') AS recovery_blocked,
-                           a.metadata->>'dispatch_state' = 'started' AS dispatch_started,
-                           NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL AS execution_id_valid,
-                           a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor' AS dispatch_mode_valid,
-                           NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL AS root_valid,
-                           a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}$' AS endpoint_valid,
-                           a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}$' AS pid_valid,
-                           (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL) AS session_valid,
-                           EXISTS (SELECT 1 FROM "{schema}".frank_worker_leases l
-                                   WHERE l.task_id=t.id AND l.expires_at>clock_timestamp()) AS live_lease,
-                           EXISTS (SELECT 1 FROM "{schema}".frank_task_controls c
-                                   WHERE c.task_id=t.id) AS has_control,
-                           t.id::text = %s AS target_matches,
-                           (a.status='running' AND t.status IN ('waiting','executing')
-                            AND COALESCE(a.metadata->>'recovery_blocked','false') <> 'true'
-                            AND a.metadata->>'dispatch_state'='started'
-                            AND NULLIF(a.metadata->>'harness_execution_id','') IS NOT NULL
-                            AND a.harness_id IN ('hermes','omp')
-                            AND a.metadata->>'native_dispatch_mode'='detached_windows_supervisor'
-                            AND NULLIF(a.metadata->>'supervisor_root_id','') IS NOT NULL
-                            AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}$'
-                            AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}$'
-                            AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
-                            AND NOT EXISTS (SELECT 1 FROM "{schema}".frank_worker_leases l
-                                            WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
-                            AND NOT EXISTS (SELECT 1 FROM "{schema}".frank_task_controls c
-                                            WHERE c.task_id=t.id)) AS exact_detached_candidate
-                    FROM "{schema}".frank_tasks t
-                    JOIN "{schema}".frank_execution_attempts a
-                      ON a.id=t.current_attempt_id AND a.task_id=t.id
-                    WHERE t.id=%s
-                    """,
-                    (str(task_id), str(task_id)),
-                )
+    if status != "ready":
+        raise ValueError("The live claim fixture only supports ready tasks.")
+    task_id, _ = _insert_ready_task_with_attempt(
+        database,
+        authorization_requirements=(),
+    )
     return task_id
-
-
 def _insert_recoverable_execution(
     database: DatabaseRuntime,
     *,
