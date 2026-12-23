@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -34,7 +35,7 @@ def test_context_engine_adds_exact_pinned_task_resource(tmp_path):
     item = next(item for item in result.items if item.provenance.source_name == "task")
     assert item.content == "Follow the task-specific guide."
     assert item.provenance.resource_id == "task-guide"
-    assert item.provenance.package_path.endswith("task-guide/1.0.0")
+    assert Path(item.provenance.package_path).parts[-2:] == ("task-guide", "1.0.0")
     engine.close()
 
 
@@ -90,6 +91,7 @@ def test_context_engine_rejects_task_resource_when_resource_context_excluded(tmp
             )
         )
     engine.close()
+
 
 def test_context_request_preserves_durable_task_resource_pins():
     from core.orchestrator.models import TaskRequest
