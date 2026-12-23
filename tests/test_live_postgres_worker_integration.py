@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -44,6 +46,7 @@ from integrations.registry import (
 )
 from integrations.worker import HarnessWorker
 from integrations.worker_service import WorkerService
+from integrations.windows_supervisor_output_store import PostgresSupervisorOutputStore
 from integrations.windows_supervisor_reconciliation import (
     PostgresSupervisorReconciliationStore,
     SupervisorReconciliationError,
@@ -3516,3 +3519,274 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
                 (execution_id,),
             )
             assert cursor.fetchone()[0] == 1
+
+
+def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
+    live_database, tmp_path,
+):
+    """Kill a real worker process and prove a replacement reattaches without redispatch."""
+    if os.name != "nt":
+        pytest.skip("Native detached-supervisor restart acceptance requires Windows.")
+    if os.environ.get("FRANKENSTEIN_WINDOWS_SUPERVISOR_RESTART_ACCEPTANCE") != "1":
+        pytest.skip(
+            "Set FRANKENSTEIN_WINDOWS_SUPERVISOR_RESTART_ACCEPTANCE=1 "
+            "to run the destructive worker-process restart acceptance."
+        )
+
+    harness_id = os.environ.get("FRANKENSTEIN_REAL_HARNESS", "hermes").strip().lower()
+    if harness_id not in {"hermes", "omp"}:
+        pytest.fail("FRANKENSTEIN_REAL_HARNESS must be hermes or omp.")
+
+    required = {
+        "FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG":
+            os.environ.get("FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG"),
+        "FRANKENSTEIN_SUPERVISOR_ROOT_ID":
+            os.environ.get("FRANKENSTEIN_SUPERVISOR_ROOT_ID"),
+        "FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL":
+            os.environ.get("FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL"),
+        "FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_FILE_INDEX":
+            os.environ.get("FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_FILE_INDEX"),
+        "FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_DACL_SDDL":
+            os.environ.get("FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_DACL_SDDL"),
+        "FRANKENSTEIN_SUPERVISOR_TRUSTED_FILE_DACL_SDDL":
+            os.environ.get("FRANKENSTEIN_SUPERVISOR_TRUSTED_FILE_DACL_SDDL"),
+    }
+    missing = [name for name, value in required.items() if not value]
+    if missing:
+        pytest.fail("Missing installed supervisor trust settings: " + ", ".join(missing))
+
+    try:
+        timeout_seconds = int(os.environ.get(
+            "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS", "900",
+        ))
+        volume_serial = int(required[
+            "FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL"
+        ])
+        directory_file_index = int(required[
+            "FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_FILE_INDEX"
+        ])
+    except ValueError:
+        pytest.fail("Supervisor trust identities and timeout must be integers.")
+    if not 60 <= timeout_seconds <= 1800:
+        pytest.fail("Restart acceptance timeout must be between 60 and 1800 seconds.")
+
+    deployment_path = Path(required["FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG"]).resolve()
+    if not deployment_path.is_file():
+        pytest.fail("Configured trusted supervisor deployment file does not exist.")
+    database_config_root_value = os.environ.get("FRANKENSTEIN_SUPERVISOR_DATABASE_CONFIG_ROOT")
+    database_config_root = (
+        Path(database_config_root_value).resolve()
+        if database_config_root_value else None
+    )
+    model_id = os.environ.get("FRANKENSTEIN_REAL_HARNESS_MODEL", "Qwen4").strip()
+    worker_id = f"restart-acceptance-{uuid4().hex}"
+    marker = f"FRANKENSTEIN_RESTART_ACCEPTANCE_{uuid4().hex.upper()}"
+    task_id, attempt_id = _insert_ready_task_with_attempt(
+        live_database,
+        authorization_requirements=("integration.execute",),
+        harness_id=harness_id,
+        model_id=model_id,
+    )
+    helper = Path(__file__).with_name("windows_supervisor_restart_worker.py")
+    repository_root = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(repository_root) + os.pathsep + environment.get(
+        "PYTHONPATH", "",
+    )
+
+    def launch_worker(label: str):
+        ready_file = tmp_path / f"{label}.ready.json"
+        log_path = tmp_path / f"{label}.log"
+        command = [
+            sys.executable, str(helper),
+            "--schema", live_database.settings.schema,
+            "--worker-id", worker_id,
+            "--harness-id", harness_id,
+            "--task-id", task_id,
+            "--attempt-id", attempt_id,
+            "--marker", marker,
+            "--ready-file", str(ready_file),
+            "--deployment-config", str(deployment_path),
+            "--root-id", required["FRANKENSTEIN_SUPERVISOR_ROOT_ID"],
+            "--trusted-volume-serial", str(volume_serial),
+            "--trusted-file-index", str(directory_file_index),
+            "--trusted-directory-dacl",
+            required["FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_DACL_SDDL"],
+            "--trusted-file-dacl",
+            required["FRANKENSTEIN_SUPERVISOR_TRUSTED_FILE_DACL_SDDL"],
+            "--working-directory", str(repository_root),
+            "--model-id", model_id,
+        ]
+        if database_config_root is not None:
+            command.extend(["--database-config-root", str(database_config_root)])
+        log = log_path.open("w", encoding="utf-8")
+        process = subprocess.Popen(
+            command,
+            cwd=repository_root,
+            env=environment,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        )
+        return process, log, ready_file, log_path
+
+    def wait_until(predicate, description: str, *, seconds: float):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(0.4)
+        raise AssertionError(f"Timed out waiting for {description}.")
+
+    def read_attempt():
+        attempts = PostgresTaskRepository(live_database).get_attempts(task_id)
+        return next(item for item in attempts if str(item.id) == attempt_id)
+
+    def log_text(path: Path) -> str:
+        try:
+            return path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+
+    first = replacement = None
+    first_log = replacement_log = None
+    try:
+        first, first_log, first_ready, first_log_path = launch_worker("worker-before-crash")
+        wait_until(
+            lambda: first_ready.is_file() or first.poll() is not None,
+            "initial worker readiness",
+            seconds=45,
+        )
+        if not first_ready.is_file():
+            pytest.fail(
+                "Initial worker exited before readiness. " + log_text(first_log_path)[-6000:]
+            )
+        initial_ready = json.loads(first_ready.read_text(encoding="utf-8"))
+        assert initial_ready["ready"] is True
+
+        def dispatched_with_supervisor():
+            attempt = read_attempt()
+            metadata = attempt.metadata
+            return (
+                attempt.status == AttemptStatus.RUNNING
+                and metadata.get("dispatch_state") == "started"
+                and metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+                and metadata.get("harness_execution_id")
+                and metadata.get("supervisor_endpoint_id")
+                and metadata.get("supervisor_pid")
+            )
+
+        wait_until(
+            dispatched_with_supervisor,
+            "real detached harness dispatch",
+            seconds=90,
+        )
+        initial_attempt = read_attempt()
+        original_execution_id = initial_attempt.metadata["harness_execution_id"]
+        output_store = PostgresSupervisorOutputStore(live_database, original_execution_id)
+
+        def has_live_output():
+            current = read_attempt()
+            if current.status != AttemptStatus.RUNNING:
+                return False
+            try:
+                return bool(output_store.output_bytes())
+            except Exception:
+                return False
+
+        wait_until(
+            has_live_output,
+            "at least one durable redacted output batch",
+            seconds=min(timeout_seconds, 180),
+        )
+        pre_restart_output = output_store.output_bytes()
+        assert pre_restart_output, "No output was durably captured before worker termination."
+
+        # TerminateProcess simulates an ungraceful worker crash. The supervisor
+        # is a separate process and must remain alive under its own lifetime.
+        first.kill()
+        first.wait(timeout=20)
+        first_log.close()
+        first_log = None
+
+        def lease_expired():
+            with live_database.connect(purpose="worker.recovery") as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"""SELECT expires_at <= clock_timestamp()
+                            FROM "{live_database.settings.schema}".frank_worker_leases
+                            WHERE task_id=%s""",
+                        (task_id,),
+                    )
+                    row = cursor.fetchone()
+            return row is not None and row[0] is True
+
+        wait_until(lease_expired, "crashed worker lease expiry", seconds=45)
+
+        replacement, replacement_log, replacement_ready, replacement_log_path = (
+            launch_worker("replacement-worker")
+        )
+        wait_until(
+            lambda: replacement_ready.is_file() or replacement.poll() is not None,
+            "replacement worker startup recovery",
+            seconds=60,
+        )
+        if not replacement_ready.is_file():
+            pytest.fail(
+                "Replacement worker exited before readiness. "
+                + log_text(replacement_log_path)[-8000:]
+            )
+        recovered_snapshot = json.loads(
+            replacement_ready.read_text(encoding="utf-8")
+        )
+        assert recovered_snapshot["ready"] is True
+        assert recovered_snapshot["recovered"] == 1
+        assert recovered_snapshot["active_execution_count"] == 1
+
+        def task_terminal():
+            return read_attempt().status in {
+                AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+                AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
+            }
+
+        wait_until(task_terminal, "reattached real harness terminal result", seconds=timeout_seconds)
+        final_attempt = read_attempt()
+        repository = PostgresTaskRepository(live_database)
+        task = repository.get_task(task_id)
+        persisted = repository.get_execution_result(task_id, attempt_id)
+
+        assert task.status == TaskStatus.COMPLETED
+        assert final_attempt.status == AttemptStatus.SUCCEEDED
+        assert final_attempt.metadata["harness_execution_id"] == original_execution_id
+        assert len(repository.get_attempts(task_id)) == 1, (
+            "Recovery must continue the original attempt, never redispatch a new attempt."
+        )
+        assert persisted is not None and marker in persisted.output
+        final_output = output_store.output_bytes()
+        assert final_output.startswith(pre_restart_output), (
+            "Durable output after reattachment must preserve the pre-crash byte prefix."
+        )
+        batches = output_store.load()
+        assert batches and all(
+            left.through_sequence < right.through_sequence
+            for left, right in zip(batches, batches[1:])
+        )
+
+        with live_database.connect(purpose="supervisor.terminal_ack") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT state FROM "{live_database.settings.schema}".frank_supervisor_terminal_ack_outbox
+                        WHERE execution_id=%s""",
+                    (original_execution_id,),
+                )
+                ack = cursor.fetchone()
+        assert ack is not None and ack[0] == "acknowledged"
+    finally:
+        for process in (first, replacement):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=20)
+        for stream in (first_log, replacement_log):
+            if stream is not None and not stream.closed:
+                stream.close()
+
