@@ -246,3 +246,11 @@ def test_control_operation_contract_rejects_errors_outside_failed_state() -> Non
             datetime.now(timezone.utc),
             error=ControlError("operation_failed", "Operation failed."),
         )
+
+
+def test_control_operation_contract_validates_version() -> None:
+    with pytest.raises(ValueError, match="version must be a positive integer"):
+        ControlOperation(
+            "operation-2", "environment.install", "queued",
+            datetime.now(timezone.utc), version=0,
+        )
