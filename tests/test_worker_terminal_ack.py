@@ -22,6 +22,16 @@ class _AckEvidence:
         return self.confirmed
 
 
+class _Session:
+    task_id = "task-1"
+    attempt_id = "attempt-1"
+    execution = SimpleNamespace(execution_id="execution-1")
+
+    @property
+    def execution_id(self):
+        return self.execution.execution_id
+
+
 def _worker(*, confirmed):
     worker = object.__new__(HarnessWorker)
     worker._executions = SimpleNamespace(
@@ -36,10 +46,7 @@ def _worker(*, confirmed):
 
 def test_worker_confirms_durable_supervisor_ack_after_lost_pipe_response():
     worker = _worker(confirmed=True)
-    session = SimpleNamespace(
-        task_id="task-1", attempt_id="attempt-1",
-        execution=SimpleNamespace(execution_id="execution-1"),
-    )
+    session = _Session()
 
     worker._acknowledge_terminal_supervisor(session)
 
@@ -55,10 +62,7 @@ def test_worker_confirms_durable_supervisor_ack_after_lost_pipe_response():
 
 def test_worker_retains_pending_ack_when_no_durable_supervisor_evidence_exists():
     worker = _worker(confirmed=False)
-    session = SimpleNamespace(
-        task_id="task-1", attempt_id="attempt-1",
-        execution=SimpleNamespace(execution_id="execution-1"),
-    )
+    session = _Session()
 
     try:
         worker._acknowledge_terminal_supervisor(session)
