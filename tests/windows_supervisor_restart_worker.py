@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import time
+from threading import Thread
 from dataclasses import replace
 from pathlib import Path
 
@@ -35,6 +36,7 @@ def main() -> int:
     parser.add_argument("--attempt-id", required=True)
     parser.add_argument("--marker", required=True)
     parser.add_argument("--ready-file", required=True, type=Path)
+    parser.add_argument("--stop-file", required=True, type=Path)
     parser.add_argument("--deployment-config", required=True, type=Path)
     parser.add_argument("--root-id", required=True)
     parser.add_argument("--trusted-volume-serial", required=True, type=int)
@@ -133,6 +135,16 @@ def main() -> int:
         temporary = args.ready_file.with_suffix(args.ready_file.suffix + ".tmp")
         temporary.write_text(json.dumps(snapshot, sort_keys=True), encoding="utf-8")
         os.replace(temporary, args.ready_file)
+
+        def watch_stop_request():
+            while service.snapshot()["state"] in {"running", "stopping"}:
+                if args.stop_file.is_file():
+                    service.request_shutdown()
+                    return
+                time.sleep(0.2)
+
+        watcher = Thread(target=watch_stop_request, name="acceptance-stop-watcher", daemon=True)
+        watcher.start()
         service.run_forever()
         return 0 if service.snapshot()["state"] == "stopped" else 1
     finally:
