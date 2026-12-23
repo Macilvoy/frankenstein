@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Callable
 from uuid import UUID, uuid4
 
 from .contracts import HarnessExecution, HarnessExecutionError, HarnessExecutionRequest, HarnessExecutionResult, HarnessExecutionProvider
@@ -33,6 +32,14 @@ class OmpAdapter(ProcessHarnessAdapter):
     def supports_adapter_restoration(self) -> bool:
         """True only when this adapter has an actual restoration provider configured."""
         return bool(self._execution_provider is not None and getattr(self._execution_provider, "supports_adapter_restoration", False) is True)
+
+    @property
+    def requires_completion_acknowledgement(self) -> bool:
+        """Whether the configured provider requires post-finalization confirmation."""
+        return bool(
+            self._execution_provider is not None
+            and getattr(self._execution_provider, "requires_completion_acknowledgement", False) is True
+        )
 
     @property
     def recovery_capabilities(self):
