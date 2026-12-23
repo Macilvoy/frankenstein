@@ -281,9 +281,13 @@ authorization.
 
 Checkout identity and lock-path components are revalidated before service
 operations. Symlink components in the configured lock path are rejected.
-These checks reduce path-substitution risk but do not provide an atomic
-filesystem snapshot; concurrent filesystem mutation remains outside this
-path-based validation guarantee.
+For the active resource lock and its history, retention inventory also acquires
+the same per-checkout transition lock used by activation, rollback, and recovery.
+A separate-process regression verifies that inventory waits while this lock is
+held, preventing a mixed snapshot across Frankenstein-managed transitions.
+This does not serialize arbitrary external filesystem edits or mutations that
+do not use the transition lock. The focused resource regression set passed
+72 tests with 3 skipped on 2026-12-23.
 
 Builtin and global resource roots are trusted application configuration.
 Their paths are resolved to canonical locations during service construction;
