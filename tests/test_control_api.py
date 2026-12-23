@@ -720,3 +720,16 @@ def test_tracked_dispatch_does_not_start_side_effect_when_running_record_cannot_
     assert result.success is False
     assert result.error.code == "operation_failed"
     assert side_effects == []
+
+
+def test_control_api_event_replay_reports_unknown_operation_as_not_found():
+    store = MemoryControlStore()
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: True, operation_store=store,
+    )
+    result = api.dispatch(_command(
+        "operations.events",
+        {"operation_id": "op-does-not-exist", "after_sequence": 0, "limit": 10},
+    ))
+    assert result.success is False
+    assert result.error.code == "not_found"
