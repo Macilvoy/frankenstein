@@ -322,3 +322,52 @@ def test_service_manager_rejects_install_success_without_install_state() -> None
     manager = ServiceManager(ServiceRegistry((ManagedServiceSpec("sample-service", "Sample service"),)), {"sample-service": adapter})
     with pytest.raises(RuntimeError, match="without reaching 'installed'"):
         manager.install("sample-service")
+
+
+def test_environment_diagnostic_snapshot_is_read_only_and_complete(tmp_path) -> None:
+    from core.environment.manager import EnvironmentManager
+
+    registry = IntegrationRegistry(())
+    services = ServiceRegistry((ManagedServiceSpec("sample-service", "Sample service"),))
+    manager = EnvironmentManager(
+        runtime_root=tmp_path,
+        registry=registry,
+        service_registry=services,
+    )
+
+    snapshot = manager.diagnose_environment()
+
+    assert snapshot.dependencies == ()
+    assert snapshot.integrations == ()
+    assert len(snapshot.services) == 1
+    assert snapshot.services[0].state == "unknown"
+    assert snapshot.closed is False
+    assert manager._closed is False
+
+
+def test_runtime_inspection_error_does_not_expose_exception_text(tmp_path) -> None:
+    from core.environment.manager import EnvironmentManager
+    from core.environment.integrations import IntegrationSpec
+
+    class BrokenRuntime:
+        def inspect(self):
+            raise OSError("C:/private/secret-config.json")
+        def activate(self):
+            pass
+        def deactivate(self):
+            pass
+
+    registry = IntegrationRegistry((IntegrationSpec(
+        "sample-integration", "Sample", "Sample", "external_tool",
+    ),))
+    manager = EnvironmentManager(
+        runtime_root=tmp_path,
+        registry=registry,
+        runtime_adapters={"sample-integration": BrokenRuntime()},
+        service_registry=ServiceRegistry(()),
+    )
+
+    snapshot = manager.diagnose_environment()
+
+    assert "OSError" in snapshot.integrations[0].diagnostic
+    assert "secret-config" not in snapshot.integrations[0].diagnostic
