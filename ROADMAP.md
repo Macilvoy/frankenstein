@@ -2424,3 +2424,9 @@ those packages are already installed.
 
 - Added API-level coverage confirming an unknown operation requested through `operations.events` returns the stable `not_found` control error rather than a successful empty event page.
 - The storage-level missing-operation behavior and live PostgreSQL acceptance coverage were added in M33.17. Tests remain unrun.
+
+
+## M33.22 — Empty tracked integration target rejection (implementation added; verification pending, 2026-12-24)
+
+- Tracked integration installation now rejects an explicit empty selector list before acquiring the operation lock or persisting an operation. Omitted selectors continue to mean the Environment Manager default-install set; an empty list is a no-op and cannot produce a meaningful recovery target.
+- Added API regression coverage that no durable operation is created for an empty tracked target set. Tests remain unrun.
