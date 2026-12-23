@@ -1267,3 +1267,35 @@ def test_cli_environment_install_returns_failure_for_partial_installation(capsys
     assert _dispatch(args, Environment()) == 1
     assert calls == (["hindsight"], None, True)
     assert '"status": "failed"' in capsys.readouterr().out
+
+
+def test_cli_service_start_uses_application_boundary(capsys):
+    calls = []
+    result = SimpleNamespace(identifier="postgresql", success=True, state="ready", diagnostic="started")
+    inspection = SimpleNamespace(state="ready", diagnostic="healthy")
+
+    class Application:
+        def start_managed_service(self, identifier):
+            calls.append(identifier)
+            return result, inspection
+
+    args = _build_parser().parse_args(["services", "start", "postgresql"])
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), application=Application()) == 0
+    assert calls == ["postgresql"]
+    output = capsys.readouterr().out
+    assert "postgresql: ready" in output
+    assert "healthy" in output
+
+
+def test_cli_environment_install_delegates_to_application_boundary(capsys):
+    calls = []
+
+    class Application:
+        def ensure_integrations(self, identifiers, *, wheelhouse, offline):
+            calls.append((identifiers, wheelhouse, offline))
+            return ({"integration": "hindsight", "success": True, "status": "ready"},)
+
+    args = _build_parser().parse_args(["environment", "install", "hindsight"])
+    assert _dispatch(args, SimpleNamespace(), application=Application()) == 0
+    assert calls == (["hindsight"], None, False)
+    assert '"status": "ready"' in capsys.readouterr().out
