@@ -234,3 +234,15 @@ def test_control_api_requires_authorization_for_operation_recovery_queries() -> 
 
     assert result.success is False
     assert result.error.code == "forbidden"
+
+
+def test_control_operation_contract_rejects_errors_outside_failed_state() -> None:
+    from datetime import datetime, timezone
+    from core.control.contracts import ControlOperation
+
+    with pytest.raises(ValueError, match="Only failed operations"):
+        ControlOperation(
+            "operation-1", "environment.install", "running",
+            datetime.now(timezone.utc),
+            error=ControlError("operation_failed", "Operation failed."),
+        )
