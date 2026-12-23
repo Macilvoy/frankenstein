@@ -222,6 +222,7 @@ def test_control_api_exposes_authorized_operation_snapshot_and_event_replay() ->
     assert snapshot.data["operation"]["submitted_at"].endswith("+00:00")
     assert replay.success is True
     assert replay.data["events"][0]["sequence"] == 2
+    assert replay.data["events"][0]["occurred_at"].endswith("+00:00")
 
 
 def test_control_api_requires_authorization_for_operation_recovery_queries() -> None:
