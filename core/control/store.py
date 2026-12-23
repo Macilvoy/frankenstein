@@ -43,8 +43,8 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 
 def _operation(row: tuple[Any, ...]) -> ControlOperation:
     error = None
-    if row[7] is not None:
-        error = ControlError(row[7], row[8], row[9])
+    if row[6] is not None:
+        error = ControlError(row[6], row[7], row[8])
     return ControlOperation(
         operation_id=row[0],
         operation_type=row[1],
@@ -147,7 +147,7 @@ class PostgresControlStore:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""SELECT operation_id, operation_type, state, submitted_at,
-                               progress_percent, result, error_code, error_code,
+                               progress_percent, result, error_code,
                                error_message, error_retryable
                         FROM {self._operations} WHERE operation_id = %s""",
                     (operation_id,),
@@ -180,8 +180,14 @@ class PostgresControlStore:
             raise ValueError("Failed operations require a structured error.")
         if target_state != "failed" and error is not None:
             raise ValueError("Only failed operations may carry an error.")
-        if target_state not in {"succeeded", "failed"} and (result or progress_percent is not None):
-            raise ValueError("Only terminal operations may carry result or progress data.")
+        if target_state not in {"succeeded", "failed"} and result:
+            raise ValueError("Only terminal operations may carry result data.")
+        if progress_percent is not None and (
+            isinstance(progress_percent, bool)
+            or not isinstance(progress_percent, (int, float))
+            or not 0 <= progress_percent <= 100
+        ):
+            raise ValueError("Operation progress must be between 0 and 100.")
         with self.database.connect(purpose="control.operation.transition") as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
