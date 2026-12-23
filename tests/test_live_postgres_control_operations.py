@@ -134,3 +134,25 @@ def test_live_operation_exclusive_lock_is_session_scoped_nonblocking_and_namespa
     # Releasing the first context makes the operation available again.
     with store.operation_exclusive_lock("op-live-lock"):
         pass
+
+
+def test_live_atomic_running_creation_rejects_noninitial_version(live_database):
+    store = PostgresControlStore(live_database)
+    invalid = ControlOperation(
+        operation_id="op-live-invalid-version",
+        operation_type="services.start",
+        state="queued",
+        submitted_at=datetime.now(timezone.utc),
+        version=7,
+        request_context={"identifier": "postgresql"},
+    )
+
+    with pytest.raises(ValueError, match="version 1"):
+        store.create_running_operation(
+            invalid,
+            queued_event_id="evt-live-invalid-queued",
+            running_event_id="evt-live-invalid-running",
+        )
+
+    with pytest.raises(ControlOperationNotFound):
+        store.get_operation("op-live-invalid-version")
