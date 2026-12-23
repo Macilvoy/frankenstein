@@ -7,6 +7,7 @@ from typing import Any
 from integrations.codex import CodexAdapter
 from integrations.hermes import HermesAdapter
 from integrations.omp import OmpAdapter
+from integrations.windows_supervisor_adapter import DetachedSupervisorAdapterBridge
 from integrations.registry import HarnessRegistry, build_default_harness_registry
 
 
@@ -40,16 +41,30 @@ def build_windows_supervisor_harness_registry(
             raise ValueError(f"{harness_id} launch provider is bound to another harness")
 
     specs = build_default_harness_registry().list_specs()
+    hermes_command_adapter = HermesAdapter(hermes_executable)
+    omp_command_adapter = OmpAdapter(omp_executable)
+    hermes_provider = DetachedSupervisorAdapterBridge(
+        harness_id="hermes",
+        launch=hermes_launch_provider,
+        command_builder=lambda request: tuple(hermes_command_adapter._build_command(request)),
+        persistence_factory=hermes_persistence_factory,
+        reconnect_provider=hermes_reconnect_provider,
+    )
+    omp_provider = DetachedSupervisorAdapterBridge(
+        harness_id="omp",
+        launch=omp_launch_provider,
+        command_builder=lambda request: tuple(omp_command_adapter._build_command(request)),
+        persistence_factory=omp_persistence_factory,
+        reconnect_provider=omp_reconnect_provider,
+    )
     return HarnessRegistry(
         specs=specs,
         adapters=(
             CodexAdapter(),
-            HermesAdapter(
-                hermes_executable,
-                detached_launch=hermes_launch_provider,
-                detached_persistence_factory=hermes_persistence_factory,
-                detached_reconnect_provider=hermes_reconnect_provider,
-            ),
+            HermesAdapter(hermes_executable, execution_provider=hermes_provider),
+            OmpAdapter(omp_executable, execution_provider=omp_provider),
+        ),
+    )
             OmpAdapter(
                 omp_executable,
                 detached_launch=omp_launch_provider,
