@@ -146,6 +146,7 @@ def test_control_api_propagates_domain_operation_failure_without_leaking_diagnos
     assert result.error.code == "operation_failed"
     assert result.data["operation"]["success"] is False
     assert "secret" not in result.error.message
+    assert "secret" not in result.data["operation"]["diagnostic"]
 
 
 def test_control_api_rejects_duplicate_integration_selectors() -> None:
@@ -156,3 +157,28 @@ def test_control_api_rejects_duplicate_integration_selectors() -> None:
 
     assert result.success is False
     assert result.error.code == "invalid_request"
+
+
+def test_control_api_redacts_local_dependency_paths() -> None:
+    from core.environment.manager import EnvironmentDiagnosticSnapshot
+    from core.environment.models import DependencyInspection
+
+    snapshot = EnvironmentDiagnosticSnapshot(
+        dependencies=(DependencyInspection(
+            "dep", "ready", "C:/Users/operator/AppData/Local/Frankenstein/runtime",
+            "C:/Users/operator/AppData/Local/Frankenstein/runtime/python.exe",
+        ),),
+        integrations=(), services=(), closed=False,
+    )
+
+    class Application:
+        def inspect_environment(self):
+            return snapshot
+
+    result = ControlApi(Application()).dispatch(_command("environment.inspect"))
+
+    assert result.success is True
+    dependency = result.data["dependencies"][0]
+    assert dependency["environment_path"] == "[redacted]"
+    assert dependency["interpreter_path"] == "[redacted]"
+    assert "C:/Users" not in str(result.data)
