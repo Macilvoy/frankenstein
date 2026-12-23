@@ -338,3 +338,17 @@ ApplicationRuntime snapshot when available. Planning is a dry run. Installation
 is an explicit operator action, supports a local wheelhouse and offline mode,
 and returns a non-zero exit code if any selected integration fails. Installation
 never changes integration activation policy.
+
+
+## 18. Application-service ownership of CLI operations
+
+Environment inspection, service listing/inspection/diagnostics, service
+startup/shutdown, installation planning, and explicit integration installation
+are exposed through ApplicationRuntime. The CLI delegates to these methods
+when running with a composed application. Direct EnvironmentManager fallback
+is retained only for narrow command-dispatch tests and non-composed utility
+contexts; it is not a second lifecycle implementation.
+
+Runtime adapter exceptions are sanitized to exception types during environment
+diagnostics so arbitrary exception text cannot disclose local paths or
+configuration details.
