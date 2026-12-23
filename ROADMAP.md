@@ -274,6 +274,8 @@ Resource compatibility verification: the user-reported focused resolver, catalog
 
 Dispatch-time resource compatibility verification: the user-reported focused task-execution-request, task-preparation, project-runtime, registered-project-runtime, context-application, worker-recovery, and execution-lifecycle regression set passed **73 tests in 1.72s** on 2026-12-23. The default `TaskExecutionRequestFactory` now reloads the registered project/checkout runtime and rechecks resource harness compatibility against the persisted attempt's selected harness immediately before request construction; failures block dispatch. Custom request factories remain responsible for equivalent validation. This closes the default-path preparation-to-dispatch compatibility gap, but does not close broader task/checkout revalidation, resource lifecycle, retention, or end-to-end criteria.
 
+Task-resource retention inventory verification: the user-reported focused resource-service, task-resource-retention, task-resource-contract, and task-resource-store regression set passed **32 tests with 2 skipped in 1.83s** on 2026-12-23. The read-only inventory now cross-checks persisted task pins against task-store packages, verifies package identity and checksums, and reports valid unreferenced packages separately. Staging, malformed, tampered, and symlinked package entries are reported as inventory problems. This does not authorize deletion: pruning remains disabled, and the inventory remains incomplete when required reference sources or package evidence cannot be validated.
+
 ### Dependencies
 
 Some end-to-end security tests depend on the execution and output pipelines introduced by later phases. They must remain explicitly tracked rather than being incorrectly marked complete.
