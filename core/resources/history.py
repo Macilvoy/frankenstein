@@ -365,6 +365,20 @@ class ResourceLockHistory:
             if directory.is_symlink() or not directory.is_dir():
                 raise ValueError("History entry must be a real directory.")
 
+            expected_files = {
+                "before.yaml", "after.yaml", "record.json",
+                "committed.json", "resolution.json",
+            }
+            actual_names = {item.name for item in directory.iterdir()}
+            required_files = {"before.yaml", "after.yaml", "record.json"}
+            if (
+                not required_files.issubset(actual_names)
+                or not actual_names.issubset(expected_files)
+            ):
+                raise ValueError(
+                    "History entry contains missing or unexpected files."
+                )
+
             record_bytes = self._read_regular_file(directory / "record.json")
             record = json.loads(record_bytes.decode("utf-8"))
 
