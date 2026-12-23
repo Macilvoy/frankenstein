@@ -605,8 +605,8 @@ class WorkerCoordinator:
                                   AND a.harness_id IN ('hermes','omp')
                                   AND a.metadata->>'native_dispatch_mode'='detached_windows_supervisor'
                                   AND NULLIF(a.metadata->>'supervisor_root_id','') IS NOT NULL
-                                  AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{32}$'
-                                  AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{0,9}$'
+                                  AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}$'
+                                  AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}$'
                                   AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
                               )
                           )
@@ -692,8 +692,8 @@ class WorkerCoordinator:
                               AND a.harness_id IN ('hermes', 'omp')
                               AND a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor'
                               AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
-                              AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{32}$'
-                              AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{0,9}$'
+                              AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}$'
+                              AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}$'
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
