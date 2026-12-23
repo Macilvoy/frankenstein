@@ -684,3 +684,6 @@ Added migration 013 and a PostgreSQL Control store for durable operation snapsho
 
 
 **M33.2 hardening — lifecycle validation (implementation added; verification pending, 2026-12-24):** Progress is preserved across non-progress transitions and success finalizes progress at 100%. Store identifiers and event envelopes are validated before database access; optimistic versions reject booleans and non-positive values. Operation/result contracts reject inconsistent error states. Regression coverage includes replay cursors and terminal-event rejection. Tests remain unrun.
+
+
+**M33.2 concurrency contract refinement (implementation added; verification pending, 2026-12-24):** Exposed the persisted operation version in the public `ControlOperation` snapshot and included it in store reads and transition results. This lets reconnecting clients supply the actual version to optimistic transition checks rather than relying on a hidden database field. Tests added; not run.
