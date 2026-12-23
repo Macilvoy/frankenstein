@@ -30,7 +30,7 @@ def test_control_command_freezes_and_validates_json_payload() -> None:
 
     payload["integrations"].append("unexpected")
 
-    assert command.payload["integrations"] == ["hindsight"]
+    assert command.payload["integrations"] == ("hindsight",)
     with pytest.raises(TypeError, match="non-JSON"):
         _command("environment.inspect", {"path": object()})
 
@@ -63,7 +63,7 @@ def test_control_api_dispatches_environment_inspection_without_domain_logic() ->
 
     assert result.success is True
     assert result.data["closed"] is False
-    assert result.data["dependencies"] == ()
+    assert result.data["dependencies"] == []
 
 
 def test_control_api_requires_authorization_for_mutating_commands() -> None:
