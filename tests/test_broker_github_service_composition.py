@@ -3,6 +3,8 @@
 from core.credentials.broker_github import (
     GitHubRepositoryMetadataOperation,
     create_github_repository_metadata_invocation_service,
+    create_github_repository_metadata_invocation_service_factory,
+    BrokerOperationError,
 )
 
 
@@ -41,3 +43,39 @@ def test_github_metadata_service_rejects_untrusted_handler_type():
         assert "trusted GitHub repository metadata operation" in str(exc)
     else:
         raise AssertionError("Untrusted operation type was accepted.")
+
+
+
+def test_task_scoped_factory_resolves_and_composes_only_trusted_operation():
+    operation = object.__new__(GitHubRepositoryMetadataOperation)
+    selectors = []
+
+    def resolve(task_id, attempt_id):
+        selectors.append((task_id, attempt_id))
+        return operation
+
+    factory = create_github_repository_metadata_invocation_service_factory(
+        repository=_Repository(),
+        operation_resolver=resolve,
+        requester_id="frankenstein-worker",
+    )
+    service = factory("task-1", "attempt-1")
+
+    assert selectors == [("task-1", "attempt-1")]
+    assert service._dispatcher._registry.resolve(
+        "github.repository.read_metadata.v1"
+    ) is operation
+
+
+def test_task_scoped_factory_fails_closed_when_registration_is_missing():
+    factory = create_github_repository_metadata_invocation_service_factory(
+        repository=_Repository(),
+        operation_resolver=lambda _task_id, _attempt_id: None,
+        requester_id="frankenstein-worker",
+    )
+    try:
+        factory("task-1", "attempt-1")
+    except BrokerOperationError as exc:
+        assert str(exc) == "operation_not_registered"
+    else:
+        raise AssertionError("Missing project operation was accepted.")
