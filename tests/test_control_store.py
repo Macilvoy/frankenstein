@@ -102,7 +102,9 @@ def test_control_store_creates_operation_and_initial_event() -> None:
     store, cursor = make_store()
     created = store.create_operation(operation(), event_id="event-1")
     assert created.state == "queued"
-    assert store.get_operation("operation-1").state == "queued"
+    snapshot = store.get_operation("operation-1")
+    assert snapshot.state == "queued"
+    assert snapshot.version == 1
     assert cursor.operations["operation-1"]["state"] == "queued"
     assert cursor.events[0][1:3] == (1, "operation.queued")
 
@@ -115,12 +117,15 @@ def test_control_store_transitions_atomically_and_replays_ordered_events() -> No
         expected_version=1,
     )
     assert running.state == "running"
+    assert running.version == 2
     assert cursor.operations["operation-1"]["version"] == 2
     progressing = store.transition_operation(
         "operation-1", target_state="running", event_id="event-progress",
         progress_percent=45, expected_version=2,
     )
     assert progressing.progress_percent == 45
+    assert progressing.version == 3
+    assert store.get_operation("operation-1").version == 3
     assert cursor.operations["operation-1"]["version"] == 3
     assert [event[2] for event in cursor.events] == [
         "operation.queued", "operation.running", "operation.progress",
