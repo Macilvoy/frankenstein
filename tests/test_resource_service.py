@@ -167,7 +167,7 @@ def test_reconciled_recovery_history_is_accepted_by_retention_inventory(
     registry.register(checkout)
     lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
     before = lock_path.read_bytes()
-    after = before + b"\\n# proposed transition\\n"
+    after = before + b"\n# proposed transition\n"
     lock_path.write_bytes(after if active_after else before)
 
     history_root = (
