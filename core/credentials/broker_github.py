@@ -300,3 +300,36 @@ class GitHubRepositoryMetadataOperation:
             raise BrokerOperationError("operation_failed") from None
         finally:
             lease.close()
+
+
+
+def create_github_repository_metadata_invocation_service(
+    *,
+    repository,
+    operation: GitHubRepositoryMetadataOperation,
+    requester_id: str,
+    requester_kind: str = "system",
+):
+    """Compose the fixed GitHub metadata handler into a trusted broker service.
+
+    The operation (including its project/repository/credential binding,
+    credential resolver, authorization policy, and audit storage) must already
+    have been constructed by trusted deployment composition. The returned
+    service still obtains task, attempt, execution, project, role, and harness
+    identity from the persisted repository snapshot on every invocation.
+    """
+    if not isinstance(operation, GitHubRepositoryMetadataOperation):
+        raise TypeError("A trusted GitHub repository metadata operation is required.")
+
+    from core.credentials.broker_dispatch import BrokerOperationRegistration
+    from core.credentials.broker_service import create_broker_invocation_service
+
+    return create_broker_invocation_service(
+        repository=repository,
+        registrations=(BrokerOperationRegistration(
+            operation_id=_OPERATION,
+            handler=operation,
+        ),),
+        requester_id=requester_id,
+        requester_kind=requester_kind,
+    )
