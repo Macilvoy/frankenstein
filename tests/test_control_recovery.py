@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from contextlib import contextmanager
+from threading import Lock
 from datetime import datetime, timezone
 
 import pytest
@@ -17,6 +19,12 @@ class MemoryOperationStore(PostgresControlStore):
     def __init__(self, operation):
         self.operation = operation
         self.transition_calls = []
+        self._reconcile_lock = Lock()
+
+    @contextmanager
+    def reconciliation_lock(self, operation_id):
+        with self._reconcile_lock:
+            yield
 
     def get_operation(self, operation_id):
         if self.operation.operation_id != operation_id:
