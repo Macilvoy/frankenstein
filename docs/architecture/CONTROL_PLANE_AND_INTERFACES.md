@@ -359,3 +359,8 @@ unless an authorization policy is explicitly injected.
 ### 17.2. Durable operation and event lifecycle
 
 Migration 013 adds PostgreSQL-backed control operation snapshots and per-operation event streams. The store allocates monotonically increasing event sequences while holding the parent operation row lock. Operation creation, state transitions, and their corresponding lifecycle events commit in the same transaction. State transitions are constrained (queued to running/cancelled; running to running/succeeded/failed/cancelled), terminal states are immutable, and optional expected-version checks reject stale writers. Event replay uses an exclusive sequence cursor and bounded pages. The store is non-owning: the application remains responsible for applying migrations and supplying the authorized database runtime.
+
+
+### 17.3. Authorized operation recovery queries
+
+The in-process Control API can be composed with a PostgresControlStore to expose `operations.get` and `operations.events`. Both queries require the injected command authorizer; no implicit actor trust or unauthenticated operation lookup is provided. Event reads accept an exclusive sequence cursor and a bounded page size (1–1000), allowing a reconnecting client to fetch the current operation snapshot and replay only events after its last acknowledged sequence. If no durable store is configured, these commands fail safely rather than silently returning empty state.
