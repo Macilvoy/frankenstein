@@ -621,3 +621,51 @@ def test_tracked_execution_excludes_concurrent_reconciliation_until_command_fini
     assert not worker.is_alive()
     assert results[0].success is True
     assert store.get_operation("op-exclusive").state == "succeeded"
+
+
+def test_tracked_dispatch_terminal_write_failure_leaves_recoverable_running_operation():
+    class TerminalWriteFailureStore(MemoryControlStore):
+        def __init__(self):
+            super().__init__()
+            self.fail_terminal_once = True
+
+        def transition_operation(self, operation_id, **kwargs):
+            if kwargs.get("target_state") in {"succeeded", "failed"} and self.fail_terminal_once:
+                self.fail_terminal_once = False
+                raise RuntimeError("simulated process loss before terminal persistence")
+            return super().transition_operation(operation_id, **kwargs)
+
+    side_effects = []
+
+    class Application:
+        def start_managed_service(self, identifier):
+            side_effects.append(identifier)
+            return (
+                ServiceOperationResult(identifier, True, "ready"),
+                ServiceInspection(identifier, "ready", healthy=True),
+            )
+
+    store = TerminalWriteFailureStore()
+    api = ControlApi(
+        Application(), authorizer=lambda command: True, operation_store=store,
+    )
+    dispatched = api.dispatch_tracked(
+        _command("services.start", {"identifier": "postgresql"}),
+        operation_id="op-crash-window",
+    )
+    assert dispatched.success is False
+    assert store.get_operation("op-crash-window").state == "running"
+    assert side_effects == ["postgresql"]
+
+    reconciler = ControlOperationReconciler(
+        store,
+        outcome_resolver=lambda operation: ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="service-inspection:postgresql:healthy",
+            result={"identifier": "postgresql", "healthy": True},
+        ),
+    )
+    recovered = reconciler.reconcile("op-crash-window")
+    assert recovered.state == "succeeded"
+    assert recovered.version == 3
+    assert side_effects == ["postgresql"]
