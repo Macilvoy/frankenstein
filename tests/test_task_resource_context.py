@@ -113,3 +113,41 @@ def test_context_request_preserves_durable_task_resource_pins():
     assert request.checkout_location_id == "checkout-1"
     assert request.acceptance_criteria == ("Verify the result.",)
     assert request.task_resources == (reference,)
+
+
+def test_task_resource_pin_takes_precedence_over_project_resource(tmp_path):
+    from types import SimpleNamespace
+
+    content = "Task-scoped instructions."
+    reference = pinned_reference(content)
+    engine = ContextEngine(
+        task_resource_store=TaskResourceStore(tmp_path / "task-resources")
+    )
+    request = ContextRequest(
+        task_id="task-123",
+        task_description="Complete the task.",
+        task_resources=(reference,),
+    )
+    project_resource = SimpleNamespace(
+        manifest={
+            "id": reference.id,
+            "name": "Project guide",
+            "metadata": {},
+        },
+        content="Lower-precedence project instructions.",
+        package_path=tmp_path / "project" / reference.id / reference.version,
+        content_path=None,
+        source="project",
+    )
+    runtime = SimpleNamespace(
+        config=SimpleNamespace(manifest={}),
+        location_snapshot=None,
+        id="project-1",
+        resources=SimpleNamespace(resources=(project_resource,)),
+    )
+    items = []
+
+    engine._add_project_context(items, request, runtime)
+
+    assert items == []
+    engine.close()
