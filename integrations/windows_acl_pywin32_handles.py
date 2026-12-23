@@ -357,6 +357,37 @@ class PyWin32WindowsHandleAclAdapter(
                 "Windows could not read the DACL from the open directory handle."
             ) from exc
 
+    def write_file_handle_dacl_sddl(
+        self, handle: WindowsDirectoryHandle, sddl: str
+    ) -> None:
+        """Protect a newly-created regular file through its open WRITE_DAC handle.
+
+        This narrow operation is used only before a create transaction writes
+        file contents. It never resolves a pathname or changes a directory.
+        """
+        security = self._security
+        try:
+            if not self.file_handle_is_regular(handle):
+                raise WindowsAclError("Only a regular file handle can receive a file DACL.")
+            descriptor = security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+                sddl, security.SDDL_REVISION_1
+            )
+            dacl = descriptor.GetSecurityDescriptorDacl()
+            if dacl is None:
+                raise WindowsAclError("A NULL DACL is never accepted for supervisor files.")
+            security.SetSecurityInfo(
+                self._raw(handle), security.SE_FILE_OBJECT,
+                security.DACL_SECURITY_INFORMATION
+                | security.PROTECTED_DACL_SECURITY_INFORMATION,
+                None, None, dacl, None,
+            )
+        except WindowsAclError:
+            raise
+        except Exception as exc:
+            raise WindowsAclError(
+                "Windows could not protect the DACL on the newly-created file handle."
+            ) from exc
+
     def write_handle_dacl_sddl(
         self, handle: WindowsDirectoryHandle, sddl: str
     ) -> None:
