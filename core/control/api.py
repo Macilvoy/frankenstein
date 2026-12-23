@@ -153,7 +153,8 @@ class ControlApi:
             return {"identifier": identifier}
         if command.name == "integrations.install":
             cls._only(payload, {"integrations", "offline", "wheelhouse"})
-            return {"integrations": list(cls._identifiers(payload) or ())}
+            identifiers = cls._identifiers(payload)
+            return {"integrations": list(identifiers) if identifiers is not None else None}
         raise ValueError("Unsupported tracked operation type.")
 
     def dispatch_tracked(
