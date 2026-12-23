@@ -3713,14 +3713,18 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             if current.status != AttemptStatus.RUNNING:
                 return False
             try:
-                return bool(output_store.output_bytes())
+                payload = output_store.output_bytes()
+                return (
+                    len(payload) >= 256
+                    and marker.encode("utf-8") not in payload
+                )
             except Exception:
                 return False
 
         wait_until(
             has_live_output,
             "at least one durable redacted output batch",
-            seconds=min(timeout_seconds, 180),
+            seconds=min(timeout_seconds, 300),
         )
         pre_restart_output = output_store.output_bytes()
         assert pre_restart_output, "No output was durably captured before worker termination."
