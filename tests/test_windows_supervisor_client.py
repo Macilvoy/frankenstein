@@ -148,3 +148,16 @@ def test_terminal_acknowledgement_surfaces_bounded_supervisor_failure_stage():
         match=r"persist_terminal_ack \(SupervisorReconciliationError/task_attempt_not_terminal\)",
     ):
         client(lambda: FakePipeApi(response)).acknowledge_terminal()
+
+
+def test_terminal_acknowledgement_accepts_safe_journal_stage_code():
+    response = (
+        b'{"acknowledged":false,"stage":"persist_terminal_ack",'
+        b'"error_type":"WindowsSupervisorLifecycleError",'
+        b'"error_code":"journal_discovery_failed"}'
+    )
+    with pytest.raises(
+        WindowsSupervisorClientError,
+        match=r"persist_terminal_ack (WindowsSupervisorLifecycleError/journal_discovery_failed)",
+    ):
+        client(lambda: FakePipeApi(response)).acknowledge_terminal()
