@@ -339,8 +339,10 @@ The opt-in process-level acceptance test is
 in `tests/test_live_postgres_worker_integration.py`. It starts an actual
 worker subprocess against the test's isolated PostgreSQL schema, dispatches a
 real Hermes or OMP task through the installed detached-supervisor composition,
-waits for at least one durable output batch, and terminates the worker process
-without graceful shutdown. The supervisor must remain alive independently.
+waits for at least one durable output batch in a temporary isolated harness
+workspace, and terminates the worker process without graceful shutdown. Surviving
+worker subprocesses receive a stop-file request during test cleanup and drain
+attached sessions before the test resorts to terminating the worker. The supervisor must remain alive independently.
 After the worker lease expires, a replacement worker starts with mandatory
 pre-readiness ACK recovery and live reattachment enabled. The test requires
 startup to report one recovered execution, the original attempt and supervisor
