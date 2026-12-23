@@ -88,9 +88,15 @@ class HarnessExecutionCoordinator:
         self._completion_ack_outbox = None
         self._completion_reconciliation = None
         database = getattr(repository, "database", None)
-        if database is not None:
-            # Optional durable acknowledgement support is installed only when
-            # an adapter exposes the completion-acknowledgement contract.
+        adapters = getattr(registry, "list_adapters", lambda: ())()
+        acknowledgement_required = any(
+            getattr(adapter, "requires_completion_acknowledgement", False) is True
+            for adapter in adapters
+        )
+        if database is not None and acknowledgement_required:
+            # Load the optional durable acknowledgement backend only when a
+            # configured execution provider explicitly requires it. The
+            # ordinary local process path has no supervisor dependency.
             from integrations.windows_supervisor_ack_outbox import PostgresSupervisorAckOutbox
             from integrations.windows_supervisor_reconciliation import PostgresSupervisorReconciliationStore
 
