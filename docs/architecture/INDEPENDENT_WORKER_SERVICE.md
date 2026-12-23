@@ -21,19 +21,20 @@ restart scenario was not exercised and is deferred. See
 
 ## Current priority
 
-M29 is end-to-end execution through the existing worker runtime and a real
-installed native harness. An opt-in test now exercises the real PostgreSQL
-worker path with the actual Hermes or Oh My Pi process adapter. It verifies
-durable dispatch, native process completion, terminal task/attempt state, and
-retrieval of the marker-bearing result from PostgreSQL. A bounded timeout
-requests native cancellation and waits for terminal reconciliation.
+The real PostgreSQL worker-to-native-harness path has been verified for both
+Hermes and Oh My Pi. The ordinary local path remains process-local and does
+not require the optional detached Windows supervisor. The M31 supervisor is
+frozen experimental infrastructure: Hermes worker-restart reattachment was
+verified on the target Windows machine; OMP launch, completion, durable output,
+and terminal acknowledgement were verified, but its restart scenario was not
+exercised. Neither result changes the default execution path or creates a
+release gate for OMP restart acceptance.
 
-Run it on Windows with FRANKENSTEIN_POSTGRES_INTEGRATION=1,
-FRANKENSTEIN_REAL_HARNESS_INTEGRATION=1, and
-FRANKENSTEIN_REAL_HARNESS=hermes or omp, then select
-tests/test_live_postgres_worker_integration.py -k real_harness. This check is
-doubly opt-in; ordinary tests do not launch a model or harness process. The
-live target-machine run is still required before claiming end-to-end success.
+The worker and execution coordinator now persist and consume adapter-declared
+recovery capabilities through a platform-neutral contract. Shared recovery
+selection does not branch on harness or operating system; provider-specific
+identity checks remain inside the configured provider. Adapters without the
+required capability remain uncertain and are not silently redispatched.
 
 The PostgreSQL execution-result and execution-artifact repositories use the same
 credential connection boundary as task and worker operations. Their five
@@ -227,7 +228,7 @@ recovered in subsequent cycles before new dispatch can use available capacity.
 - Recovery work is capped by `max_recoveries_per_cycle`; active work is capped by `max_active_executions`.
 - Recovery support is an explicit adapter contract: `LIVE_PROCESS_REATTACHMENT` and `TERMINAL_STATE_RECONCILIATION`. The worker checks the required capability before polling or finalizing a recovered execution; undeclared or invalid capabilities fail closed.
 - Recovery eligibility is capability-driven. The execution coordinator persists the adapter's declared `live_process_reattachment` and/or `terminal_state_reconciliation` capabilities with the attempt. PostgreSQL worker recovery queries inspect those declarations and never branch on harness or operating system. The assigned adapter/provider validates its own persisted identity when restoration is attempted. Adapters without a recovery capability remain in an uncertain/manual-reconciliation state and are never silently redispatched.
-- PostgreSQL candidate discovery and lease acquisition accept either the existing Codex process/manifest/session identity or a running Hermes/OMP attempt whose persisted dispatch mode is `detached_windows_supervisor` and whose supervisor root, endpoint, and PID identity fields are complete and well-formed. OMP additionally requires its persisted native session UUID. This selector does not make process-local Hermes/OMP attempts eligible, and terminal-state reconciliation remains Codex-only.
+- PostgreSQL candidate discovery and lease acquisition use the adapter-declared recovery capabilities persisted with each attempt. Running executions require `live_process_reattachment`; terminal executions awaiting reconciliation require `terminal_state_reconciliation`. The shared query does not inspect harness IDs, operating-system names, or provider-specific metadata. The configured adapter/provider validates its own persisted identity after selection.
 - Reattachment continues to use the worker's current authorization and adapter-specific identity checks. The service does not weaken those checks or add adapter recovery support.
 - A task-scoped `HarnessWorkerError` during recovery is recorded as a deferred recovery and does not abort polling or dispatch for unrelated work. The worker retains its lease/evidence; infrastructure exceptions still consume the service failure budget. Inspect `recovery_deferred`, `deferred_recoveries`, and `last_recovery_error` in the service snapshot.
 - Each supervision poll checks pending task controls before native status polling and forwards cancellation to the adapter. Cancellation remains pending until the native execution reaches a terminal state; pause remains cooperative and does not claim to suspend the native process.
