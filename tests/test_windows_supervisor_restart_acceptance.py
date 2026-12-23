@@ -36,7 +36,8 @@ def test_restart_acceptance_reports_every_failure_phase_with_consolidated_state(
     assert "durable_output_tail=" in source
     assert "initial_worker_health" in source
     assert "replacement_worker_health" in source
-    assert "initial_worker_log_tail" in source
-    assert "replacement_worker_log_tail" in source
+    assert '("initial_worker_log", first_log_path)' in source
+    assert '("replacement_worker_log", replacement_log_path)' in source
+    assert 'f"{label}_tail="' in source
     assert "except BaseException as exc:" in source
     assert "pytest.fail(failure_report(exc), pytrace=False)" in source
