@@ -36,6 +36,7 @@ def main() -> int:
     parser.add_argument("--attempt-id", required=True)
     parser.add_argument("--marker", required=True)
     parser.add_argument("--ready-file", required=True, type=Path)
+    parser.add_argument("--status-file", required=True, type=Path)
     parser.add_argument("--stop-file", required=True, type=Path)
     parser.add_argument("--deployment-config", required=True, type=Path)
     parser.add_argument("--root-id", required=True)
@@ -145,6 +146,30 @@ def main() -> int:
 
         watcher = Thread(target=watch_stop_request, name="acceptance-stop-watcher", daemon=True)
         watcher.start()
+
+        def publish_status():
+            while service.snapshot()["state"] in {"running", "stopping"}:
+                try:
+                    status = service.health_snapshot()
+                    temporary_status = args.status_file.with_suffix(
+                        args.status_file.suffix + ".tmp"
+                    )
+                    temporary_status.write_text(
+                        json.dumps(status, sort_keys=True, default=str),
+                        encoding="utf-8",
+                    )
+                    os.replace(temporary_status, args.status_file)
+                except Exception:
+                    # Diagnostics must never interfere with worker execution.
+                    pass
+                time.sleep(0.5)
+
+        status_thread = Thread(
+            target=publish_status,
+            name="acceptance-status-publisher",
+            daemon=True,
+        )
+        status_thread.start()
         service.run_forever()
         return 0 if service.snapshot()["state"] == "stopped" else 1
     finally:
