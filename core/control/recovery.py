@@ -147,7 +147,7 @@ class ManagedServiceOutcomeResolver:
                     evidence_reference=f"managed-service:{identifier}:state:{inspection.state}",
                     result={"identifier": identifier, "observed_state": inspection.state},
                 )
-            if inspection.state in {"installed", "starting", "ready", "degraded", "unhealthy", "failed", "stopping"}:
+            if inspection.state in {"installed", "ready", "degraded", "unhealthy", "failed"}:
                 return ControlOperationResolution(
                     state="failed",
                     evidence_reference=f"managed-service:{identifier}:state:{inspection.state}",
@@ -163,7 +163,10 @@ class ManagedServiceOutcomeResolver:
                         "healthy": True,
                     },
                 )
-            if inspection.state in {"not_installed", "installed", "stopped", "degraded", "unhealthy", "failed"}:
+            if (
+                inspection.state in {"not_installed", "installed", "stopped", "degraded", "unhealthy", "failed"}
+                or (inspection.state == "ready" and inspection.healthy is False)
+            ):
                 return ControlOperationResolution(
                     state="failed",
                     evidence_reference=f"managed-service:{identifier}:state:{inspection.state}",
