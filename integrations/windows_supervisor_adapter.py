@@ -358,6 +358,22 @@ class DetachedSupervisorAdapterBridge:
         record.terminal_result = terminal_result
         return record.terminal_result
 
+    def persisted_execution_metadata(self, execution: HarnessExecution) -> dict[str, str]:
+        """Translate this provider's identity into its own durable metadata schema."""
+        values = dict(getattr(execution, "metadata", {}) or {})
+        result = {
+            "native_dispatch_mode": "detached_windows_supervisor",
+        }
+        for source, target in (
+            ("root_id", "supervisor_root_id"),
+            ("endpoint_id", "supervisor_endpoint_id"),
+            ("supervisor_pid", "supervisor_pid"),
+        ):
+            value = values.get(source)
+            if isinstance(value, str) and value.strip():
+                result[target] = value.strip()
+        return result
+
     def acknowledge_terminal(self, execution_id: str) -> None:
         record = self._records.get(execution_id)
         if record is None or record.terminal_result is None:
