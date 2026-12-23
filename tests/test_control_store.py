@@ -218,11 +218,11 @@ def test_control_store_requires_existing_nonterminal_operation_for_events() -> N
     store, _ = make_store()
     with pytest.raises(ControlOperationNotFound):
         store.append_event(
-            "missing", event_id="event-1", event_type="operation.progress",
+            "missing", event_id="event-1", event_type="operation.output",
         )
     store.create_operation(operation(), event_id="event-2")
     event = store.append_event(
-        "operation-1", event_id="event-3", event_type="operation.progress",
+        "operation-1", event_id="event-3", event_type="operation.output",
         payload={"percent": 25},
     )
     assert event.sequence == 2
@@ -242,7 +242,7 @@ def test_control_store_preserves_progress_and_rejects_events_after_terminal_stat
     assert succeeded.progress_percent == 100.0
     with pytest.raises(ControlOperationConflict, match="Terminal"):
         store.append_event(
-            "operation-1", event_id="event-4", event_type="operation.progress",
+            "operation-1", event_id="event-4", event_type="operation.output",
         )
 
 
@@ -417,3 +417,26 @@ def test_control_store_event_replay_rejects_cursor_ahead_of_stream():
     )
     with pytest.raises(ValueError, match="ahead of the operation event stream"):
         store.list_events("operation-1", after_sequence=3, limit=10)
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        "operation.queued",
+        "operation.running",
+        "operation.progress",
+        "operation.succeeded",
+        "operation.failed",
+        "operation.cancelled",
+    ],
+)
+def test_control_store_generic_append_cannot_forge_lifecycle_events(event_type):
+    store, _ = make_store()
+    store.create_operation(operation(), event_id="event-initial")
+    with pytest.raises(ValueError, match="Lifecycle events must be written"):
+        store.append_event(
+            "operation-1", event_id="event-forged", event_type=event_type,
+        )
+    assert [event.event_type for event in store.list_events(
+        "operation-1", after_sequence=0, limit=10,
+    )] == ["operation.queued"]
