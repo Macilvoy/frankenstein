@@ -297,6 +297,35 @@ def test_terminal_acknowledgement_waits_for_worker_owned_task_finalization(tmp_p
     assert events[-1] == "supervisor-ack"
     assert closed == [True]
 
+
+def test_terminal_ack_preserves_authenticated_stage_and_error_code(tmp_path, monkeypatch):
+    launch = make_launch(monkeypatch, state="terminal", exit_code=0, terminal=True)
+
+    def reject_ack():
+        from integrations.windows_supervisor_client import WindowsSupervisorClientError
+        raise WindowsSupervisorClientError(
+            "Supervisor rejected terminal ACK at persist_terminal_ack "
+            "(SupervisorReconciliationError/capture_not_finalized)."
+        )
+
+    launch.client.acknowledge_terminal = reject_ack
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes",
+        launch=lambda *_args: launch,
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: lambda _payload, _seq: True,
+    )
+    execution = bridge.start(make_request(tmp_path))
+    result = bridge.get_result(execution.execution_id)
+    assert result.status == "succeeded"
+
+    with pytest.raises(
+        DetachedSupervisorAdapterError,
+        match="persist_terminal_ack.*capture_not_finalized",
+    ):
+        bridge.acknowledge_terminal(execution.execution_id)
+
+
 def test_bridge_restores_live_execution_from_durable_output_cursor(tmp_path, monkeypatch):
     request = make_request(tmp_path)
     client = WindowsSupervisorExecutionClient(
