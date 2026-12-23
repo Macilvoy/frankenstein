@@ -1339,7 +1339,7 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
                 (str(task_id),),
             )
             payload = cursor.fetchone()[0]
-    assert payload["classification"] == "existing_detached_supervisor_execution"
+    assert payload["classification"] == "existing_recoverable_execution"
     assert payload["recovery_action"] == "claim_existing_execution"
     assert payload["new_dispatch"] is False
 
@@ -1433,7 +1433,7 @@ def test_expired_execution_lease_is_retained_then_reclaimed_without_redispatch(
     assert len(deferred) == 1
     assert deferred[0]["lease_retained"] is True
     assert deferred[0]["new_dispatch"] is False
-    assert deferred[0]["classification"] == "existing_codex_execution"
+    assert deferred[0]["classification"] == "existing_recoverable_execution"
 
     recovered = coordinator.claim_recoverable_task(
         "live-recovery-worker",
@@ -2438,7 +2438,7 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
                 (str(task_id),),
             )
             payload = cursor.fetchone()[0]
-    assert payload["classification"] == "existing_detached_supervisor_execution"
+    assert payload["classification"] == "existing_recoverable_execution"
     assert payload["recovery_action"] == "claim_existing_execution"
     assert payload["new_dispatch"] is False
 
@@ -2532,7 +2532,7 @@ def test_expired_execution_lease_is_retained_then_reclaimed_without_redispatch(
     assert len(deferred) == 1
     assert deferred[0]["lease_retained"] is True
     assert deferred[0]["new_dispatch"] is False
-    assert deferred[0]["classification"] == "existing_codex_execution"
+    assert deferred[0]["classification"] == "existing_recoverable_execution"
 
     recovered = coordinator.claim_recoverable_task(
         "live-recovery-worker",
