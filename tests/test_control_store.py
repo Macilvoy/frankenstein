@@ -21,10 +21,17 @@ class Cursor:
         self.sequence = 0
         self.operations = {}
         self.events = []
+        self.lock_acquired = False
 
     def execute(self, sql, params=None):
         statement = " ".join(sql.split())
-        if statement.startswith("INSERT INTO") and "frank_control_operations" in statement:
+        if statement.startswith("SELECT pg_try_advisory_lock"):
+            self.row = (not self.lock_acquired,)
+            self.lock_acquired = True
+        elif statement.startswith("SELECT pg_advisory_unlock"):
+            self.row = (self.lock_acquired,)
+            self.lock_acquired = False
+        elif statement.startswith("INSERT INTO") and "frank_control_operations" in statement:
             self.operations[params[0]] = {
                 "id": params[0], "type": params[1], "state": "queued",
                 "submitted": params[2], "progress": None, "result": {},
@@ -284,3 +291,19 @@ def test_control_store_persists_reconciliation_metadata_without_overriding_lifec
             "operation-1", target_state="succeeded", event_id="event-4",
             event_payload={"to_state": "failed"},
         )
+
+
+def test_control_store_reconciliation_lock_is_acquired_and_released():
+    store, cursor = make_store()
+    with store.reconciliation_lock("operation-1"):
+        assert cursor.lock_acquired is True
+    assert cursor.lock_acquired is False
+
+
+def test_control_store_reconciliation_lock_is_nonblocking_when_already_held():
+    store, cursor = make_store()
+    cursor.lock_acquired = True
+    with pytest.raises(ControlOperationConflict, match="already reconciling"):
+        with store.reconciliation_lock("operation-1"):
+            pytest.fail("A contending reconciler must not enter the critical section")
+    assert cursor.lock_acquired is True
