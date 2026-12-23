@@ -798,3 +798,8 @@ Generic event append can no longer write reserved operation lifecycle event type
 ## M33.19 — Advisory-lock cleanup exception preservation (implementation added; verification pending, 2026-12-24)
 
 The lock context now preserves the original handler/resolver exception if unlock or unlock-commit fails; connection closure then releases the PostgreSQL session lock. Cleanup failures on normal exit remain surfaced. Added regression coverage for simultaneous handler and unlock failure. Tests not run.
+
+
+## M33.20 — Exact-boundary reconnect pagination regression (implementation added; verification pending, 2026-12-24)
+
+Added an API regression case where the final reconnect page is exactly full but has no lookahead event. `has_more` must be false; this complements multi-page and partial-final-page coverage. Tests not run.
