@@ -892,7 +892,7 @@ class HarnessWorker:
                 if not callable(restore_existing):
                     raise HarnessWorkerError("Execution coordinator cannot restore the configured adapter.")
                 # Rebuild the same task-scoped request, then ask the adapter to
-                # authenticate and restore its in-memory record around the existing
+                # authenticate and restore its in-memory record around the
                 # existing execution. This path must never start a new one.
                 if events is None:
                     events = self._repository.list_events(task_id)
