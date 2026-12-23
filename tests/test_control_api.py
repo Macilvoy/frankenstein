@@ -268,7 +268,7 @@ class MemoryControlStore(PostgresControlStore):
         self._reconcile_locks = {}
 
     @contextmanager
-    def reconciliation_lock(self, operation_id):
+    def operation_exclusive_lock(self, operation_id):
         lock = self._reconcile_locks.setdefault(operation_id, Lock())
         with lock:
             yield
