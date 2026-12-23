@@ -178,6 +178,8 @@ class OrchestrationService:
             )
         if not isinstance(resources, Mapping):
             raise TypeError("resources must map resource IDs to text content")
+        if any(not isinstance(resource_id, str) for resource_id in resources):
+            raise TypeError("Task resource mapping keys must be resource ID strings")
         expected_ids = {reference.id for reference in request.task_resources}
         supplied_ids = set(resources)
         if supplied_ids != expected_ids:
