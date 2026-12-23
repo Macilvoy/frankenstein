@@ -2339,3 +2339,11 @@ those packages are already installed.
 - Added a simulated terminal-persistence-loss acceptance test: the command side effect occurs once, terminal persistence fails, the durable operation remains running, and explicit authoritative reconciliation completes it without replaying the side effect.
 - Corrected reconnect pagination to fetch one lookahead event, so `has_more` is accurate even when a final page is exactly full. Added multi-page and final-page tests.
 - Fixed a missing import in the resolver-registry tests discovered during source review. Tests remain unrun pending consolidated verification.
+
+
+## M33.10 — Snapshot-consistent reconnect and pre-side-effect persistence guard (implementation added; verification pending, 2026-12-24)
+
+- Added `PostgresControlStore.reconnect_operation` to read the operation snapshot and a bounded event page in one read-only PostgreSQL repeatable-read transaction. Reconnect no longer combines independently timed snapshot and event queries.
+- Reconnect reads one lookahead event within the same snapshot, then returns only the requested page and an exact continuation flag.
+- Added tests for snapshot/event reconnect reads, final-page pagination, and refusal to begin a service side effect when the atomic running-record transaction cannot commit.
+- Verification remains deferred to the consolidated test pass.
