@@ -144,6 +144,6 @@ def test_terminal_acknowledgement_surfaces_bounded_supervisor_failure_stage():
     )
     with pytest.raises(
         WindowsSupervisorClientError,
-        match="persist_terminal_ack \(SupervisorReconciliationError\)",
+        match=r"persist_terminal_ack \(SupervisorReconciliationError\)",
     ):
         client(lambda: FakePipeApi(response)).acknowledge_terminal()
