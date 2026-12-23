@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timezone
+
+import pytest
+
+from core.control.contracts import ControlError, ControlOperation
+from core.control.recovery import (
+    ControlOperationReconciler,
+    ControlOperationResolution,
+)
+from core.control.store import ControlOperationConflict, ControlOperationNotFound, PostgresControlStore
+
+
+class MemoryOperationStore(PostgresControlStore):
+    def __init__(self, operation):
+        self.operation = operation
+        self.transition_calls = []
+
+    def get_operation(self, operation_id):
+        if self.operation.operation_id != operation_id:
+            raise ControlOperationNotFound("missing")
+        return self.operation
+
+    def transition_operation(
+        self, operation_id, *, target_state, event_id, progress_percent=None,
+        result=None, error=None, expected_version=None, event_payload=None,
+    ):
+        if expected_version != self.operation.version:
+            raise ControlOperationConflict("stale")
+        self.transition_calls.append({
+            "target_state": target_state,
+            "event_payload": event_payload,
+            "expected_version": expected_version,
+        })
+        self.operation = replace(
+            self.operation,
+            state=target_state,
+            progress_percent=100.0 if target_state == "succeeded" else self.operation.progress_percent,
+            result=result or {},
+            error=error,
+            version=self.operation.version + 1,
+        )
+        return self.operation
+
+
+def running_operation():
+    return ControlOperation(
+        operation_id="op-interrupted",
+        operation_type="services.start",
+        state="running",
+        submitted_at=datetime.now(timezone.utc),
+        progress_percent=25,
+        version=4,
+    )
+
+
+def test_reconciler_commits_authoritatively_confirmed_success_with_evidence():
+    store = MemoryOperationStore(running_operation())
+    resolver_calls = []
+
+    def resolver(operation):
+        resolver_calls.append(operation)
+        return ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="service-inspection:postgresql:healthy",
+            result={"service_state": "running"},
+        )
+
+    reconciler = ControlOperationReconciler(store, outcome_resolver=resolver)
+    result = reconciler.reconcile("op-interrupted")
+
+    assert result.state == "succeeded"
+    assert result.version == 5
+    assert result.progress_percent == 100.0
+    assert len(resolver_calls) == 1
+    assert store.transition_calls[0]["expected_version"] == 4
+    assert store.transition_calls[0]["event_payload"]["reconciled"] is True
+    assert store.transition_calls[0]["event_payload"]["evidence_reference"] == (
+        "service-inspection:postgresql:healthy"
+    )
+
+
+def test_reconciler_records_confirmed_failure_without_retrying_command():
+    store = MemoryOperationStore(running_operation())
+    calls = []
+
+    def resolver(operation):
+        calls.append(operation.operation_id)
+        return ControlOperationResolution(
+            state="failed",
+            evidence_reference="installer-ledger:attempt-17",
+            error=ControlError("service_start_failed", "Service did not reach a healthy state."),
+        )
+
+    result = ControlOperationReconciler(
+        store, outcome_resolver=resolver,
+    ).reconcile("op-interrupted")
+
+    assert result.state == "failed"
+    assert result.error.code == "service_start_failed"
+    assert calls == ["op-interrupted"]
+    assert store.transition_calls[0]["event_payload"]["evidence_reference"] == (
+        "installer-ledger:attempt-17"
+    )
+
+
+def test_reconciler_does_not_resolve_queued_or_terminal_operations():
+    queued = replace(running_operation(), state="queued", progress_percent=None)
+    store = MemoryOperationStore(queued)
+    calls = []
+    reconciler = ControlOperationReconciler(
+        store, outcome_resolver=lambda operation: calls.append(operation) or None,
+    )
+
+    with pytest.raises(ControlOperationConflict, match="Only running"):
+        reconciler.reconcile("op-interrupted")
+
+    assert calls == []
+    assert store.transition_calls == []
+
+
+def test_reconciler_leaves_operation_running_when_outcome_is_unknown():
+    store = MemoryOperationStore(running_operation())
+
+    def resolver(operation):
+        raise RuntimeError("External state is inconclusive")
+
+    reconciler = ControlOperationReconciler(store, outcome_resolver=resolver)
+    with pytest.raises(RuntimeError, match="inconclusive"):
+        reconciler.reconcile("op-interrupted")
+
+    assert store.operation.state == "running"
+    assert store.transition_calls == []
+
+
+def test_reconciliation_resolution_requires_conclusive_evidence_and_valid_outcome():
+    with pytest.raises(ValueError, match="evidence reference"):
+        ControlOperationResolution(state="succeeded", evidence_reference=" ")
+    with pytest.raises(ValueError, match="succeeded or failed"):
+        ControlOperationResolution(state="running", evidence_reference="evidence")
+    with pytest.raises(ValueError, match="structured error"):
+        ControlOperationResolution(state="failed", evidence_reference="evidence")
