@@ -1352,11 +1352,11 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
     assert str(metadata["harness_execution_id"])
 
 
-def test_process_local_hermes_execution_is_not_eligible_for_detached_recovery(
+def test_execution_without_recovery_capability_is_not_eligible_for_reattachment(
     live_database,
 ):
     task_id, _, _ = _insert_recoverable_execution(
-        live_database, harness_id="hermes", detached_supervisor=False,
+        live_database, harness_id="local-native", detached_supervisor=False,
     )
     coordinator = WorkerCoordinator(live_database)
 
@@ -2451,11 +2451,11 @@ def test_supervisor_terminal_ack_is_idempotent_and_rejects_conflicts(live_databa
     assert str(metadata["harness_execution_id"])
 
 
-def test_process_local_hermes_execution_is_not_eligible_for_detached_recovery(
+def test_execution_without_recovery_capability_is_not_eligible_for_reattachment(
     live_database,
 ):
     task_id, _, _ = _insert_recoverable_execution(
-        live_database, harness_id="hermes", detached_supervisor=False,
+        live_database, harness_id="local-native", detached_supervisor=False,
     )
     coordinator = WorkerCoordinator(live_database)
 
