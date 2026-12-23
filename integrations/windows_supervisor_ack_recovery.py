@@ -98,10 +98,17 @@ class WindowsSupervisorPendingAckRecovery:
     def _recover_one(self, item: PendingSupervisorAck) -> None:
         if not self._outbox.is_task_attempt_terminal(item):
             raise SupervisorAckRecoveryError("Task/attempt is not durably terminal.")
-        if self._reconciliation.has_terminal_ack(
-            execution_id=item.execution_id, task_id=item.task_id,
-            attempt_id=item.attempt_id,
-        ):
+        try:
+            already_acknowledged = self._reconciliation.has_terminal_ack(
+                execution_id=item.execution_id, task_id=item.task_id,
+                attempt_id=item.attempt_id,
+            )
+        except Exception:
+            # Evidence lookup is an optimization for lost responses. If it is
+            # unavailable, continue with authenticated supervisor ACK rather
+            # than deferring an otherwise recoverable pending outbox record.
+            already_acknowledged = False
+        if already_acknowledged:
             if not self._outbox.mark_acknowledged(item.execution_id):
                 raise SupervisorAckRecoveryError("Durable ACK outbox update was not confirmed.")
             return
@@ -173,10 +180,14 @@ class WindowsSupervisorPendingAckRecovery:
             try:
                 client.acknowledge_terminal()
             except Exception:
-                if not self._reconciliation.has_terminal_ack(
-                    execution_id=item.execution_id, task_id=item.task_id,
-                    attempt_id=item.attempt_id,
-                ):
+                try:
+                    confirmed = self._reconciliation.has_terminal_ack(
+                        execution_id=item.execution_id, task_id=item.task_id,
+                        attempt_id=item.attempt_id,
+                    )
+                except Exception:
+                    confirmed = False
+                if not confirmed:
                     raise
             if not self._outbox.mark_acknowledged(item.execution_id):
                 raise SupervisorAckRecoveryError("Durable ACK outbox update was not confirmed.")
