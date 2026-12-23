@@ -884,6 +884,7 @@ def create_application(
                 worker_coordinator=worker_coordinator,
                 control_service=task_control_service,
                 project_authorization_resolver=project_authorization_resolver,
+                task_resource_store=task_resource_store,
             )
 
             harness_execution_coordinator = HarnessExecutionCoordinator(
