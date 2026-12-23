@@ -210,6 +210,7 @@ class PostgresControlStore:
         result: Mapping[str, Any] | None = None,
         error: ControlError | None = None,
         expected_version: int | None = None,
+        event_payload: Mapping[str, Any] | None = None,
     ) -> ControlOperation:
         self._validate_token(operation_id, "operation identifier")
         self._validate_token(event_id, "control event identifier")
@@ -217,6 +218,10 @@ class PostgresControlStore:
             raise ValueError("Invalid target operation state.")
         if result is not None and not isinstance(result, Mapping):
             raise TypeError("Operation result must be a mapping.")
+        if event_payload is not None and not isinstance(event_payload, Mapping):
+            raise TypeError("Operation event payload must be a mapping.")
+        if event_payload is not None:
+            json.dumps(_json_value(event_payload), allow_nan=False)
         if expected_version is not None and (
             isinstance(expected_version, bool)
             or not isinstance(expected_version, int)
@@ -281,6 +286,8 @@ class PostgresControlStore:
                     payload = {"from_state": current.state, "to_state": target_state}
                     if progress_percent is not None:
                         payload["progress_percent"] = progress_percent
+                    if event_payload:
+                        payload.update(_json_value(event_payload))
                     event_type = (
                         "operation.progress"
                         if target_state == current.state
