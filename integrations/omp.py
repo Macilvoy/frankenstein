@@ -103,6 +103,13 @@ class OmpAdapter(ProcessHarnessAdapter):
             return self._execution_provider.get_result(execution_id)
         return super().get_result(execution_id)
 
+    def persisted_execution_metadata(self, execution: HarnessExecution) -> dict[str, str]:
+        """Let an optional provider translate only its own durable identity fields."""
+        serializer = getattr(self._execution_provider, "persisted_execution_metadata", None)
+        if callable(serializer):
+            return serializer(execution)
+        return {}
+
     def acknowledge_terminal(self, execution_id: str) -> None:
         if self._execution_provider is not None:
             acknowledge = getattr(self._execution_provider, "acknowledge_terminal", None)
