@@ -134,6 +134,7 @@ class WindowsSupervisorExecutionLifecycle:
         broker_endpoint_id: str | None = None,
         broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
         appcontainer_isolation: bool = False,
+        broker_pipe_api_factory: Callable[[], Any] | None = None,
     ) -> None:
         if not isinstance(spec, WindowsSupervisorExecutionSpec):
             raise TypeError("spec must be a WindowsSupervisorExecutionSpec")
@@ -181,6 +182,11 @@ class WindowsSupervisorExecutionLifecycle:
         if broker_invocation_service_factory is not None and not appcontainer_isolation:
             raise ValueError("broker mediation requires appcontainer_isolation=True")
         self._appcontainer_isolation = appcontainer_isolation
+        if broker_pipe_api_factory is not None and not callable(broker_pipe_api_factory):
+            raise TypeError("broker_pipe_api_factory must be callable")
+        if broker_pipe_api_factory is not None and broker_invocation_service_factory is None:
+            raise ValueError("broker_pipe_api_factory requires broker mediation")
+        self._broker_pipe_api_factory = broker_pipe_api_factory
         self._broker_endpoint_id = broker_endpoint_id
         self._broker_invocation_service_factory = broker_invocation_service_factory
         self._broker_server: Any | None = None
@@ -210,6 +216,7 @@ class WindowsSupervisorExecutionLifecycle:
         api_factory: Callable[[], Any] | None = None,
         appcontainer_isolation: bool = False,
         broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
+        broker_pipe_api_factory: Callable[[], Any] | None = None,
     ) -> "WindowsSupervisorExecutionLifecycle":
         """Build every durable store from one already-provisioned root lease."""
         if root_lease is None or adapter is None:
@@ -313,6 +320,7 @@ class WindowsSupervisorExecutionLifecycle:
             broker_endpoint_id=endpoint_id if broker_invocation_service_factory is not None else None,
             broker_invocation_service_factory=broker_invocation_service_factory,
             appcontainer_isolation=appcontainer_isolation,
+            broker_pipe_api_factory=broker_pipe_api_factory,
         )
 
     def _persist_terminal_ack(self, child: Any, capture: RedactedOutputSpool) -> bool:
@@ -469,6 +477,7 @@ class WindowsSupervisorExecutionLifecycle:
                     task_id=self.spec.task_id,
                     attempt_id=self.spec.attempt_id,
                     invocation_service=invocation_service,
+                    api=self._broker_pipe_api_factory() if self._broker_pipe_api_factory else None,
                 )
                 listening = threading.Event()
 
