@@ -1,12 +1,12 @@
 # Independent Worker Service
 
 **Status:** The local foreground worker, application-runtime factory,
-signal-aware host, CLI controls, task authorization, and on-demand worker
-lifecycle are implemented. The default execution path uses native harness
-adapters and does not require a detached supervisor or platform-specific
-worker service. Persistent worker operation and same-user Windows Task
-Scheduler integration are optional deployment features, not prerequisites
-for local execution.
+signal-aware host, CLI controls, task authorization, on-demand lifecycle,
+bounded recovery, and native Hermes/OMP worker execution are implemented and
+verified. The default execution path uses native harness adapters and does not
+require a detached supervisor or platform-specific worker service. Persistent
+worker operation and same-user Windows Task Scheduler integration are optional
+deployment features, not prerequisites for local execution.
 
 The shared worker and execution coordinator use platform-neutral contracts.
 Optional execution providers are injected behind `HarnessExecutionProvider`;
@@ -30,11 +30,16 @@ terminal acknowledgement were verified, but its restart scenario was not
 exercised. Neither result changes the default execution path or creates a
 release gate for OMP restart acceptance.
 
-The worker and execution coordinator now persist and consume adapter-declared
+The worker and execution coordinator persist and consume adapter-declared
 recovery capabilities through a platform-neutral contract. Shared recovery
 selection does not branch on harness or operating system; provider-specific
 identity checks remain inside the configured provider. Adapters without the
 required capability remain uncertain and are not silently redispatched.
+
+The optional M31 detached Windows supervisor has passed the native worker-kill/
+replacement acceptance with both Hermes/Qwen4 and OMP/Qwen4 on the target
+machine. This verifies that opt-in provider path only; it does not change the
+default process-local path or make the supervisor a normal-execution dependency.
 
 The PostgreSQL execution-result and execution-artifact repositories use the same
 credential connection boundary as task and worker operations. Their five
