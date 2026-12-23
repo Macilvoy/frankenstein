@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from integrations.windows_acl import protected_dacl_sddl_matches
+
 from integrations.windows_process_supervision import (
     SupervisorManifest,
     SupervisorManifestError,
@@ -53,7 +55,9 @@ class WindowsSupervisorSpoolStore:
             raise SupervisorManifestError("Spool root is a reparse point.")
         if self._adapter.handle_identity(self._directory) != self._directory_identity:
             raise SupervisorManifestError("Spool root identity changed.")
-        if self._adapter.read_handle_dacl_sddl(self._directory) != self._directory_dacl:
+        if not protected_dacl_sddl_matches(
+            self._adapter.read_handle_dacl_sddl(self._directory), self._directory_dacl,
+        ):
             raise SupervisorManifestError("Spool root DACL changed.")
 
     def open_completed(self, manifest: SupervisorManifest) -> RedactedOutputSpool:
@@ -84,7 +88,9 @@ class WindowsSupervisorSpoolStore:
                     raise SupervisorManifestError("Spool path component is not a directory.")
                 if self._adapter.handle_is_reparse_point(child):
                     raise SupervisorManifestError("Spool path component is a reparse point.")
-                if self._adapter.read_handle_dacl_sddl(child) != self._directory_dacl:
+                if not protected_dacl_sddl_matches(
+                    self._adapter.read_handle_dacl_sddl(child), self._directory_dacl,
+                ):
                     raise SupervisorManifestError("Spool path directory DACL does not match policy.")
                 parent = child
 
@@ -99,7 +105,9 @@ class WindowsSupervisorSpoolStore:
                 raise SupervisorManifestError("Output spool is a reparse point.")
             if not self._adapter.file_handle_is_regular(file_handle):
                 raise SupervisorManifestError("Output spool is not a regular file.")
-            if self._adapter.read_file_handle_dacl_sddl(file_handle) != self._file_dacl:
+            if not protected_dacl_sddl_matches(
+                self._adapter.read_file_handle_dacl_sddl(file_handle), self._file_dacl,
+            ):
                 raise SupervisorManifestError("Output spool DACL does not match policy.")
             fd = self._adapter.file_handle_open_fd(file_handle, os.O_RDONLY)
             stream = os.fdopen(fd, "rb")
