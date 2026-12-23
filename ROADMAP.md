@@ -54,7 +54,7 @@ deployment model.
 | 2 | Repository and core infrastructure | Foundation established |
 | 3 | Project and resource system | Core registry/resource and credential foundations substantially implemented; lifecycle and execution-boundary verification still open |
 | 4 | Context Engine | Implementation complete; real-world validation outstanding |
-| 5 | Orchestration Engine | Operational baseline implemented; validation ongoing |
+| 5 | Orchestration Engine | Operational baseline implemented; worker/harness path validated; broader production validation ongoing |
 | 6 | Harness integrations | Three adapters implemented and live-validated; remaining compatibility targets deferred |
 | 7 | Real-world validation | Outstanding |
 
@@ -536,7 +536,7 @@ project-registry backup-recovery scenarios.
 
 ## Phase 6 — Harness Integrations
 
-**Status: three adapters implemented; live validation is adapter-specific and broader lifecycle/security validation remains outstanding.**
+**Status: three adapters implemented and live-validated for their documented scopes; broader lifecycle/security validation remains outstanding.**
 
 Active adapters:
 - Codex — implemented; live end-to-end execution validated. Codex App
@@ -544,12 +544,17 @@ Active adapters:
   response-envelope handling, and local context metadata enrichment are
   implemented. The current reported model context window is 272,000 tokens;
   maximum context window is 872,000 tokens. Do not confuse these values.
-- Hermes — implemented; standalone and coordinator execution validated.
-  Active-model discovery reflects the latest successful configuration, not
-  a complete provider catalog or proof of every capability.
-- Oh My Pi (OMP) — implemented; standalone and coordinator execution
-  validated. Live model discovery has reported the configured Qwen4 target
-  and a 69,000-token catalog context window.
+- Hermes — implemented; standalone, coordinator, and real worker-dispatched
+  execution validated. Optional Windows detached-supervisor worker-restart
+  reattachment also passed target-machine acceptance. Active-model discovery
+  reflects the latest successful configuration, not a complete provider
+  catalog or proof of every capability.
+- Oh My Pi (OMP) — implemented; standalone, coordinator, and real
+  worker-dispatched execution validated. Optional Windows detached-supervisor
+  launch, completion, durable output, and terminal acknowledgement passed;
+  worker-restart reattachment has not been verified and is not a release gate.
+  Live model discovery has reported the configured Qwen4 target and a
+  69,000-token catalog context window.
 
 Claude Code, Pi, Antigravity, ChatGPT, and Mistral Vibe remain compatibility
 targets rather than implemented adapters. OpenCode is excluded.
@@ -562,7 +567,8 @@ implemented capability.
 
 **Remaining work:**
 - Continue adapter failure, cancellation, recovery, and compatibility
-  validation.
+  validation using generic provider capabilities; do not add harness- or
+  platform-specific branches to shared orchestration.
 - Implement additional adapters only when their value and security contracts
   justify the work.
 - Do not claim general Phase 6 completion while compatibility targets and
