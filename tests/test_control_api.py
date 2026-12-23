@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from core.control.api import ControlApi
 from core.environment.services import ServiceInspection, ServiceOperationResult
-from core.control.store import ControlOperationNotFound, PostgresControlStore
+from core.control.store import ControlOperationConflict, ControlOperationNotFound, PostgresControlStore
 from core.control.contracts import (
     ControlCommand,
     ControlError,
@@ -254,3 +255,101 @@ def test_control_operation_contract_validates_version() -> None:
             "operation-2", "environment.install", "queued",
             datetime.now(timezone.utc), version=0,
         )
+
+
+class MemoryControlStore(PostgresControlStore):
+    def __init__(self):
+        self.operations = {}
+
+    def get_operation(self, operation_id):
+        if operation_id not in self.operations:
+            raise ControlOperationNotFound("missing")
+        return self.operations[operation_id]
+
+    def create_operation(self, operation, *, event_id):
+        if operation.operation_id in self.operations:
+            raise ControlOperationConflict("duplicate")
+        self.operations[operation.operation_id] = operation
+        return operation
+
+    def transition_operation(
+        self, operation_id, *, target_state, event_id, progress_percent=None,
+        result=None, error=None, expected_version=None,
+    ):
+        current = self.get_operation(operation_id)
+        if expected_version is not None and current.version != expected_version:
+            raise ControlOperationConflict("version changed")
+        progress = 100.0 if target_state == "succeeded" else (
+            current.progress_percent if progress_percent is None else progress_percent
+        )
+        updated = replace(
+            current, state=target_state, progress_percent=progress,
+            result=result or {}, error=error, version=current.version + 1,
+        )
+        self.operations[operation_id] = updated
+        return updated
+
+
+def test_control_api_tracked_dispatch_persists_success_and_prevents_duplicate_execution() -> None:
+    calls = []
+
+    class Application:
+        def start_managed_service(self, identifier):
+            calls.append(identifier)
+            return (
+                ServiceOperationResult(identifier, True, "ready"),
+                ServiceInspection(identifier, "ready", healthy=True),
+            )
+
+    store = MemoryControlStore()
+    api = ControlApi(
+        Application(), authorizer=lambda command: command.actor == "operator",
+        operation_store=store,
+    )
+    command = _command("services.start", {"identifier": "postgresql"})
+
+    result = api.dispatch_tracked(command, operation_id="op-tracked-1")
+    duplicate = api.dispatch_tracked(command, operation_id="op-tracked-1")
+
+    assert result.success is True
+    assert result.data["operation"]["state"] == "succeeded"
+    assert result.data["operation"]["version"] == 3
+    assert duplicate.success is False
+    assert duplicate.error.code == "operation_conflict"
+    assert calls == ["postgresql"]
+
+
+def test_control_api_tracked_dispatch_persists_domain_failure() -> None:
+    class Application:
+        def start_managed_service(self, identifier):
+            return (
+                ServiceOperationResult(identifier, False, "failed"),
+                ServiceInspection(identifier, "failed", healthy=False),
+            )
+
+    store = MemoryControlStore()
+    api = ControlApi(
+        Application(), authorizer=lambda command: True, operation_store=store,
+    )
+    result = api.dispatch_tracked(
+        _command("services.start", {"identifier": "postgresql"}),
+        operation_id="op-tracked-2",
+    )
+
+    assert result.success is False
+    assert result.error.code == "operation_failed"
+    assert result.data["operation"]["state"] == "failed"
+    assert store.get_operation("op-tracked-2").error.code == "operation_failed"
+
+
+def test_control_api_tracked_dispatch_fails_closed_before_creating_operation() -> None:
+    store = MemoryControlStore()
+    api = ControlApi(SimpleNamespace(), operation_store=store)
+    result = api.dispatch_tracked(
+        _command("services.stop", {"identifier": "postgresql"}),
+        operation_id="op-tracked-3",
+    )
+
+    assert result.success is False
+    assert result.error.code == "forbidden"
+    assert store.operations == {}
