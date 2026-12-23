@@ -813,3 +813,8 @@ Added Control API coverage that unknown operation IDs requested via `operations.
 ## M33.22 — Empty tracked integration target rejection (implementation added; verification pending, 2026-12-24)
 
 Tracked integration installation now rejects an explicitly empty selector list before durable operation creation. Omitted selectors still select default integrations. Added regression coverage that the no-op request creates no operation. Tests not run.
+
+
+## M33.23 — Stable default integration target snapshots (implementation added; verification pending, 2026-12-24)
+
+Default integration selectors are now resolved from the Environment Manager catalog before tracked dispatch and persisted as an exact identifier list. Recovery therefore inspects the original target set even if the registry's defaults later change. Explicit empty lists are rejected. Added API and resolver regression coverage. Tests not run.
