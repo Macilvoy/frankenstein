@@ -187,6 +187,7 @@ class WindowsSupervisorExecutionLifecycle:
         child_factory: Callable[..., Any] | None = None,
         inspector: Any | None = None,
         api_factory: Callable[[], Any] | None = None,
+        appcontainer_isolation: bool = False,
     ) -> "WindowsSupervisorExecutionLifecycle":
         """Build every durable store from one already-provisioned root lease."""
         if root_lease is None or adapter is None:
@@ -208,6 +209,8 @@ class WindowsSupervisorExecutionLifecycle:
         spool_store = WindowsSupervisorSpoolStore(adapter, directory, **common)
         reconciliation_store = PostgresSupervisorReconciliationStore(database)
 
+        if type(appcontainer_isolation) is not bool:
+            raise TypeError("appcontainer_isolation must be a bool")
         execution_id = uuid.uuid4().hex
         capability = secrets.token_bytes(32)
         endpoint_id = uuid.uuid4().hex
@@ -259,6 +262,18 @@ class WindowsSupervisorExecutionLifecycle:
                 api_factory=api_factory,
             )
 
+        selected_child_factory = child_factory
+        if selected_child_factory is None and appcontainer_isolation:
+            from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
+
+            def selected_child_factory(command, *, cwd, environment):
+                return WindowsAppContainerChildProcess.create_suspended(
+                    command, cwd=cwd, environment=environment,
+                    execution_id=execution_id,
+                )
+        if selected_child_factory is None:
+            selected_child_factory = WindowsSuspendedChildProcess.create_suspended
+
         return cls(
             spec=spec,
             execution_id=execution_id,
@@ -270,7 +285,7 @@ class WindowsSupervisorExecutionLifecycle:
             reconciliation_store=reconciliation_store,
             spool_stream_factory=create_spool_stream,
             manifest_factory=create_manifest,
-            child_factory=child_factory or WindowsSuspendedChildProcess.create_suspended,
+            child_factory=selected_child_factory,
             redactor_factory=redactor_factory,
             pipe_service_factory=create_pipe,
         )
