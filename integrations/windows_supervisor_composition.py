@@ -111,9 +111,7 @@ def build_detached_supervisor_host(
     redactor_factory_resolver: Callable[[str, Mapping[str, str]], Callable[[], Any]],
     adapter: Any | None = None,
     api_factory: Callable[[], Any] | None = None,
-    broker_invocation_service_factory_resolver: Callable[
-        [SupervisorBootstrapRequest], Callable[[str, str], Any]
-    ] | None = None,
+    broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
 ) -> WindowsSupervisorDetachedExecutionHost:
     """Build a detached lifecycle only after verifying installer-owned trust.
 
@@ -209,17 +207,11 @@ def build_detached_supervisor_host(
             output_limit_bytes=request.output_limit_bytes,
         )
         stage = "create_execution_lifecycle"
-        broker_factory = None
-        if broker_invocation_service_factory_resolver is not None:
-            if not callable(broker_invocation_service_factory_resolver):
-                raise WindowsSupervisorCompositionError(
-                    "Trusted broker service factory resolver is invalid."
-                )
-            broker_factory = broker_invocation_service_factory_resolver(request)
-            if not callable(broker_factory):
-                raise WindowsSupervisorCompositionError(
-                    "Trusted broker service factory resolver returned an invalid factory."
-                )
+        broker_factory = broker_invocation_service_factory
+        if broker_factory is not None and not callable(broker_factory):
+            raise WindowsSupervisorCompositionError(
+                "Trusted broker invocation service factory is invalid."
+            )
         lifecycle = WindowsSupervisorExecutionLifecycle.from_trusted_root(
             root_lease=root_lease,
             adapter=filesystem,
@@ -285,9 +277,7 @@ def configured_lifecycle_factory(
     redactor_factory_resolver: Callable[[str, Mapping[str, str]], Callable[[], Any]],
     adapter_factory: Callable[[], Any] | None = None,
     api_factory: Callable[[], Any] | None = None,
-    broker_invocation_service_factory_resolver: Callable[
-        [SupervisorBootstrapRequest], Callable[[str, str], Any]
-    ] | None = None,
+    broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
 ) -> Callable[[SupervisorBootstrapRequest], WindowsSupervisorDetachedExecutionHost]:
     """Create the lifecycle_factory callback consumed by run_supervisor_bootstrap.
 
@@ -301,9 +291,9 @@ def configured_lifecycle_factory(
         ("database_factory", database_factory),
         ("user_sid_provider", user_sid_provider),
         ("redactor_factory_resolver", redactor_factory_resolver),
-        ("broker_invocation_service_factory_resolver", broker_invocation_service_factory_resolver),
+        ("broker_invocation_service_factory", broker_invocation_service_factory),
     ):
-        if callback is None and name == "broker_invocation_service_factory_resolver":
+        if callback is None and name == "broker_invocation_service_factory":
             continue
         if not callable(callback):
             raise TypeError(f"{name} must be callable")
@@ -322,7 +312,7 @@ def configured_lifecycle_factory(
             redactor_factory_resolver=redactor_factory_resolver,
             adapter=adapter_factory() if adapter_factory is not None else None,
             api_factory=api_factory,
-            broker_invocation_service_factory_resolver=broker_invocation_service_factory_resolver,
+            broker_invocation_service_factory=broker_invocation_service_factory,
         )
 
     return create
@@ -338,9 +328,7 @@ def run_configured_supervisor_bootstrap(
     environ: Any | None = None,
     process_api: Any | None = None,
     pipe_api: Any | None = None,
-    broker_invocation_service_factory_resolver: Callable[
-        [SupervisorBootstrapRequest], Callable[[str, str], Any]
-    ] | None = None,
+    broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
 ) -> Any:
     """Run the actual inherited-handle entrypoint with trusted composition.
 
@@ -357,7 +345,7 @@ def run_configured_supervisor_bootstrap(
         redactor_factory_resolver=redactor_factory_resolver,
         adapter_factory=adapter_factory,
         api_factory=api_factory,
-        broker_invocation_service_factory_resolver=broker_invocation_service_factory_resolver,
+        broker_invocation_service_factory=broker_invocation_service_factory,
     )
     return run_supervisor_bootstrap(
         lifecycle_factory=factory,
