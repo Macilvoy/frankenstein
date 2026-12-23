@@ -596,11 +596,21 @@ class WorkerCoordinator:
                           AND (
                               (
                                   a.status = 'running'
-                                  AND (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
+                                  AND ((a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment') OR (
+                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                  ))
                               )
                               OR (
                                   a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
-                                  AND (a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation')
+                                  AND ((a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation') OR (
+                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                  ))
                               )
                           )
                           AND (%s::uuid IS NULL OR t.id=%s)
@@ -676,11 +686,21 @@ class WorkerCoordinator:
                       AND (
                           (
                               a.status = 'running'
-                              AND (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
+                              AND ((a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment') OR (
+                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                  ))
                           )
                           OR (
                               a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
-                              AND (a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation')
+                              AND ((a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation') OR (
+                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                  ))
                           )
                       )
                       AND (%s::uuid IS NULL OR t.id = %s)
@@ -767,10 +787,19 @@ class WorkerCoordinator:
                     "terminal_state_reconciliation"
                     if is_terminal else "live_process_reattachment"
                 )
+                legacy_process_identity = (
+                    "execution_recovery_capabilities" not in metadata
+                    and all(
+                        isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                        for key in (
+                            "native_process_id", "native_manifest_path", "native_session_id",
+                        )
+                    )
+                )
                 execution_identity_complete = (
                     isinstance(metadata.get("harness_execution_id"), str)
                     and bool(metadata["harness_execution_id"].strip())
-                    and required_capability in capabilities
+                    and (required_capability in capabilities or legacy_process_identity)
                 )
                 if (
                     metadata.get("dispatch_state") != "started"
