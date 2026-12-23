@@ -501,6 +501,13 @@ class PostgresControlStore:
                     if cursor.fetchone() is None:
                         raise ControlOperationNotFound("Control operation was not found.")
                     cursor.execute(
+                        f"SELECT COALESCE(MAX(sequence), 0) FROM {self._events} WHERE operation_id = %s",
+                        (operation_id,),
+                    )
+                    latest_sequence = cursor.fetchone()[0]
+                    if after_sequence > latest_sequence:
+                        raise ValueError("Event cursor is ahead of the operation event stream.")
+                    cursor.execute(
                         f"""SELECT e.event_id, e.sequence, e.event_type, e.occurred_at, e.payload
                             FROM {self._events} e
                             WHERE e.operation_id = %s AND e.sequence > %s
