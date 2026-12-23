@@ -2216,3 +2216,11 @@ those packages are already installed.
 - Added `frank environment plan [INTEGRATION...]` as a dry-run installation plan.
 - Added explicit `frank environment install [INTEGRATION...]` with optional `--offline` and `--wheelhouse`; activation policy remains unchanged and any failed integration produces a non-zero exit code.
 - Added CLI parsing, read-only planning, snapshot delegation, and failed-install exit-code regressions. Tests remain unrun pending the consolidated regression pass.
+
+
+## M32.5 — Shared application-service ownership and diagnostic hardening (implementation added; verification pending, 2026-12-24)
+
+- Routed CLI service listing/inspection/diagnostics/start/stop and environment planning/installation through ApplicationRuntime when composed; direct manager fallback remains for non-composed utility/test contexts.
+- Exported the immutable EnvironmentDiagnosticSnapshot as a public environment contract.
+- Sanitized integration runtime inspection exceptions to exception type only, preventing arbitrary adapter exception text from disclosing local paths/configuration in environment diagnostics.
+- Added snapshot completeness, diagnostic redaction, and application-boundary delegation regressions. Tests remain unrun pending the consolidated regression pass.
