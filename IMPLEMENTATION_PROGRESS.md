@@ -681,3 +681,6 @@ Added migration 013 and a PostgreSQL Control store for durable operation snapsho
 
 
 **M33.2 follow-on — authorized reconnect reads (implementation added; verification pending, 2026-12-24):** Added optional durable-store composition to ControlApi and authorized operation snapshot/event replay commands. Reconnect reads use bounded exclusive sequence pagination and fail closed when storage or authorization is absent. Tests added but unrun.
+
+
+**M33.2 hardening — lifecycle validation (implementation added; verification pending, 2026-12-24):** Progress is preserved across non-progress transitions and success finalizes progress at 100%. Store identifiers and event envelopes are validated before database access; optimistic versions reject booleans and non-positive values. Operation/result contracts reject inconsistent error states. Regression coverage includes replay cursors and terminal-event rejection. Tests remain unrun.
