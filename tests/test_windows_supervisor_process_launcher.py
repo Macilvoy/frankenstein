@@ -285,3 +285,32 @@ def test_opt_in_native_detached_process_inherits_only_bootstrap_handles_and_retu
             assert ready.supervisor_pid == launched.pid
         finally:
             launched.close()
+
+
+def test_launcher_reports_native_exit_code_when_child_closes_request_pipe():
+    class BrokenRequestPipeApi(FakePipeApi):
+        def write(self, handle, payload):
+            raise OSError(109, "broken pipe")
+
+    class ExitedProcessBackend(FakeProcessBackend):
+        def wait_process(self, process_handle, timeout_ms):
+            return True
+
+        def exit_code(self, process_handle):
+            return 17
+
+    pipes = BrokenRequestPipeApi()
+    backend = ExitedProcessBackend()
+    parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+    launched = WindowsSupervisorProcessLauncher(backend=backend).launch(
+        make_request(),
+        supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+        working_directory=r"C:\Projects\frankenstein",
+        environment={"PATH": r"C:\Python"},
+        channel_factory=lambda: (parent, child),
+    )
+    with pytest.raises(WindowsSupervisorLaunchError, match=r"exit_code=17"):
+        launched.send_request()
+    launched.close()
+    assert backend.terminated == [9001]
+    assert backend.closed == [9001]
