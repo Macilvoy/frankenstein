@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
@@ -173,6 +174,79 @@ class ManagedServiceOutcomeResolver:
                     error=ControlError("service_not_ready", "The managed service is not confirmed healthy."),
                 )
         raise RuntimeError("Managed service outcome is ambiguous; the operation remains unresolved.")
+
+
+class ManagedIntegrationInstallOutcomeResolver:
+    """Resolve integration installation from fresh per-integration status checks.
+
+    Integrations whose installer cannot expose a definitive installed boolean
+    deliberately remain unresolved instead of being treated as successful.
+    """
+
+    def __init__(self, environment_manager) -> None:
+        if environment_manager is None:
+            raise TypeError("An EnvironmentManager is required.")
+        if not callable(getattr(environment_manager, "inspect_integration", None)):
+            raise TypeError("EnvironmentManager must expose inspect_integration().")
+        if not callable(getattr(environment_manager, "list_integrations", None)):
+            raise TypeError("EnvironmentManager must expose list_integrations().")
+        self.environment_manager = environment_manager
+
+    def __call__(self, operation: ControlOperation) -> ControlOperationResolution:
+        if not isinstance(operation, ControlOperation):
+            raise TypeError("A ControlOperation is required.")
+        if operation.operation_type != "integrations.install":
+            raise ValueError("Integration resolver received an unsupported operation type.")
+        selected = operation.request_context.get("integrations")
+        if selected is None:
+            identifiers = tuple(
+                spec.identifier for spec in self.environment_manager.list_integrations()
+                if spec.default_install
+            )
+        elif isinstance(selected, (tuple, list)) and selected and all(
+            isinstance(item, str) and item and item.strip() == item for item in selected
+        ):
+            identifiers = tuple(selected)
+        else:
+            raise RuntimeError("The durable operation has no valid integration selectors.")
+        if len({item.casefold() for item in identifiers}) != len(identifiers):
+            raise RuntimeError("The durable operation contains duplicate integration selectors.")
+        if not identifiers:
+            raise RuntimeError("The integration installation target set is empty or unavailable.")
+
+        observations = []
+        for identifier in identifiers:
+            status = self.environment_manager.inspect_integration(identifier)
+            from core.environment.integrations import IntegrationStatus
+            if not isinstance(status, IntegrationStatus):
+                raise TypeError("Integration inspection returned an invalid observation.")
+            if status.identifier.casefold() != identifier.casefold():
+                raise RuntimeError("Integration inspection returned a mismatched identifier.")
+            observations.append((identifier, status.installed))
+
+        if any(installed is None for _, installed in observations):
+            raise RuntimeError("At least one integration has no authoritative installed-state observation.")
+        digest_input = json.dumps(observations, separators=(",", ":"), allow_nan=False)
+        digest = hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
+        evidence = f"integration-inspection:sha256:{digest}"
+        failed = [identifier for identifier, installed in observations if installed is False]
+        if failed:
+            return ControlOperationResolution(
+                state="failed", evidence_reference=evidence,
+                error=ControlError(
+                    "integration_install_incomplete",
+                    "One or more integrations are not confirmed installed.",
+                ),
+            )
+        return ControlOperationResolution(
+            state="succeeded", evidence_reference=evidence,
+            result={
+                "integrations": [
+                    {"identifier": identifier, "installed": True}
+                    for identifier, _ in observations
+                ],
+            },
+        )
 
 
 class ControlOperationReconciler:
