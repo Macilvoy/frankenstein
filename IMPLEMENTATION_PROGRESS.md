@@ -665,3 +665,8 @@ CLI environment and service operations now delegate through ApplicationRuntime w
 ## M32.6 — Bounded non-destructive service recovery (implementation added; verification pending, 2026-12-24)
 
 Added an explicit bounded retry path for transient service startup failures, exposed through ApplicationRuntime and the CLI. Recovery never kills or stops a running process and refuses user-owned services. Tests were added but remain unrun pending the consolidated regression pass.
+
+
+## M33.1 — Shared Control API contracts and in-process dispatcher (implementation added; verification pending, 2026-12-24)
+
+Added shared command/result/error/event/operation contracts and a transport-neutral in-process dispatcher backed by ApplicationRuntime. Read-only environment/service operations are exposed; service mutations and integration installation require an injected authorization callback and fail closed otherwise. Payload validation and safe error normalization are included. Tests added but unrun pending the consolidated regression pass.
