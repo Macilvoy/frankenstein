@@ -101,8 +101,9 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
     assert all(
         provider.kwargs["supervisor_command"][0] == str(base_python.resolve())
         and "-m" in provider.kwargs["supervisor_command"]
-        and "integrations.windows_supervisor_entrypoint"
+        and "integrations.windows_supervisor_python_bootstrap"
         in provider.kwargs["supervisor_command"]
+        and str(site_packages.resolve()) in provider.kwargs["supervisor_command"]
         for provider in launchers
     )
     assert all(
