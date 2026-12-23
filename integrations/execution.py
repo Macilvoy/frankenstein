@@ -818,6 +818,8 @@ class HarnessExecutionCoordinator:
 
     def acknowledge_completion(self, task_id: str, attempt_id: str) -> bool:
         """Acknowledge adapter-owned execution only after task finalization."""
+        if not self.completion_ack_required(task_id, attempt_id):
+            return False
         attempt = self._attempt(task_id, attempt_id)
         if attempt.status not in _TERMINAL:
             raise HarnessExecutionCoordinatorError(
