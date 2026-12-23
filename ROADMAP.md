@@ -284,6 +284,17 @@ Rollback provenance regression: the user-reported focused `test_resource_updates
 
 Resource provenance-cycle verification: the user-reported focused `test_resource_service.py`, `test_resource_updates.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` regression set passed **66 tests with 3 skipped in 6.18s** on 2026-12-23. The retention inventory now detects cycles across the complete recorded parent graph in addition to checking parent existence/status and snapshot checksum continuity. The regression creates a cycle with individually continuous checksum links, ensuring graph validation—not only local edge validation—rejects it. Retention remains read-only and `safe_to_prune()` remains empty.
 
+Interrupted rollback recovery verification: the user-reported focused
+`test_resource_service.py`, `test_resource_updates.py`,
+`test_task_resource_retention.py`, and `test_task_resource_store.py` run
+passed **71 tests with 3 skipped in 8.98s** on 2026-12-23. The new regression
+injects interruption before the active lock replacement and before the rollback
+commit marker. Recovery classifies the first as `not_applied` and abandons it,
+and the second as `applied_uncommitted` and finalizes it; both reconciled
+histories are then accepted by the retention inventory with both snapshots
+preserved. This verifies the two interrupted rollback boundaries, not
+cross-process concurrency or deletion safety; `safe_to_prune()` remains empty.
+
 Recovery-to-retention integration verification: the user-reported focused `test_resource_service.py`, `test_resource_updates.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` run passed **68 tests with 3 skipped in 6.92s** on 2026-12-23. Both explicit recovery outcomes are covered: finalize a prepared transition when the active lock matches its after snapshot, and abandon it when the active lock matches its before snapshot. In both cases the reconciled terminal entry and both verified snapshots are accepted by the read-only retention inventory. The first test attempt exposed an invalid YAML fixture (literal backslash-n sequences); the fixture was corrected before this passing run. This does not authorize pruning; `safe_to_prune()` remains empty.
 
 ### Dependencies
