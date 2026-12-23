@@ -349,8 +349,10 @@ pre-crash byte prefix, the real task result to contain its unique marker, and
 the terminal-ACK outbox row to be acknowledged. A new attempt or redispatch
 fails the test. The local database bootstrap allowlist and all four credential
 policy layers explicitly authorize only the two additional output-store
-operations, `supervisor.output_persist` and `supervisor.output_recover`; a focused
-policy test prevents this production composition requirement from regressing.
+operations, `supervisor.output_persist` and `supervisor.output_recover`. The live identity
+lookup additionally requires `supervisor.live_reconnect`; it is separately
+allowlisted in the local database bootstrap and all four credential-policy
+layers. Focused policy tests cover all three operations.
 
 This is a destructive, opt-in acceptance test: it launches a real harness and
 forcibly terminates a worker subprocess. Run it only on the target Windows
