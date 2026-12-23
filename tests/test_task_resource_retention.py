@@ -121,8 +121,8 @@ def test_task_resource_reference_inventory_keeps_parent_and_child_pins_separate(
     result = repository.list_task_resource_references()
 
     assert result == (
-        ("child-task", (TaskResourceReference(**child_pin),)),
         ("parent-task", (TaskResourceReference(**parent_pin),)),
+        ("child-task", (TaskResourceReference(**child_pin),)),
     )
 
 
