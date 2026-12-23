@@ -80,3 +80,11 @@ def test_install_resolver_uses_default_install_set_when_selector_is_null():
     with pytest.raises(RuntimeError, match="no authoritative installed-state"):
         ManagedIntegrationInstallOutcomeResolver(environment)(operation)
     assert environment.calls == ["llmlingua", "rtk"]
+
+
+def test_install_resolver_rejects_non_boolean_installed_observation():
+    environment = Environment({
+        "llmlingua": IntegrationStatus("llmlingua", True, installed="yes"),
+    })
+    with pytest.raises(RuntimeError, match="no authoritative installed-state"):
+        ManagedIntegrationInstallOutcomeResolver(environment)(_operation())
