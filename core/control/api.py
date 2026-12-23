@@ -148,7 +148,22 @@ class ControlApi:
         if isinstance(value, list):
             return [ControlApi._plain(item) for item in value]
         if isinstance(value, Mapping):
-            return {key: ControlApi._plain(item) for key, item in value.items()}
+            redacted_fields = {
+                "environment_path",
+                "interpreter_path",
+                "executable_path",
+                "data_path",
+                "wheelhouse",
+            }
+            normalized = {}
+            for key, item in value.items():
+                if key in redacted_fields and item is not None:
+                    normalized[key] = "[redacted]"
+                elif key == "diagnostic" and item:
+                    normalized[key] = "Diagnostic details withheld by the Control API."
+                else:
+                    normalized[key] = ControlApi._plain(item)
+            return normalized
         if isinstance(value, Path):
             return str(value)
         return value
