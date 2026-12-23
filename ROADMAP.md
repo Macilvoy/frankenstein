@@ -2307,7 +2307,7 @@ those packages are already installed.
 - Rejects duplicate/malformed registrations, missing resolver types, non-`ControlOperation` inputs, and resolver results that are not `ControlOperationResolution` values.
 - Unknown operation types remain unresolved; there is no generic success/failure inference or side-effect retry. Exported the registry from `core.control`.
 - Added focused registry contract tests for exact dispatch, unknown types, duplicate registration, invalid handlers/results, and explicit failure outcomes. Tests remain unrun pending the consolidated regression pass.
-- **Important remaining dependency:** durable `ControlOperation` snapshots currently omit the original command's safe domain selector. Therefore this milestone does not claim concrete `services.*` or `integrations.install` outcome resolvers. The next slice must persist a strictly allowlisted, sanitized request context (not arbitrary command payloads or local paths/secrets) before those domain resolvers can be safely composed.
+- **Dependency resolved in M33.7:** migration 014 and the allowlisted `request_context` now persist the safe service/integration selectors. Concrete managed-service and inspectable-integration resolvers, plus their explicit Environment Manager composition helper, are implemented in M33.7. Unobservable external integrations intentionally remain unresolved.
 
 
 ## M33.7 — Safe operation request context and managed-service reconciliation (implementation added; verification pending, 2026-12-24)
