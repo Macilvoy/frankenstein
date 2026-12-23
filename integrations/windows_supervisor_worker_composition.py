@@ -87,7 +87,7 @@ def build_installed_windows_supervisor_worker_composition(
         str(executable), "-m", "integrations.windows_supervisor_entrypoint",
         "--deployment-config", str(config_path),
         "--database-config-root", str(db_config_root),
-        "--trusted-directory-volume-serial", str(trusted_directory_identity.volume_serial_number),
+        "--trusted-directory-volume-serial", str(trusted_directory_identity.volume_serial),
         "--trusted-directory-file-index", str(trusted_directory_identity.file_index),
         "--trusted-directory-dacl-sddl", trusted_directory_dacl_sddl,
         "--trusted-file-dacl-sddl", trusted_file_dacl_sddl,
