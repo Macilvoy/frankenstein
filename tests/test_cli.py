@@ -1192,4 +1192,10 @@ def test_cli_application_composes_installed_supervisors_before_execution_coordin
     assert captured["composition_kwargs"]["worker_id"] == "worker-a"
     assert captured["composition_kwargs"]["root_id"] == "root-a"
     assert captured["services_started"] is True
-
+def test_worker_provision_supervisor_parses_explicit_root_id():
+    args = _build_parser().parse_args([
+        "worker", "provision-supervisor", "--root-id", "frankenstein-worker-01",
+    ])
+    assert args.command == "worker"
+    assert args.worker_action == "provision-supervisor"
+    assert args.root_id == "frankenstein-worker-01"
