@@ -727,12 +727,53 @@ endpoint. JSON-RPC parse errors and unknown methods use standard error
 responses. Broker/provider failures are reduced to stable error codes and
 never include exception text or provider response bodies.
 
-The bridge can be registered as a stdio MCP server using the deployment's
-Python interpreter and module command
-`python -m integrations.windows_broker_mcp_server`. Harness-specific
-configuration must ensure that the MCP subprocess inherits
-`FRANKENSTEIN_CREDENTIAL_BROKER_PIPE` from its AppContainer parent. This
-module does not mutate Hermes or OMP user configuration automatically.
+The bridge is a stdio MCP server and should use the same Python
+installation/environment that contains the Frankenstein package.
+
+Hermes Agent registration in `%LOCALAPPDATA%\\hermes\\config.yaml`:
+
+```yaml
+mcp_servers:
+  frankenstein_broker:
+    command: "C:\\absolute\\path\\to\\python.exe"
+    args: ["-m", "integrations.windows_broker_mcp_server"]
+    env:
+      FRANKENSTEIN_CREDENTIAL_BROKER_PIPE: "${FRANKENSTEIN_CREDENTIAL_BROKER_PIPE}"
+    timeout: 30
+    connect_timeout: 10
+```
+
+Oh My Pi registration in `.omp/mcp.json` (or the active profile's
+`~/.omp/agent/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "frankenstein_broker": {
+      "type": "stdio",
+      "command": "C:\\\\absolute\\\\path\\\\to\\\\python.exe",
+      "args": ["-m", "integrations.windows_broker_mcp_server"],
+      "env": {
+        "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE": "${FRANKENSTEIN_CREDENTIAL_BROKER_PIPE}"
+      },
+      "timeout": 30000
+    }
+  }
+}
+```
+
+For OMP, configure `mcp.shared: false` in its `config.yml` layer while
+this execution-scoped broker is enabled. OMP otherwise hosts MCP servers in
+its per-user daemon; the broker client must instead run inside the harness
+execution so it inherits the AppContainer token and Job Object membership.
+The current stdio server uses the handshake-era MCP protocol, so OMP creates
+a session-owned server process when sharing is disabled.
+
+Hermes and OMP configuration is intentionally not mutated by this module.
+The snippets are operator configuration, not proof of runtime compatibility.
+The Python executable and package directory must be readable/executable by
+the execution's AppContainer; that ACL/runtime compatibility work is still
+part of the native acceptance gate.
 
 **Still not complete:** the MCP server is implemented, but Hermes and OMP
 configuration/launch acceptance has not yet demonstrated that their native
