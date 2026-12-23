@@ -23,6 +23,7 @@ from integrations.windows_process_supervision import (
     WindowsReconnectCapabilityStore,
     WindowsSupervisorJournalStore,
     WindowsSupervisorManifestStore,
+    _apply_created_file_dacl,
 )
 from integrations.windows_supervisor_capture import RedactedOutputSpool
 from integrations.windows_supervisor_control import WindowsSupervisorControlPlane
@@ -198,13 +199,15 @@ class WindowsSupervisorExecutionLifecycle:
         process_inspector = inspector or WindowsProcessIdentityInspector()
 
         def create_spool_stream(_relative_path: str):
-            access = 0x80000000 | 0x40000000 | 0x00020000 | 0x00000080 | 0x00100000
+            access = (
+                0x80000000 | 0x40000000 | 0x00020000 | 0x00000080
+                | 0x00100000 | 0x00040000
+            )
             handle = adapter.create_file_child(directory, output_name, desired_access=access)
             try:
                 if adapter.file_handle_is_reparse_point(handle) or not adapter.file_handle_is_regular(handle):
                     raise WindowsSupervisorLifecycleError("New output spool is not a regular non-reparse file.")
-                if adapter.read_file_handle_dacl_sddl(handle) != attestation.file_dacl_sddl:
-                    raise WindowsSupervisorLifecycleError("New output spool DACL does not match the provisioned policy.")
+                _apply_created_file_dacl(adapter, handle, attestation.file_dacl_sddl)
                 fd = adapter.file_handle_open_fd(handle, os.O_RDWR)
                 return os.fdopen(fd, "w+b")
             finally:
