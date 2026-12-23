@@ -1437,7 +1437,7 @@ class HarnessWorker:
                 # from the authenticated supervisor ACK protocol. Preserve it
                 # here so startup/IPC persistence failures can be distinguished
                 # without forwarding arbitrary exception representations.
-                detail = " ".join(str(exc).split())[:220]
+                detail = " ".join(str(exc).split())[:600]
                 safe_detail = (
                     f": {detail}"
                     if isinstance(exc, Exception)
