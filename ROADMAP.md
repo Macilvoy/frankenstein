@@ -2103,6 +2103,14 @@ deployment composition; this result does not enable it by default.
 **M31.4 native worker-kill/replacement acceptance — both harnesses verified (2026-12-23):** The opt-in target-Windows integration test `test_windows_worker_process_restart_reattaches_real_detached_supervisor` passed with both installed native harnesses against the same create-once, provisioned supervisor deployment: Hermes/Qwen4 **1 passed, 16 deselected in 562.86s**, and OMP/Qwen4 **1 passed, 18 deselected in 163.16s**. Both runs forced termination of the original worker after durable output appeared, started a replacement worker, reattached to the same detached supervisor and native execution, preserved the durable output prefix, completed the task/attempt, and persisted the terminal ACK without creating another attempt or redispatching. No supervisor reprovisioning was performed or required. This closes the M31.4 two-harness worker-process restart acceptance gate on the target Windows machine. Detached supervision remains explicit and opt-in; do not enable it by default. Cancellation-after-reattachment and identity-negative/PID-reuse behavior remain covered by their focused component regression suites and are not claimed as separate native process-restart scenarios.
 
 
+**Child-task resource reuse boundary:** No dedicated child-task creation or
+resource-inheritance service currently exists. A future explicit reuse
+workflow must verify the parent's package, install content into the child's
+task-ID namespace, and persist the child's own pin; copying a reference alone
+cannot satisfy task-store isolation. It must define compensation/retention
+behavior if package installation succeeds but child-task persistence fails.
+No implicit inheritance or cross-task resolution is introduced.
+
 **Task retry and parent/child retention verification (2026-12-23):** The
 user-reported focused `test_task_resource_retention.py`,
 `test_resource_service.py`, `test_resource_updates.py`, and
