@@ -354,3 +354,8 @@ safe structured outcome metadata. Raw adapter diagnostics and local runtime path
 are withheld from Control API responses; detailed local diagnostics remain
 available through the trusted operator surface. Mutating commands remain denied
 unless an authorization policy is explicitly injected.
+
+
+### 17.2. Durable operation and event lifecycle
+
+Migration 013 adds PostgreSQL-backed control operation snapshots and per-operation event streams. The store allocates monotonically increasing event sequences while holding the parent operation row lock. Operation creation, state transitions, and their corresponding lifecycle events commit in the same transaction. State transitions are constrained (queued to running/cancelled; running to running/succeeded/failed/cancelled), terminal states are immutable, and optional expected-version checks reject stale writers. Event replay uses an exclusive sequence cursor and bounded pages. The store is non-owning: the application remains responsible for applying migrations and supplying the authorized database runtime.
