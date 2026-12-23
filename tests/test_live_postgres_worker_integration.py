@@ -16,6 +16,7 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -3675,11 +3676,108 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         except OSError:
             return ""
 
+    # Every failure path below is enriched with one consistent snapshot. This
+    # includes early replacement-startup/reconnect failures, not only ACK timeouts.
+    phase = "acceptance_initialization"
+    original_execution_id = None
+    output_store = None
     first = replacement = None
     first_log = replacement_log = None
     first_stop = replacement_stop = None
     first_status_file = replacement_status_file = None
+    def failure_report(exc: BaseException) -> str:
+        lines = [
+            "NATIVE WINDOWS SUPERVISOR RESTART ACCEPTANCE FAILURE",
+            f"phase={phase}",
+            f"exception_type={type(exc).__name__}",
+            f"exception={str(exc)[:2000]}",
+            "traceback:",
+            traceback.format_exc()[-12000:],
+        ]
+        try:
+            repository = PostgresTaskRepository(live_database)
+            task = repository.get_task(task_id)
+            attempts = repository.get_attempts(task_id)
+            current = next(
+                (item for item in attempts if str(item.id) == attempt_id),
+                None,
+            )
+            lines.extend([
+                f"task_status={getattr(task.status, 'value', task.status)}",
+                f"attempt_count={len(attempts)}",
+                f"attempt_status={getattr(getattr(current, 'status', None), 'value', getattr(current, 'status', None))}",
+                f"attempt_metadata={getattr(current, 'metadata', None)!r}",
+            ])
+        except Exception as snapshot_exc:
+            lines.append(
+                f"database_snapshot_error={type(snapshot_exc).__name__}: "
+                f"{str(snapshot_exc)[:500]}"
+            )
+        if original_execution_id:
+            try:
+                with live_database.connect(purpose="supervisor.terminal_ack") as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(
+                            f"""SELECT state, task_id::text, attempt_id::text,
+                                       harness_id, root_id, endpoint_id, supervisor_pid,
+                                       last_error, created_at, updated_at
+                                FROM "{live_database.settings.schema}".frank_supervisor_terminal_ack_outbox
+                                WHERE execution_id=%s""",
+                            (original_execution_id,),
+                        )
+                        ack = cursor.fetchone()
+                lines.append(f"ack_outbox={ack!r}")
+            except Exception as snapshot_exc:
+                lines.append(
+                    f"ack_outbox_snapshot_error={type(snapshot_exc).__name__}: "
+                    f"{str(snapshot_exc)[:500]}"
+                )
+            if output_store is not None:
+                try:
+                    payload = output_store.output_bytes()
+                    lines.append(f"durable_output_bytes={len(payload)}")
+                    lines.append(
+                        "durable_output_tail="
+                        + repr(payload[-1200:].decode("utf-8", errors="replace"))
+                    )
+                except Exception as snapshot_exc:
+                    lines.append(
+                        f"durable_output_snapshot_error={type(snapshot_exc).__name__}: "
+                        f"{str(snapshot_exc)[:500]}"
+                    )
+        for label, status_path in (
+            ("initial_worker_health", first_status_file),
+            ("replacement_worker_health", replacement_status_file),
+        ):
+            if status_path is not None:
+                try:
+                    lines.append(
+                        f"{label}="
+                        + status_path.read_text(encoding="utf-8", errors="replace")[-6000:]
+                    )
+                except OSError as snapshot_exc:
+                    lines.append(f"{label}_unavailable={type(snapshot_exc).__name__}")
+        for label, log_path in (
+            ("initial_worker_log", first_log_path),
+            ("replacement_worker_log", replacement_log_path),
+        ):
+            if log_path is not None:
+                lines.append(f"{label}_tail={log_text(log_path)[-10000:]!r}")
+        lines.append(
+            "worker_processes="
+            + repr({
+                "initial": None if first is None else {
+                    "pid": first.pid, "returncode": first.poll(),
+                },
+                "replacement": None if replacement is None else {
+                    "pid": replacement.pid, "returncode": replacement.poll(),
+                },
+            })
+        )
+        return "\n".join(lines)
+
     try:
+        phase = "initial_worker_launch_and_readiness"
         first, first_log, first_ready, first_log_path, first_stop, first_status_file = launch_worker("worker-before-crash")
         wait_until(
             lambda: first_ready.is_file() or first.poll() is not None,
@@ -3693,6 +3791,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         initial_ready = json.loads(first_ready.read_text(encoding="utf-8"))
         assert initial_ready["ready"] is True
 
+        phase = "waiting_for_real_detached_dispatch"
         def dispatched_with_supervisor():
             attempt = read_attempt()
             metadata = attempt.metadata
@@ -3724,6 +3823,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 f"worker_health={worker_status!r}; "
                 f"worker_log={log_text(first_log_path)[-12000:]}"
             )
+        phase = "waiting_for_durable_pre_restart_output"
         initial_attempt = read_attempt()
         original_execution_id = initial_attempt.metadata["harness_execution_id"]
         output_store = PostgresSupervisorOutputStore(live_database, original_execution_id)
@@ -3766,6 +3866,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         pre_restart_output = output_store.output_bytes()
         assert pre_restart_output, "No output was durably captured before worker termination."
 
+        phase = "terminating_initial_worker_and_waiting_for_lease_expiry"
         # TerminateProcess simulates an ungraceful worker crash. The supervisor
         # is a separate process and must remain alive under its own lifetime.
         first.kill()
@@ -3787,6 +3888,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
 
         wait_until(lease_expired, "crashed worker lease expiry", seconds=45)
 
+        phase = "replacement_worker_startup_and_live_reattachment"
         replacement, replacement_log, replacement_ready, replacement_log_path, replacement_stop, replacement_status_file = (
             launch_worker("replacement-worker")
         )
@@ -3807,6 +3909,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         assert recovered_snapshot["recovered"] == 1
         assert recovered_snapshot["active_execution_count"] == 1
 
+        phase = "waiting_for_task_finalization_and_durable_terminal_ack"
         repository = PostgresTaskRepository(live_database)
 
         def acceptance_finalized():
@@ -3862,6 +3965,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 f"worker_health={worker_status!r}; "
                 f"worker_log={log_text(replacement_log_path)[-12000:]}"
             )
+        phase = "verifying_final_identity_output_and_ack_invariants"
         final_attempt = read_attempt()
         task = repository.get_task(task_id)
         persisted = repository.get_execution_result(task_id, attempt_id)
@@ -3899,6 +4003,8 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 )
                 ack = cursor.fetchone()
         assert ack is not None and ack[0] == "acknowledged"
+    except BaseException as exc:
+        pytest.fail(failure_report(exc), pytrace=False)
     finally:
         # Ask any surviving worker to stop claiming and drain its attached
         # execution before resorting to process termination. The deliberately
