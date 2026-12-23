@@ -525,7 +525,7 @@ def test_stale_session_cleanup_does_not_remove_newer_heartbeat_session():
     assert (original.task_id, original.attempt_id) not in worker._active_sessions
 
 
-def test_detached_recovery_rebuilds_request_and_restores_adapter_before_poll():
+def test_adapter_recovery_rebuilds_request_and_restores_existing_execution_before_poll():
     detached_metadata = {
         "dispatch_state": "started",
         "harness_execution_id": EXECUTION_ID,
@@ -565,6 +565,9 @@ def test_detached_recovery_rebuilds_request_and_restores_adapter_before_poll():
         return SimpleNamespace(status="running")
 
     executions.restore_existing = restore
+    executions.validate_recovery_identity = lambda _harness, metadata: (
+        metadata.get("adapter_execution_key") == "opaque-authenticated-reference"
+    )
     executions.poll = poll
 
     session = worker.recover_next_execution()
@@ -580,20 +583,20 @@ def test_detached_recovery_rebuilds_request_and_restores_adapter_before_poll():
     assert executions.start_calls == []
 
 
-def test_detached_recovery_rejects_missing_supervisor_identity_before_restore():
+def test_adapter_recovery_rejects_invalid_identity_before_restore():
     metadata = {
         "dispatch_state": "started",
         "harness_execution_id": EXECUTION_ID,
-        "native_dispatch_mode": "detached_windows_supervisor",
-        "supervisor_root_id": "trusted-root",
-        "supervisor_endpoint_id": "a" * 32,
-        # Missing supervisor_pid must fail closed.
+        "adapter_execution_key": "",
     }
     worker, repository, orchestration, worker_coordinator, executions, lease = make_worker(
         attempt=make_attempt(metadata),
     )
     executions.restore_existing = lambda *_args, **_kwargs: pytest.fail(
-        "An incomplete detached identity must not reach the adapter."
+        "An invalid adapter identity must not reach restoration."
+    )
+    executions.validate_recovery_identity = lambda _harness, metadata: bool(
+        metadata.get("adapter_execution_key")
     )
 
     with pytest.raises(HarnessWorkerError, match="Persisted execution identity is incomplete"):
@@ -634,26 +637,21 @@ def test_terminal_finalization_check_rejects_nonterminal_task():
 
 
 
-def test_worker_preserves_bounded_supervisor_ack_failure_stage():
+def test_worker_preserves_bounded_execution_ack_failure_stage():
     from integrations.execution import HarnessExecutionCoordinatorError
 
     worker = object.__new__(HarnessWorker)
 
     class FailingExecutions:
-        def acknowledge_terminal(self, task_id, attempt_id):
+        def acknowledge_completion(self, task_id, attempt_id):
             raise HarnessExecutionCoordinatorError(
-                "Supervisor terminal acknowledgement failed: "
-                "DetachedSupervisorAdapterError: Supervisor rejected terminal ACK "
-                "at persist_terminal_ack (SupervisorReconciliationError)."
+                "Execution completion acknowledgement failed: "
+                "AdapterCompletionError: remote acknowledgement was rejected."
             )
 
     worker._executions = FailingExecutions()
-    worker._supervisor_reconciliation = SimpleNamespace(
-        has_terminal_ack=lambda **_kwargs: False,
-    )
-    worker._supervisor_ack_outbox = None
-    worker._terminal_ack_pending = {(TASK_ID, ATTEMPT_ID)}
-    worker._terminal_affinity_finished = set()
+    worker._completion_ack_pending = {(TASK_ID, ATTEMPT_ID)}
+    worker._completion_affinity_finished = set()
     session = SimpleNamespace(
         task_id=TASK_ID,
         attempt_id=ATTEMPT_ID,
@@ -662,6 +660,6 @@ def test_worker_preserves_bounded_supervisor_ack_failure_stage():
 
     with pytest.raises(
         HarnessWorkerError,
-        match=r"persist_terminal_ack \(SupervisorReconciliationError\)",
+        match=r"Execution completion acknowledgement failed: AdapterCompletionError",
     ):
-        worker._acknowledge_terminal_supervisor(session)
+        worker._acknowledge_execution_completion(session)
