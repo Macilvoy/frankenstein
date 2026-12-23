@@ -836,3 +836,12 @@ entrypoint still does not construct project registrations or enable this
 callback automatically. Until the application supplies that trusted
 project-aware composition and the native Hermes/OMP acceptance passes, managed
 credential delivery remains disabled.
+
+
+The companion `create_github_repository_metadata_invocation_service_factory()`
+produces the exact callback shape expected by the Windows supervisor. Its
+trusted `operation_resolver(task_id, attempt_id)` is responsible for resolving
+the task's project registration from persisted state and returning the already
+constructed fixed handler. Missing or invalid registrations fail closed before
+the child is resumed. The helper does not interpret task metadata itself or
+accept any project/repository/credential selectors from the harness.
