@@ -386,4 +386,18 @@ the scenario is running; on success it terminates the idle replacement worker
 after verifying terminal acknowledgement. This acceptance does not by itself
 verify operator-initiated cancellation during reattachment; that remains a
 separate native scenario.
+## First-time per-user deployment provisioning
 
+The explicit Windows command `frank worker provision-supervisor --root-id <id>` (or the repository-local `\.venv\Scripts\frank.exe` equivalent) creates a fresh, per-user deployment under `%LOCALAPPDATA%\Frankenstein\supervisor`. It is create-once: an existing `supervisor` directory is never adopted, repaired, or overwritten.
+
+Provisioning opens the existing `%LOCALAPPDATA%\Frankenstein` parent through the handle-anchored traversal, creates a dedicated child directory, applies a protected allow-list DACL for SYSTEM, Administrators, and the current interactive account, and verifies the directory identity and DACL through the retained handle. It then creates the `executions` root through `WindowsSupervisionRootProvisioner`, stores the DPAPI-protected root attestation in the trusted parent, writes `deployment.json` with a protected file DACL, and reloads that file through `load_trusted_deployment_config` before returning.
+
+The command prints the deployment path, root path, and exact six `--supervisor-*` arguments required by both `frank worker install` and `frank worker run`. Operators must use those emitted values verbatim; trust identities and SDDL must never be guessed or copied from tests. A failed partial bootstrap leaves its create-once artifacts in place for inspection rather than attempting unsafe path-based cleanup. Provisioning is Windows-only and requires the optional pywin32/DPAPI dependencies.
+
+Example:
+
+```powershell
+.\.venv\Scripts\frank.exe worker provision-supervisor --root-id frankenstein-worker-01
+```
+
+Copy the printed supervisor arguments into the subsequent `worker install` and `worker run` commands, alongside the required `--worker-id`. This first-time provisioning operation does not itself install or start the worker.
