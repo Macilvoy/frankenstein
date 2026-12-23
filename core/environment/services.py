@@ -252,7 +252,7 @@ class ServiceManager:
             )
 
         result = adapter.install()
-        return self._validate_operation(spec, result)
+        return self._validate_operation(spec, result, expected_state="installed")
 
     def start(self, identifier: str) -> ServiceOperationResult:
         spec = self.registry.get(identifier)
@@ -288,7 +288,7 @@ class ServiceManager:
             )
 
         result = adapter.start()
-        return self._validate_operation(spec, result)
+        return self._validate_operation(spec, result, expected_state="ready")
 
     def stop(self, identifier: str) -> ServiceOperationResult:
         spec = self.registry.get(identifier)
@@ -318,7 +318,7 @@ class ServiceManager:
             )
 
         result = adapter.stop()
-        return self._validate_operation(spec, result)
+        return self._validate_operation(spec, result, expected_state="stopped")
 
     def health_check(self, identifier: str) -> ServiceInspection:
         spec = self.registry.get(identifier)
@@ -377,6 +377,8 @@ class ServiceManager:
     def _validate_operation(
         spec: ManagedServiceSpec,
         result: ServiceOperationResult,
+        *,
+        expected_state: str,
     ) -> ServiceOperationResult:
         if not isinstance(result, ServiceOperationResult):
             raise TypeError(
@@ -388,6 +390,10 @@ class ServiceManager:
                 "Service adapter returned a mismatched identifier."
             )
 
+        if result.success and result.state != expected_state:
+            raise RuntimeError(
+                f"Service adapter reported success without reaching {expected_state!r}."
+            )
         return result
 
 
