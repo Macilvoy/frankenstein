@@ -9,6 +9,7 @@ import pytest
 from core.control.api import ControlApi
 from core.environment.services import ServiceInspection, ServiceOperationResult
 from core.control.store import ControlOperationConflict, ControlOperationNotFound, PostgresControlStore
+from core.control.recovery import ControlOperationReconciler, ControlOperationResolution
 from core.control.contracts import (
     ControlCommand,
     ControlError,
@@ -282,7 +283,7 @@ class MemoryControlStore(PostgresControlStore):
 
     def transition_operation(
         self, operation_id, *, target_state, event_id, progress_percent=None,
-        result=None, error=None, expected_version=None,
+        result=None, error=None, expected_version=None, event_payload=None,
     ):
         current = self.get_operation(operation_id)
         if expected_version is not None and current.version != expected_version:
@@ -384,3 +385,61 @@ def test_control_api_lists_durable_operations_only_after_authorization() -> None
     assert result.success is True
     assert result.data["operations"][0]["operation_id"] == "op-listed"
     assert result.data["operations"][0]["submitted_at"].endswith("+00:00")
+
+
+def test_control_api_reconciles_running_operation_only_through_authorized_resolver() -> None:
+    store = MemoryControlStore()
+    store.create_operation(
+        ControlOperation(
+            "op-reconcile", "services.start", "queued",
+            datetime.now(timezone.utc),
+        ),
+        event_id="event-queued",
+    )
+    store.transition_operation(
+        "op-reconcile", target_state="running", event_id="event-running",
+        expected_version=1,
+    )
+    resolver_calls = []
+    reconciler = ControlOperationReconciler(
+        store,
+        outcome_resolver=lambda operation: resolver_calls.append(operation.operation_id)
+        or ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="service-inspection:postgresql:healthy",
+            result={"service_state": "running"},
+        ),
+    )
+    api = ControlApi(
+        SimpleNamespace(),
+        authorizer=lambda command: command.actor == "operator",
+        operation_store=store,
+        operation_reconciler=reconciler,
+    )
+
+    denied = api.dispatch(_command(
+        "operations.reconcile", {"operation_id": "op-reconcile"}, actor="intruder",
+    ))
+    result = api.dispatch(_command(
+        "operations.reconcile", {"operation_id": "op-reconcile"},
+    ))
+
+    assert denied.success is False
+    assert denied.error.code == "forbidden"
+    assert result.success is True
+    assert result.data["operation"]["state"] == "succeeded"
+    assert resolver_calls == ["op-reconcile"]
+
+
+def test_control_api_does_not_reconcile_without_explicit_resolver() -> None:
+    store = MemoryControlStore()
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: True, operation_store=store,
+    )
+
+    result = api.dispatch(_command(
+        "operations.reconcile", {"operation_id": "op-unknown"},
+    ))
+
+    assert result.success is False
+    assert result.error.code == "operation_failed"
