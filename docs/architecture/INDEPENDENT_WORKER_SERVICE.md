@@ -197,8 +197,10 @@ frank worker run --worker-id <worker-id> --persistent --authorization-policy <po
   --supervisor-trusted-file-dacl-sddl "<expected-config-file-DACL-SDDL>"
 ```
 
-The install command persists these arguments in the same-user Task Scheduler
-definition; `worker start` launches that exact definition. The run command
+The install command first verifies the deployment file and selected root against
+those anchors, then persists the arguments in the same-user Task Scheduler
+definition; `worker start` launches that exact definition. The worker repeats
+the same verification at every startup. The run command
 opens the config directory by handle, verifies its identity and protected
 DACL, opens the config file relative to that handle, and verifies its file
 DACL before parsing the strict deployment JSON. The supplied identity and
