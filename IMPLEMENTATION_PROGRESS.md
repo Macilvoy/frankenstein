@@ -753,3 +753,8 @@ Tracked dispatch now atomically persists the running operation snapshot and both
 ## M33.10 — Snapshot-consistent reconnect and pre-side-effect persistence guard (implementation added; verification pending, 2026-12-24)
 
 Added one-transaction, read-only repeatable-read reconnect snapshots so operation state and replay events come from the same database view. The one-event pagination lookahead is read inside that same snapshot. Added coverage for the store reconnect query and for ensuring an external side effect never begins when the durable running record cannot be committed. Tests not run.
+
+
+## M33.11 — Advisory-lock transaction boundary hardening (implementation added; verification pending, 2026-12-24)
+
+Fixed the session advisory-lock context to explicitly commit the acquisition SELECT before yielding to external execution or inspection, and commit the unlock SELECT after release. The lock remains session-scoped while the database transaction is not held open during external work. Added normal and exceptional cleanup coverage. Tests not run.
