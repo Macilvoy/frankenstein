@@ -120,7 +120,7 @@ def test_control_store_transitions_atomically_and_replays_ordered_events() -> No
     assert progressing.progress_percent == 45
     assert cursor.operations["operation-1"]["version"] == 3
     assert [event[2] for event in cursor.events] == [
-        "operation.queued", "operation.running",
+        "operation.queued", "operation.running", "operation.progress",
     ]
 
 
@@ -137,7 +137,7 @@ def test_control_store_rejects_stale_and_terminal_transitions() -> None:
     )
     store.transition_operation(
         "operation-1", target_state="succeeded", event_id="event-4",
-        result={"installed": True}, expected_version=3,
+        result={"installed": True}, expected_version=2,
     )
     with pytest.raises(ControlOperationConflict, match="Invalid"):
         store.transition_operation(
