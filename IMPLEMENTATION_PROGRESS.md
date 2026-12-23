@@ -808,3 +808,8 @@ Added an API regression case where the final reconnect page is exactly full but 
 ## M33.21 — Event replay API not-found contract (implementation added; verification pending, 2026-12-24)
 
 Added Control API coverage that unknown operation IDs requested via `operations.events` return `not_found`, preserving the distinction between absent operations and valid empty pages. Tests not run.
+
+
+## M33.22 — Empty tracked integration target rejection (implementation added; verification pending, 2026-12-24)
+
+Tracked integration installation now rejects an explicitly empty selector list before durable operation creation. Omitted selectors still select default integrations. Added regression coverage that the no-op request creates no operation. Tests not run.
