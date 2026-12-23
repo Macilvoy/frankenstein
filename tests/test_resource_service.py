@@ -169,7 +169,7 @@ def test_interrupted_rollback_recovery_is_accepted_by_retention_inventory(
     registry.register(checkout)
     lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
     before = lock_path.read_bytes()
-    after = before + b"\\n# committed state\\n"
+    after = before + b"\n# committed state\n"
 
     history = ResourceLockHistory(
         checkout / ".frankenstein" / "history" / "resource-lock"
@@ -181,18 +181,22 @@ def test_interrupted_rollback_recovery_is_accepted_by_retention_inventory(
     lock_path.write_bytes(after)
 
     roots = {
-        name: tmp_path / f"rollback-{name}"
-        for name in ("builtin", "global", "project")
+        "global": tmp_path / "rollback-global",
+        "project": tmp_path / "rollback-project",
     }
     for root in roots.values():
         root.mkdir()
     manager = ResourceUpdateManager(
-        catalog=ResourceCatalog(**{
-            f"{name}_root": root for name, root in roots.items()
-        }),
-        resolver=ResourceResolver(**{
-            f"{name}_root": root for name, root in roots.items()
-        }),
+        catalog=ResourceCatalog(
+            builtin_root=ROOT / "resources",
+            global_root=roots["global"],
+            project_root=roots["project"],
+        ),
+        resolver=ResourceResolver(
+            builtin_root=ROOT / "resources",
+            global_root=roots["global"],
+            project_root=roots["project"],
+        ),
     )
 
     if failure_point == "replace":
