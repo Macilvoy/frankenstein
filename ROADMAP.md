@@ -2137,3 +2137,22 @@ lineage-based package sharing. This is read-only inventory evidence; pruning
 remains disabled.
 
 **Task-resource retention and terminal-task lifecycle audit (verified, 2026-12-23):** The task repository exposes no task deletion or archival operation; terminal outcomes are represented by task status transitions. The retention reference query enumerates all persisted task rows and selects only task IDs plus request JSON, without filtering on status. A regression asserts the query has no status predicate, so tasks in terminal states continue protecting their pinned task-resource packages. User-reported focused resource regression: **74 passed, 3 skipped in 10.97s**. This establishes current repository behavior; it does not define a future archival/deletion policy or authorize pruning.
+
+
+**Coordinated task-resource submission (verified, 2026-12-23):** Added
+`OrchestrationService.create_task_with_resources(request, resources)` and
+wired the application task-resource store into the orchestration service.
+The API validates that supplied text content maps exactly to the resource IDs
+pinned by the request, authorizes project access before filesystem writes,
+installs all checksum-verified packages under the newly allocated task ID,
+then persists the task row only after package installation succeeds. The
+existing `create_task()` API remains unchanged. User-reported combined
+regression across task-resource submission, store, retention, resource service,
+application context, and orchestration authorization passed **105 passed,
+2 skipped in 6.38s**. Failure-injection coverage verifies that persistence
+failure or partial package-install failure leaves already-published packages
+identifiable as unreferenced rather than silently deleting them. This is not
+an atomic transaction spanning the filesystem and PostgreSQL; no automatic
+compensation or pruning is performed. Callers using the legacy
+`create_task()` path with task-resource pins remain responsible for ensuring
+those packages are already installed.
