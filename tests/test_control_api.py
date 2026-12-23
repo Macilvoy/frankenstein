@@ -506,3 +506,58 @@ def test_control_operation_freezes_and_validates_request_context():
             "op-context-invalid", "services.start", "queued",
             datetime.now(timezone.utc), request_context={"value": float("nan")},
         )
+
+
+def test_control_api_reconnect_returns_snapshot_and_events_after_client_cursor():
+    from core.control.contracts import ControlEvent
+
+    class ReconnectStore(MemoryControlStore):
+        def list_events(self, operation_id, *, after_sequence=0, limit=100):
+            return tuple(
+                event for event in (
+                    ControlEvent("evt-1", 1, "operation.queued", datetime.now(timezone.utc), {}),
+                    ControlEvent("evt-2", 2, "operation.running", datetime.now(timezone.utc), {}),
+                    ControlEvent("evt-3", 3, "operation.progress", datetime.now(timezone.utc), {"progress_percent": 40}),
+                )
+                if event.sequence > after_sequence
+            )[:limit]
+
+    store = ReconnectStore()
+    store.create_operation(
+        ControlOperation(
+            "op-reconnect", "services.start", "running",
+            datetime.now(timezone.utc), progress_percent=40,
+        ),
+        event_id="evt-created",
+    )
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: command.actor == "operator",
+        operation_store=store,
+    )
+    result = api.dispatch(_command(
+        "operations.reconnect",
+        {"operation_id": "op-reconnect", "after_sequence": 1, "limit": 10},
+    ))
+    assert result.success is True
+    assert result.data["operation"]["state"] == "running"
+    assert [event["sequence"] for event in result.data["events"]] == [2, 3]
+    assert result.data["next_sequence"] == 3
+    assert result.data["has_more"] is False
+
+
+def test_control_api_reconnect_requires_authorization_and_valid_cursor():
+    store = MemoryControlStore()
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: command.actor == "operator",
+        operation_store=store,
+    )
+    denied = api.dispatch(_command(
+        "operations.reconnect", {"operation_id": "op-reconnect"},
+        actor="intruder",
+    ))
+    invalid = api.dispatch(_command(
+        "operations.reconnect",
+        {"operation_id": "op-reconnect", "after_sequence": -1},
+    ))
+    assert denied.success is False and denied.error.code == "forbidden"
+    assert invalid.success is False and invalid.error.code == "invalid_request"
