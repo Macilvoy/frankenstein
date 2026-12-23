@@ -102,7 +102,7 @@ class ControlApi:
         value = payload.get("integrations")
         if value is None:
             return None
-        if not isinstance(value, list) or any(
+        if not isinstance(value, (list, tuple)) or any(
             not isinstance(item, str) or not item.strip() or item != item.strip()
             for item in value
         ):
