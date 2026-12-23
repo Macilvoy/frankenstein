@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 
 import pytest
 
@@ -394,7 +395,7 @@ def test_native_windows_capability_store_uses_inherited_handle_verified_dacl(tmp
             expected_directory_identity=directory_identity,
             expected_directory_dacl_sddl=directory_dacl,
             expected_file_dacl_sddl=(
-                "D:P" + __import__("re").sub(
+                "D:P" + re.sub(
                     r";ID;", ";;",
                     inherited_file_dacl[4:]
                     if inherited_file_dacl.startswith("D:AI")
