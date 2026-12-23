@@ -1,6 +1,7 @@
 from integrations.windows_supervisor_registry import build_windows_supervisor_harness_registry
 from integrations.hermes import HermesAdapter
 from integrations.omp import OmpAdapter
+from pathlib import Path
 
 
 def _provider(harness_id):
@@ -84,3 +85,11 @@ def test_default_harness_adapters_do_not_enable_optional_provider_lifecycle():
         assert adapter.supports_adapter_restoration is False
         assert adapter.requires_completion_acknowledgement is False
         assert adapter.recovery_capabilities == frozenset()
+
+
+def test_harness_adapters_do_not_import_platform_specific_providers():
+    root = Path(__file__).parents[1] / "integrations"
+    for filename in ("hermes.py", "omp.py"):
+        source = (root / filename).read_text(encoding="utf-8")
+        assert "integrations.windows_" not in source
+        assert "windows_supervisor" not in source
