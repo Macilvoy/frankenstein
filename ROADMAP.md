@@ -2368,3 +2368,10 @@ those packages are already installed.
 - Source review found that the new Control store connection purposes were not yet included in the local database runtime's strict operation allowlist or the four-layer credential authorization policy. This would block the real PostgreSQL Control workflow despite unit-level store coverage.
 - Added the nine exact Control connection purposes to `_ALLOWED_OPERATIONS` and the user, project, task, and harness policy layers, scoped to the existing local Frankenstein identities and `pg0` profile.
 - Added tests requiring complete runtime allowlist and credential-policy coverage. No broad database permission or arbitrary SQL capability was added. Tests remain unrun.
+
+
+## M33.14 — Reconnect cursor integrity (implementation added; verification pending, 2026-12-24)
+
+- Reconnect now checks the supplied exclusive cursor against the latest durable event sequence inside the same repeatable-read transaction as the operation snapshot and event page.
+- A cursor ahead of the stream is rejected as an invalid request instead of silently returning an empty page with a cursor that could strand the client beyond future events.
+- Added unit and live PostgreSQL acceptance assertions for future-cursor rejection. Tests remain unrun.
