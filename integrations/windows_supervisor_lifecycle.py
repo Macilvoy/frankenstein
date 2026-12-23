@@ -47,6 +47,9 @@ class WindowsSupervisorLifecycleError(RuntimeError):
         "lifecycle_failed",
         "terminal_precondition_failed",
         "journal_discovery_failed",
+        "journal_directory_verify_failed",
+        "journal_enumeration_failed",
+        "journal_record_verification_failed",
         "journal_terminal_append_failed",
         "journal_digest_failed",
         "postgres_reconciliation_failed",
@@ -285,7 +288,7 @@ class WindowsSupervisorExecutionLifecycle:
         except Exception as exc:
             raise WindowsSupervisorLifecycleError(
                 "Authenticated journal discovery failed during terminal acknowledgement.",
-                code="journal_discovery_failed",
+                code=getattr(exc, "code", "journal_discovery_failed"),
             ) from exc
         if not records:
             raise WindowsSupervisorLifecycleError(
@@ -311,7 +314,7 @@ class WindowsSupervisorExecutionLifecycle:
             except Exception as exc:
                 raise WindowsSupervisorLifecycleError(
                     "Terminal journal transition could not be verified.",
-                    code="journal_discovery_failed",
+                    code=getattr(exc, "code", "journal_discovery_failed"),
                 ) from exc
             if not records:
                 raise WindowsSupervisorLifecycleError(
