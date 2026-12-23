@@ -2208,3 +2208,11 @@ those packages are already installed.
 - Added ApplicationRuntime methods for environment inspection, managed-service listing and inspection, startup, and shutdown. Lifecycle calls return both the adapter operation result and separately observed state; startup requires confirmed readiness/health and shutdown requires a stopped state.
 - Hardened ServiceManager adapter postconditions: an adapter cannot report successful install/start/stop unless it reports the corresponding installed/ready/stopped state.
 - Added regressions for false-success service adapters. Tests remain unrun pending the consolidated regression pass.
+
+
+## M32.4 — Standalone Environment Manager CLI (implementation added; verification pending, 2026-12-24)
+
+- Added `frank environment inspect` for read-only dependency, integration, and service diagnostics through the shared ApplicationRuntime snapshot.
+- Added `frank environment plan [INTEGRATION...]` as a dry-run installation plan.
+- Added explicit `frank environment install [INTEGRATION...]` with optional `--offline` and `--wheelhouse`; activation policy remains unchanged and any failed integration produces a non-zero exit code.
+- Added CLI parsing, read-only planning, snapshot delegation, and failed-install exit-code regressions. Tests remain unrun pending the consolidated regression pass.
