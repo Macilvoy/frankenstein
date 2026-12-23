@@ -162,7 +162,7 @@ class WindowsBrokerPipeApi:
         size = wintypes.DWORD()
         # Both principals are required by the AppContainer named-pipe access
         # check. The package SID is unique to this harness execution.
-        sddl = f"D:P(A;;GA;;;{user_sid})(A;;GA;;;{package_sid})S:(ML;;NW;;;ME)"
+        sddl = f"D:P(A;;GA;;;{user_sid})(A;;GA;;;{package_sid})S:(ML;;NW;;;LW)"
         if not self.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl, 1, ctypes.byref(descriptor), ctypes.byref(size),
         ):
