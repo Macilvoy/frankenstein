@@ -1048,8 +1048,8 @@ def test_concurrent_reconciliation_is_serialized_across_processes(tmp_path):
 
     manager, roots = make_manager(tmp_path)
     lock_path = tmp_path / "resource-lock.yaml"
-    before = b"schema_version: 1\\nresources: []\\n"
-    after = before + b"# applied\\n"
+    before = b"schema_version: 1\nresources: []\n"
+    after = before + b"# applied\n"
     lock_path.write_bytes(after)
 
     entry = _make_prepared_transition(
