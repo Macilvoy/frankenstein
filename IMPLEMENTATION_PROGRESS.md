@@ -828,3 +828,8 @@ Tracked dispatch now authorizes before constructing the durable request context,
 ## M33.25 — Strict JSON payload normalization (implementation added; verification pending, 2026-12-24)
 
 Rejected non-string JSON object keys and timezone-naive datetimes at the Control store boundary. Aware datetimes are normalized to UTC, preventing host-local timezone assumptions in persisted audit payloads. Added regression tests; not run.
+
+
+## M33.26 — Control contract timestamp and progress validation (implementation added; verification pending, 2026-12-24)
+
+Hardened Control contract timestamps to require a real UTC offset and rejected non-finite operation progress values. Added regression tests; not run.
