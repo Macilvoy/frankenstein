@@ -2262,3 +2262,13 @@ those packages are already installed.
 
 
 **M33.2 concurrency contract refinement (implementation added; verification pending, 2026-12-24):** Exposed the persisted operation version in the public `ControlOperation` snapshot and included it in store reads and transition results. This lets reconnecting clients supply the actual version to optimistic transition checks rather than relying on a hidden database field. Tests added; not run.
+
+
+## M33.3 — Durable tracked mutation execution (implementation added; verification pending, 2026-12-24)
+
+- Added opt-in `ControlApi.dispatch_tracked` for authorized mutating commands.
+- Persists queued and running states before invoking the existing application service, then persists succeeded/failed terminal state with the normalized result/error.
+- Caller-supplied operation IDs prevent duplicate execution: reused IDs are rejected and must be inspected via `operations.get`; they do not replay side effects or disclose prior results.
+- The existing direct `dispatch` API remains unchanged for callers that do not opt into durable tracking.
+- This is synchronous tracked execution, not a background queue. An interruption after the running transition remains visible as running and is not blindly retried. Domain-specific reconciliation is required before any retry of external side effects.
+- Added regression tests for success, failure persistence, duplicate guard, and authorization-before-persistence. Tests remain unrun pending the consolidated pass.
