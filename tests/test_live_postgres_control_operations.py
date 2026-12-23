@@ -93,6 +93,8 @@ def test_live_atomic_running_creation_and_snapshot_consistent_reconnect(live_dat
     assert [event.event_type for event in events] == [
         "operation.queued", "operation.running",
     ]
+    with pytest.raises(ValueError, match="ahead of the operation event stream"):
+        store.reconnect_operation("op-live-running", after_sequence=3, limit=10)
 
 
 def test_live_atomic_running_creation_rolls_back_snapshot_and_first_event_on_second_event_failure(live_database):
