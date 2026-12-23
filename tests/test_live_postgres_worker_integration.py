@@ -3599,6 +3599,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
 
     def launch_worker(label: str):
         ready_file = tmp_path / f"{label}.ready.json"
+        status_file = tmp_path / f"{label}.status.json"
         stop_file = tmp_path / f"{label}.stop"
         log_path = tmp_path / f"{label}.log"
         command = [
@@ -3610,6 +3611,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             "--attempt-id", attempt_id,
             "--marker", marker,
             "--ready-file", str(ready_file),
+            "--status-file", str(status_file),
             "--stop-file", str(stop_file),
             "--deployment-config", str(deployment_path),
             "--root-id", required["FRANKENSTEIN_SUPERVISOR_ROOT_ID"],
@@ -3633,7 +3635,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
         )
-        return process, log, ready_file, log_path, stop_file
+        return process, log, ready_file, log_path, stop_file, status_file
 
     def wait_until(predicate, description: str, *, seconds: float):
         deadline = time.monotonic() + seconds
@@ -3656,8 +3658,9 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
     first = replacement = None
     first_log = replacement_log = None
     first_stop = replacement_stop = None
+    first_status_file = replacement_status_file = None
     try:
-        first, first_log, first_ready, first_log_path, first_stop = launch_worker("worker-before-crash")
+        first, first_log, first_ready, first_log_path, first_stop, first_status_file = launch_worker("worker-before-crash")
         wait_until(
             lambda: first_ready.is_file() or first.poll() is not None,
             "initial worker readiness",
@@ -3682,11 +3685,25 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 and metadata.get("supervisor_pid")
             )
 
-        wait_until(
-            dispatched_with_supervisor,
-            "real detached harness dispatch",
-            seconds=90,
-        )
+        try:
+            wait_until(
+                dispatched_with_supervisor,
+                "real detached harness dispatch",
+                seconds=90,
+            )
+        except AssertionError as exc:
+            attempt = read_attempt()
+            try:
+                worker_status = json.loads(first_status_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                worker_status = None
+            pytest.fail(
+                f"{exc} Worker process poll={first.poll()}; "
+                f"attempt_status={attempt.status.value}; "
+                f"attempt_metadata={attempt.metadata!r}; "
+                f"worker_health={worker_status!r}; "
+                f"worker_log={log_text(first_log_path)[-12000:]}"
+            )
         initial_attempt = read_attempt()
         original_execution_id = initial_attempt.metadata["harness_execution_id"]
         output_store = PostgresSupervisorOutputStore(live_database, original_execution_id)
