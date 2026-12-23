@@ -242,3 +242,33 @@ def test_disable_missing_task_is_noop(tmp_path, monkeypatch):
     monkeypatch.setattr(WindowsTaskScheduler, "_require_windows", staticmethod(lambda: None))
     manager = _manager(tmp_path, runner)
     assert manager.disable() is False
+
+def test_task_xml_preserves_explicit_supervisor_deployment_arguments(tmp_path):
+    policy = tmp_path / "task-policy.json"
+    policy.write_text("{}", encoding="utf-8")
+    options = (
+        "--supervisor-deployment-config", str(tmp_path / "supervisor.json"),
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    )
+    manager = WindowsTaskScheduler(
+        "worker-test",
+        policy_path=policy,
+        executable=tmp_path / "frank.exe",
+        working_directory=tmp_path,
+        supervisor_options=options,
+        runner=lambda *args, **kwargs: pytest.fail("runner must not be called"),
+    )
+
+    root = ET.fromstring(manager._task_xml())
+    arguments = root.findtext("t:Actions/t:Exec/t:Arguments", namespaces=NS)
+    assert "--supervisor-deployment-config" in arguments
+    assert "--supervisor-root-id root-a" in arguments
+    assert "--supervisor-trusted-directory-volume-serial 123" in arguments
+    assert "--supervisor-trusted-directory-file-index 456" in arguments
+    assert "--supervisor-trusted-directory-dacl-sddl" in arguments
+    assert "--supervisor-trusted-file-dacl-sddl" in arguments
+
