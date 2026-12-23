@@ -2308,3 +2308,14 @@ those packages are already installed.
 - Unknown operation types remain unresolved; there is no generic success/failure inference or side-effect retry. Exported the registry from `core.control`.
 - Added focused registry contract tests for exact dispatch, unknown types, duplicate registration, invalid handlers/results, and explicit failure outcomes. Tests remain unrun pending the consolidated regression pass.
 - **Important remaining dependency:** durable `ControlOperation` snapshots currently omit the original command's safe domain selector. Therefore this milestone does not claim concrete `services.*` or `integrations.install` outcome resolvers. The next slice must persist a strictly allowlisted, sanitized request context (not arbitrary command payloads or local paths/secrets) before those domain resolvers can be safely composed.
+
+
+## M33.7 — Safe operation request context and managed-service reconciliation (implementation added; verification pending, 2026-12-24)
+
+- Added migration 014 with a JSON-object `request_context` column on durable Control operations.
+- Extended `ControlOperation` and `PostgresControlStore` to validate, persist, and return immutable JSON request context.
+- `ControlApi.dispatch_tracked` extracts only allowlisted selectors: service identifier for `services.start/stop/recover`; integration identifiers (or `null` for the default set) for `integrations.install`. It does not persist wheelhouse/local paths, credentials, arbitrary command payloads, or installation flags.
+- Added `ManagedServiceOutcomeResolver`: start/recover require fresh `health_check` evidence of ready+healthy; stop requires fresh inspection of stopped/not-installed. Known non-target states resolve to explicit failure; transitional/unknown/mismatched observations remain running and unresolved.
+- Resolver performs inspection only. It does not replay service commands, retry, restart, or terminate processes. Compose through the exact-type registry for `services.start`, `services.stop`, and `services.recover`.
+- Added tests for request-context persistence/redaction, migration ordering, service success/failure/ambiguity, operation mismatch, and identity mismatch. Tests remain unrun pending consolidated verification.
+- Integration installation remains without a concrete resolver until its owning subsystem exposes authoritative per-integration state inspection.
