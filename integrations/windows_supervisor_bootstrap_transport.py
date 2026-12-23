@@ -176,7 +176,7 @@ class WindowsSupervisorBootstrapChannel:
                 or not isinstance(value.get("detail"), str)):
             return None
         error_type = value["error_type"][:80]
-        detail = value["detail"][:240].replace("\\r", " ").replace("\\n", " ")
+        detail = value["detail"][:240].replace("\r", " ").replace("\n", " ")
         return f"{error_type}: {detail}"
 
     def send_ready(self, ready: SupervisorBootstrapReady) -> None:
