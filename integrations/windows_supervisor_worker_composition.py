@@ -24,6 +24,7 @@ from integrations.windows_supervisor_launch_provider import (
     WindowsSupervisorDetachedLaunchProvider,
 )
 from integrations.windows_supervisor_output_store import PostgresSupervisorOutputStore
+from integrations.windows_supervisor_ack_outbox import PostgresSupervisorCompletionStore
 from integrations.windows_supervisor_registry import build_windows_supervisor_harness_registry
 
 
@@ -171,6 +172,7 @@ def build_installed_windows_supervisor_worker_composition(
         hermes_reconnect_provider=reconnect,
         omp_reconnect_provider=reconnect,
     )
+    registry.completion_store = PostgresSupervisorCompletionStore(database)
     return InstalledWindowsSupervisorWorkerComposition(
         harness_registry=registry,
         startup_recovery=ack_recovery.recover_pending,
