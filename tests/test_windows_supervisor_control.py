@@ -185,6 +185,29 @@ def test_terminal_ack_persistence_failure_does_not_acknowledge_execution():
     stream.close()
 
 
+
+def test_terminal_ack_exposes_allowlisted_lifecycle_failure_code():
+    stream, capture = make_capture()
+    capture.finish()
+
+    class JournalFailure(RuntimeError):
+        code = "journal_discovery_failed"
+
+    plane = WindowsSupervisorControlPlane(
+        pipe_service=PipeService(), child=Child(exit_code=0), capture=capture,
+        persist_terminal_ack=lambda: (_ for _ in ()).throw(JournalFailure()),
+    )
+    response = json.loads(plane.handle(make_request("ack_terminal")))
+    assert response == {
+        "acknowledged": False,
+        "stage": "persist_terminal_ack",
+        "error_type": "JournalFailure",
+        "error_code": "journal_discovery_failed",
+    }
+    assert not plane.terminal_acknowledged
+    stream.close()
+
+
 def test_terminal_ack_rejects_callback_without_durable_confirmation():
     stream, capture = make_capture()
     capture.finish()
