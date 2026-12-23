@@ -53,7 +53,11 @@ def test_control_contracts_validate_event_sequence_and_operation_failure() -> No
 
 
 def test_control_api_dispatches_environment_inspection_without_domain_logic() -> None:
-    snapshot = SimpleNamespace(dependencies=(), integrations=(), services=(), closed=False)
+    from core.environment.manager import EnvironmentDiagnosticSnapshot
+
+    snapshot = EnvironmentDiagnosticSnapshot(
+        dependencies=(), integrations=(), services=(), closed=False,
+    )
 
     class Application:
         def inspect_environment(self):
