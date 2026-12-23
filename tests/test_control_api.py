@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from dataclasses import replace
+from contextlib import contextmanager
+from threading import Lock
 from types import SimpleNamespace
 
 import pytest
@@ -263,6 +265,13 @@ def test_control_operation_contract_validates_version() -> None:
 class MemoryControlStore(PostgresControlStore):
     def __init__(self):
         self.operations = {}
+        self._reconcile_locks = {}
+
+    @contextmanager
+    def reconciliation_lock(self, operation_id):
+        lock = self._reconcile_locks.setdefault(operation_id, Lock())
+        with lock:
+            yield
 
     def get_operation(self, operation_id):
         if operation_id not in self.operations:
