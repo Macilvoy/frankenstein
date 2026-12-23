@@ -374,3 +374,74 @@ def create_github_repository_metadata_invocation_service_factory(
         )
 
     return create
+
+
+
+def create_project_bound_github_repository_metadata_invocation_service_factory(
+    *,
+    repository,
+    operations_by_project: Mapping[str, GitHubRepositoryMetadataOperation],
+    requester_id: str,
+    requester_kind: str = "system",
+):
+    """Build a supervisor callback from an immutable project-operation allowlist.
+
+    Project selection is read from the same authoritative task/attempt
+    snapshot used by the broker context factory. No project, repository,
+    credential, or operation selector is accepted from the harness.
+    """
+    from types import MappingProxyType
+    from core.orchestrator.models import AttemptStatus, TaskStatus
+
+    if not callable(getattr(repository, "get_broker_execution_snapshot", None)):
+        raise TypeError("A trusted task repository is required.")
+    if not isinstance(operations_by_project, Mapping) or not operations_by_project:
+        raise TypeError("At least one trusted project operation is required.")
+    configured = dict(operations_by_project)
+    for project_id, operation in configured.items():
+        if (
+            not isinstance(project_id, str) or not project_id.strip()
+            or not isinstance(operation, GitHubRepositoryMetadataOperation)
+            or operation.registration.project_id != project_id
+        ):
+            raise ValueError("Project operation allowlist contains an invalid binding.")
+    frozen_operations = MappingProxyType(configured)
+
+    def create(task_id: str, attempt_id: str):
+        if (
+            not isinstance(task_id, str) or not task_id.strip()
+            or not isinstance(attempt_id, str) or not attempt_id.strip()
+        ):
+            raise BrokerOperationError("invalid_execution_selector")
+        try:
+            task, attempt = repository.get_broker_execution_snapshot(task_id, attempt_id)
+        except Exception:
+            raise BrokerOperationError("execution_state_unavailable") from None
+        if task is None or str(getattr(task, "id", "")) != task_id:
+            raise BrokerOperationError("task_not_found")
+        if getattr(task, "status", None) != TaskStatus.EXECUTING:
+            raise BrokerOperationError("task_not_executing")
+        if str(getattr(task, "current_attempt_id", "")) != attempt_id:
+            raise BrokerOperationError("attempt_not_current")
+        if (
+            attempt is None
+            or str(getattr(attempt, "id", "")) != attempt_id
+            or str(getattr(attempt, "task_id", "")) != task_id
+            or getattr(attempt, "status", None) != AttemptStatus.RUNNING
+        ):
+            raise BrokerOperationError("attempt_not_active")
+        metadata = getattr(attempt, "metadata", None)
+        if not isinstance(metadata, dict) or metadata.get("dispatch_state") != "started":
+            raise BrokerOperationError("dispatch_not_confirmed")
+        project_id = getattr(getattr(task, "request", None), "project_id", None)
+        operation = frozen_operations.get(project_id)
+        if operation is None:
+            raise BrokerOperationError("project_operation_not_registered")
+        return create_github_repository_metadata_invocation_service(
+            repository=repository,
+            operation=operation,
+            requester_id=requester_id,
+            requester_kind=requester_kind,
+        )
+
+    return create
