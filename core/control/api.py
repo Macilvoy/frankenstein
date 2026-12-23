@@ -137,6 +137,25 @@ class ControlApi:
         except Exception:
             return self._failure(command, "internal_error", "The application encountered an unexpected error.")
 
+    @classmethod
+    def _tracked_request_context(cls, command: ControlCommand) -> dict[str, Any]:
+        """Extract only stable, non-secret selectors needed for reconciliation."""
+        payload = command.payload
+        if command.name in {"services.start", "services.stop"}:
+            cls._only(payload, {"identifier"})
+            return {"identifier": cls._identifier(payload)}
+        if command.name == "services.recover":
+            cls._only(payload, {"identifier", "max_attempts"})
+            identifier = cls._identifier(payload)
+            attempts = payload.get("max_attempts", 2)
+            if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 3:
+                raise ValueError("max_attempts must be an integer between 1 and 3.")
+            return {"identifier": identifier}
+        if command.name == "integrations.install":
+            cls._only(payload, {"integrations", "offline", "wheelhouse"})
+            return {"integrations": list(cls._identifiers(payload) or ())}
+        raise ValueError("Unsupported tracked operation type.")
+
     def dispatch_tracked(
         self, command: ControlCommand, *, operation_id: str,
     ) -> ControlResult:
@@ -153,9 +172,11 @@ class ControlApi:
                 "Only mutating commands can use durable operation dispatch.",
             )
         try:
+            request_context = self._tracked_request_context(command)
             operation = ControlOperation(
                 operation_id=operation_id, operation_type=command.name,
                 state="queued", submitted_at=command.submitted_at,
+                request_context=request_context,
             )
         except (TypeError, ValueError):
             return self._failure(command, "invalid_request", "The operation identifier is invalid.")
