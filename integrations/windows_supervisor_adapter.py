@@ -141,8 +141,13 @@ class DetachedSupervisorAdapterBridge:
     """
 
     @property
+    def supports_adapter_restoration(self) -> bool:
+        """Whether this provider can authenticate and restore an existing execution."""
+        return self._reconnect_provider is not None
+
+    @property
     def recovery_capabilities(self):
-        if self._reconnect_provider is None:
+        if not self.supports_adapter_restoration:
             return frozenset()
         return frozenset({ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT})
 
