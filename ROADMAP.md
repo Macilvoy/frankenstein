@@ -276,6 +276,8 @@ Dispatch-time resource compatibility verification: the user-reported focused tas
 
 Task-resource retention inventory verification: the user-reported focused resource-service, task-resource-retention, task-resource-contract, and task-resource-store regression set passed **32 tests with 2 skipped in 1.83s** on 2026-12-23. The read-only inventory now cross-checks persisted task pins against task-store packages, verifies package identity and checksums, and reports valid unreferenced packages separately. Staging, malformed, tampered, and symlinked package entries are reported as inventory problems. This does not authorize deletion: pruning remains disabled, and the inventory remains incomplete when required reference sources or package evidence cannot be validated.
 
+Application-level retention integration verification: the user-reported `test_context_application.py`, `test_resource_service.py`, `test_task_resource_retention.py`, and `test_task_resource_store.py` regression set passed **38 tests with 2 skipped in 2.66s** on 2026-12-23. `ApplicationRuntime.resource_retention_inventory()` now composes the registered-project inventory with the configured task repository and task store; the application retains the configured store, and supplying only one task-reference source fails closed. This verifies the application composition path, not deletion safety or full resource lifecycle completion.
+
 ### Dependencies
 
 Some end-to-end security tests depend on the execution and output pipelines introduced by later phases. They must remain explicitly tracked rather than being incorrectly marked complete.
