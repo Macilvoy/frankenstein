@@ -1,3 +1,4 @@
+from core.control.auth import AuthenticatedControlAuthorizer
 from core.control.api import ControlApi
 from core.control.store import (
     ControlOperationConflict,
@@ -14,6 +15,7 @@ from core.control.contracts import (
 )
 
 __all__ = [
+    "AuthenticatedControlAuthorizer",
     "ControlApi",
     "ControlOperationConflict",
     "ControlOperationNotFound",
