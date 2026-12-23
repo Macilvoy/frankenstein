@@ -5,7 +5,10 @@ from core.credentials.broker_github import (
     create_github_repository_metadata_invocation_service,
     create_github_repository_metadata_invocation_service_factory,
     BrokerOperationError,
+    GitHubRepositoryRegistration,
 )
+from core.credentials.resolver import CredentialResolver
+from core.credentials.audit_storage import CredentialAuditStorage
 
 
 class _Repository:
@@ -16,7 +19,7 @@ class _Repository:
 def test_github_metadata_service_registers_only_the_fixed_operation():
     # The service factory must not reconstruct or widen the operation. Its
     # already-validated handler is the sole immutable registration.
-    operation = object.__new__(GitHubRepositoryMetadataOperation)
+    operation = _project_operation()
     service = create_github_repository_metadata_invocation_service(
         repository=_Repository(),
         operation=operation,
@@ -47,7 +50,7 @@ def test_github_metadata_service_rejects_untrusted_handler_type():
 
 
 def test_task_scoped_factory_resolves_and_composes_only_trusted_operation():
-    operation = object.__new__(GitHubRepositoryMetadataOperation)
+    operation = _project_operation()
     selectors = []
 
     def resolve(task_id, attempt_id):
@@ -110,7 +113,17 @@ class _ProjectRepository:
 
 def _project_operation(project_id="project-1"):
     operation = object.__new__(GitHubRepositoryMetadataOperation)
-    operation.registration = type("Registration", (), {"project_id": project_id})()
+    operation.registration = GitHubRepositoryRegistration(
+        project_id=project_id,
+        owner="example-owner",
+        repository="example-repo",
+        credential_id="github-read",
+    )
+    operation.resolver = object.__new__(CredentialResolver)
+    operation.resolver.lease_registry = object()
+    operation.audit_storage = object.__new__(CredentialAuditStorage)
+    operation.audit_storage.scope = "project"
+    operation.audit_storage.owner_id = project_id
     return operation
 
 
