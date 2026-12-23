@@ -268,6 +268,12 @@ class MemoryControlStore(PostgresControlStore):
             raise ControlOperationNotFound("missing")
         return self.operations[operation_id]
 
+    def list_operations(self, *, state=None, limit=100):
+        values = list(self.operations.values())
+        if state is not None:
+            values = [item for item in values if item.state == state]
+        return tuple(values[:limit])
+
     def create_operation(self, operation, *, event_id):
         if operation.operation_id in self.operations:
             raise ControlOperationConflict("duplicate")
@@ -355,3 +361,26 @@ def test_control_api_tracked_dispatch_fails_closed_before_creating_operation() -
     assert result.success is False
     assert result.error.code == "forbidden"
     assert store.operations == {}
+
+
+def test_control_api_lists_durable_operations_only_after_authorization() -> None:
+    store = MemoryControlStore()
+    store.create_operation(
+        ControlOperation(
+            "op-listed", "services.start", "queued",
+            datetime.now(timezone.utc),
+        ),
+        event_id="event-listed",
+    )
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: command.actor == "operator",
+        operation_store=store,
+    )
+
+    result = api.dispatch(_command(
+        "operations.list", {"state": "queued", "limit": 5},
+    ))
+
+    assert result.success is True
+    assert result.data["operations"][0]["operation_id"] == "op-listed"
+    assert result.data["operations"][0]["submitted_at"].endswith("+00:00")
