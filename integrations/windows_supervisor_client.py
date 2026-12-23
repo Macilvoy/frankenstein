@@ -198,7 +198,9 @@ class WindowsSupervisorExecutionClient:
                     "conflicting_ack", "capture_not_finalized",
                     "reconciliation_failed", "confirmation_missing",
                     "terminal_precondition_failed", "journal_discovery_failed",
-                    "journal_terminal_append_failed", "journal_digest_failed",
+                    "journal_directory_verify_failed", "journal_enumeration_failed",
+                    "journal_record_verification_failed", "journal_terminal_append_failed",
+                    "journal_digest_failed",
                     "postgres_reconciliation_failed",
                 }
             ):
