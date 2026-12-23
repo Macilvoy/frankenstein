@@ -1,4 +1,5 @@
 ﻿from .selection import ResourceSelection
+from .task_store import TaskResourceStore
 from .resolver import (
     ResolvedResource,
     ResolvedResourceSet,
@@ -12,4 +13,5 @@ __all__ = [
     "ResourceResolutionError",
     "ResourceResolver",
     "ResourceSelection",
+    "TaskResourceStore",
 ]
