@@ -778,3 +778,8 @@ Added an in-transaction latest-sequence check to reconnect. Future cursors are r
 ### M33.15 — Operation creation and lock-key invariants (implementation added; verification pending)
 
 New durable operations must begin at version 1; the atomic running snapshot is version 2. Advisory lock identity includes the schema and operation ID, preventing cross-schema lock collisions. Added regression coverage; tests not run.
+
+
+## M33.16 — PostgreSQL crash-release and lifecycle atomicity acceptance (implementation added; verification pending, 2026-12-24)
+
+Enforced the initial-version invariant on atomic running creation. Added opt-in live PostgreSQL acceptance cases for session-lock release on connection close and transaction rollback when terminal event persistence fails, followed by successful completion with a fresh event ID. No tests run.
