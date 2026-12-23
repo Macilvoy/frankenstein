@@ -1,20 +1,21 @@
 # Independent Worker Service
 
-**Status:** Worker process service, application-runtime factory, foreground
-signal-aware host, CLI controls, strict JSON task-policy evaluator, durable
-execution-authorization operator controls, and opt-in same-user Windows Task
-Scheduler integration are implemented. The CLI worker defaults to on-demand
-operation; persistent mode is explicit. Windows Task Scheduler registration
-is optional. A separate optional pywin32 SCM host delegates to the same worker
-lifecycle but is not yet installable because machine-wide service-profile,
-credential, project, and harness provisioning remains outstanding.
-M28.23/M28.24 installation, watchdog recovery, graceful stop, and uninstall
-were verified on the target Windows machine. M31's opt-in detached Windows
-supervisor path has now passed native Hermes worker-kill/replacement
-acceptance on 2026-12-23, including reattachment to the existing supervisor,
-durable output continuity, task finalization, and terminal ACK. OMP restart
-acceptance and external identity attestation remain outstanding. See
-`ROADMAP.md` for current verification and next steps.
+**Status:** The local foreground worker, application-runtime factory,
+signal-aware host, CLI controls, task authorization, and on-demand worker
+lifecycle are implemented. The default execution path uses native harness
+adapters and does not require a detached supervisor or platform-specific
+worker service. Persistent worker operation and same-user Windows Task
+Scheduler integration are optional deployment features, not prerequisites
+for local execution.
+
+The shared worker and execution coordinator use platform-neutral contracts.
+Optional execution providers are injected behind `HarnessExecutionProvider`;
+platform-specific process management stays outside the worker and harness
+adapters. The detached Windows supervisor is an experimental opt-in provider,
+not the default execution path. Hermes restart acceptance was verified on the
+target Windows machine; OMP launch/completion/acknowledgement worked, but its
+restart scenario was not exercised and is deferred. See
+`EXECUTION_PROVIDER_BOUNDARY.md` and `ROADMAP.md`.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
