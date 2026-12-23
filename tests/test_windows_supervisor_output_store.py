@@ -1,9 +1,13 @@
 from contextlib import contextmanager
 import hashlib
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
+from core.credentials.authorization import CredentialAuthorizationRequest, CredentialAuthorizer
+from core.credentials.policy_config import load_credential_policies
+from core.orchestrator.bootstrap import _ALLOWED_OPERATIONS
 from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
 from integrations.windows_supervisor_output_store import (
     PostgresSupervisorOutputStore,
@@ -124,3 +128,32 @@ def test_output_store_detects_corrupt_persisted_payload():
 
     with pytest.raises(SupervisorOutputStoreError, match="integrity"):
         store.load()
+
+@pytest.mark.parametrize("operation", [
+    "supervisor.output_persist",
+    "supervisor.output_recover",
+])
+def test_installed_database_policy_authorizes_durable_supervisor_output_operations(
+    operation,
+):
+    policies = load_credential_policies(
+        Path(__file__).resolve().parents[1]
+        / "config"
+        / "credential-authorization-policy.json"
+    )
+    authorizer = CredentialAuthorizer(**policies)
+    request = CredentialAuthorizationRequest(
+        credential_id="pg0",
+        execution_id="output-store-policy-test",
+        role="system",
+        harness="frankenstein",
+        operation=operation,
+        requester_id="frankenstein-local",
+        requester_kind="system",
+        project_id="frankenstein-system",
+        task_id="frankenstein-orchestration",
+    )
+
+    assert operation in _ALLOWED_OPERATIONS
+    assert authorizer.authorize(request).authorized is True
+
