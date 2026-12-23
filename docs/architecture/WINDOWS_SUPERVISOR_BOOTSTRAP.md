@@ -377,6 +377,7 @@ $env:FRANKENSTEIN_WINDOWS_SUPERVISOR_RESTART_ACCEPTANCE = "1"
 $env:FRANKENSTEIN_REAL_HARNESS = "hermes" # repeat with "omp"
 $env:FRANKENSTEIN_REAL_HARNESS_MODEL = "Qwen4"
 $env:FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS = "900"
+$env:FRANKENSTEIN_SUPERVISOR_FIRST_OUTPUT_TIMEOUT_SECONDS = "720" # Hermes default; first-token latency can be several minutes
 $env:FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG = "C:\path\to\trusted-supervisors.json"
 $env:FRANKENSTEIN_SUPERVISOR_ROOT_ID = "<installed-root-id>"
 $env:FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL = "<volume-serial>"
@@ -390,6 +391,10 @@ $env:FRANKENSTEIN_SUPERVISOR_TRUSTED_FILE_DACL_SDDL = "<installer-verified-confi
 $testExit = $LASTEXITCODE
 Write-Host "Native supervisor restart acceptance exit code: $testExit"
 ```
+
+
+
+The first durable-output wait has its own configurable deadline: `FRANKENSTEIN_SUPERVISOR_FIRST_OUTPUT_TIMEOUT_SECONDS`. It defaults to 720 seconds for Hermes and 900 seconds for OMP. This accounts for long local model prefill before the first streamed token; it does not extend the overall `FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS` deadline (900 seconds by default). The first-output value must be between 60 and 1800 seconds and cannot exceed the overall timeout. The acceptance harness applies one absolute overall deadline across dispatch, initial output, worker replacement, and final ACK, so extending the first-output allowance does not silently multiply the total test duration.
 
 The test schema is disposable and isolated from the configured application
 schema. Do not run this concurrently with other workers that can claim tasks
