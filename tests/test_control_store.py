@@ -56,6 +56,8 @@ class Cursor:
         elif statement.startswith("SELECT state FROM") and "frank_control_operations" in statement:
             item = self.operations.get(params[0])
             self.row = (item["state"],) if item else None
+        elif statement.startswith("SELECT 1 FROM") and "frank_control_operations" in statement:
+            self.row = (1,) if params[0] in self.operations else None
         elif "FROM" in statement and "frank_control_operations" in statement and "ORDER BY submitted_at DESC" in statement:
             values = list(self.operations.values())
             if "WHERE state = %s" in statement:
@@ -400,3 +402,9 @@ def test_control_store_rejects_new_operation_with_noninitial_version():
             invalid, queued_event_id="event-invalid-queued",
             running_event_id="event-invalid-running",
         )
+
+
+def test_control_store_event_replay_rejects_unknown_operation():
+    store, _ = make_store()
+    with pytest.raises(ControlOperationNotFound):
+        store.list_events("operation-missing", after_sequence=0, limit=10)
