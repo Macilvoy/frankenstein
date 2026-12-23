@@ -366,9 +366,9 @@ def test_launcher_surfaces_bounded_child_startup_error_after_request_pipe_closes
     parent, child = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
     launched = WindowsSupervisorProcessLauncher(backend=backend).launch(
         make_request(),
-        supervisor_command=(r"C:\\Python\\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
-        working_directory=r"C:\\Projects\\frankenstein",
-        environment={"PATH": r"C:\\Python"},
+        supervisor_command=(r"C:\Python\python.exe", "-m", "integrations.windows_supervisor_entrypoint"),
+        working_directory=r"C:\Projects\frankenstein",
+        environment={"PATH": r"C:\Python"},
         channel_factory=lambda: (parent, child),
     )
     child.send_startup_error("FileNotFoundError", "Trusted deployment config was not found.")
