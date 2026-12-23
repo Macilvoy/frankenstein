@@ -95,8 +95,8 @@ def test_control_api_authorizes_and_delegates_service_start() -> None:
         def start_managed_service(self, identifier):
             calls.append(identifier)
             return (
-                SimpleNamespace(identifier=identifier, success=True, state="ready"),
-                SimpleNamespace(identifier=identifier, state="ready", healthy=True),
+                ServiceOperationResult(identifier, True, "ready"),
+                ServiceInspection(identifier, "ready", healthy=True),
             )
 
     result = ControlApi(
