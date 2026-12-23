@@ -38,6 +38,17 @@ class Cursor:
         elif statement.startswith("SELECT state FROM") and "frank_control_operations" in statement:
             item = self.operations.get(params[0])
             self.row = (item["state"],) if item else None
+        elif "FROM" in statement and "frank_control_operations" in statement and "ORDER BY submitted_at DESC" in statement:
+            values = list(self.operations.values())
+            if "WHERE state = %s" in statement:
+                values = [item for item in values if item["state"] == params[0]]
+            values.sort(key=lambda item: (item["submitted"], item["id"]), reverse=True)
+            self.rows = [
+                (item["id"], item["type"], item["state"], item["submitted"],
+                 item["progress"], item["result"], item["code"], item["message"],
+                 item["retryable"], item["version"])
+                for item in values[:params[-1]]
+            ]
         elif "FROM" in statement and "frank_control_operations" in statement:
             item = self.operations.get(params[0])
             if item is None:
@@ -204,3 +215,20 @@ def test_control_store_preserves_progress_and_rejects_events_after_terminal_stat
         store.append_event(
             "operation-1", event_id="event-4", event_type="operation.progress",
         )
+
+
+def test_control_store_lists_recent_operations_with_optional_state_filter() -> None:
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    store.transition_operation(
+        "operation-1", target_state="running", event_id="event-2",
+    )
+
+    all_operations = store.list_operations(limit=10)
+    running = store.list_operations(state="running", limit=10)
+
+    assert [item.operation_id for item in all_operations] == ["operation-1"]
+    assert all_operations[0].version == 2
+    assert [item.state for item in running] == ["running"]
+    with pytest.raises(ValueError, match="state filter"):
+        store.list_operations(state="unknown")
