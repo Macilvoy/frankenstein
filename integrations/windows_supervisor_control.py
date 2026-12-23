@@ -116,12 +116,14 @@ class WindowsSupervisorControlPlane:
                         "acknowledged": False,
                         "stage": "terminal_check",
                         "error_type": "SupervisorControlPlaneError",
+                        "error_code": "terminal_not_ready",
                     })
                 if self._persist_terminal_ack is None:
                     return self._encode({
                         "acknowledged": False,
                         "stage": "persistence_callback",
                         "error_type": "SupervisorControlPlaneError",
+                        "error_code": "callback_unavailable",
                     })
                 try:
                     persisted = self._persist_terminal_ack()
@@ -132,12 +134,20 @@ class WindowsSupervisorControlPlane:
                         "acknowledged": False,
                         "stage": "persist_terminal_ack",
                         "error_type": type(exc).__name__[:80],
+                        "error_code": getattr(exc, "code", "persistence_failed")
+                        if getattr(exc, "code", None) in {
+                            "task_attempt_missing", "attempt_not_current",
+                            "task_attempt_not_terminal", "execution_id_mismatch",
+                            "conflicting_ack", "capture_not_finalized",
+                            "reconciliation_failed",
+                        } else "persistence_failed",
                     })
                 if persisted is not True:
                     return self._encode({
                         "acknowledged": False,
                         "stage": "persistence_confirmation",
                         "error_type": "SupervisorControlPlaneError",
+                        "error_code": "confirmation_missing",
                     })
                 self._acknowledged = True
                 return self._encode({"acknowledged": True})
