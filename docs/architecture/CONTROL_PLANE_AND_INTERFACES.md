@@ -423,3 +423,6 @@ Operation creation requires a caller snapshot at version 1 for both queued-only 
 
 
 Both the combined reconnect read and standalone event replay now distinguish an unknown operation from an existing operation with no later events. They also reject cursors beyond the latest durable event sequence, preventing clients from silently moving beyond the stream. Standalone replay performs its existence, latest-sequence, and page reads in one read-only repeatable-read transaction.
+
+
+Generic event append is restricted from writing the reserved lifecycle event types (`operation.queued`, `operation.running`, `operation.progress`, and terminal operation events). Those events can only be created by the transactional operation creation/transition methods, so the replay log cannot claim a state transition that the durable snapshot did not make.
