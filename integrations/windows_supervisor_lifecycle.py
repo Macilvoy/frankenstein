@@ -133,6 +133,7 @@ class WindowsSupervisorExecutionLifecycle:
         pipe_service_factory: Callable[[str, bytes, str], Any],
         broker_endpoint_id: str | None = None,
         broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
+        appcontainer_isolation: bool = False,
     ) -> None:
         if not isinstance(spec, WindowsSupervisorExecutionSpec):
             raise TypeError("spec must be a WindowsSupervisorExecutionSpec")
@@ -175,6 +176,11 @@ class WindowsSupervisorExecutionLifecycle:
                 raise ValueError("broker_endpoint_id must be lowercase UUID hex when broker mediation is enabled")
         elif broker_endpoint_id is not None:
             raise ValueError("broker_endpoint_id requires broker_invocation_service_factory")
+        if type(appcontainer_isolation) is not bool:
+            raise TypeError("appcontainer_isolation must be a bool")
+        if broker_invocation_service_factory is not None and not appcontainer_isolation:
+            raise ValueError("broker mediation requires appcontainer_isolation=True")
+        self._appcontainer_isolation = appcontainer_isolation
         self._broker_endpoint_id = broker_endpoint_id
         self._broker_invocation_service_factory = broker_invocation_service_factory
         self._broker_server: Any | None = None
@@ -306,6 +312,7 @@ class WindowsSupervisorExecutionLifecycle:
             pipe_service_factory=create_pipe,
             broker_endpoint_id=endpoint_id if broker_invocation_service_factory is not None else None,
             broker_invocation_service_factory=broker_invocation_service_factory,
+            appcontainer_isolation=appcontainer_isolation,
         )
 
     def _persist_terminal_ack(self, child: Any, capture: RedactedOutputSpool) -> bool:
@@ -417,7 +424,7 @@ class WindowsSupervisorExecutionLifecycle:
             self._capability_store.store(self.execution_id, self._capability)
             child_environment = dict(self.spec.environment)
             if self._broker_invocation_service_factory is not None:
-                if not hasattr(self, "_appcontainer_isolation") or not self._appcontainer_isolation:
+                if not self._appcontainer_isolation:
                     raise WindowsSupervisorLifecycleError(
                         "Trusted broker mediation requires AppContainer execution isolation."
                     )
