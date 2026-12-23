@@ -128,3 +128,31 @@ def test_control_api_rejects_extra_fields_and_sanitizes_internal_errors() -> Non
     assert failed.success is False
     assert failed.error.code == "internal_error"
     assert "secret" not in failed.error.message
+
+
+def test_control_api_propagates_domain_operation_failure_without_leaking_diagnostic() -> None:
+    class Application:
+        def start_managed_service(self, identifier):
+            return (
+                SimpleNamespace(identifier=identifier, success=False, state="failed", diagnostic="C:/private/secret.txt"),
+                SimpleNamespace(identifier=identifier, state="failed", healthy=False),
+            )
+
+    result = ControlApi(
+        Application(), authorizer=lambda command: True,
+    ).dispatch(_command("services.start", {"identifier": "postgresql"}))
+
+    assert result.success is False
+    assert result.error.code == "operation_failed"
+    assert result.data["operation"]["success"] is False
+    assert "secret" not in result.error.message
+
+
+def test_control_api_rejects_duplicate_integration_selectors() -> None:
+    result = ControlApi(SimpleNamespace()).dispatch(_command(
+        "environment.plan_installation",
+        {"integrations": ["hindsight", "Hindsight"]},
+    ))
+
+    assert result.success is False
+    assert result.error.code == "invalid_request"
