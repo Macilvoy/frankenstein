@@ -157,14 +157,9 @@ class ControlApi:
             except ControlOperationNotFound:
                 existing = None
             if existing is not None:
-                if existing.operation_type != command.name:
-                    return self._failure(command, "operation_conflict", "The operation identifier is already assigned to another command.")
-                if existing.state == "succeeded":
-                    return ControlResult(command.command_id, True, data={"operation": self._plain(existing), "replayed": True})
-                return ControlResult(
-                    command.command_id, False,
-                    data={"operation": self._plain(existing), "replayed": True},
-                    error=ControlError("operation_incomplete", "The existing operation has not completed successfully.", retryable=existing.state in {"queued", "running"}),
+                return self._failure(
+                    command, "operation_conflict",
+                    "The operation identifier has already been used; inspect its persisted status before taking further action.",
                 )
             store.create_operation(operation, event_id=f"evt-{uuid4().hex}")
             running = store.transition_operation(
