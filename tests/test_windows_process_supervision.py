@@ -394,10 +394,10 @@ def test_native_windows_capability_store_uses_inherited_handle_verified_dacl(tmp
             expected_directory_identity=directory_identity,
             expected_directory_dacl_sddl=directory_dacl,
             expected_file_dacl_sddl=(
-            "D:P" + inherited_file_dacl[4:]
-            if inherited_file_dacl.startswith("D:AI")
-            else "D:P" + inherited_file_dacl[2:]
-        ),
+                "D:P" + inherited_file_dacl[4:]
+                if inherited_file_dacl.startswith("D:AI")
+                else "D:P" + inherited_file_dacl[2:]
+            ),
         )
         capability = os.urandom(32)
         store.store("native-store-test", capability)
@@ -416,7 +416,7 @@ def _manifest_store():
         adapter, adapter.root,
         expected_directory_identity=adapter.root_identity,
         expected_directory_dacl_sddl=adapter.directory_dacl,
-        expected_file_dacl_sddl=adapter.file_dacl,
+        expected_file_dacl_sddl=adapter.expected_file_dacl,
     )
     return store, adapter
 
@@ -470,7 +470,7 @@ def _journal_store():
         adapter, adapter.root,
         expected_directory_identity=adapter.root_identity,
         expected_directory_dacl_sddl=adapter.directory_dacl,
-        expected_file_dacl_sddl=adapter.file_dacl,
+        expected_file_dacl_sddl=adapter.expected_file_dacl,
     )
     return store, adapter
 
