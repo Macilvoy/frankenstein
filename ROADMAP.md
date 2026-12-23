@@ -2418,3 +2418,9 @@ those packages are already installed.
 
 - Added explicit API coverage for a final reconnect page containing exactly the requested number of events. The lookahead event is absent, so `has_more` must remain false even though the returned page is full.
 - This complements coverage for a page with additional events and a partial final page. Tests remain unrun.
+
+
+## M33.21 — Event replay API not-found contract (implementation added; verification pending, 2026-12-24)
+
+- Added API-level coverage confirming an unknown operation requested through `operations.events` returns the stable `not_found` control error rather than a successful empty event page.
+- The storage-level missing-operation behavior and live PostgreSQL acceptance coverage were added in M33.17. Tests remain unrun.
