@@ -577,6 +577,8 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
         "max_consecutive_failures": 5,
         "maximum_backoff_seconds": 30.0,
         "idle_timeout_seconds": 10.0,
+        "startup_recovery": None,
+        "recover_before_ready": False,
     }]
     assert "On-demand mode: worker will exit after 10 idle seconds." in output
     assert "Worker ready:" in output
@@ -619,7 +621,7 @@ def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
         def policy_context(self, task, attempt, context_result):
             return {"deployment_worker": {"worker_id": "worker-test"}}
 
-    monkeypatch.setattr("core.cli._create_cli_application", StubApplication)
+    monkeypatch.setattr("core.cli._create_cli_application", lambda _args=None: StubApplication())
     monkeypatch.setattr(
         "core.cli.JsonTaskAuthorizationPolicy.from_file",
         lambda path, *, expected_worker_id: StubPolicy(),
@@ -1085,3 +1087,39 @@ def test_cli_parses_task_artifact_commands():
     )
     assert (export.task_action, export.artifact_id) == ("artifact", "artifact-a")
     assert export.output == Path("D:/exports/report.txt")
+
+def test_worker_run_parses_and_serializes_installer_supervisor_trust():
+    from core.cli import _supervisor_deployment_cli_options
+
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-a",
+        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    ])
+
+    options = _supervisor_deployment_cli_options(args)
+    assert options == (
+        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    )
+
+
+def test_worker_run_rejects_partial_supervisor_trust_configuration():
+    import pytest
+    from core.cli import _supervisor_deployment_cli_options
+
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-a",
+        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+    ])
+    with pytest.raises(ValueError, match="all installer trust anchors"):
+        _supervisor_deployment_cli_options(args)
+
