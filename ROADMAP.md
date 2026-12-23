@@ -2452,3 +2452,6 @@ those packages are already installed.
 
 
 - **M33.27 — Immutable reconciliation evidence snapshots (implementation added; verification pending, 2026-12-24):** Validate and freeze reconciliation results using the shared Control JSON contract; require a genuine timezone offset for observation timestamps. Regression coverage added; not run.
+
+
+- **M33.28 — Store-level finite progress enforcement (implementation added; verification pending, 2026-12-24):** Reject NaN and infinite progress at the PostgreSQL store boundary before database access. Regression coverage added; not run.
