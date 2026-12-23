@@ -9,10 +9,11 @@ from __future__ import annotations
 import ctypes
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from core.orchestrator.database import DatabaseRuntime
 from core.credentials.providers import CredentialValue
 from core.credentials.redaction import SecretRedactor
 from integrations.windows_acl import WindowsAclError, protected_dacl_sddl_matches
@@ -220,6 +221,7 @@ def run_installed_supervisor_bootstrap(
     *,
     deployment: WindowsSupervisorDeploymentConfig,
     database_config_root: str | Path | None = None,
+    database_schema: str | None = None,
     adapter_factory=None,
     api_factory=None,
     environ=None,
@@ -234,9 +236,20 @@ def run_installed_supervisor_bootstrap(
     db_root = Path(database_config_root) if database_config_root is not None else deployment.config_root
     if not db_root.is_absolute():
         raise WindowsSupervisorDeploymentError("Database config root must be absolute.")
+    def database_factory():
+        configured = create_local_database_runtime(config_root=db_root)
+        if database_schema is None:
+            return configured
+        if not isinstance(database_schema, str) or not database_schema:
+            raise WindowsSupervisorDeploymentError("Database schema override is invalid.")
+        return DatabaseRuntime(
+            settings=replace(configured.settings, schema=database_schema),
+            connection_factory=configured.connection_factory,
+        )
+
     return run_configured_supervisor_bootstrap(
         root_trust_resolver=deployment.resolve_root,
-        database_factory=lambda: create_local_database_runtime(config_root=db_root),
+        database_factory=database_factory,
         user_sid_provider=current_process_user_sid,
         redactor_factory_resolver=_redactor_factory,
         adapter_factory=adapter_factory,
