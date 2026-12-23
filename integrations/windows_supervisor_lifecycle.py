@@ -523,7 +523,7 @@ class WindowsSupervisorExecutionLifecycle:
             if self._broker_server is not None and self._broker_thread is not None:
                 if self._broker_thread.is_alive():
                     self._broker_server.cancel()
-                self._broker_thread.join(timeout=5.0)
+                self._broker_thread.join(timeout=15.0)
                 if self._broker_thread.is_alive():
                     raise WindowsSupervisorLifecycleError(
                         "Credential broker server did not stop after harness termination."
@@ -555,7 +555,7 @@ class WindowsSupervisorExecutionLifecycle:
             if self._broker_server is not None and self._broker_thread is not None and self._broker_thread.is_alive():
                 try:
                     self._broker_server.cancel()
-                    self._broker_thread.join(timeout=5.0)
+                    self._broker_thread.join(timeout=15.0)
                 except Exception:
                     pass
             if child is not None:
