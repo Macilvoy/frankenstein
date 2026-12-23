@@ -32,12 +32,22 @@ def _validate_json_value(value: Any, *, path: str = "payload") -> None:
     raise TypeError(f"{path} contains a non-JSON value.")
 
 
+def _freeze_json_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({
+            key: _freeze_json_value(item) for key, item in value.items()
+        })
+    if isinstance(value, list):
+        return tuple(_freeze_json_value(item) for item in value)
+    return value
+
+
 def _frozen_mapping(value: Mapping[str, Any], *, label: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise TypeError(f"{label} must be a mapping.")
     copied = dict(value)
     _validate_json_value(copied, path=label)
-    return MappingProxyType(copied)
+    return _freeze_json_value(copied)
 
 
 @dataclass(frozen=True)
