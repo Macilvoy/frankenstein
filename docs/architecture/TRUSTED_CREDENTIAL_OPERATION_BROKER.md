@@ -959,3 +959,13 @@ that the policy configuration contains the corresponding exact-match rules.
 Revocation remains a separate authorized lifecycle operation. The current
 deployment helper does not modify provider-side secret values or harness
 configuration.
+
+
+The deployment module also exposes
+`revoke_project_github_broker_credential`. It accepts only a lifecycle
+request for the exact registered project and credential with operation
+`revoke`; all four policy layers must explicitly permit it. The lifecycle
+manager persists the revoked state and invalidates leases under its existing
+transaction/lease synchronization. Revocation does not delete or rewrite the
+provider-side secret. Initialization and revocation remain explicit trusted
+operator/application actions and are not exposed as harness operations.
