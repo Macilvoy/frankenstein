@@ -1334,7 +1334,7 @@ class HarnessWorker:
             self._acknowledge_terminal_supervisor(session)
         except Exception as exc:
             detail = (
-                " ".join(str(exc).split())[:160]
+                " ".join(str(exc).split())[:360]
                 if isinstance(exc, HarnessWorkerError)
                 else type(exc).__name__
             )
