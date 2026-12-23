@@ -577,7 +577,6 @@ class WorkerCoordinator:
         leases = self._table("frank_worker_leases")
         controls = self._table("frank_task_controls")
         target = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id::text = %s" if target is not None else ""
         with self.database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
                 if self._project_authorization is not None:
@@ -611,13 +610,13 @@ class WorkerCoordinator:
                                   AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
                               )
                           )
-                          {target_filter}
+                          AND (%s::uuid IS NULL OR t.id=%s)
                           AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
                      TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
-                     *((str(target),) if target is not None else ())),
+                     str(target) if target else None,str(target) if target else None),
                 )
                 row=cursor.fetchone()
         return _task_from_row(row) if row is not None else None
@@ -642,7 +641,6 @@ class WorkerCoordinator:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id::text = %s" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -699,7 +697,7 @@ class WorkerCoordinator:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -721,7 +719,8 @@ class WorkerCoordinator:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -1671,13 +1670,13 @@ def json_payload(worker_id: str) -> str:
                                   AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
                               )
                           )
-                          {target_filter}
+                          AND (%s::uuid IS NULL OR t.id=%s)
                           AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
                      TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
-                     *((str(target),) if target is not None else ())),
+                     str(target) if target else None,str(target) if target else None),
                 )
                 row=cursor.fetchone()
         return _task_from_row(row) if row is not None else None
@@ -1702,7 +1701,6 @@ def json_payload(worker_id: str) -> str:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id::text = %s" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -1759,7 +1757,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -1781,7 +1779,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -2731,7 +2730,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -2753,7 +2752,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -3702,13 +3702,13 @@ def json_payload(worker_id: str) -> str:
                                   AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
                               )
                           )
-                          {target_filter}
+                          AND (%s::uuid IS NULL OR t.id=%s)
                           AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
                      TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
-                     *((str(target),) if target is not None else ())),
+                     str(target) if target else None,str(target) if target else None),
                 )
                 row=cursor.fetchone()
         return _task_from_row(row) if row is not None else None
@@ -3733,7 +3733,6 @@ def json_payload(worker_id: str) -> str:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id::text = %s" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -3790,7 +3789,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -3812,7 +3811,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -4762,13 +4762,13 @@ def json_payload(worker_id: str) -> str:
                                   AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
                               )
                           )
-                          {target_filter}
+                          AND (%s::uuid IS NULL OR t.id=%s)
                           AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
                      TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
-                     *((str(target),) if target is not None else ())),
+                     str(target) if target else None,str(target) if target else None),
                 )
                 row=cursor.fetchone()
         return _task_from_row(row) if row is not None else None
@@ -4793,7 +4793,6 @@ def json_payload(worker_id: str) -> str:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id::text = %s" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -4850,7 +4849,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -4872,7 +4871,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -5822,7 +5822,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -5844,7 +5844,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -6793,7 +6794,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -6815,7 +6816,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -7765,13 +7767,13 @@ def json_payload(worker_id: str) -> str:
                                   AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
                               )
                           )
-                          {target_filter}
+                          AND (%s::uuid IS NULL OR t.id=%s)
                           AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
                      TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
-                     *((str(target),) if target is not None else ())),
+                     str(target) if target else None,str(target) if target else None),
                 )
                 row=cursor.fetchone()
         return _task_from_row(row) if row is not None else None
@@ -7796,7 +7798,6 @@ def json_payload(worker_id: str) -> str:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id::text = %s" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -7853,7 +7854,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -7875,7 +7876,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -8825,7 +8827,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -8847,7 +8849,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -9796,13 +9799,13 @@ def json_payload(worker_id: str) -> str:
                                   AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
                               )
                           )
-                          {target_filter}
+                          AND (%s::uuid IS NULL OR t.id=%s)
                           AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
                      TaskStatus.EXECUTING.value,"succeeded","failed","cancelled","interrupted",
-                     *((str(target),) if target is not None else ())),
+                     str(target) if target else None,str(target) if target else None),
                 )
                 row=cursor.fetchone()
         return _task_from_row(row) if row is not None else None
@@ -9827,7 +9830,6 @@ def json_payload(worker_id: str) -> str:
         self._validate_duration(lease_seconds)
 
         target_task_uuid = UUID(str(task_id)) if task_id is not None else None
-        target_filter = " AND t.id::text = %s" if target_task_uuid is not None else ""
 
         tasks = self._table("frank_tasks")
         events = self._table("frank_task_events")
@@ -9884,7 +9886,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -9906,7 +9908,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -10856,7 +10859,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -10878,7 +10881,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -11827,7 +11831,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -11849,7 +11853,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -12799,7 +12804,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -12821,7 +12826,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
@@ -13770,7 +13776,7 @@ def json_payload(worker_id: str) -> str:
                               AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                           )
                       )
-                      {target_filter}
+                      AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
@@ -13792,7 +13798,8 @@ def json_payload(worker_id: str) -> str:
                         "failed",
                         "cancelled",
                         "interrupted",
-                        *((str(target_task_uuid),) if target_task_uuid is not None else ()),
+                        str(target_task_uuid) if target_task_uuid else None,
+                        str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
                 candidate = cursor.fetchone()
