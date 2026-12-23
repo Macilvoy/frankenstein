@@ -38,6 +38,7 @@ class WindowsSuspendedChildProcess:
     def create_suspended(
         cls, command: Sequence[str], *, cwd: str | Path,
         environment: Mapping[str, str], backend: Any | None = None,
+        appcontainer_sid: str | None = None,
     ) -> "WindowsSuspendedChildProcess":
         """Create the child suspended and assign it to a kill-on-close job.
 
@@ -60,8 +61,17 @@ class WindowsSuspendedChildProcess:
                     or not isinstance(value, str) or "\x00" in value):
                 raise ValueError("environment contains an invalid entry")
             env[key] = value
+        if appcontainer_sid is not None:
+            if (not isinstance(appcontainer_sid, str)
+                    or not re.fullmatch(r"S-1-15-2-(?:[0-9]+-)*[0-9]+", appcontainer_sid)):
+                raise ValueError("appcontainer_sid must be a valid package SID")
         api = backend or _WindowsSuspendedChildBackend()
-        resources = api.create_suspended(list(command), str(cwd), env)
+        if appcontainer_sid is None:
+            resources = api.create_suspended(list(command), str(cwd), env)
+        else:
+            resources = api.create_suspended(
+                list(command), str(cwd), env, appcontainer_sid=appcontainer_sid,
+            )
         try:
             process_handle, thread_handle, job_handle, stdout_handle, stderr_handle, pid = resources
             stdout = api.open_read_handle(stdout_handle)
@@ -77,6 +87,14 @@ class WindowsSuspendedChildProcess:
     @property
     def pid(self) -> int:
         return self._pid
+
+    @property
+    def job_handle(self) -> int:
+        """Borrowed worker-owned Job Object handle; never pass it to the child."""
+        with self._lock:
+            if self._closed:
+                raise WindowsSuspendedChildError("Child ownership is already closed.")
+            return self._job_handle
 
     @property
     def stdout(self) -> Any:
@@ -253,6 +271,19 @@ class _PROCESS_INFORMATION(ctypes.Structure):
                 ("dwProcessId", ctypes.c_ulong), ("dwThreadId", ctypes.c_ulong)]
 
 
+class _SID_AND_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", ctypes.c_ulong)]
+
+
+class _SECURITY_CAPABILITIES(ctypes.Structure):
+    _fields_ = [
+        ("AppContainerSid", ctypes.c_void_p),
+        ("Capabilities", ctypes.POINTER(_SID_AND_ATTRIBUTES)),
+        ("CapabilityCount", ctypes.c_ulong),
+        ("Reserved", ctypes.c_ulong),
+    ]
+
+
 class _WindowsSuspendedChildBackend:
     CREATE_SUSPENDED = 0x00000004
     CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -260,6 +291,7 @@ class _WindowsSuspendedChildBackend:
     EXTENDED_STARTUPINFO_PRESENT = 0x00080000
     STARTF_USESTDHANDLES = 0x00000100
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
     HANDLE_FLAG_INHERIT = 0x00000001
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
     JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
@@ -300,6 +332,11 @@ class _WindowsSuspendedChildBackend:
         self._bind("DeleteProcThreadAttributeList", [ctypes.c_void_p], None)
         self._bind("OpenProcess", [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong], ctypes.c_void_p)
         self._bind("GetStdHandle", [ctypes.c_ulong], ctypes.c_void_p)
+        self.a = ctypes.WinDLL("advapi32", use_last_error=True)
+        self.a.ConvertStringSidToSidW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
+        self.a.ConvertStringSidToSidW.restype = ctypes.c_int
+        self.a.LocalFree.argtypes = [ctypes.c_void_p]
+        self.a.LocalFree.restype = ctypes.c_void_p
 
     def _bind(self, name: str, args: list[Any], result: Any) -> None:
         fn = getattr(self.k, name)
@@ -310,7 +347,10 @@ class _WindowsSuspendedChildBackend:
         code = ctypes.get_last_error()
         raise OSError(code, f"{op} failed", None, code)
 
-    def create_suspended(self, command: list[str], cwd: str, env: dict[str, str]) -> tuple[Any, ...]:
+    def create_suspended(
+        self, command: list[str], cwd: str, env: dict[str, str],
+        *, appcontainer_sid: str | None = None,
+    ) -> tuple[Any, ...]:
         job = self.k.CreateJobObjectW(None, None)
         if not job:
             self._raise("CreateJobObjectW")
@@ -319,6 +359,7 @@ class _WindowsSuspendedChildBackend:
         attr_buffer = None
         attr_initialized = False
         process_created = False
+        package_sid_pointer = ctypes.c_void_p()
         try:
             limits = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
             limits.BasicLimitInformation.LimitFlags = self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -341,16 +382,31 @@ class _WindowsSuspendedChildBackend:
                 if not self.k.SetHandleInformation(read_h, self.HANDLE_FLAG_INHERIT, 0):
                     self._raise("SetHandleInformation")
             size = ctypes.c_size_t()
-            self.k.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
+            attribute_count = 2 if appcontainer_sid is not None else 1
+            self.k.InitializeProcThreadAttributeList(None, attribute_count, 0, ctypes.byref(size))
             attr_buffer = ctypes.create_string_buffer(size.value)
             attr = ctypes.cast(attr_buffer, ctypes.c_void_p)
-            if not self.k.InitializeProcThreadAttributeList(attr, 1, 0, ctypes.byref(size)):
+            if not self.k.InitializeProcThreadAttributeList(attr, attribute_count, 0, ctypes.byref(size)):
                 self._raise("InitializeProcThreadAttributeList")
             attr_initialized = True
             inherited = (ctypes.c_void_p * 3)(stdin, stdout_w.value, stderr_w.value)
             if not self.k.UpdateProcThreadAttribute(attr, 0, self.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                                      ctypes.byref(inherited), ctypes.sizeof(inherited), None, None):
-                self._raise("UpdateProcThreadAttribute")
+                self._raise("UpdateProcThreadAttribute(handle list)")
+            if appcontainer_sid is not None:
+                if not self.a.ConvertStringSidToSidW(
+                    appcontainer_sid, ctypes.byref(package_sid_pointer),
+                ):
+                    self._raise("ConvertStringSidToSidW(AppContainer)")
+                security_capabilities = _SECURITY_CAPABILITIES(
+                    package_sid_pointer, None, 0, 0,
+                )
+                if not self.k.UpdateProcThreadAttribute(
+                    attr, 0, self.PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                    ctypes.byref(security_capabilities),
+                    ctypes.sizeof(security_capabilities), None, None,
+                ):
+                    self._raise("UpdateProcThreadAttribute(security capabilities)")
             startup = _STARTUPINFOEX()
             startup.StartupInfo.cb = ctypes.sizeof(_STARTUPINFOEX)
             startup.StartupInfo.dwFlags = self.STARTF_USESTDHANDLES
@@ -391,6 +447,8 @@ class _WindowsSuspendedChildBackend:
         finally:
             if attr_initialized and attr_buffer is not None:
                 self.k.DeleteProcThreadAttributeList(ctypes.cast(attr_buffer, ctypes.c_void_p))
+            if package_sid_pointer:
+                self.a.LocalFree(package_sid_pointer)
 
     def open_read_handle(self, handle: int) -> Any:
         import msvcrt
