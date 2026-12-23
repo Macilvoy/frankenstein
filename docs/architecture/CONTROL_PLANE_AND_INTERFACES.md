@@ -386,3 +386,6 @@ This is durable outcome tracking, not a background job queue. If the process exi
 ### 17.7. Operation discovery
 
 Authorized clients can use `operations.list` to inspect the most recently submitted durable operations, optionally filtered by lifecycle state. The result limit is bounded to 1–1000 and ordering is deterministic by submission time and operation ID. This makes queued/running operations discoverable after a client reconnects; it does not imply automatic recovery or retry.
+
+
+Operation progress is monotonic: updates while running must include an explicit percentage and may not move backwards. Completion sets progress to 100%.
