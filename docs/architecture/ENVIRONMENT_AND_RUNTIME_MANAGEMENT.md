@@ -352,3 +352,14 @@ contexts; it is not a second lifecycle implementation.
 Runtime adapter exceptions are sanitized to exception types during environment
 diagnostics so arbitrary exception text cannot disclose local paths or
 configuration details.
+
+
+## 19. Bounded non-destructive startup recovery
+
+ServiceManager.recover() supports an explicit, bounded retry of transient
+startup failures (one to three attempts). It retries only when the adapter
+returns an explicit unsuccessful operation and inspection confirms the service
+remains in a startable state. Adapter exceptions and failed readiness checks
+stop recovery immediately. Recovery never kills, stops, or implicitly restarts
+a running process, and user-owned services are never recovered automatically.
+The operation is exposed as `frank services recover ID --attempts N`.
