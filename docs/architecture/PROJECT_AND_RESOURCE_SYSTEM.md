@@ -252,15 +252,19 @@ a garbage-collection authorization mechanism. It examines each registered
 checkout independently, reads its active resource lock, and includes the
 before/after snapshots of validated canonical history entries. A malformed
 lock, unavailable checkout, invalid history record or snapshot, or unresolved
-pending transition directory makes the overall inventory incomplete. A
+pending transition directory makes the overall inventory incomplete.
+
+When task-resource retention sources are supplied, the same report also enumerates persisted task resource pins through the task repository and scans the task resource store without following symlinks. Referenced packages are resolved against their exact task/type/ID/version pin and checksum. Valid packages with no persisted task reference are listed separately as unreferenced; staging directories, malformed package layouts or manifests, checksum mismatches, unexpected entries, symlinks, and missing referenced packages make the inventory incomplete. Repository enumeration or store-scan failures also fail closed. This scan is read-only and does not infer that an unreferenced package is safe to delete. A
 failure in one checkout does not prevent inspection of other registered
 checkouts.
 
 Temporary `.pending-*` history directories are not canonical history entries.
 They may represent an interrupted transition and therefore cause the inventory
 to fail closed rather than being treated as committed history. No resource
-version is currently considered safe to prune: external consumers and other
-references may exist outside the inventory's scope.
+version or task package is currently considered safe to prune: external consumers
+and other references may exist outside the inventory's scope. `safe_to_prune()`
+therefore remains empty; inventory completeness is evidence quality, not deletion
+authorization.
 
 Checkout identity and lock-path components are revalidated before service
 operations. Symlink components in the configured lock path are rejected.
