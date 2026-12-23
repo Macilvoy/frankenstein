@@ -645,3 +645,8 @@ Added `tests/test_environment_manager.py` with focused contracts for dependency 
 ## M32.2 — Aggregated managed-service diagnostics (implementation added; verification pending, 2026-12-24)
 
 Added deterministic per-service health aggregation. Missing adapters report unknown; adapter health-check exceptions report failed without forwarding arbitrary exception text. The CLI doctor now uses this aggregate, continues across independent services, and exits non-zero when any service is unknown or unhealthy. Regression coverage was added but not run pending the consolidated regression pass.
+
+
+## M32.3 — Headless Environment Manager application boundary (implementation added; verification pending, 2026-12-24)
+
+Added typed read-only environment snapshots and ApplicationRuntime headless service inspection/start/stop operations. Service lifecycle results are checked against separately observed state, and successful adapter results must report the expected installed/ready/stopped state. Regression tests were added but remain unrun pending the consolidated regression pass.
