@@ -114,6 +114,8 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
     assert all(
         "--deployment-config" in provider.kwargs["supervisor_command"]
         and "--database-config-root" in provider.kwargs["supervisor_command"]
+        and "--database-schema" in provider.kwargs["supervisor_command"]
+        and database.settings.schema in provider.kwargs["supervisor_command"]
         and "--trusted-directory-volume-serial" in provider.kwargs["supervisor_command"]
         for provider in launchers
     )
