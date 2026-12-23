@@ -631,3 +631,37 @@ def test_terminal_finalization_check_rejects_nonterminal_task():
     ) = make_worker(attempt=attempt)
 
     assert worker._task_attempt_is_finalized(TASK_ID, ATTEMPT_ID) is False
+
+
+
+def test_worker_preserves_bounded_supervisor_ack_failure_stage():
+    from integrations.execution import HarnessExecutionCoordinatorError
+
+    worker = object.__new__(HarnessWorker)
+
+    class FailingExecutions:
+        def acknowledge_terminal(self, task_id, attempt_id):
+            raise HarnessExecutionCoordinatorError(
+                "Supervisor terminal acknowledgement failed: "
+                "DetachedSupervisorAdapterError: Supervisor rejected terminal ACK "
+                "at persist_terminal_ack (SupervisorReconciliationError)."
+            )
+
+    worker._executions = FailingExecutions()
+    worker._supervisor_reconciliation = SimpleNamespace(
+        has_terminal_ack=lambda **_kwargs: False,
+    )
+    worker._supervisor_ack_outbox = None
+    worker._terminal_ack_pending = {(TASK_ID, ATTEMPT_ID)}
+    worker._terminal_affinity_finished = set()
+    session = SimpleNamespace(
+        task_id=TASK_ID,
+        attempt_id=ATTEMPT_ID,
+        execution_id=EXECUTION_ID,
+    )
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match=r"persist_terminal_ack \(SupervisorReconciliationError\)",
+    ):
+        worker._acknowledge_terminal_supervisor(session)
