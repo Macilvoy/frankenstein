@@ -77,6 +77,27 @@ def test_task_resource_store_detects_package_tampering(tmp_path):
         store.resolve("task-001", pinned)
 
 
+def test_task_resource_store_cleans_staging_after_publish_failure(tmp_path, monkeypatch):
+    store = TaskResourceStore(tmp_path / "task-resources")
+    pinned = reference()
+
+    def fail_rename(source, destination):
+        raise OSError("simulated package publication failure")
+
+    monkeypatch.setattr("core.resources.task_store.os.rename", fail_rename)
+
+    with pytest.raises(OSError, match="publication failure"):
+        store.install("task-001", pinned, "Use the approved workflow.")
+
+    task_root = store.root / "task-001"
+    assert not (task_root / "instructions" / pinned.id / pinned.version).exists()
+    assert not list(task_root.rglob(".staging-*"))
+
+    orphaned, problems = store.scan_inventory(())
+    assert orphaned == ()
+    assert problems == ()
+
+
 def test_task_resource_store_rejects_unsafe_task_ids(tmp_path):
     store = TaskResourceStore(tmp_path / "task-resources")
 
