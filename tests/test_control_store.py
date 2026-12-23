@@ -32,11 +32,13 @@ class Cursor:
             self.row = (self.lock_acquired,)
             self.lock_acquired = False
         elif statement.startswith("INSERT INTO") and "frank_control_operations" in statement:
+            initial_state = "running" if "'running'" in statement else "queued"
             self.operations[params[0]] = {
-                "id": params[0], "type": params[1], "state": "queued",
+                "id": params[0], "type": params[1], "state": initial_state,
                 "submitted": params[2], "progress": None, "result": {},
                 "code": None, "message": None, "retryable": None,
-                "request_context": __import__("json").loads(params[3]), "version": 1,
+                "request_context": __import__("json").loads(params[3]),
+                "version": 2 if initial_state == "running" else 1,
             }
         elif statement.startswith("SELECT COALESCE(MAX(sequence)"):
             self.row = (self.sequence + 1,)
@@ -313,3 +315,25 @@ def test_control_store_operation_exclusive_lock_is_nonblocking_when_already_held
         with store.operation_exclusive_lock("operation-1"):
             pytest.fail("A contending reconciler must not enter the critical section")
     assert cursor.lock_acquired is True
+
+
+def test_control_store_creates_running_snapshot_and_both_events_atomically():
+    store, cursor = make_store()
+    running = store.create_running_operation(
+        operation(), queued_event_id="event-queued", running_event_id="event-running",
+    )
+    assert running.state == "running"
+    assert running.version == 2
+    assert cursor.operations["operation-1"]["state"] == "running"
+    assert cursor.operations["operation-1"]["version"] == 2
+    assert [event[2] for event in cursor.events] == [
+        "operation.queued", "operation.running",
+    ]
+
+
+def test_control_store_rejects_duplicate_event_ids_for_atomic_running_creation():
+    store, _ = make_store()
+    with pytest.raises(ValueError, match="distinct"):
+        store.create_running_operation(
+            operation(), queued_event_id="same-event", running_event_id="same-event",
+        )
