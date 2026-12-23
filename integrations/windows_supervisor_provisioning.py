@@ -101,7 +101,9 @@ def provision_current_user_supervisor_deployment(
     try:
         if not adapter.handle_is_directory(base_handle) or adapter.handle_is_reparse_point(base_handle):
             raise WindowsAclError("Per-user Frankenstein data root is not a safe directory.")
-        user_sid = current_process_user_sid()
+        user_account = os.environ.get("USERDOMAIN", "") + "\\\\" + os.environ.get("USERNAME", "")
+        if not user_account.strip("\\\\"):
+            raise WindowsAclError("Could not resolve the current interactive Windows account.")
         policy = ProvisioningAclPolicy(
             path=config_root,
             principals=("SYSTEM", "BUILTIN\\Administrators", user_sid),
@@ -180,7 +182,7 @@ def provision_current_user_supervisor_deployment(
         file_handle = adapter.create_file_child(
             config_handle, deployment_path.name,
             desired_access=0x80000000 | 0x40000000 | 0x00020000
-            | 0x00000080 | 0x00100000,
+            | 0x00000080 | 0x00100000 | 0x00040000,
         )
         try:
             if adapter.file_handle_is_reparse_point(file_handle) or not adapter.file_handle_is_regular(file_handle):
