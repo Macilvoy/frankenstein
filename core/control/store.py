@@ -212,7 +212,7 @@ class PostgresControlStore:
         """
 
         self._validate_token(operation_id, "operation identifier")
-        with self.database.connect(purpose="control.operation.reconcile_lock") as connection:
+        with self.database.connect(purpose="control.operation.exclusive_lock") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
