@@ -101,12 +101,22 @@ def run_supervisor_bootstrap(
         )
         request = channel.receive_request()
 
-        lifecycle = lifecycle_factory(request)
-        if not callable(getattr(lifecycle, "run", None)):
-            raise WindowsSupervisorEntrypointError("Lifecycle factory returned an invalid host.")
-        execution_id = getattr(lifecycle, "execution_id", None)
-        if not isinstance(execution_id, str):
-            raise WindowsSupervisorEntrypointError("Lifecycle host has no execution identity.")
+        try:
+            lifecycle = lifecycle_factory(request)
+            if not callable(getattr(lifecycle, "run", None)):
+                raise WindowsSupervisorEntrypointError("Lifecycle factory returned an invalid host.")
+            execution_id = getattr(lifecycle, "execution_id", None)
+            if not isinstance(execution_id, str):
+                raise WindowsSupervisorEntrypointError("Lifecycle host has no execution identity.")
+        except Exception as exc:
+            detail = str(exc).replace("\\r", " ").replace("\\n", " ").strip()
+            try:
+                channel.send_startup_error(
+                    type(exc).__name__, detail or "No error detail available.",
+                )
+            except Exception:
+                pass
+            raise
 
         published = False
 
