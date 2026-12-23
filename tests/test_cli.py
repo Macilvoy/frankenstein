@@ -1299,3 +1299,13 @@ def test_cli_environment_install_delegates_to_application_boundary(capsys):
     assert _dispatch(args, SimpleNamespace(), application=Application()) == 0
     assert calls == (["hindsight"], None, False)
     assert '"status": "ready"' in capsys.readouterr().out
+
+
+def test_cli_parses_bounded_service_recovery():
+    args = _build_parser().parse_args([
+        "services", "recover", "postgresql", "--attempts", "3",
+    ])
+    assert args.command == "services"
+    assert args.service_action == "recover"
+    assert args.identifier == "postgresql"
+    assert args.attempts == 3
