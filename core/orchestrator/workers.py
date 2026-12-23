@@ -1083,6 +1083,17 @@ class WorkerCoordinator:
                         capabilities = metadata.get("execution_recovery_capabilities", ())
                         if not isinstance(capabilities, (list, tuple, set, frozenset)):
                             capabilities = ()
+                        legacy_process_identity = (
+                            "execution_recovery_capabilities" not in metadata
+                            and all(
+                                isinstance(metadata.get(key), str)
+                                and bool(metadata[key].strip())
+                                for key in (
+                                    "native_process_id", "native_manifest_path",
+                                    "native_session_id",
+                                )
+                            )
+                        )
                         if metadata.get("recovery_blocked") is True or str(
                             metadata.get("recovery_blocked", "false")
                         ).lower() == "true":
@@ -1090,7 +1101,10 @@ class WorkerCoordinator:
                         elif (
                             attempt_status == "running"
                             and dispatch_state == "started"
-                            and "live_process_reattachment" in capabilities
+                            and (
+                                "live_process_reattachment" in capabilities
+                                or legacy_process_identity
+                            )
                             and isinstance(metadata.get("harness_execution_id"), str)
                             and bool(metadata["harness_execution_id"].strip())
                         ):
@@ -1098,7 +1112,10 @@ class WorkerCoordinator:
                         elif (
                             attempt_status in {"succeeded", "failed", "cancelled", "interrupted"}
                             and dispatch_state == "started"
-                            and "terminal_state_reconciliation" in capabilities
+                            and (
+                                "terminal_state_reconciliation" in capabilities
+                                or legacy_process_identity
+                            )
                             and isinstance(metadata.get("harness_execution_id"), str)
                             and bool(metadata["harness_execution_id"].strip())
                             and metadata.get("last_reconciled_at")
