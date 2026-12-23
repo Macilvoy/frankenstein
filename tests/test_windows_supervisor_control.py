@@ -118,6 +118,7 @@ def test_terminal_ack_requires_child_exit_and_finalized_capture():
         "acknowledged": False,
         "stage": "terminal_check",
         "error_type": "SupervisorControlPlaneError",
+        "error_code": "terminal_not_ready",
     }
     child.exit_code = 0
     response = json.loads(plane.handle(make_request("ack_terminal")))
@@ -177,6 +178,7 @@ def test_terminal_ack_persistence_failure_does_not_acknowledge_execution():
         "acknowledged": False,
         "stage": "persist_terminal_ack",
         "error_type": "OSError",
+        "error_code": "persistence_failed",
     }
     assert calls == [True]
     assert not plane.terminal_acknowledged
