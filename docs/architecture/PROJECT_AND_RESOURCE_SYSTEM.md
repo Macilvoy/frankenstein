@@ -305,3 +305,18 @@ Their paths are resolved to canonical locations during service construction;
 symlinks are permitted for these roots under the current trust model.
 Project-controlled resource lock paths remain subject to the stricter
 symlink and containment checks described above.
+
+### Task terminal states and resource retention
+
+The current task repository has no task-row deletion or archival operation.
+Terminal outcomes are recorded as task status transitions. Task-resource
+retention enumerates all persisted task rows, including terminal tasks, by
+reading only task IDs and request JSON; it does not filter by task status.
+Consequently, a completed, failed, or cancelled task continues to protect its
+pinned task-resource packages from being classified as unreferenced. A
+regression asserts the inventory query has no status predicate and does not
+return task descriptions. User-reported focused resource regression passed
+74 tests with 3 skipped on 2026-12-23. Any future archival or deletion feature
+must define an explicit retention policy and update the authoritative reference
+inventory before resource cleanup is considered. This behavior does not
+authorize pruning; `safe_to_prune()` remains empty.
