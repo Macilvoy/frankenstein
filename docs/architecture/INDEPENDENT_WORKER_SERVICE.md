@@ -167,15 +167,55 @@ Its persistence factory must return a durable output-store object exposing
 both `next_sequence` and `output_bytes()`; a callback-only writer is rejected
 for restart restoration.
 
-Compose that registry into `create_application(harness_registry=...)`. For
-worker startup, pass the terminal ACK recovery callback as `startup_recovery`
-and set `recover_before_ready=True` on
-`ApplicationRuntime.create_worker_service()`. The service drains pending
-terminal ACK intents first, then performs a bounded live-execution recovery
-scan, reconstructing each task request, authenticating the existing supervisor,
-and restoring its committed output cursor before it reports ready. Recovery
-never calls adapter `start()`. A failed reconnect leaves the service unready
-and the lease/evidence intact for a later retry. The scan is bounded by both
+For an installed worker, the supported composition helper is
+`build_installed_windows_supervisor_worker_composition(...)`. It binds both
+harness launch providers, both durable PostgreSQL output-store factories, one
+shared live-reconnect provider, and the terminal-ACK recovery callback to the
+same `DatabaseRuntime`, verified deployment object, worker ID, and selected
+root. The supervisor process is launched with the current Python interpreter
+and `integrations.windows_supervisor_entrypoint`. Prepared credentials remain
+rejected until a deployment supplies an explicitly authorized credential
+transfer and matching redaction-material provider.
+
+The CLI can now opt into this composition without changing the default
+registry. Supply all installer trust anchors to both `worker install` and
+`worker run`:
+
+```powershell
+frank worker install --worker-id <worker-id> --authorization-policy <policy.json> `
+  --supervisor-deployment-config <absolute-path> --supervisor-root-id <root-id> `
+  --supervisor-trusted-directory-volume-serial <volume-serial> `
+  --supervisor-trusted-directory-file-index <directory-file-index> `
+  --supervisor-trusted-directory-dacl-sddl "<expected-parent-DACL-SDDL>" `
+  --supervisor-trusted-file-dacl-sddl "<expected-config-file-DACL-SDDL>"
+
+frank worker run --worker-id <worker-id> --persistent --authorization-policy <policy.json> `
+  --supervisor-deployment-config <absolute-path> --supervisor-root-id <root-id> `
+  --supervisor-trusted-directory-volume-serial <volume-serial> `
+  --supervisor-trusted-directory-file-index <directory-file-index> `
+  --supervisor-trusted-directory-dacl-sddl "<expected-parent-DACL-SDDL>" `
+  --supervisor-trusted-file-dacl-sddl "<expected-config-file-DACL-SDDL>"
+```
+
+The install command persists these arguments in the same-user Task Scheduler
+definition; `worker start` launches that exact definition. The run command
+opens the config directory by handle, verifies its identity and protected
+DACL, opens the config file relative to that handle, and verifies its file
+DACL before parsing the strict deployment JSON. The supplied identity and
+DACL values must come from the trusted installation record; do not derive
+expected values from the candidate config directory at runtime. Protect the
+Task Scheduler definition and the source of these arguments as deployment
+configuration.
+
+The CLI passes the resulting registry into `create_application` through a
+database-bound registry factory. It also wires the same composition's
+terminal-ACK recovery callback into `ApplicationRuntime.create_worker_service`
+with `recover_before_ready=True`. The service drains pending terminal ACK
+intents first, then performs a bounded live-execution recovery scan,
+reconstructing each task request, authenticating the existing supervisor, and
+restoring its committed output cursor before it reports ready. Recovery never
+calls adapter `start()`. A failed reconnect leaves the service unready and
+the lease/evidence intact for a later retry. The scan is bounded by both
 `max_recoveries_per_cycle` and `max_active_executions`; remaining work is
 recovered in subsequent cycles before new dispatch can use available capacity.
 
@@ -569,14 +609,10 @@ to the existing supervisor and durable output cursor without redispatch, then
 verify cancellation and terminal ACK behavior. Do not enable live
 reattachment by default until that exercise passes.
 
-There is also an installation/composition boundary to preserve: the current
-`frank worker run` CLI creates the default application via
-`_create_cli_application()` and does not load installer-verified supervisor
-trust or inject the detached registry/recovery callbacks. The detached
-composition is currently an explicit application-embedding API, not an
-automatic CLI or scheduled-worker setting. A production installed-worker
-acceptance run therefore needs a deployment-owned composition entrypoint;
-do not assume the stock CLI has enabled detached recovery. Official
+The CLI integration is opt-in and fails closed: omitting the supervisor
+deployment arguments retains the default process-local registry; supplying a
+partial trust tuple is rejected. The target-Windows worker-kill/replacement
+acceptance is still required before enabling this mode by default. Official
 references: Hermes CLI commands
 (https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
 and Oh My Pi CLI reference
