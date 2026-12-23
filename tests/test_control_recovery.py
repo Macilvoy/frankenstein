@@ -22,7 +22,7 @@ class MemoryOperationStore(PostgresControlStore):
         self._reconcile_lock = Lock()
 
     @contextmanager
-    def reconciliation_lock(self, operation_id):
+    def operation_exclusive_lock(self, operation_id):
         if not self._reconcile_lock.acquire(blocking=False):
             raise ControlOperationConflict("already reconciling")
         try:
