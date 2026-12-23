@@ -298,13 +298,12 @@ def _dispatch(
 
     if args.command == "doctor":
         failures = []
-        for spec in environment.services.list_services():
-            inspection = environment.services.health_check(spec.identifier)
-            print(f"{spec.identifier}: {inspection.state}")
+        for inspection in environment.services.diagnose_services():
+            print(f"{inspection.identifier}: {inspection.state}")
             if inspection.diagnostic:
                 print(f"  {inspection.diagnostic}")
-            if inspection.state in {"degraded", "unhealthy", "failed"}:
-                failures.append(spec.identifier)
+            if inspection.state in {"unknown", "degraded", "unhealthy", "failed"}:
+                failures.append(inspection.identifier)
         if failures:
             print("Health problems: " + ", ".join(failures), file=sys.stderr)
             return 1
