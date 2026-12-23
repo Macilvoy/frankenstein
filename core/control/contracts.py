@@ -148,8 +148,11 @@ class ControlOperation:
     progress_percent: float | None = None
     result: Mapping[str, Any] = field(default_factory=dict)
     error: ControlError | None = None
+    version: int = 1
 
     def __post_init__(self) -> None:
+        if isinstance(self.version, bool) or not isinstance(self.version, int) or self.version < 1:
+            raise ValueError("Operation version must be a positive integer.")
         if not isinstance(self.operation_id, str) or not _TOKEN.fullmatch(self.operation_id):
             raise ValueError("Invalid control operation identifier.")
         if not isinstance(self.operation_type, str) or not _NAME.fullmatch(self.operation_type):
