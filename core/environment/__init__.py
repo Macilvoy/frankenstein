@@ -1,4 +1,4 @@
-from core.environment.manager import EnvironmentManager
+from core.environment.manager import EnvironmentDiagnosticSnapshot, EnvironmentManager
 from core.environment.runtime import (
     IntegrationRuntimeAdapter,
     IntegrationRuntimeState,
@@ -72,6 +72,7 @@ __all__ = [
     "create_default_service_registry",
     "DependencyInspection",
     "DependencySpec",
+    "EnvironmentDiagnosticSnapshot",
     "EnvironmentManager",
     "InstallationResult",
     "IntegrationRuntimeAdapter",
