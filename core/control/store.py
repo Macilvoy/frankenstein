@@ -53,6 +53,7 @@ def _operation(row: tuple[Any, ...]) -> ControlOperation:
         progress_percent=row[4],
         result=_mapping(row[5] or {}),
         error=error,
+        version=row[9] if len(row) > 9 else 1,
     )
 
 
@@ -156,7 +157,7 @@ class PostgresControlStore:
                 cursor.execute(
                     f"""SELECT operation_id, operation_type, state, submitted_at,
                                progress_percent, result, error_code,
-                               error_message, error_retryable
+                               error_message, error_retryable, version
                         FROM {self._operations} WHERE operation_id = %s""",
                     (operation_id,),
                 )
@@ -215,7 +216,7 @@ class PostgresControlStore:
                     row = cursor.fetchone()
                     if row is None:
                         raise ControlOperationNotFound("Control operation was not found.")
-                    current = _operation(row[:9])
+                    current = _operation(row)
                     version = row[9]
                     if expected_version is not None and expected_version != version:
                         raise ControlOperationConflict("Control operation version changed.")
@@ -251,7 +252,7 @@ class PostgresControlStore:
                     cursor.execute(
                         f"""SELECT operation_id, operation_type, state, submitted_at,
                                    progress_percent, result, error_code, error_message,
-                                   error_retryable
+                                   error_retryable, version
                             FROM {self._operations} WHERE operation_id = %s""",
                         (operation_id,),
                     )
