@@ -120,6 +120,12 @@ Tasks may carry explicit `TaskResourceReference` pins containing a stable resour
 
 Task resource references are persisted with the task request and propagated into both preparation-time and worker-time context requests. This keeps the selected resource identity available across the application and recovery boundary. Task-scoped resources do not mutate persistent project or global resources.
 
+### Resource compatibility enforcement
+
+Resource manifests may declare `compatibility.frankenstein` as a PEP 440 version specifier. `ResourceResolver` validates the constraint against the running Frankenstein package version (with the project package version as the fallback when distribution metadata is unavailable) and rejects malformed constraints or incompatible resources during resolution. The `packaging` library is an explicit runtime dependency for this validation.
+
+Project resources may also declare `compatibility.harnesses`. Once task preparation has selected a verified execution target, the preparation coordinator checks each registered project resource against that target's harness ID before creating the prepared execution. An incompatible resource blocks preparation; it is not silently ignored or replaced. The check is performed against the registered project/checkout runtime, and it is not attempted when no harness target has been selected. This gate does not imply that task-scoped resource manifests carry harness compatibility metadata; that would require an explicit extension of the task-resource reference/store contract.
+
 ### Remaining inheritance capabilities
 
 - Complete verification of deterministic composition across all supported Global, Project, and Task combinations and mandatory built-in constraints.
