@@ -1,4 +1,6 @@
 from integrations.windows_supervisor_registry import build_windows_supervisor_harness_registry
+from integrations.hermes import HermesAdapter
+from integrations.omp import OmpAdapter
 
 
 def _provider(harness_id):
@@ -22,8 +24,8 @@ def test_registry_composes_detached_hermes_and_omp_without_changing_codex():
         omp_persistence_factory=_persist,
     )
 
-    assert registry.get_adapter("hermes")._detached_bridge is not None
-    assert registry.get_adapter("omp")._detached_bridge is not None
+    assert registry.get_adapter("hermes")._execution_provider is not None
+    assert registry.get_adapter("omp")._execution_provider is not None
     assert registry.get_adapter("codex").identifier == "codex"
 
 
@@ -75,3 +77,10 @@ def test_registry_exposes_live_reconnect_only_for_explicit_provider():
         ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
     })
     assert registry.get_adapter("omp").recovery_capabilities == frozenset()
+
+
+def test_default_harness_adapters_do_not_enable_optional_provider_lifecycle():
+    for adapter in (HermesAdapter(), OmpAdapter()):
+        assert adapter.supports_adapter_restoration is False
+        assert adapter.requires_completion_acknowledgement is False
+        assert adapter.recovery_capabilities == frozenset()
