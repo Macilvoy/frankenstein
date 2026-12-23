@@ -281,6 +281,8 @@ sequence movement, payload corruption, and the configured total-byte quota
 fail closed. The recoverable cursor is derived from the highest committed
 batch, never stored ahead of its payload.
 
+The live reconnect provider also rejects any mismatch between the persisted task/attempt identity and the authenticated manifest before creating an IPC client. Regression cases now cover execution ID, endpoint ID, supervisor PID, task ID, attempt ID, and harness ID mismatches, plus supervisor PID reuse (creation-time mismatch). These are component-level negative identity checks; they do not replace the target-Windows worker-kill/replacement acceptance run with real Hermes and OMP executions.
+
 The store is callable as the detached adapter's output persistence callback and
 also exposes the recovered cursor and concatenated redacted bytes. The bridge's
 `restore(request, reconnected)` path rebuilds its in-memory execution record
