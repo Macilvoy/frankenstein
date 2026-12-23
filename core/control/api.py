@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import fields, is_dataclass
 from datetime import datetime
 from pathlib import Path
+import re
 from uuid import uuid4
 from typing import Any, Callable, Mapping
 
@@ -238,8 +239,8 @@ class ControlApi:
     @staticmethod
     def _identifier(payload: Mapping[str, Any]) -> str:
         value = payload.get("identifier")
-        if not isinstance(value, str) or not value.strip() or value != value.strip():
-            raise ValueError("A trimmed identifier is required.")
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", value):
+            raise ValueError("A valid service identifier is required.")
         return value
 
     @staticmethod
@@ -248,7 +249,8 @@ class ControlApi:
         if value is None:
             return None
         if not isinstance(value, (list, tuple)) or any(
-            not isinstance(item, str) or not item.strip() or item != item.strip()
+            not isinstance(item, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", item)
             for item in value
         ):
             raise ValueError("integrations must be a list of trimmed identifiers.")
