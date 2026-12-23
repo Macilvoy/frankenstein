@@ -153,7 +153,10 @@ class DetachedSupervisorAdapterBridge:
     def recovery_capabilities(self):
         if not self.supports_adapter_restoration:
             return frozenset()
-        return frozenset({ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT})
+        return frozenset({
+            ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+            ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+        })
 
     def __init__(
         self,
