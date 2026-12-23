@@ -245,3 +245,31 @@ def test_installed_entrypoint_reports_trust_config_failure_before_bootstrap(monk
         entrypoint_module._READ_HANDLE_ENV: "",
         entrypoint_module._WRITE_HANDLE_ENV: "",
     }
+
+
+
+def test_entrypoint_reports_lifecycle_startup_failure_before_closing_response_pipe():
+    pipes = FakePipeApi()
+    parent, _unused = WindowsSupervisorBootstrapChannel.create_pair(api=pipes)
+    request = make_request()
+    parent.send_request(request)
+
+    def fail_factory(_request):
+        raise RuntimeError("trusted root reopen failed")
+
+    with pytest.raises(RuntimeError, match="trusted root reopen failed"):
+        run_supervisor_bootstrap(
+            lifecycle_factory=fail_factory,
+            environ={
+                "FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_READ_HANDLE": "1",
+                "FRANKENSTEIN_SUPERVISOR_BOOTSTRAP_WRITE_HANDLE": "4",
+            },
+            process_api=FakeProcessApi(),
+            pipe_api=pipes,
+        )
+
+    with pytest.raises(
+        Exception,
+        match="Supervisor startup failed: RuntimeError: trusted root reopen failed",
+    ):
+        parent.receive_ready(expected_nonce=request.nonce)
