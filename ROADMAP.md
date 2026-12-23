@@ -252,7 +252,7 @@ is deliberately later. Phase 7 validation does not replace these steps.
 - Stable project identity independent of checkout path.
 - Multiple checkout and worktree design.
 - Versioned resource package layout.
-- Resource composition and precedence foundations.
+- Resource composition and precedence foundations, including immutable task-scoped packages, SHA-256 pin verification, task isolation, and Task > Project > Global resolution.
 - Credential references and secure-management foundations.
 - Project and resource architecture documentation.
 
@@ -260,12 +260,14 @@ is deliberately later. Phase 7 validation does not replace these steps.
 
 1. Reconcile implementation with the full project-location lifecycle contract.
 2. Complete resource lifecycle and retention integration.
-3. Verify resource update, pinning, rollback, and provenance behavior.
-4. Complete integration of project and resource state with runtime/task lifecycle.
+3. Complete resource update, rollback, and provenance verification; task-scoped content installation, checksum pinning, isolation, precedence, and application/worker context propagation are implemented and regression-tested.
+4. Continue integration of project and resource state with runtime/task lifecycle, including any remaining dispatch-time revalidation and retention-reference coverage.
 5. Complete credential lifecycle and authorization integration where not already implemented.
 6. Complete real output-sink secret-leakage tests once harness execution pipelines exist.
 7. Verify atomic persistence, recovery, and concurrency behavior.
 8. Update documentation to reflect actual implementation and test evidence.
+
+Task-scoped resource verification: the focused contract, store, context, analysis, preparation, resolver, project-runtime, context-application, and worker-recovery regression set passed **134 tests with 3 skipped** on 2026-12-23. This verifies the covered application/context propagation and recovery paths; it does not close the remaining resource lifecycle, retention, or end-to-end execution criteria.
 
 ### Dependencies
 
