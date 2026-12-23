@@ -294,6 +294,13 @@ class MemoryControlStore(PostgresControlStore):
         self.operations[operation.operation_id] = operation
         return operation
 
+    def create_running_operation(self, operation, *, queued_event_id, running_event_id):
+        if operation.operation_id in self.operations:
+            raise ControlOperationConflict("duplicate")
+        running = replace(operation, state="running", version=2)
+        self.operations[operation.operation_id] = running
+        return running
+
     def transition_operation(
         self, operation_id, *, target_state, event_id, progress_percent=None,
         result=None, error=None, expected_version=None, event_payload=None,
