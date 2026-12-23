@@ -2398,3 +2398,10 @@ those packages are already installed.
 - Event replay verifies the cursor is not ahead of the latest durable sequence. The existence check, latest-sequence check, and page read share one read-only repeatable-read snapshot.
 - Added unit and live PostgreSQL acceptance coverage for unknown operations and future cursors in standalone event replay.
 - Tests remain unrun pending consolidated verification.
+
+
+## M33.18 — Lifecycle event provenance enforcement (implementation added; verification pending, 2026-12-24)
+
+- Generic `append_event` now rejects all reserved lifecycle event types. Queued/running/progress/terminal events can only be persisted through the transaction methods that update or create the corresponding operation snapshot.
+- This prevents an event-only write from claiming success, failure, cancellation, or progress while leaving the operation snapshot unchanged.
+- Added parameterized unit and live PostgreSQL acceptance coverage for all six reserved lifecycle event types. Tests remain unrun.
