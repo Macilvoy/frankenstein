@@ -7,7 +7,10 @@ from core.credentials.broker_github_deployment import (
     create_project_github_repository_metadata_operation,
 )
 from core.credentials.authorization import CredentialAuthorizationRequest
-from core.credentials.broker_github_deployment import (\n    initialize_project_github_broker_credential,\n    revoke_project_github_broker_credential,\n)
+from core.credentials.broker_github_deployment import (
+    initialize_project_github_broker_credential,
+    revoke_project_github_broker_credential,
+)
 from core.credentials.providers import EnvironmentCredentialProvider
 
 
