@@ -104,6 +104,8 @@ class ControlResult:
             raise ValueError("Invalid control result command identifier.")
         if not isinstance(self.success, bool):
             raise TypeError("success must be a boolean.")
+        if self.error is not None and not isinstance(self.error, ControlError):
+            raise TypeError("Control result error must be a ControlError.")
         if self.success and self.error is not None:
             raise ValueError("Successful control results cannot contain an error.")
         if not self.success and self.error is None:
@@ -164,4 +166,8 @@ class ControlOperation:
             raise ValueError("Operation progress must be between 0 and 100.")
         if self.state == "failed" and self.error is None:
             raise ValueError("Failed operations require a structured error.")
+        if self.error is not None and (
+            not isinstance(self.error, ControlError) or self.state != "failed"
+        ):
+            raise ValueError("Only failed operations may contain a structured error.")
         object.__setattr__(self, "result", _frozen_mapping(self.result, label="result"))
