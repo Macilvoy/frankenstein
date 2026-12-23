@@ -208,9 +208,11 @@ class _InheritedPipeHandleApi:
             code = ctypes.get_last_error()
             raise OSError(code, "CloseHandle(inherited bootstrap pipe) failed", None, code)
 
-def _send_prebootstrap_error(exc: Exception) -> None:
+def _send_prebootstrap_error(
+    exc: Exception, *, environment: MutableMapping[str, str] | None = None,
+) -> None:
     """Best-effort bounded diagnostic over the already inherited ready pipe."""
-    environment = os.environ
+    environment = os.environ if environment is None else environment
     read_value = environment.get(_READ_HANDLE_ENV)
     write_value = environment.get(_WRITE_HANDLE_ENV)
     try:
@@ -237,6 +239,13 @@ def _send_prebootstrap_error(exc: Exception) -> None:
 
 def main(argv=None) -> int:
     """Run the installed, trust-anchored detached supervisor entrypoint."""
+    # run_supervisor_bootstrap removes these values from its environment before
+    # touching the inherited handles. Keep a private copy so failures during
+    # handle validation/request reception can still report over the ready pipe.
+    bootstrap_environment = {
+        _READ_HANDLE_ENV: os.environ.get(_READ_HANDLE_ENV, ""),
+        _WRITE_HANDLE_ENV: os.environ.get(_WRITE_HANDLE_ENV, ""),
+    }
     try:
         import argparse
         from integrations.windows_acl_handles import WindowsDirectoryIdentity
@@ -269,7 +278,7 @@ def main(argv=None) -> int:
         )
         return 0
     except Exception as exc:
-        _send_prebootstrap_error(exc)
+        _send_prebootstrap_error(exc, environment=bootstrap_environment)
         raise
 
 
