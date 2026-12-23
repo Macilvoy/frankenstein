@@ -14,6 +14,7 @@ from core.context.evaluation import ContextPreparationMetrics
 from core.context.models import ContextRequest, ContextResult
 from core.context.providers import KnowledgeProvider, MemoryProvider
 from core.context.retrieval import RepositoryRetriever
+from core.resources.task_store import TaskResourceStore
 from core.context.hindsight import (
     HindsightMemoryConfig,
     HindsightMemoryProvider,
@@ -525,6 +526,7 @@ def create_application(
     python_executable: str | None = None,
     llmlingua_python_executable: str | None = None,
     retriever: RepositoryRetriever | None = None,
+    task_resource_store: TaskResourceStore | None = None,
     memory_provider: MemoryProvider | None = None,
     knowledge_provider: KnowledgeProvider | None = None,
     location_registry: ProjectLocationRegistry | None = None,
@@ -678,6 +680,7 @@ def create_application(
             memory_provider=memory_provider,
             knowledge_provider=knowledge_provider,
             environment_manager=environment,
+            task_resource_store=task_resource_store,
         )
 
         task_repository = None
