@@ -739,3 +739,41 @@ def test_control_api_event_replay_reports_unknown_operation_as_not_found():
     ))
     assert result.success is False
     assert result.error.code == "not_found"
+
+
+def test_tracked_default_integration_targets_are_snapshotted_before_dispatch():
+    specs = [
+        SimpleNamespace(identifier="hermes", default_install=True),
+        SimpleNamespace(identifier="omp", default_install=True),
+        SimpleNamespace(identifier="optional", default_install=False),
+    ]
+    dispatched = []
+
+    class Environment:
+        def list_integrations(self):
+            return tuple(specs)
+
+    class Application:
+        environment = Environment()
+
+        def ensure_integrations(self, identifiers, *, wheelhouse=None, offline=False):
+            dispatched.append(tuple(identifiers))
+            return tuple(
+                {"integration": identifier, "success": True}
+                for identifier in identifiers
+            )
+
+    store = MemoryControlStore()
+    api = ControlApi(
+        Application(), authorizer=lambda command: True, operation_store=store,
+    )
+    result = api.dispatch_tracked(
+        _command("integrations.install", {}),
+        operation_id="op-default-integrations",
+    )
+
+    assert result.success is True
+    assert dispatched == [("hermes", "omp")]
+    assert store.get_operation("op-default-integrations").request_context == {
+        "integrations": ("hermes", "omp"),
+    }
