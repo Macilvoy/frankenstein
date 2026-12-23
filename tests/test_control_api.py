@@ -288,6 +288,12 @@ class MemoryControlStore(PostgresControlStore):
             values = [item for item in values if item.state == state]
         return tuple(values[:limit])
 
+    def reconnect_operation(self, operation_id, *, after_sequence=0, limit=100):
+        return (
+            self.get_operation(operation_id),
+            self.list_events(operation_id, after_sequence=after_sequence, limit=limit + 1),
+        )
+
     def create_operation(self, operation, *, event_id):
         if operation.operation_id in self.operations:
             raise ControlOperationConflict("duplicate")
