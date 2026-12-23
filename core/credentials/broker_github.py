@@ -413,7 +413,16 @@ def create_project_bound_github_repository_metadata_invocation_service_factory(
         if (
             not isinstance(project_id, str) or not project_id.strip()
             or not isinstance(operation, GitHubRepositoryMetadataOperation)
+            or not isinstance(
+                getattr(operation, "registration", None),
+                GitHubRepositoryRegistration,
+            )
             or operation.registration.project_id != project_id
+            or not isinstance(getattr(operation, "resolver", None), CredentialResolver)
+            or operation.resolver.lease_registry is None
+            or not isinstance(getattr(operation, "audit_storage", None), CredentialAuditStorage)
+            or operation.audit_storage.scope != "project"
+            or operation.audit_storage.owner_id != project_id
         ):
             raise ValueError("Project operation allowlist contains an invalid binding.")
     frozen_operations = MappingProxyType(configured)
