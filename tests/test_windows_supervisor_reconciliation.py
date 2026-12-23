@@ -31,7 +31,10 @@ class FakeCursor:
     def execute(self, sql, params=()):
         normalized = " ".join(sql.split())
         if normalized.startswith("SELECT t.status"):
-            self.row = self.state["identity"]
+            if "frank_supervisor_reconciliations" in normalized:
+                self.row = self.state.get("ack_identity")
+            else:
+                self.row = self.state["identity"]
         elif normalized.startswith("INSERT INTO"):
             self.state["insert_params"] = params
             if self.state["ack"] is None:
@@ -93,29 +96,23 @@ def persist(store):
 
 def test_has_terminal_ack_confirms_only_matching_current_terminal_execution():
     store, state = make_store()
-    state["ack"] = (TASK, ATTEMPT, 4, DIGEST, 19)
-    # The fake cursor returns the joined identity for the evidence lookup.
-    original_connect = store.database.connect
-    def connect(*, purpose):
-        connection = original_connect(purpose=purpose)
-        original_cursor = connection.cursor
-        def cursor():
-            value = original_cursor()
-            original_execute = value.execute
-            def execute(sql, params=()):
-                if "JOIN" in sql and "frank_supervisor_reconciliations" in sql:
-                    value.row = ("completed", ATTEMPT, "succeeded", EXECUTION, TASK, ATTEMPT)
-                else:
-                    original_execute(sql, params)
-            value.execute = execute
-            return value
-        connection.cursor = cursor
-        return connection
-    store.database.connect = connect
+    state["ack_identity"] = ("completed", ATTEMPT, "succeeded", EXECUTION, TASK, ATTEMPT)
 
     assert store.has_terminal_ack(
         execution_id=EXECUTION, task_id=TASK, attempt_id=ATTEMPT,
     ) is True
+
+
+def test_has_terminal_ack_rejects_mismatched_attempt_or_missing_evidence():
+    store, state = make_store()
+    state["ack_identity"] = ("completed", ATTEMPT, "succeeded", EXECUTION, TASK, "33333333-3333-4333-8333-333333333333")
+    assert store.has_terminal_ack(
+        execution_id=EXECUTION, task_id=TASK, attempt_id=ATTEMPT,
+    ) is False
+    state["ack_identity"] = None
+    assert store.has_terminal_ack(
+        execution_id=EXECUTION, task_id=TASK, attempt_id=ATTEMPT,
+    ) is False
 
 
 def test_persist_terminal_ack_binds_authenticated_tail_to_current_terminal_attempt():
