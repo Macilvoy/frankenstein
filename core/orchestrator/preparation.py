@@ -90,6 +90,12 @@ class TaskPreparationCoordinator:
             raise TypeError("project_context_builder must be callable")
         self._required_context_tokens = required_context_tokens
         self._project_context_builder = project_context_builder
+        if (
+            project_resource_compatibility_validator is not None
+            and not callable(project_resource_compatibility_validator)
+        ):
+            raise TypeError("project_resource_compatibility_validator must be callable")
+        self._project_resource_compatibility_validator = project_resource_compatibility_validator
 
     def analyze(
         self,
@@ -234,6 +240,15 @@ class TaskPreparationCoordinator:
             approval=approval,
             required_context_tokens=self._required_context_tokens,
         )
+        selected = plan.route.selected
+        if (
+            task.request.project_id is not None
+            and selected is not None
+            and self._project_resource_compatibility_validator is not None
+        ):
+            self._project_resource_compatibility_validator(
+                task, selected.harness_id
+            )
         return self._orchestration.prepare_execution(
             task_id,
             plan,
