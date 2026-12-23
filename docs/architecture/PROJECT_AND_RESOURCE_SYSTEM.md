@@ -253,7 +253,11 @@ checkout independently, reads its active resource lock, and includes the
 before/after snapshots of validated canonical history entries. A malformed
 lock, unavailable checkout, invalid history record or snapshot, unresolved
 prepared transition, missing/non-committed parent, cyclic provenance graph, or discontinuous
-parent/child snapshot checksum makes the overall inventory incomplete. Cycle
+parent/child snapshot checksum makes the overall inventory incomplete. A prepared
+transition remains unresolved until explicit recovery finalizes it against the
+recorded after snapshot or abandons it against the recorded before snapshot.
+After reconciliation, committed and abandoned entries are both valid terminal
+history states; both snapshots remain inventoried for auditability. Cycle
 detection is performed across the complete recorded parent graph, in addition
 to validating each individual parent link. For every linked
 transition, the parent's recorded resulting checksum must equal the child's
