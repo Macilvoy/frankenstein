@@ -300,3 +300,15 @@ Hindsight must not be treated as a mandatory dependency for basic Frankenstein o
 - Optional integration failures do not unnecessarily disable unrelated capabilities.
 - Dependency and service ownership is inspectable.
 - The subsystem operates independently of the dashboard.
+
+
+## 15. Aggregated service diagnostics
+
+ServiceManager.diagnose_services() performs a health check for each registered
+service and returns a deterministic result for every entry. A missing platform
+adapter is reported as unknown; an adapter exception is isolated to that
+service and reported as failed using only the exception type, not arbitrary
+exception text that may contain paths or configuration data. The CLI doctor
+consumes this aggregate so one unavailable optional adapter does not prevent
+diagnostics for other services. Unknown or failed service health produces a
+non-zero doctor result.
