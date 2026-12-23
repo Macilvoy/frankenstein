@@ -141,6 +141,10 @@ class DetachedSupervisorAdapterBridge:
     """
 
     @property
+    def requires_completion_acknowledgement(self) -> bool:
+        return True
+
+    @property
     def supports_adapter_restoration(self) -> bool:
         """Whether this provider can authenticate and restore an existing execution."""
         return self._reconnect_provider is not None
