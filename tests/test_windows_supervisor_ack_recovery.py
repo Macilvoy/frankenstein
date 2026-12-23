@@ -352,7 +352,7 @@ def test_live_reconnect_provider_authenticates_existing_running_supervisor(monke
     assert adapter.parent.closed is True
 
 
-def test_live_reconnect_provider_rejects_terminal_supervisor_state(monkeypatch):
+def test_live_reconnect_provider_accepts_terminal_supervisor_for_output_drain(monkeypatch):
     import integrations.windows_supervisor_ack_recovery as recovery
 
     class AttestationStore:
@@ -422,9 +422,13 @@ def test_live_reconnect_provider_rejects_terminal_supervisor_state(monkeypatch):
         identity_loader=lambda _task, _attempt: identity,
     )
 
-    import pytest
-    with pytest.raises(recovery.SupervisorAckRecoveryError, match="not in a reattachable"):
-        provider.reconnect(task_id=identity.task_id, attempt_id=identity.attempt_id)
+    recovered = provider.reconnect(
+        task_id=identity.task_id, attempt_id=identity.attempt_id,
+    )
+
+    assert recovered.identity == identity
+    assert recovered.client is not None
+    assert recovered.manifest.execution_id == identity.execution_id
 
 
 @pytest.mark.parametrize(
