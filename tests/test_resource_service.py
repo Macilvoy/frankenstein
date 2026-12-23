@@ -13,6 +13,9 @@ from core.projects.location_registry import (
 from core.resources.history import ResourceLockHistory
 from core.orchestrator.models import TaskResourceReference
 from core.resources.task_store import TaskResourceStore
+from core.resources.catalog import ResourceCatalog
+from core.resources.resolver import ResourceResolver
+from core.resources.updates import ResourceUpdateManager
 from core.resources.service import (
     ProjectResourceService,
     ProjectResourceServiceError,
@@ -142,6 +145,75 @@ def test_read_only_service_operations_do_not_update_registry_verification_time(t
     after = registry.get_location("trendscope", location.location_id).last_verified_at
 
     assert after == before
+
+
+
+@pytest.mark.parametrize(
+    ("action", "active_after", "expected_classification", "expected_status"),
+    [
+        ("finalize", True, "applied_uncommitted", "committed"),
+        ("abandon", False, "not_applied", "abandoned"),
+    ],
+)
+def test_reconciled_recovery_history_is_accepted_by_retention_inventory(
+    tmp_path,
+    action,
+    active_after,
+    expected_classification,
+    expected_status,
+):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    before = lock_path.read_bytes()
+    after = before + b"\\n# proposed transition\\n"
+    lock_path.write_bytes(after if active_after else before)
+
+    history_root = (
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    history = ResourceLockHistory(history_root)
+    prepared = history.prepare_transition(
+        before, after, operation="activate"
+    )
+
+    roots = {
+        name: tmp_path / f"recovery-{name}"
+        for name in ("builtin", "global", "project")
+    }
+    for root in roots.values():
+        root.mkdir()
+    manager = ResourceUpdateManager(
+        catalog=ResourceCatalog(**{
+            f"{name}_root": root for name, root in roots.items()
+        }),
+        resolver=ResourceResolver(**{
+            f"{name}_root": root for name, root in roots.items()
+        }),
+    )
+
+    inspection = manager.inspect_recovery(lock_path)
+    assert inspection[0].classification == expected_classification
+    assert inspection[0].available_actions == (action,)
+
+    reconciled = manager.reconcile_recovery(
+        lock_path, prepared.history_id, action
+    )
+    assert reconciled.status == expected_status
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert inventory.complete, inventory.problems
+    assert any(
+        item.lock_kind == f"history:{prepared.history_id}:before"
+        for item in inventory.references
+    )
+    assert any(
+        item.lock_kind == f"history:{prepared.history_id}:after"
+        for item in inventory.references
+    )
+    assert inventory.safe_to_prune == ()
 
 
 def test_retention_inventory_includes_both_snapshots_of_valid_history(tmp_path):
