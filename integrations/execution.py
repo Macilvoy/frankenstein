@@ -315,6 +315,14 @@ class HarnessExecutionCoordinator:
             ambiguous_metadata = dict(dispatch_intent.metadata or {})
             ambiguous_metadata["dispatch_state"] = "ambiguous"
             ambiguous_metadata["dispatch_error_type"] = type(exc).__name__
+            cause = exc.__cause__
+            if cause is not None:
+                ambiguous_metadata["dispatch_error_cause_type"] = type(cause).__name__
+                # Keep a bounded operator diagnostic, never an exception repr,
+                # command line, local variables, or credential material.
+                detail = str(cause).replace("\\r", " ").replace("\\n", " ").strip()
+                if detail:
+                    ambiguous_metadata["dispatch_error_detail"] = detail[:240]
             ambiguous_metadata["dispatch_ambiguous_at"] = (
                 datetime.now(timezone.utc).isoformat()
             )
