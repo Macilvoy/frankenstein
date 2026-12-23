@@ -655,3 +655,8 @@ Added typed read-only environment snapshots and ApplicationRuntime headless serv
 ## M32.4 — Standalone Environment Manager CLI (implementation added; verification pending, 2026-12-24)
 
 Added standalone CLI operations for environment inspection, dry-run integration installation planning, and explicit dependency installation with offline/wheelhouse options. Inspection delegates to ApplicationRuntime, planning makes no changes, and failed installations produce a non-zero exit code. Regression tests were added but not run pending the consolidated regression pass.
+
+
+## M32.5 — Shared application-service ownership and diagnostic hardening (implementation added; verification pending, 2026-12-24)
+
+CLI environment and service operations now delegate through ApplicationRuntime when composed. The typed environment snapshot is exported publicly, and integration runtime inspection failures are sanitized to exception types. Regression tests were added but remain unrun pending the consolidated regression pass.
