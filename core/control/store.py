@@ -67,6 +67,14 @@ def _event(row: tuple[Any, ...]) -> ControlEvent:
 
 
 class PostgresControlStore:
+    @staticmethod
+    def _validate_token(value: str, label: str) -> str:
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value
+        ):
+            raise ValueError(f"Invalid {label}.")
+        return value
+
     """Durable operation snapshots and replayable events.
 
     This store is non-owning: migrations and connection lifecycle remain the
@@ -143,6 +151,7 @@ class PostgresControlStore:
         return operation
 
     def get_operation(self, operation_id: str) -> ControlOperation:
+        self._validate_token(operation_id, "operation identifier")
         with self.database.connect(purpose="control.operation.read") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -169,6 +178,8 @@ class PostgresControlStore:
         error: ControlError | None = None,
         expected_version: int | None = None,
     ) -> ControlOperation:
+        self._validate_token(operation_id, "operation identifier")
+        self._validate_token(event_id, "control event identifier")
         if target_state not in self._TRANSITIONS:
             raise ValueError("Invalid target operation state.")
         if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", event_id):
@@ -248,8 +259,14 @@ class PostgresControlStore:
         self, operation_id: str, *, event_id: str, event_type: str,
         payload: Mapping[str, Any] | None = None,
     ) -> ControlEvent:
-        if not isinstance(payload or {}, Mapping):
+        self._validate_token(operation_id, "operation identifier")
+        self._validate_token(event_id, "control event identifier")
+        if not isinstance(event_type, str) or not re.fullmatch(r"[a-z][a-z0-9_.]{0,127}", event_type):
+            raise ValueError("Invalid control event type.")
+        event_payload = {} if payload is None else payload
+        if not isinstance(event_payload, Mapping):
             raise TypeError("Event payload must be a mapping.")
+        serialized_payload = json.dumps(_json_value(event_payload), allow_nan=False)
         with self.database.connect(purpose="control.event.append") as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -270,6 +287,7 @@ class PostgresControlStore:
     def list_events(
         self, operation_id: str, *, after_sequence: int = 0, limit: int = 100,
     ) -> tuple[ControlEvent, ...]:
+        self._validate_token(operation_id, "operation identifier")
         if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
             raise ValueError("Invalid event cursor.")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
