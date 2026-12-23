@@ -177,3 +177,31 @@ class PostgresSupervisorAckOutbox:
                 )
                 row = cursor.fetchone()
                 return bool(row and row[0] == "acknowledged")
+
+
+class PostgresSupervisorCompletionStore:
+    """Windows-provider implementation of the generic execution completion store."""
+
+    def __init__(self, database: DatabaseRuntime) -> None:
+        self._outbox = PostgresSupervisorAckOutbox(database)
+        from integrations.windows_supervisor_reconciliation import (
+            PostgresSupervisorReconciliationStore,
+        )
+
+        self._reconciliation = PostgresSupervisorReconciliationStore(database)
+
+    def persist_intent(self, task_id: str, attempt_id: str) -> bool:
+        self._outbox.record_pending(task_id=task_id, attempt_id=attempt_id)
+        return True
+
+    def has_terminal_ack(
+        self, *, execution_id: str, task_id: str, attempt_id: str
+    ) -> bool:
+        return self._reconciliation.has_terminal_ack(
+            execution_id=execution_id,
+            task_id=task_id,
+            attempt_id=attempt_id,
+        )
+
+    def mark_acknowledged(self, execution_id: str) -> bool:
+        return self._outbox.mark_acknowledged(execution_id)
