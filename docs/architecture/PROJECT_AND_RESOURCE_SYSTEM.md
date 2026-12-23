@@ -274,6 +274,22 @@ The focused resource regression set passed 73 tests with 3 skipped on
 
 `ApplicationRuntime.resource_retention_inventory()` is the application-facing entry point for this report. It forwards the runtime's configured task repository and the same task resource store used by context construction. If exactly one of those task-reference sources is configured, the inventory is incomplete rather than silently omitting task pins. The focused application/resource-retention regression set passed 38 tests with 2 skipped on 2026-12-23.
 
+
+
+Task package publication failure is also covered at the store boundary. A
+failure-injection regression forces the atomic staging-directory rename to
+fail, then verifies that no final package was published, the temporary
+`.staging-*` directory was removed, and a subsequent task-store inventory
+reports no orphan package or inventory problem. The focused resource suite
+passed 76 tests with 3 skipped on 2026-12-23. This covers a handled publication
+exception and its cleanup path; it is not a hard process-crash simulation.
+A process that terminates before cleanup may leave staging behind, which the
+inventory deliberately reports as a problem rather than silently accepting.
+A package successfully installed before a separate task-row persistence
+failure remains an identifiable unreferenced package. There is not yet a
+transaction spanning filesystem package installation and task-row persistence;
+the inventory is diagnostic only and does not authorize automatic cleanup.
+
 When task-resource retention sources are supplied, the same report also enumerates persisted task resource pins through the task repository and scans the task resource store without following symlinks. Referenced packages are resolved against their exact task/type/ID/version pin and checksum. Valid packages with no persisted task reference are listed separately as unreferenced,
 including an older version when a newer version of the same task/resource is pinned; staging directories, malformed package layouts or manifests, checksum mismatches, unexpected entries, symlinks, and missing referenced packages make the inventory incomplete. Repository enumeration or store-scan failures also fail closed. A regression installs two versions of one task resource,
 pins the newer version, and verifies the older package is reported as unreferenced
