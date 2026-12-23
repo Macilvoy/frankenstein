@@ -41,3 +41,11 @@ def test_restart_acceptance_reports_every_failure_phase_with_consolidated_state(
     assert 'lines.append(f"{label}_tail=' in source
     assert "except BaseException as exc:" in source
     assert "pytest.fail(failure_report(exc), pytrace=False)" in source
+
+def test_restart_acceptance_uses_harness_specific_pre_restart_output_threshold():
+    source = Path(__file__).with_name("test_live_postgres_worker_integration.py").read_text(
+        encoding="utf-8"
+    )
+    assert "minimum_pre_restart_output_bytes = 1 if harness_id == \"omp\" else 256" in source
+    assert "Harness completed before the worker-crash window" in source
+    assert "restart reattachment was not exercised" in source
