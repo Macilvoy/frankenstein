@@ -4005,6 +4005,8 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 ack = cursor.fetchone()
         assert ack is not None and ack[0] == "acknowledged"
     except BaseException as exc:
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise
         pytest.fail(failure_report(exc), pytrace=False)
     finally:
         # Ask any surviving worker to stop claiming and drain its attached
