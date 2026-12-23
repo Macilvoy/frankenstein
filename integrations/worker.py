@@ -1313,15 +1313,32 @@ class HarnessWorker:
             result = self._executions.poll(
                 session.task_id, session.attempt_id, actor=self._worker_id,
             )
-            self._finish_terminal_affinity_once(session)
-            self._acknowledge_terminal_supervisor(session)
-            self._forget_session(session)
-            return result
         except Exception as exc:
             raise HarnessWorkerError(
-                "Task finalization is durable but supervisor acknowledgement remains pending; "
-                "retry reconciliation without releasing or reacquiring the task lease."
+                "Terminal ACK retry could not refresh the persisted harness result "
+                f"({type(exc).__name__}); retain the execution for reconciliation."
             ) from exc
+        try:
+            self._finish_terminal_affinity_once(session)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Terminal ACK retry could not finalize native session affinity "
+                f"({type(exc).__name__}); retain the execution for reconciliation."
+            ) from exc
+        try:
+            self._acknowledge_terminal_supervisor(session)
+        except Exception as exc:
+            detail = (
+                " ".join(str(exc).split())[:160]
+                if isinstance(exc, HarnessWorkerError)
+                else type(exc).__name__
+            )
+            raise HarnessWorkerError(
+                "Task finalization is durable but supervisor acknowledgement remains "
+                f"pending: {detail}"
+            ) from exc
+        self._forget_session(session)
+        return result
 
     def _finish_terminal_affinity_once(
         self, session: HarnessWorkerSession
@@ -1394,20 +1411,31 @@ class HarnessWorker:
             return
         try:
             acknowledge(session.task_id, session.attempt_id)
-            outbox = getattr(self, "_supervisor_ack_outbox", None)
-            if outbox is not None:
-                outbox.mark_acknowledged(session.execution_id)
-            getattr(self, "_terminal_ack_pending", set()).discard(
-                (session.task_id, session.attempt_id)
-            )
-            getattr(self, "_terminal_affinity_finished", set()).discard(
-                (session.task_id, session.attempt_id)
-            )
         except Exception as exc:
             raise HarnessWorkerError(
-                "Task finalization succeeded but supervisor acknowledgement failed; "
-                "retain the terminal execution for reconciliation."
+                "Remote supervisor ACK failed "
+                f"({type(exc).__name__}); retain the terminal execution for reconciliation."
             ) from exc
+        outbox = getattr(self, "_supervisor_ack_outbox", None)
+        if outbox is not None:
+            try:
+                marked = outbox.mark_acknowledged(session.execution_id)
+            except Exception as exc:
+                raise HarnessWorkerError(
+                    "Remote supervisor ACK succeeded but the durable outbox update failed "
+                    f"({type(exc).__name__}); retry the idempotent ACK."
+                ) from exc
+            if marked is not True:
+                raise HarnessWorkerError(
+                    "Remote supervisor ACK succeeded but its durable outbox record "
+                    "could not be marked acknowledged."
+                )
+        getattr(self, "_terminal_ack_pending", set()).discard(
+            (session.task_id, session.attempt_id)
+        )
+        getattr(self, "_terminal_affinity_finished", set()).discard(
+            (session.task_id, session.attempt_id)
+        )
 
     def cancel(self, session: HarnessWorkerSession) -> Any:
         """Request native cancellation without releasing the lease."""
