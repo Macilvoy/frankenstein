@@ -221,10 +221,11 @@ def test_installed_entrypoint_reports_trust_config_failure_before_bootstrap(monk
     def fail_load(*_args, **_kwargs):
         raise RuntimeError("trusted config validation failed")
 
+    def capture_diagnostic(exc, *, environment=None):
+        diagnostic_errors.append((exc, dict(environment or {})))
+
     monkeypatch.setattr(deployment_module, "load_trusted_deployment_config", fail_load)
-    monkeypatch.setattr(
-        entrypoint_module, "_send_prebootstrap_error", diagnostic_errors.append,
-    )
+    monkeypatch.setattr(entrypoint_module, "_send_prebootstrap_error", capture_diagnostic)
     config_path = tmp_path / "supervisor.json"
     database_root = tmp_path / "database"
 
@@ -239,4 +240,8 @@ def test_installed_entrypoint_reports_trust_config_failure_before_bootstrap(monk
         ])
 
     assert len(diagnostic_errors) == 1
-    assert isinstance(diagnostic_errors[0], RuntimeError)
+    assert isinstance(diagnostic_errors[0][0], RuntimeError)
+    assert diagnostic_errors[0][1] == {
+        entrypoint_module._READ_HANDLE_ENV: "",
+        entrypoint_module._WRITE_HANDLE_ENV: "",
+    }
