@@ -38,17 +38,24 @@ class ControlOperationResolution:
             raise ValueError("A valid evidence reference of at most 512 characters is required.")
         if not isinstance(self.result, Mapping):
             raise TypeError("Reconciliation result must be a mapping.")
-        try:
-            json.dumps(dict(self.result), allow_nan=False)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("Reconciliation result must contain JSON-safe values.") from exc
+        # Reuse the public operation contract's recursive JSON validation and
+        # immutable snapshot semantics rather than relying on json.dumps(), which
+        # silently coerces non-string mapping keys.
+        snapshot = ControlOperation(
+            operation_id="resolution-validation",
+            operation_type="control.reconcile",
+            state="succeeded",
+            submitted_at=datetime.now(timezone.utc),
+            result=self.result,
+        )
+        object.__setattr__(self, "result", snapshot.result)
         if self.state == "failed" and not isinstance(self.error, ControlError):
             raise ValueError("A failed reconciliation requires a structured error.")
         if self.state == "succeeded" and self.error is not None:
             raise ValueError("A successful reconciliation cannot contain an error.")
         if self.state == "failed" and self.result:
             raise ValueError("A failed reconciliation cannot contain success result data.")
-        if not isinstance(self.observed_at, datetime) or self.observed_at.tzinfo is None:
+        if not isinstance(self.observed_at, datetime) or self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("Reconciliation observation time must be timezone-aware.")
 
 
