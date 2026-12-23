@@ -2156,3 +2156,6 @@ an atomic transaction spanning the filesystem and PostgreSQL; no automatic
 compensation or pruning is performed. Callers using the legacy
 `create_task()` path with task-resource pins remain responsible for ensuring
 those packages are already installed.
+
+
+**M28.48 — fixed GitHub broker service composition (implementation added; verification pending):** Added a narrow composition helper that binds an already trusted `GitHubRepositoryMetadataOperation` to exactly one immutable broker registration and a persisted task/attempt context factory. Added composition regressions for the exact operation allowlist and rejection of arbitrary handler types. This is a reusable deployment composition seam, not automatic project registration discovery: the installed worker still needs trusted project registration, resolver/authorization, audit-storage construction, and an explicit lifecycle factory callback. No credential delivery is enabled by default. Tests are added but intentionally not run pending the user's consolidated regression pass.
