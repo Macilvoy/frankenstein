@@ -142,3 +142,14 @@ def test_reconciliation_resolution_requires_conclusive_evidence_and_valid_outcom
         ControlOperationResolution(state="running", evidence_reference="evidence")
     with pytest.raises(ValueError, match="structured error"):
         ControlOperationResolution(state="failed", evidence_reference="evidence")
+    with pytest.raises(ValueError, match="JSON-safe"):
+        ControlOperationResolution(
+            state="succeeded", evidence_reference="evidence",
+            result={"unsupported": object()},
+        )
+    with pytest.raises(ValueError, match="success result data"):
+        ControlOperationResolution(
+            state="failed", evidence_reference="evidence",
+            result={"should_not_be_accepted": True},
+            error=ControlError("failed", "Confirmed failure."),
+        )
