@@ -69,6 +69,15 @@ _ALLOWED_OPERATIONS = frozenset({
     "supervisor.output_persist",
     "supervisor.output_recover",
     "supervisor.live_reconnect",
+    "control.operation.create",
+    "control.operation.create_running",
+    "control.operation.read",
+    "control.operation.reconnect",
+    "control.operations.list",
+    "control.operation.exclusive_lock",
+    "control.operation.transition",
+    "control.event.append",
+    "control.events.read",
 })
 
 _REQUESTER_ID = "frankenstein-local"
