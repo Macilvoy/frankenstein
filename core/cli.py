@@ -1036,7 +1036,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     try:
-        application = _create_cli_application(args)
+        if args.command == "worker" and args.worker_action == "run":
+            application = _create_cli_application(args)
+        else:
+            application = _create_cli_application()
     except Exception as exc:
         print(
             f"Frankenstein startup failed: {type(exc).__name__}: {exc}",
