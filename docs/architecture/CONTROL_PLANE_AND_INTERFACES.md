@@ -363,7 +363,7 @@ Migration 013 adds PostgreSQL-backed control operation snapshots and per-operati
 
 ### 17.3. Authorized operation recovery queries
 
-The in-process Control API can be composed with a PostgresControlStore to expose `operations.get` and `operations.events`. Both queries require the injected command authorizer; no implicit actor trust or unauthenticated operation lookup is provided. Event reads accept an exclusive sequence cursor and a bounded page size (1–1000), allowing a reconnecting client to fetch the current operation snapshot and replay only events after its last acknowledged sequence. If no durable store is configured, these commands fail safely rather than silently returning empty state.
+The in-process Control API can be composed with a PostgresControlStore to expose `operations.get`, `operations.events`, and `operations.reconnect`. All require the injected command authorizer; no implicit actor trust or unauthenticated operation lookup is provided. Event reads accept an exclusive sequence cursor and a bounded page size (1–1000), allowing a reconnecting client to fetch the current operation snapshot and replay only events after its last acknowledged sequence. The combined reconnect command returns the snapshot, bounded event page, next exclusive cursor, and a `has_more` hint. If no durable store is configured, these commands fail safely rather than silently returning empty state.
 
 
 ### 17.4. Lifecycle invariants and validation
@@ -389,7 +389,7 @@ Authorized clients can use `operations.list` to inspect the most recently submit
 
 ### 17.9. Evidence-gated interrupted-operation reconciliation
 
-`ControlOperationReconciler` is an opt-in dependency for `ControlApi.operations.reconcile`. It accepts only running operations and delegates outcome inspection to an injected domain-authoritative resolver. The resolver must return a conclusive succeeded/failed observation and a non-empty evidence reference. The reconciler performs a version-checked terminal transition and stores the evidence reference and observation time in the same lifecycle event. If the resolver cannot determine the outcome, it raises and the operation remains running. It never re-executes the original command, starts a replacement process, or retries a side effect. The reconciler must be composed with the same `PostgresControlStore` instance used by the API.
+`ControlOperationReconciler` is an opt-in dependency for `ControlApi.operations.reconcile`. It accepts only running operations and delegates outcome inspection to an injected domain-authoritative resolver. The resolver must return a conclusive succeeded/failed observation and a non-empty evidence reference. The reconciler first acquires a non-blocking per-operation PostgreSQL session advisory lock, serializing observation and terminal commit across worker processes without holding a database transaction open during external inspection. It then performs a version-checked terminal transition and stores the evidence reference and observation time in the same lifecycle event. If the resolver cannot determine the outcome, it raises and the operation remains running. It never re-executes the original command, starts a replacement process, or retries a side effect. The reconciler must be composed with the same `PostgresControlStore` instance used by the API.
 
 
 Operation progress is monotonic: updates while running must include an explicit percentage and may not move backwards. Completion sets progress to 100%.
