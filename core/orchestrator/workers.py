@@ -1007,7 +1007,6 @@ class WorkerCoordinator:
 
                     attempt_id = None
                     attempt_status = None
-                    harness_id = None
                     metadata = {}
 
                     if (
@@ -1016,7 +1015,7 @@ class WorkerCoordinator:
                     ):
                         cursor.execute(
                             f"""
-                            SELECT id, status, harness_id, metadata
+                            SELECT id, status, metadata
                             FROM {attempts}
                             WHERE id = %s AND task_id = %s
                             FOR UPDATE
@@ -1027,10 +1026,9 @@ class WorkerCoordinator:
                         if attempt is not None:
                             attempt_id = str(attempt[0])
                             attempt_status = str(attempt[1])
-                            harness_id = str(attempt[2])
                             metadata = (
-                                attempt[3]
-                                if isinstance(attempt[3], dict)
+                                attempt[2]
+                                if isinstance(attempt[2], dict)
                                 else {}
                             )
 
@@ -1053,47 +1051,31 @@ class WorkerCoordinator:
 
                     if status == TaskStatus.EXECUTING.value:
                         dispatch_state = metadata.get("dispatch_state")
-                        required_codex_fields = (
-                            "harness_execution_id",
-                            "native_process_id",
-                            "native_manifest_path",
-                            "native_session_id",
-                        )
-                        codex_metadata_complete = all(
-                            isinstance(metadata.get(key), str)
-                            and bool(metadata.get(key).strip())
-                            for key in required_codex_fields
-                        )
-                        supervisor_pid = metadata.get("supervisor_pid")
-                        detached_metadata_complete = (
-                            harness_id in {"hermes", "omp"}
-                            and metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
-                            and isinstance(metadata.get("supervisor_root_id"), str)
-                            and bool(metadata["supervisor_root_id"].strip())
-                            and isinstance(metadata.get("supervisor_endpoint_id"), str)
-                            and re.fullmatch(r"[0-9a-f]{32}", metadata["supervisor_endpoint_id"]) is not None
-                            and isinstance(supervisor_pid, str)
-                            and re.fullmatch(r"[1-9][0-9]{0,9}", supervisor_pid) is not None
-                            and (harness_id != "omp" or bool(metadata.get("native_session_id")))
-                        )
-
+                        capabilities = metadata.get("execution_recovery_capabilities", ())
+                        if not isinstance(capabilities, (list, tuple, set, frozenset)):
+                            capabilities = ()
                         if metadata.get("recovery_blocked") is True or str(
                             metadata.get("recovery_blocked", "false")
                         ).lower() == "true":
                             classification = "recovery_already_blocked"
                         elif (
-                            harness_id == "codex"
-                            and attempt_status == "running"
-                            and dispatch_state == "started"
-                            and codex_metadata_complete
-                        ):
-                            classification = "existing_codex_execution"
-                        elif (
                             attempt_status == "running"
                             and dispatch_state == "started"
-                            and detached_metadata_complete
+                            and "live_process_reattachment" in capabilities
+                            and isinstance(metadata.get("harness_execution_id"), str)
+                            and bool(metadata["harness_execution_id"].strip())
                         ):
-                            classification = "existing_detached_supervisor_execution"
+                            classification = "existing_recoverable_execution"
+                        elif (
+                            attempt_status in {"succeeded", "failed", "cancelled", "interrupted"}
+                            and dispatch_state == "started"
+                            and "terminal_state_reconciliation" in capabilities
+                            and isinstance(metadata.get("harness_execution_id"), str)
+                            and bool(metadata["harness_execution_id"].strip())
+                            and metadata.get("last_reconciled_at")
+                            and metadata.get("last_native_status") == attempt_status
+                        ):
+                            classification = "terminal_execution_reconciliation_pending"
                         elif dispatch_state in ("started", "ambiguous") or dispatch_state:
                             classification = "ambiguous_dispatch"
                         elif attempt_id is None:
@@ -1152,8 +1134,8 @@ class WorkerCoordinator:
                                 "recovery_action": (
                                     "claim_existing_execution"
                                     if classification in {
-                                        "existing_codex_execution",
-                                        "existing_detached_supervisor_execution",
+                                        "existing_recoverable_execution",
+                                        "terminal_execution_reconciliation_pending",
                                     }
                                     else "manual_reconciliation_required"
                                 ),
