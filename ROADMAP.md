@@ -2278,3 +2278,12 @@ those packages are already installed.
 
 
 **M33.2 lifecycle invariant refinement (implementation added; verification pending, 2026-12-24):** Running-state progress events now require an explicit percentage and reject regressions. Successful completion still finalizes progress at 100%. Regression coverage added; tests remain unrun.
+
+
+## M33.4 — Authenticated Control command identity binding (implementation added; verification pending, 2026-12-24)
+
+- Added `AuthenticatedControlAuthorizer`, adapting the existing trusted `AuthenticatedPrincipalProvider` contract to the Control API callback.
+- Verifies authenticated-at/expiry bounds, exact actor-to-subject binding, and rejects sensitive authorization payload fields.
+- Delegates command-specific permission to an injected policy callback and fails closed on provider/policy errors.
+- Exported the adapter from `core.control`; added regression tests for valid identity, actor spoofing, expired/future assertions, sensitive payloads, and policy failure.
+- Production identity-provider and policy composition remain explicit application setup; no implicit identity trust or default allow policy was introduced. Tests remain unrun pending consolidated verification.
