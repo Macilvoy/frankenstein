@@ -1575,7 +1575,14 @@ acceptance test.
 
 ## M31 — Durable Windows native-process supervision
 
-**Design baseline committed; implementation not yet enabled.**
+**Frozen; optional experimental provider, not a product requirement.**
+
+The M31 implementation is retained as an opt-in Windows execution provider,
+but it is not part of the default local execution path and must not block
+ordinary Frankenstein use. The shared worker and harness adapters now use a
+platform-neutral provider boundary. Do not expand M31 or require its acceptance
+tests unless a concrete local requirement demonstrates that native process
+execution is insufficient.
 
 M30 verified native session continuity across sequential tasks, but the
 Hermes/OMP process handles, output-reader threads, and redactor state remain
@@ -1640,12 +1647,15 @@ Implementation gates:
   redacted output capture, and worker-exit/supervisor-exit lifecycle tests.
 - **M31.3:** route Hermes and OMP process polling, output, and cancellation
   through the supervisor without changing native session semantics.
-- **M31.4:** target-Windows worker-kill/restart acceptance for both harnesses,
-  including cancellation after replacement and negative identity tests.
+- **M31.4 (optional):** target-Windows provider restart acceptance. Hermes
+  passed the native worker-kill/replacement test. OMP launch, completion,
+  output persistence, and terminal acknowledgement passed, but its restart
+  scenario was not exercised. OMP restart acceptance is deferred and is not
+  a release gate.
 
-Hermes and OMP continue to declare no live-process-reattachment capability
-until M31.4 passes. The current in-memory adapter remains the safe fallback.
-No Linux implementation or test scope is introduced by M31.
+The ordinary native process adapters remain the default. The detached
+supervisor provider is explicit opt-in. No Linux implementation or test scope
+is introduced by this experimental Windows provider.
 
 
 The DPAPI capability-store slice is implemented: an existing verified
