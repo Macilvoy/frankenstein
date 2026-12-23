@@ -97,12 +97,10 @@ class HermesAdapter(ProcessHarnessAdapter):
             return result
         return super().get_result(execution_id)
 
-    def persisted_execution_metadata(self, execution: HarnessExecution) -> dict[str, str]:
+    def persisted_execution_metadata(self, execution: HarnessExecution) -> dict[str, str] | None:
         """Let an optional provider translate only its own durable identity fields."""
         serializer = getattr(self._execution_provider, "persisted_execution_metadata", None)
-        if callable(serializer):
-            return serializer(execution)
-        return {}
+        return serializer(execution) if callable(serializer) else None
 
     def acknowledge_terminal(self, execution_id: str) -> None:
         if self._execution_provider is not None:
