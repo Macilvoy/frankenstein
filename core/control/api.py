@@ -62,6 +62,7 @@ class ControlApi:
             "operations.get": self._operations_get,
             "operations.list": self._operations_list,
             "operations.events": self._operations_events,
+            "operations.reconnect": self._operations_reconnect,
             "operations.reconcile": self._operations_reconcile,
         }
 
@@ -368,6 +369,34 @@ class ControlApi:
             raise RuntimeError("An authoritative operation reconciler is not configured.")
         operation = self.operation_reconciler.reconcile(operation_id)
         return {"operation": self._plain(operation)}
+
+    def _operations_reconnect(self, payload: Mapping[str, Any]) -> dict:
+        """Return a fresh operation snapshot plus events after the client's cursor."""
+        self._only(payload, {"operation_id", "after_sequence", "limit"})
+        operation_id = payload.get("operation_id")
+        after_sequence = payload.get("after_sequence", 0)
+        limit = payload.get("limit", 100)
+        if not isinstance(operation_id, str) or not operation_id.strip() or operation_id != operation_id.strip():
+            raise ValueError("A trimmed operation_id is required.")
+        if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
+            raise ValueError("after_sequence must be a non-negative integer.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000.")
+        store = self._operation_store()
+        events = store.list_events(
+            operation_id, after_sequence=after_sequence, limit=limit,
+        )
+        operation = store.get_operation(operation_id)
+        next_sequence = max(
+            (event.sequence for event in events),
+            default=after_sequence,
+        )
+        return {
+            "operation": self._plain(operation),
+            "events": self._plain(events),
+            "next_sequence": next_sequence,
+            "has_more": len(events) == limit,
+        }
 
     def _operations_events(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"operation_id", "after_sequence", "limit"})
