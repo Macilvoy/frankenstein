@@ -813,3 +813,26 @@ that the peer-authentication assertion does not depend on the MCP wrapper.
 These tests have been added but have **not** been executed on the target
 Windows machine. They are acceptance harnesses, not evidence that native
 AppContainer launch or IPC compatibility has passed.
+
+
+### 6.4 Fixed GitHub metadata service composition
+
+`create_github_repository_metadata_invocation_service()` is the narrow
+composition helper for the currently implemented operation. Deployment code
+must first construct a `GitHubRepositoryMetadataOperation` from a trusted
+project registration, credential resolver/authorization policy, and matching
+project audit storage. The helper registers exactly
+`github.repository.read_metadata.v1`; it does not accept model-selected
+repository names, credential IDs, URLs, handlers, or additional operations.
+It then binds the service to the authoritative task/attempt repository, from
+which execution, project, role, and harness identity are reloaded on each
+invocation.
+
+The detached supervisor's optional
+`broker_invocation_service_factory(task_id, attempt_id)` can return this
+service. The callback arguments are selectors only; the service independently
+loads persisted execution state before dispatch. The installed deployment
+entrypoint still does not construct project registrations or enable this
+callback automatically. Until the application supplies that trusted
+project-aware composition and the native Hermes/OMP acceptance passes, managed
+credential delivery remains disabled.
