@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import fields, is_dataclass
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 from typing import Any, Callable, Mapping
@@ -252,6 +253,8 @@ class ControlApi:
             return normalized
         if isinstance(value, Path):
             return str(value)
+        if isinstance(value, datetime):
+            return value.isoformat()
         return value
 
     def _environment_inspect(self, payload: Mapping[str, Any]) -> dict:
