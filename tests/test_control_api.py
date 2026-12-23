@@ -323,6 +323,8 @@ def test_control_api_tracked_dispatch_persists_success_and_prevents_duplicate_ex
     assert result.success is True
     assert result.data["operation"]["state"] == "succeeded"
     assert result.data["operation"]["version"] == 3
+    assert result.data["operation"]["request_context"] == {"identifier": "postgresql"}
+    assert store.get_operation("op-tracked-1").request_context == {"identifier": "postgresql"}
     assert duplicate.success is False
     assert duplicate.error.code == "operation_conflict"
     assert calls == ["postgresql"]
@@ -349,6 +351,27 @@ def test_control_api_tracked_dispatch_persists_domain_failure() -> None:
     assert result.error.code == "operation_failed"
     assert result.data["operation"]["state"] == "failed"
     assert store.get_operation("op-tracked-2").error.code == "operation_failed"
+
+
+def test_control_api_tracked_integration_context_excludes_local_paths_and_flags():
+    class Application:
+        def ensure_integrations(self, *args, **kwargs):
+            return ()
+
+    store = MemoryControlStore()
+    api = ControlApi(Application(), authorizer=lambda command: True, operation_store=store)
+    result = api.dispatch_tracked(
+        _command("integrations.install", {
+            "integrations": ["hindsight"], "offline": True,
+            "wheelhouse": "C:/private/wheelhouse",
+        }),
+        operation_id="op-install-context",
+    )
+    assert result.success is True
+    assert store.get_operation("op-install-context").request_context == {
+        "integrations": ["hindsight"],
+    }
+    assert "wheelhouse" not in str(store.get_operation("op-install-context").request_context)
 
 
 def test_control_api_tracked_dispatch_fails_closed_before_creating_operation() -> None:
