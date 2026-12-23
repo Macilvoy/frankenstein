@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from dataclasses import asdict, is_dataclass
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from core.application import ApplicationRuntime
+from core.control.contracts import ControlCommand, ControlError, ControlResult
+
+
+Authorizer = Callable[[ControlCommand], bool]
+
+
+class ControlApi:
+    """Transport-neutral dispatcher over shared ApplicationRuntime services.
+
+    This class owns command validation and result normalization only. Domain
+    state transitions remain in the application and subsystem services.
+    """
+
+    _MUTATING = frozenset({
+        "services.start",
+        "services.stop",
+        "services.recover",
+        "integrations.install",
+    })
+
+    def __init__(
+        self,
+        application: ApplicationRuntime,
+        *,
+        authorizer: Authorizer | None = None,
+    ) -> None:
+        if application is None:
+            raise ValueError("An application runtime is required.")
+        self.application = application
+        self.authorizer = authorizer
+        self._handlers = {
+            "environment.inspect": self._environment_inspect,
+            "environment.plan_installation": self._environment_plan,
+            "services.list": self._services_list,
+            "services.inspect": self._services_inspect,
+            "services.start": self._services_start,
+            "services.stop": self._services_stop,
+            "services.recover": self._services_recover,
+            "integrations.install": self._integrations_install,
+        }
+
+    def dispatch(self, command: ControlCommand) -> ControlResult:
+        if not isinstance(command, ControlCommand):
+            raise TypeError("dispatch requires a ControlCommand.")
+        handler = self._handlers.get(command.name)
+        if handler is None:
+            return self._failure(command, "unknown_command", "The requested command is not supported.")
+
+        if command.name in self._MUTATING:
+            if self.authorizer is None:
+                return self._failure(command, "forbidden", "A configured authorization policy is required.")
+            try:
+                allowed = self.authorizer(command)
+            except Exception:
+                return self._failure(command, "authorization_error", "Command authorization could not be evaluated.")
+            if allowed is not True:
+                return self._failure(command, "forbidden", "The command is not authorized.")
+
+        try:
+            data = handler(command.payload)
+            return ControlResult(command.command_id, True, data=data)
+        except PermissionError:
+            return self._failure(command, "forbidden", "The operation is not permitted.")
+        except KeyError:
+            return self._failure(command, "not_found", "A referenced resource was not found.")
+        except (TypeError, ValueError):
+            return self._failure(command, "invalid_request", "The command payload is invalid.")
+        except RuntimeError:
+            return self._failure(command, "operation_failed", "The application could not complete the operation.")
+        except Exception:
+            return self._failure(command, "internal_error", "The application encountered an unexpected error.")
+
+    @staticmethod
+    def _failure(command: ControlCommand, code: str, message: str) -> ControlResult:
+        return ControlResult(
+            command.command_id,
+            False,
+            error=ControlError(code=code, message=message),
+        )
+
+    @staticmethod
+    def _only(payload: Mapping[str, Any], allowed: set[str]) -> None:
+        if set(payload) - allowed:
+            raise ValueError("Unexpected command payload fields.")
+
+    @staticmethod
+    def _identifier(payload: Mapping[str, Any]) -> str:
+        value = payload.get("identifier")
+        if not isinstance(value, str) or not value.strip() or value != value.strip():
+            raise ValueError("A trimmed identifier is required.")
+        return value
+
+    @staticmethod
+    def _identifiers(payload: Mapping[str, Any]) -> tuple[str, ...] | None:
+        value = payload.get("integrations")
+        if value is None:
+            return None
+        if not isinstance(value, list) or any(
+            not isinstance(item, str) or not item.strip() or item != item.strip()
+            for item in value
+        ):
+            raise ValueError("integrations must be a list of trimmed identifiers.")
+        return tuple(value)
+
+    @staticmethod
+    def _plain(value: Any) -> Any:
+        if is_dataclass(value):
+            return asdict(value)
+        if isinstance(value, tuple):
+            return [ControlApi._plain(item) for item in value]
+        if isinstance(value, list):
+            return [ControlApi._plain(item) for item in value]
+        if isinstance(value, Mapping):
+            return {key: ControlApi._plain(item) for key, item in value.items()}
+        if isinstance(value, Path):
+            return str(value)
+        return value
+
+    def _environment_inspect(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, set())
+        return self._plain(self.application.inspect_environment())
+
+    def _environment_plan(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"integrations"})
+        return {"plan": self._plain(
+            self.application.plan_environment_installation(self._identifiers(payload))
+        )}
+
+    def _services_list(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, set())
+        return {"services": self._plain(self.application.list_managed_services())}
+
+    def _services_inspect(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"identifier"})
+        return {"service": self._plain(
+            self.application.inspect_managed_service(self._identifier(payload))
+        )}
+
+    def _services_start(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"identifier"})
+        result, inspection = self.application.start_managed_service(self._identifier(payload))
+        return {"operation": self._plain(result), "service": self._plain(inspection)}
+
+    def _services_stop(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"identifier"})
+        result, inspection = self.application.stop_managed_service(self._identifier(payload))
+        return {"operation": self._plain(result), "service": self._plain(inspection)}
+
+    def _services_recover(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"identifier", "max_attempts"})
+        attempts = payload.get("max_attempts", 2)
+        if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 3:
+            raise ValueError("max_attempts must be an integer between 1 and 3.")
+        result, inspection = self.application.recover_managed_service(
+            self._identifier(payload), max_attempts=attempts,
+        )
+        return {"operation": self._plain(result), "service": self._plain(inspection)}
+
+    def _integrations_install(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"integrations", "offline", "wheelhouse"})
+        offline = payload.get("offline", False)
+        wheelhouse = payload.get("wheelhouse")
+        if not isinstance(offline, bool):
+            raise ValueError("offline must be a boolean.")
+        if wheelhouse is not None and (
+            not isinstance(wheelhouse, str) or not wheelhouse.strip()
+        ):
+            raise ValueError("wheelhouse must be a non-empty path string.")
+        results = self.application.ensure_integrations(
+            self._identifiers(payload),
+            wheelhouse=wheelhouse,
+            offline=offline,
+        )
+        return {"results": self._plain(results)}
