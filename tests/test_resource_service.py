@@ -531,6 +531,33 @@ def test_retention_inventory_fails_closed_for_unresolved_prepared_history(tmp_pa
     assert inventory.safe_to_prune == ()
 
 
+def test_retention_inventory_fails_closed_for_unexpected_history_entry_file(tmp_path):
+    checkout = make_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+    raw = lock_path.read_bytes()
+    history = ResourceLockHistory(
+        checkout / ".frankenstein" / "history" / "resource-lock"
+    )
+    entry = history.prepare_transition(
+        raw, raw + b"\n# additional state\n", operation="activate"
+    )
+    history.mark_committed(entry.history_id)
+    (history.root / entry.history_id / "unexpected.bin").write_bytes(
+        b"untracked history payload"
+    )
+
+    inventory = ProjectResourceService.retention_inventory(registry=registry)
+
+    assert not inventory.complete
+    assert any(
+        "missing or unexpected files" in problem
+        for problem in inventory.problems
+    )
+    assert inventory.safe_to_prune == ()
+
+
 def test_retention_inventory_fails_closed_for_corrupt_history_snapshot(tmp_path):
     checkout = make_project(tmp_path)
     registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
