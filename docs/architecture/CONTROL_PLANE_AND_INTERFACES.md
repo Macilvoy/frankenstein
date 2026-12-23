@@ -429,3 +429,6 @@ Generic event append is restricted from writing the reserved lifecycle event typ
 
 
 If the command/resolver raises and advisory-lock cleanup also encounters a database error, the original command/resolver exception is preserved. Exiting the connection scope closes the lock-owning PostgreSQL session, which releases the session-level lock; cleanup errors do not replace the primary failure.
+
+
+Tracked integration-install operations reject an explicitly empty selector list before creating a durable operation. An omitted selector still means the Environment Manager's default-install set; an empty list means no target integrations and is not a recoverable mutation.
