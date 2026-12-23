@@ -3685,6 +3685,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
     first_log = replacement_log = None
     first_stop = replacement_stop = None
     first_status_file = replacement_status_file = None
+    first_log_path = replacement_log_path = None
     def failure_report(exc: BaseException) -> str:
         lines = [
             "NATIVE WINDOWS SUPERVISOR RESTART ACCEPTANCE FAILURE",
@@ -3720,7 +3721,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                         cursor.execute(
                             f"""SELECT state, task_id::text, attempt_id::text,
                                        harness_id, root_id, endpoint_id, supervisor_pid,
-                                       last_error, created_at, updated_at
+                                       created_at, acknowledged_at
                                 FROM "{live_database.settings.schema}".frank_supervisor_terminal_ack_outbox
                                 WHERE execution_id=%s""",
                             (original_execution_id,),
