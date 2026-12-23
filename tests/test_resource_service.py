@@ -45,6 +45,23 @@ def make_project(tmp_path: Path, name: str = "checkout") -> Path:
     return target
 
 
+def _retention_inventory_in_separate_process(registry_dir, started, result_queue):
+    try:
+        registry = ProjectLocationRegistry(registry_dir=Path(registry_dir))
+        started.set()
+        inventory = ProjectResourceService.retention_inventory(
+            registry=registry
+        )
+        result_queue.put((
+            "ok",
+            inventory.complete,
+            len(inventory.references),
+            inventory.problems,
+        ))
+    except BaseException as exc:
+        result_queue.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
 def test_service_is_bound_to_verified_registered_checkout(tmp_path):
     checkout = make_project(tmp_path)
     registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
@@ -89,6 +106,47 @@ def test_retention_inventory_includes_registered_checkout_and_never_prunes(tmp_p
         for item in inventory.references
     )
     assert inventory.safe_to_prune == ()
+
+
+def test_retention_inventory_waits_for_cross_process_resource_transition(tmp_path):
+    import multiprocessing
+    import queue as queue_module
+
+    checkout = make_project(tmp_path)
+    registry_dir = tmp_path / "registry"
+    registry = ProjectLocationRegistry(registry_dir=registry_dir)
+    registry.register(checkout)
+    lock_path = checkout / ".frankenstein" / "resource-lock.yaml"
+
+    context = multiprocessing.get_context("spawn")
+    started = context.Event()
+    result_queue = context.Queue()
+    process = context.Process(
+        target=_retention_inventory_in_separate_process,
+        args=(str(registry_dir), started, result_queue),
+    )
+
+    try:
+        # Hold the exact cross-process lock used by resource mutations. The
+        # independent inventory process must not report a mixed snapshot.
+        with ResourceUpdateManager._transition_lock(lock_path):
+            process.start()
+            assert started.wait(timeout=15)
+            with pytest.raises(queue_module.Empty):
+                result_queue.get(timeout=0.5)
+
+        result = result_queue.get(timeout=15)
+        process.join(timeout=15)
+        assert not process.is_alive()
+        assert process.exitcode == 0
+    finally:
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+        result_queue.close()
+        result_queue.join_thread()
+
+    assert result == ("ok", True, 1, ())
 
 
 def test_retention_inventory_fails_closed_for_unavailable_checkout(tmp_path):
