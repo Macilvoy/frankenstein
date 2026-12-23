@@ -225,7 +225,7 @@ def test_expired_detached_supervisor_execution_is_discoverable_and_reclaimable(
                     (str(task_id), str(task_id)),
                 )
                 diagnostic = cursor.fetchone()
-        assert candidate is not None, f"Detached recovery candidate rejected; row diagnostics: {diagnostic!r}"
+        assert candidate is not None, f"Recovery candidate rejected; row diagnostics: {diagnostic!r}"
     assert str(candidate.id) == str(task_id)
     cleaned = coordinator.recover_expired_leases()
     assert task_id not in cleaned
