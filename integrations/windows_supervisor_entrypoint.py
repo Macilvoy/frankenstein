@@ -226,7 +226,7 @@ def _send_prebootstrap_error(exc: Exception) -> None:
             api=api,
         )
         try:
-            detail = str(exc).replace("\\r", " ").replace("\\n", " ").strip()[:240]
+            detail = str(exc).replace("\r", " ").replace("\n", " ").strip()[:240]
             channel.send_startup_error(type(exc).__name__, detail or "No error detail available.")
         finally:
             channel.close()
