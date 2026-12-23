@@ -198,6 +198,20 @@ def test_server_closes_pipe_when_invocation_fails():
     assert api.disconnected == [17]
 
 
+def test_server_rejects_invocation_response_for_a_different_request():
+    class MismatchedInvocation:
+        def invoke(self, request, *, task_id, attempt_id):
+            return BrokerResponse(
+                request_id=str(uuid4()), outcome="success", result={"wrong": True}
+            )
+
+    api = FakeServerApi()
+    with pytest.raises(WindowsBrokerIpcError, match="request ID"):
+        make_server(api, MismatchedInvocation()).serve_once()
+    assert "write" not in api.events
+    assert api.closed == [17]
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -273,6 +287,30 @@ def test_client_sends_and_receives_strict_broker_protocol_frames():
     assert api.sent == encode_request(value)
     assert api.events == ["connect", "write", "read"]
     assert api.closed == [23]
+
+
+def test_client_rejects_response_for_a_different_request():
+    class MismatchedResponseApi:
+        def connect_client(self, pipe_name):
+            return 24
+
+        def write_request(self, handle, payload):
+            self.payload = payload
+
+        def read_response(self, handle):
+            return encode_response(BrokerResponse(
+                request_id=str(uuid4()), outcome="success", result={"wrong": True}
+            ))
+
+        def close(self, handle):
+            self.closed = handle
+
+    api = MismatchedResponseApi()
+    with pytest.raises(WindowsBrokerIpcError, match="request ID"):
+        WindowsBrokerPipeClient(
+            rf"\\.\pipe\frankenstein-broker-{ENDPOINT_ID}", api=api
+        ).request(request())
+    assert api.closed == 24
 
 
 @pytest.mark.parametrize("pipe_name", [
