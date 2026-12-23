@@ -2382,3 +2382,11 @@ those packages are already installed.
 - New durable operation creation now requires version 1; atomic queued-to-running creation returns version 2. This prevents caller-supplied versions from disagreeing with the persisted database default.
 - Advisory-lock keys now include the validated database schema as well as the operation ID, avoiding accidental cross-schema contention in isolated test schemas sharing one PostgreSQL database.
 - Added tests for initial-version validation and schema-scoped lock identity. Tests remain unrun.
+
+
+## M33.16 — PostgreSQL crash-release and lifecycle atomicity acceptance (implementation added; verification pending, 2026-12-24)
+
+- Enforced version 1 on the input snapshot for `create_running_operation`, matching queued-only creation. The persisted running row is always version 2.
+- Added live PostgreSQL coverage proving that closing the lock-owning session releases its advisory lock, so a replacement worker can acquire it.
+- Added live PostgreSQL coverage proving a terminal snapshot update rolls back when its corresponding lifecycle event insert fails; the operation remains running at its previous version and can subsequently complete with a fresh event ID.
+- Tests remain unrun pending consolidated verification.
