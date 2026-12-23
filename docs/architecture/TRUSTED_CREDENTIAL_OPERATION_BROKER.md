@@ -1,6 +1,6 @@
 # Trusted Credential-Operation Broker
 
-**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition implemented. M28.40 documents the Windows process-isolation candidate; M28.41 verifies AppContainer/Job Object launch primitives; M28.42 verifies AppContainer named-pipe peer identification and same-user non-AppContainer rejection on the target Windows machine. Real-harness compatibility, production Windows IPC, and trusted mediation remain unimplemented.  
+**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition are implemented. M28.40–M28.42 establish and verify the Windows isolation primitives. M28.44 adds an execution-scoped Windows broker named-pipe transport that authenticates the actual AppContainer process token and Job Object membership before reading request bytes. Production worker/launch composition, bounded I/O deadlines and cancellation, real-harness compatibility, and managed credential delivery remain outstanding; delivery stays disabled.  
 **Scope:** Phase 3 credential foundations integrated with Phase 5 authorization and Phase 6 harness execution  
 **Platform sequence:** Windows first; preserve portable contracts for later platforms
 
@@ -627,3 +627,42 @@ This selection is not an implementation or enablement decision. The handler
 must first pass its operation-specific tests, and it must remain unavailable
 to model-controlled harnesses until trusted orchestrator mediation and the
 Windows IPC/process-identity boundary are independently verified.
+
+
+### 6.7 M28.44 execution-isolated Windows broker transport
+
+`integrations/windows_broker_ipc.py` adds the first Windows transport implementation
+for the trusted broker. The server creates a one-connection, execution-scoped
+named pipe with a protected DACL granting the interactive user SID and the
+unique AppContainer package SID. Remote clients are rejected and the pipe
+handle is non-inheritable.
+
+After connection, and **before reading or parsing request bytes**, the server
+obtains the actual client PID from the pipe, opens that process and its token,
+and requires all of the following: the expected user SID, AppContainer token
+status, the exact execution-specific package SID, and membership in the
+worker-owned execution Job Object. A same-user non-AppContainer process is
+therefore rejected even though the user SID is present in the DACL. The Job
+Object handle is supplied only by trusted worker composition and must never
+be inherited by or exposed to the harness.
+
+Only after peer authentication does the server decode the strict protocol-v1
+request and call `BrokerInvocationService` with task and attempt selectors
+fixed when the endpoint was composed. The wire request cannot select a task,
+attempt, project, execution, requester, harness, role, or credential. The
+response is encoded using the existing bounded broker protocol. The client
+wrapper uses the same strict request/response framing.
+
+The portable contract tests in `tests/test_windows_broker_ipc.py` verify
+authentication-before-read ordering, rejection before dispatch, fixed
+task/attempt binding, strict protocol handling, single-use endpoints, and
+handle cleanup with an injected API.
+
+**Important implementation boundary:** this milestone supplies the transport
+primitive; it does not yet wire AppContainer process creation, Job Object
+ownership, broker endpoint creation, and teardown into the worker/harness
+launch lifecycle. Native pipe I/O is currently synchronous and does not yet
+provide explicit request deadlines or cancellation. Real Hermes/OMP broker
+tool mediation and target-machine negative peer tests remain required.
+Managed credential delivery remains disabled. This milestone must not be
+described as production-ready broker delivery.
