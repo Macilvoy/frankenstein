@@ -4,7 +4,7 @@ Run on the Windows development host with:
     $env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"
     .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_control_operations.py
 
-Each test uses a fresh disposable schema.
+Each module run uses a fresh disposable schema; tests use unique operation and event IDs within it.
 """
 from __future__ import annotations
 
