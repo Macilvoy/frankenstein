@@ -139,7 +139,9 @@ class WindowsSupervisorControlPlane:
                             "task_attempt_missing", "attempt_not_current",
                             "task_attempt_not_terminal", "execution_id_mismatch",
                             "conflicting_ack", "capture_not_finalized",
-                            "reconciliation_failed",
+                            "reconciliation_failed", "terminal_precondition_failed",
+                            "journal_discovery_failed", "journal_terminal_append_failed",
+                            "journal_digest_failed", "postgres_reconciliation_failed",
                         } else "persistence_failed",
                     })
                 if persisted is not True:
