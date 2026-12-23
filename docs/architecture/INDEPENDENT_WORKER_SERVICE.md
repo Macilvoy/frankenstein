@@ -551,17 +551,33 @@ Hermes (487.90 seconds) and OMP (32.34 seconds): each second task received the
 first task's native session ID and recalled a random token from the same
 conversation.
 
-Restart safety is narrower than native process recovery. A live PostgreSQL
-test now models a replacement worker and confirms that the same stable
-worker/task/attempt can reacquire its own reservation, while a different task
-cannot steal or reuse it. However, `ProcessHarnessAdapter` intentionally
-declares no live-process-reattachment capability: its process handle and
-output reader are in memory. Hermes and OMP currently use this adapter.
-After a worker crash, recovery must therefore fail closed and preserve the
-affinity reservation; it must not claim that it can reattach to the old
-native process. A durable Windows process-supervision and output-capture
-protocol is required before either adapter can safely support real
-worker-process restart recovery. Official references: Hermes CLI commands
+Restart safety now has an explicit, opt-in detached Windows supervisor
+path for Hermes and OMP. When the deployment-bound launch provider, live
+reconnect provider, and durable output store are supplied through
+`build_windows_supervisor_harness_registry(...)`, those adapters advertise
+live-process reattachment and can restore an authenticated existing
+supervisor without launching a second harness. The ordinary default registry
+still uses process-local adapters and does not gain this capability.
+
+The code-level recovery path and live PostgreSQL lease eligibility have
+passed the focused regression suites, including negative manifest-identity
+and PID-reuse checks. This is not yet native worker-restart acceptance:
+the target-Windows exercise must terminate the worker process while real
+Hermes and OMP executions remain active, start a replacement worker with the
+same trusted deployment and stable worker identity, verify that it reconnects
+to the existing supervisor and durable output cursor without redispatch, then
+verify cancellation and terminal ACK behavior. Do not enable live
+reattachment by default until that exercise passes.
+
+There is also an installation/composition boundary to preserve: the current
+`frank worker run` CLI creates the default application via
+`_create_cli_application()` and does not load installer-verified supervisor
+trust or inject the detached registry/recovery callbacks. The detached
+composition is currently an explicit application-embedding API, not an
+automatic CLI or scheduled-worker setting. A production installed-worker
+acceptance run therefore needs a deployment-owned composition entrypoint;
+do not assume the stock CLI has enabled detached recovery. Official
+references: Hermes CLI commands
 (https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/cli-commands.md)
 and Oh My Pi CLI reference
 (https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md).
