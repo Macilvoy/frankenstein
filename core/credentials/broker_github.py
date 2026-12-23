@@ -333,3 +333,44 @@ def create_github_repository_metadata_invocation_service(
         requester_id=requester_id,
         requester_kind=requester_kind,
     )
+
+
+
+def create_github_repository_metadata_invocation_service_factory(
+    *,
+    repository,
+    operation_resolver,
+    requester_id: str,
+    requester_kind: str = "system",
+):
+    """Build the supervisor callback from a trusted task-scoped operation resolver.
+
+    The resolver is deployment-owned and must select an operation using only
+    authoritative persisted task/attempt state. Its result is type-checked
+    before the fixed one-operation service is composed. The supervisor passes
+    selectors here; the resulting service independently reloads execution
+    identity when the harness makes a request.
+    """
+    if not callable(operation_resolver):
+        raise TypeError("A trusted GitHub operation resolver is required.")
+
+    def create(task_id: str, attempt_id: str):
+        if (
+            not isinstance(task_id, str) or not task_id.strip()
+            or not isinstance(attempt_id, str) or not attempt_id.strip()
+        ):
+            raise BrokerOperationError("invalid_execution_selector")
+        try:
+            operation = operation_resolver(task_id, attempt_id)
+        except Exception:
+            raise BrokerOperationError("operation_registration_unavailable") from None
+        if not isinstance(operation, GitHubRepositoryMetadataOperation):
+            raise BrokerOperationError("operation_not_registered")
+        return create_github_repository_metadata_invocation_service(
+            repository=repository,
+            operation=operation,
+            requester_id=requester_id,
+            requester_kind=requester_kind,
+        )
+
+    return create
