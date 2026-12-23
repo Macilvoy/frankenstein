@@ -270,6 +270,44 @@ class PostgresTaskRepository:
             raise ValueError("Unknown repository table.")
         return f"{self._schema}.{name}"
 
+    def list_task_resource_references(
+        self,
+    ) -> tuple[tuple[str, tuple[TaskResourceReference, ...]], ...]:
+        """Read every persisted task ID and its resource pins for retention audits.
+
+        This deliberately selects only task IDs and request JSON. It does not
+        return task descriptions, outcomes, events, or execution metadata.
+        If project authorization is configured, every request is checked; an
+        inaccessible or malformed task makes the whole enumeration fail so
+        callers cannot mistake a partial result for a complete inventory.
+        """
+        tasks = self._table("frank_tasks")
+        try:
+            with self.database.connect(
+                purpose="task.resource.retention.inventory"
+            ) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, request FROM {tasks} ORDER BY id"
+                    )
+                    rows = cursor.fetchall()
+            result: list[tuple[str, tuple[TaskResourceReference, ...]]] = []
+            for task_id, request_value in rows:
+                if isinstance(request_value, str):
+                    request_value = json.loads(request_value)
+                if not isinstance(request_value, Mapping):
+                    raise ValueError("Persisted task request is not an object")
+                request = _request_from_json(request_value)
+                self._authorize_request(request)
+                result.append((str(task_id), request.task_resources))
+            return tuple(result)
+        except RepositoryError:
+            raise
+        except Exception as exc:
+            raise RepositoryError(
+                f"Task resource reference inventory failed: {type(exc).__name__}"
+            ) from exc
+
     def create_task(self, task: TaskRecord, *, actor: str = "user") -> TaskRecord:
         self._authorize_request(task.request)
         if task.status != TaskStatus.CREATED:
