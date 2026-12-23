@@ -751,7 +751,7 @@ Oh My Pi registration in `.omp/mcp.json` (or the active profile's
   "mcpServers": {
     "frankenstein_broker": {
       "type": "stdio",
-      "command": "C:\\\\absolute\\\\path\\\\to\\\\python.exe",
+      "command": "C:\\absolute\\path\\to\\python.exe",
       "args": ["-m", "integrations.windows_broker_mcp_server"],
       "env": {
         "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE": "${FRANKENSTEIN_CREDENTIAL_BROKER_PIPE}"
