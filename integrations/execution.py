@@ -85,23 +85,11 @@ class HarnessExecutionCoordinator:
         self._artifact_redactor = artifact_redactor
         self._output_redactors: dict[str, SecretRedactor] = {}
         self._output_redaction_failures: set[str] = set()
-        self._completion_ack_outbox = None
-        self._completion_reconciliation = None
-        database = getattr(repository, "database", None)
-        adapters = getattr(registry, "list_adapters", lambda: ())()
-        acknowledgement_required = any(
-            getattr(adapter, "requires_completion_acknowledgement", False) is True
-            for adapter in adapters
-        )
-        if database is not None and acknowledgement_required:
-            # Load the optional durable acknowledgement backend only when a
-            # configured execution provider explicitly requires it. The
-            # ordinary local process path has no supervisor dependency.
-            from integrations.windows_supervisor_ack_outbox import PostgresSupervisorAckOutbox
-            from integrations.windows_supervisor_reconciliation import PostgresSupervisorReconciliationStore
-
-            self._completion_ack_outbox = PostgresSupervisorAckOutbox(database)
-            self._completion_reconciliation = PostgresSupervisorReconciliationStore(database)
+        self._completion_store = getattr(registry, "completion_store", None)
+        if self._completion_store is not None:
+            for method in ("persist_intent", "has_terminal_ack", "mark_acknowledged"):
+                if not callable(getattr(self._completion_store, method, None)):
+                    raise TypeError(f"completion store must provide {method}()")
 
     def recovery_capabilities(
         self, harness_id: str
@@ -822,12 +810,16 @@ class HarnessExecutionCoordinator:
         """Persist an adapter completion-ack intent before task finalization."""
         if not self.completion_ack_required(task_id, attempt_id):
             return False
-        outbox = self._completion_ack_outbox
-        if outbox is None:
+        store = self._completion_store
+        if store is None:
             raise HarnessExecutionCoordinatorError(
-                "Execution completion acknowledgement requires durable outbox storage."
+                "Execution completion acknowledgement requires a configured durable store."
             )
-        outbox.record_pending(task_id=task_id, attempt_id=attempt_id)
+        accepted = store.persist_intent(task_id, attempt_id)
+        if accepted is not True:
+            raise HarnessExecutionCoordinatorError(
+                "Execution completion acknowledgement intent was not durably accepted."
+            )
         return True
 
     def acknowledge_completion(self, task_id: str, attempt_id: str) -> bool:
@@ -870,15 +862,15 @@ class HarnessExecutionCoordinator:
         except Exception as exc:
             # A lost response may follow a successful durable remote commit.
             # Confirm it from the persisted execution evidence before retrying.
-            evidence = self._completion_reconciliation
+            store = self._completion_store
             confirmed = False
-            if evidence is not None:
+            if store is not None:
                 try:
-                    confirmed = evidence.has_terminal_ack(
+                    confirmed = store.has_terminal_ack(
                         execution_id=execution_id,
                         task_id=task_id,
                         attempt_id=attempt_id,
-                    )
+                    ) is True
                 except Exception:
                     confirmed = False
             if not confirmed:
@@ -887,9 +879,9 @@ class HarnessExecutionCoordinator:
                     "Execution completion acknowledgement failed: "
                     f"{type(exc).__name__}: {detail}"
                 ) from exc
-        outbox = self._completion_ack_outbox
-        if outbox is not None:
-            marked = outbox.mark_acknowledged(execution_id)
+        store = self._completion_store
+        if store is not None:
+            marked = store.mark_acknowledged(execution_id)
             if marked is not True:
                 raise HarnessExecutionCoordinatorError(
                     "Execution acknowledgement succeeded but durable confirmation failed."
