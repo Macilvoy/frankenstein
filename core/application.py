@@ -277,8 +277,42 @@ class ApplicationRuntime:
                     "Default harness request construction requires the trusted "
                     "project-location registry."
                 )
+
+            def _validate_dispatch_resource_compatibility(
+                task: TaskRecord, harness_id: str,
+            ) -> None:
+                if task.request.project_id is None:
+                    return
+                if self.builtin_resource_root is None or self.global_resource_root is None:
+                    raise RuntimeError("Resource roots are not configured.")
+                location_id = (
+                    UUID(task.request.checkout_id)
+                    if task.request.checkout_id is not None
+                    else None
+                )
+                runtime = load_registered_project_runtime(
+                    task.request.project_id,
+                    builtin_root=self.builtin_resource_root,
+                    global_root=self.global_resource_root,
+                    location_registry=self.location_registry,
+                    location_id=location_id,
+                )
+                for resource in runtime.resources.resources:
+                    compatibility = resource.manifest.get("compatibility", {})
+                    supported_harnesses = compatibility.get("harnesses", ())
+                    if supported_harnesses and harness_id.casefold() not in {
+                        item.casefold() for item in supported_harnesses
+                    }:
+                        raise RuntimeError(
+                            f"Project resource '{resource.manifest['id']}@{resource.manifest['version']}' "
+                            f"does not support selected harness '{harness_id}'."
+                        )
+
             request_factory = TaskExecutionRequestFactory(
-                location_registry=self.location_registry
+                location_registry=self.location_registry,
+                project_resource_compatibility_validator=(
+                    _validate_dispatch_resource_compatibility
+                ),
             )
 
         evaluator = (
