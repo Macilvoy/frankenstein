@@ -493,3 +493,15 @@ def test_control_store_normalizes_aware_event_datetimes_to_utc():
     )
     payload = json.loads(cursor.events[-1][4])
     assert payload["observed_at"] == "2026-12-24T01:00:00+00:00"
+
+
+
+@pytest.mark.parametrize("progress", [float("nan"), float("inf"), float("-inf")])
+def test_control_store_rejects_nonfinite_progress_before_database_access(progress):
+    store, cursor = make_store()
+    with pytest.raises(ValueError, match="progress"):
+        store.transition_operation(
+            "operation-1", target_state="running", event_id="event-invalid-progress",
+            progress_percent=progress,
+        )
+    assert cursor.commits == 0
