@@ -153,6 +153,17 @@ class WindowsSupervisorLaunch:
                     exit_code = get_exit_code(self._process_handle)
             except Exception:
                 exit_code = None
+            if process_exited:
+                diagnostic = None
+                try:
+                    diagnostic = self.channel.receive_startup_error()
+                except Exception:
+                    diagnostic = None
+                if diagnostic:
+                    raise WindowsSupervisorLaunchError(
+                        "Supervisor startup failed before consuming the bootstrap request "
+                        f"(pid={self.pid}, exit_code={exit_code}): {diagnostic}"
+                    ) from exc
             if exit_code is not None:
                 raise WindowsSupervisorLaunchError(
                     "Supervisor exited before consuming the bootstrap request "
