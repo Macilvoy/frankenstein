@@ -135,6 +135,8 @@ class PostgresControlStore:
         self._validate_token(event_id, "control event identifier")
         if operation.state != "queued":
             raise ValueError("New durable operations must start in queued state.")
+        if operation.version != 1:
+            raise ValueError("New durable operations must start at version 1.")
         if operation.error is not None or operation.progress_percent is not None or operation.result:
             raise ValueError("New durable operations cannot contain completion data.")
         with self.database.connect(purpose="control.operation.create") as connection:
