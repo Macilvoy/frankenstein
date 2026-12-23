@@ -28,6 +28,22 @@ class SupervisorManifestError(ValueError):
     """A supervision record is malformed or unsafe to consume."""
 
 
+class SupervisorJournalDiscoveryError(SupervisorManifestError):
+    """A journal scan failed at a bounded, non-secret operation stage."""
+
+    _CODES = frozenset({
+        "journal_directory_verify_failed",
+        "journal_enumeration_failed",
+        "journal_record_verification_failed",
+    })
+
+    def __init__(self, code: str) -> None:
+        if code not in self._CODES:
+            raise ValueError("Unsupported journal discovery error code.")
+        super().__init__("Authenticated journal discovery failed.")
+        self.code = code
+
+
 def _apply_created_file_dacl(adapter: Any, handle: Any, expected_sddl: str) -> None:
     """Apply and verify the attested protected DACL on a newly-created file.
 
@@ -1107,10 +1123,20 @@ class WindowsSupervisorJournalStore:
         durable task/attempt state by the caller.
         """
         _identifier(execution_id, "execution_id")
-        self._verify_directory()
+        try:
+            self._verify_directory()
+        except Exception as exc:
+            raise SupervisorJournalDiscoveryError(
+                "journal_directory_verify_failed",
+            ) from exc
         prefix = "journal-" + hashlib.sha256(execution_id.encode("ascii")).hexdigest() + "-"
         suffix = ".json"
-        names = self._adapter.enumerate_child_names(self._directory)
+        try:
+            names = self._adapter.enumerate_child_names(self._directory)
+        except Exception as exc:
+            raise SupervisorJournalDiscoveryError(
+                "journal_enumeration_failed",
+            ) from exc
         sequences: list[int] = []
         for name in names:
             if not name.startswith(prefix):
@@ -1134,4 +1160,9 @@ class WindowsSupervisorJournalStore:
             raise SupervisorManifestError("Journal discovery exceeded its sequence safety limit.")
         if set(sequences) != set(range(1, high_water + 1)):
             raise SupervisorManifestError("Journal discovery found a missing sequence.")
-        return self.verify_through(execution_id, sequence=high_water, capability=capability)
+        try:
+            return self.verify_through(execution_id, sequence=high_water, capability=capability)
+        except Exception as exc:
+            raise SupervisorJournalDiscoveryError(
+                "journal_record_verification_failed",
+            ) from exc
