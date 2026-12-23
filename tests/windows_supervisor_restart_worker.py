@@ -51,8 +51,13 @@ def main() -> int:
 
     if os.name != "nt":
         raise RuntimeError("Windows supervisor restart acceptance is Windows-only.")
+    database_config_root = (
+        args.database_config_root.resolve()
+        if args.database_config_root is not None
+        else Path(__file__).resolve().parents[1] / "config"
+    )
     configured = create_local_database_runtime(
-        config_root=args.database_config_root,
+        config_root=database_config_root,
     )
     database = DatabaseRuntime(
         settings=replace(configured.settings, schema=args.schema),
@@ -77,7 +82,7 @@ def main() -> int:
         ),
         trusted_directory_dacl_sddl=args.trusted_directory_dacl,
         trusted_file_dacl_sddl=args.trusted_file_dacl,
-        database_config_root=args.database_config_root or deployment.config_root,
+        database_config_root=database_config_root,
     )
     policy = JsonTaskAuthorizationPolicy(
         policy_id="live-windows-supervisor-restart-acceptance",
