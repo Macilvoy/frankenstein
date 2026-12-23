@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import os
+import sys
+
+import pytest
+
 from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
 
 
@@ -111,3 +116,42 @@ def test_profile_is_retained_when_child_teardown_is_uncertain():
     else:
         raise AssertionError("expected teardown failure")
     assert events == ["child-close"]
+
+
+_NATIVE_APPCONTAINER = (
+    os.name == "nt"
+    and os.environ.get("FRANKENSTEIN_RUN_APPCONTAINER_ACCEPTANCE") == "1"
+)
+
+
+@pytest.mark.skipif(
+    not _NATIVE_APPCONTAINER,
+    reason="requires explicit target-Windows AppContainer acceptance opt-in",
+)
+def test_native_harness_child_receives_appcontainer_token(tmp_path):
+    import os
+
+    source = (
+        "import ctypes; "
+        "k=ctypes.WinDLL('kernel32',use_last_error=True); "
+        "a=ctypes.WinDLL('advapi32',use_last_error=True); "
+        "token=ctypes.c_void_p(); "
+        "assert a.OpenProcessToken(k.GetCurrentProcess(),8,ctypes.byref(token)); "
+        "value=ctypes.c_ulong(); returned=ctypes.c_ulong(); "
+        "assert a.GetTokenInformation(token,29,ctypes.byref(value),4,ctypes.byref(returned)); "
+        "print('IS_APPCONTAINER='+str(value.value),flush=True); "
+        "k.CloseHandle(token)"
+    )
+    child = WindowsAppContainerChildProcess.create_suspended(
+        [sys.executable, "-c", source],
+        cwd=tmp_path,
+        environment=os.environ.copy(),
+        execution_id="e" * 32,
+    )
+    try:
+        child.resume()
+        assert child.wait(15) == 0
+        output = child.stdout.read().decode("utf-8", errors="replace")
+        assert "IS_APPCONTAINER=1" in output
+    finally:
+        child.close()
