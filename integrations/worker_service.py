@@ -287,7 +287,7 @@ class WorkerService:
                     # reconciliation failures can be diagnosed without logging
                     # exception reprs, request data, or credentials.
                     self._last_error = (
-                        " ".join(str(exc).split())[:240]
+                        " ".join(str(exc).split())[:800]
                         if isinstance(exc, HarnessWorkerError)
                         else type(exc).__name__
                     )
