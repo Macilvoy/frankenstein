@@ -69,6 +69,64 @@ class GitHubRepositoryRegistration:
 
 
 
+def _validate_project_operation_binding(
+    operation: object,
+    project_id: str | None = None,
+) -> bool:
+    """Check that a handler's credential graph is complete and project-isolated."""
+    if not isinstance(operation, GitHubRepositoryMetadataOperation):
+        return False
+    registration = getattr(operation, "registration", None)
+    resolver = getattr(operation, "resolver", None)
+    audit_storage = getattr(operation, "audit_storage", None)
+    if (
+        not isinstance(registration, GitHubRepositoryRegistration)
+        or (project_id is not None and registration.project_id != project_id)
+        or not isinstance(resolver, CredentialResolver)
+        or resolver.lease_registry is None
+        or not isinstance(audit_storage, CredentialAuditStorage)
+        or audit_storage.scope != "project"
+        or audit_storage.owner_id != registration.project_id
+    ):
+        return False
+
+    # The four policy layers are independent mandatory gates. An absent layer
+    # is a deny-all policy in normal resolution, but is a deployment error here.
+    policies = getattr(resolver.authorizer, "_policies", None)
+    if not isinstance(policies, Mapping) or set(policies) != {"user", "project", "task", "harness"}:
+        return False
+    if any(not callable(getattr(policy, "authorize", None)) for policy in policies.values()):
+        return False
+
+    # The exact credential must exist only in this project's registry and
+    # resolve through an explicitly registered provider.
+    scope_resolver = resolver.scope_resolver
+    project_registries = getattr(scope_resolver, "_project_registries", None)
+    if not isinstance(project_registries, Mapping):
+        return False
+    project_registry = project_registries.get(registration.project_id)
+    if project_registry is None:
+        return False
+    try:
+        reference = project_registry.get(registration.credential_id)
+        if reference.scope != "project":
+            return False
+        resolver.provider_registry.get(reference.provider)
+    except Exception:
+        return False
+
+    # Require persistent project lifecycle state, so revocation can invalidate
+    # execution leases rather than relying on process-local lifetime alone.
+    lifecycle = resolver.lifecycle_storages.get("project")
+    if (
+        lifecycle is None
+        or lifecycle.permitted_scope != "project"
+        or lifecycle.owner_id != registration.project_id
+    ):
+        return False
+    return True
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -318,19 +376,10 @@ def create_github_repository_metadata_invocation_service(
     service still obtains task, attempt, execution, project, role, and harness
     identity from the persisted repository snapshot on every invocation.
     """
-    if (
-        not isinstance(operation, GitHubRepositoryMetadataOperation)
-        or not isinstance(
-            getattr(operation, "registration", None),
-            GitHubRepositoryRegistration,
+    if not _validate_project_operation_binding(operation):
+        raise TypeError(
+            "A fully authorized, lifecycle-managed project GitHub operation is required."
         )
-        or not isinstance(getattr(operation, "resolver", None), CredentialResolver)
-        or operation.resolver.lease_registry is None
-        or not isinstance(getattr(operation, "audit_storage", None), CredentialAuditStorage)
-        or operation.audit_storage.scope != "project"
-        or operation.audit_storage.owner_id != operation.registration.project_id
-    ):
-        raise TypeError("A fully initialized project-bound GitHub metadata operation is required.")
 
     from core.credentials.broker_dispatch import BrokerOperationRegistration
     from core.credentials.broker_service import create_broker_invocation_service
@@ -411,18 +460,9 @@ def create_project_bound_github_repository_metadata_invocation_service_factory(
     configured = dict(operations_by_project)
     for project_id, operation in configured.items():
         if (
-            not isinstance(project_id, str) or not project_id.strip()
-            or not isinstance(operation, GitHubRepositoryMetadataOperation)
-            or not isinstance(
-                getattr(operation, "registration", None),
-                GitHubRepositoryRegistration,
-            )
-            or operation.registration.project_id != project_id
-            or not isinstance(getattr(operation, "resolver", None), CredentialResolver)
-            or operation.resolver.lease_registry is None
-            or not isinstance(getattr(operation, "audit_storage", None), CredentialAuditStorage)
-            or operation.audit_storage.scope != "project"
-            or operation.audit_storage.owner_id != project_id
+            not isinstance(project_id, str)
+            or not project_id.strip()
+            or not _validate_project_operation_binding(operation, project_id)
         ):
             raise ValueError("Project operation allowlist contains an invalid binding.")
     frozen_operations = MappingProxyType(configured)
