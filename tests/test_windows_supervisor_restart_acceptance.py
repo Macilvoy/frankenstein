@@ -20,7 +20,7 @@ def test_restart_acceptance_uses_separate_first_output_and_overall_deadlines():
         encoding="utf-8"
     )
     assert "FRANKENSTEIN_SUPERVISOR_FIRST_OUTPUT_TIMEOUT_SECONDS" in source
-    assert '"720" if harness_id == "hermes" else "900"' in source
+    assert '"900"' in source
     assert "overall_deadline = time.monotonic() + timeout_seconds" in source
     assert "seconds=first_output_timeout_seconds" in source
 
@@ -42,10 +42,11 @@ def test_restart_acceptance_reports_every_failure_phase_with_consolidated_state(
     assert "except BaseException as exc:" in source
     assert "pytest.fail(failure_report(exc), pytrace=False)" in source
 
-def test_restart_acceptance_uses_harness_specific_pre_restart_output_threshold():
+def test_restart_acceptance_uses_one_harness_neutral_pre_restart_output_condition():
     source = Path(__file__).with_name("test_live_postgres_worker_integration.py").read_text(
         encoding="utf-8"
     )
-    assert "minimum_pre_restart_output_bytes = 1 if harness_id == \"omp\" else 256" in source
+    assert "len(payload) >= 1" in source
+    assert "minimum_pre_restart_output_bytes" not in source
     assert "Harness completed before the worker-crash window" in source
     assert "restart reattachment was not exercised" in source
