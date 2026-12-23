@@ -38,6 +38,17 @@ def _apply_created_file_dacl(adapter: Any, handle: Any, expected_sddl: str) -> N
     actual = adapter.read_file_handle_dacl_sddl(handle)
     if protected_dacl_sddl_matches(actual, expected_sddl):
         return
+    # A newly-created child normally inherits the exact ACE list but Windows
+    # clears SE_DACL_PROTECTED. Accept only that precise inherited form (with
+    # the auto-inherited marker optionally present); never repair changed ACEs.
+    if actual.startswith("D:AI"):
+        inherited_as_protected = "D:P" + actual[4:]
+    elif actual.startswith("D:"):
+        inherited_as_protected = "D:P" + actual[2:]
+    else:
+        inherited_as_protected = ""
+    if not protected_dacl_sddl_matches(inherited_as_protected, expected_sddl):
+        raise SupervisorManifestError("Created file inherited a DACL outside the attested policy.")
     writer = getattr(adapter, "write_file_handle_dacl_sddl", None)
     if not callable(writer):
         raise SupervisorManifestError("Adapter cannot protect a newly-created file DACL.")
