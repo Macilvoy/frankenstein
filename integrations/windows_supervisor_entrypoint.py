@@ -207,3 +207,41 @@ class _InheritedPipeHandleApi:
         if not self._kernel.CloseHandle(handle):
             code = ctypes.get_last_error()
             raise OSError(code, "CloseHandle(inherited bootstrap pipe) failed", None, code)
+
+def main(argv=None) -> int:
+    """Run the installed, trust-anchored detached supervisor entrypoint."""
+    import argparse
+    from integrations.windows_acl_handles import WindowsDirectoryIdentity
+    from integrations.windows_supervisor_deployment import (
+        load_trusted_deployment_config,
+        run_installed_supervisor_bootstrap,
+    )
+
+    parser = argparse.ArgumentParser(prog="frankenstein-windows-supervisor")
+    parser.add_argument("--deployment-config", required=True)
+    parser.add_argument("--database-config-root", required=True)
+    parser.add_argument("--trusted-directory-volume-serial", required=True, type=int)
+    parser.add_argument("--trusted-directory-file-index", required=True, type=int)
+    parser.add_argument("--trusted-directory-dacl-sddl", required=True)
+    parser.add_argument("--trusted-file-dacl-sddl", required=True)
+    args = parser.parse_args(argv)
+
+    deployment = load_trusted_deployment_config(
+        args.deployment_config,
+        trusted_directory_identity=WindowsDirectoryIdentity(
+            args.trusted_directory_volume_serial,
+            args.trusted_directory_file_index,
+        ),
+        trusted_directory_dacl_sddl=args.trusted_directory_dacl_sddl,
+        trusted_file_dacl_sddl=args.trusted_file_dacl_sddl,
+    )
+    run_installed_supervisor_bootstrap(
+        deployment=deployment,
+        database_config_root=args.database_config_root,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
