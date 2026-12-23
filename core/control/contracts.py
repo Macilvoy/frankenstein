@@ -168,7 +168,7 @@ class ControlOperation:
             raise ValueError("Invalid control operation type.")
         if self.state not in {"queued", "running", "succeeded", "failed", "cancelled"}:
             raise ValueError("Invalid control operation state.")
-        if not isinstance(self.submitted_at, datetime) or self.submitted_at.tzinfo is None:
+        if not _is_aware_datetime(self.submitted_at):
             raise ValueError("Control operation timestamp must be timezone-aware.")
         if self.progress_percent is not None and (
             isinstance(self.progress_percent, bool)
