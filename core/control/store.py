@@ -156,8 +156,7 @@ class PostgresControlStore:
         if row is None:
             raise ControlOperationNotFound("Control operation was not found.")
         # Keep the persisted column projection explicit and stable.
-        return _operation((row[0], row[1], row[2], row[3], row[4], row[5],
-                           row[6], row[7], row[8], row[9]))
+        return _operation(row)
 
     def transition_operation(
         self,
