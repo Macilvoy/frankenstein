@@ -200,6 +200,28 @@ def test_lifecycle_persists_prerequisites_before_resume_and_waits_for_postgres_a
     assert child.closed
 
 
+
+def test_terminal_ack_reports_journal_discovery_stage_without_raw_acl_error(tmp_path):
+    from integrations.windows_acl import WindowsAclError
+    from integrations.windows_supervisor_lifecycle import WindowsSupervisorLifecycleError
+
+    lifecycle, child, _events, journal = make_lifecycle(tmp_path)
+    child.exit_code = 0
+    journal.discover = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        WindowsAclError("private operating-system detail")
+    )
+    stream = tempfile.TemporaryFile(mode="w+b")
+    capture = RedactedOutputSpool(stream, PassThroughRedactor())
+    capture.finish()
+
+    with pytest.raises(WindowsSupervisorLifecycleError) as raised:
+        lifecycle._persist_terminal_ack(child, capture)
+
+    assert raised.value.code == "journal_discovery_failed"
+    assert "private operating-system detail" not in str(raised.value)
+    capture.close()
+
+
 def test_lifecycle_manifest_failure_never_resumes_suspended_child(tmp_path):
     lifecycle, child, events, journal = make_lifecycle(tmp_path, manifest_fails=True)
 
