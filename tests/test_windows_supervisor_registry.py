@@ -76,6 +76,7 @@ def test_registry_exposes_live_reconnect_only_for_explicit_provider():
 
     assert registry.get_adapter("hermes").recovery_capabilities == frozenset({
         ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
     })
     assert registry.get_adapter("omp").recovery_capabilities == frozenset()
 
