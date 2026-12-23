@@ -867,3 +867,10 @@ trusted application composition and supplied inside each operation. The
 service still re-reads the authoritative execution snapshot at every actual
 broker invocation, so this early selection is not a replacement for the
 invocation-time context check.
+
+
+The project selector is also validated as a non-empty string before mapping
+lookup. The configured mapping is copied and frozen at factory construction,
+so later mutation of the caller's original dictionary cannot widen the
+project allowlist. Repository errors are converted to stable non-sensitive
+broker errors.
