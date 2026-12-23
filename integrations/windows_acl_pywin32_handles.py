@@ -86,7 +86,7 @@ class PyWin32WindowsHandleAclAdapter(
         file = self._file
         constants = self._constants
         desired_access = (
-            constants.READ_CONTROL | constants.WRITE_DAC | 0x00000080
+            constants.READ_CONTROL | constants.WRITE_DAC | 0x00000080 | 0x00000001
         )
         share_mode = (
             file.FILE_SHARE_READ | file.FILE_SHARE_WRITE | file.FILE_SHARE_DELETE
@@ -133,7 +133,7 @@ class PyWin32WindowsHandleAclAdapter(
         try:
             raw = file.CreateFile(
                 root,
-                0x00000080 | 0x00000020 | 0x00100000,
+                0x00000080 | 0x00000020 | 0x00100000 | 0x00000001,
                 file.FILE_SHARE_READ | file.FILE_SHARE_WRITE | file.FILE_SHARE_DELETE,
                 None,
                 file.OPEN_EXISTING,
@@ -156,13 +156,14 @@ class PyWin32WindowsHandleAclAdapter(
                     self._constants.READ_CONTROL
                     | self._constants.WRITE_DAC
                     | 0x00000080
+                    | 0x00000001
                     | 0x00000020
                     | 0x00100000
                 )
             else:
                 # Ancestors are traversal anchors only. Do not request DACL
                 # access on directories such as C:\\Users.
-                desired = 0x00000080 | 0x00000020 | 0x00100000
+                desired = 0x00000080 | 0x00000001 | 0x00000020 | 0x00100000
             child = self._relative_opener.open_child(
                 raw_parent, name, desired_access=desired
             )
@@ -183,6 +184,7 @@ class PyWin32WindowsHandleAclAdapter(
             desired = (
                 self._constants.READ_CONTROL
                 | 0x00000080
+                | 0x00000001
                 | 0x00000020
                 | 0x00100000
             )
