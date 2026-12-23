@@ -529,12 +529,7 @@ def test_adapter_recovery_rebuilds_request_and_restores_existing_execution_befor
     detached_metadata = {
         "dispatch_state": "started",
         "harness_execution_id": EXECUTION_ID,
-        "native_dispatch_mode": "detached_windows_supervisor",
-        "supervisor_root_id": "trusted-root",
-        "supervisor_endpoint_id": "a" * 32,
-        "supervisor_pid": "12345",
-        # Hermes may not have emitted its native session ID yet. Reattachment
-        # is bound to the authenticated supervisor identity instead.
+        "adapter_execution_key": "opaque-authenticated-reference",
     }
     worker, repository, orchestration, worker_coordinator, executions, lease = make_worker(
         attempt=make_attempt(detached_metadata),
