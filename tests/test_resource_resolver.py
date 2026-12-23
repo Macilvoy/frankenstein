@@ -1,4 +1,4 @@
-﻿import hashlib
+import hashlib
 import json
 from pathlib import Path
 
@@ -921,3 +921,46 @@ def test_resource_selection_inspects_and_filters_resolved_resources(tmp_path):
         "source": "global",
         "version": "1.0.0",
     }
+
+
+@pytest.mark.parametrize(
+    ("constraint", "installed", "compatible"),
+    [
+        (">=0.1,<0.2", "0.1.0", True),
+        (">=0.2", "0.1.0", False),
+        ("==0.1.*", "0.1.4", True),
+        ("<1.0", "1.0.0", False),
+    ],
+)
+def test_resource_frankenstein_compatibility_constraint(
+    tmp_path, constraint, installed, compatible,
+):
+    builtin = tmp_path / "builtin"
+    global_root = tmp_path / "global"
+    project = tmp_path / "project"
+    for root in (builtin, global_root, project):
+        root.mkdir()
+    make_resource(
+        builtin,
+        compatibility={"frankenstein": constraint},
+    )
+    resolver = ResourceResolver(
+        builtin_root=builtin,
+        global_root=global_root,
+        project_root=project,
+        frankenstein_version=installed,
+    )
+
+    if compatible:
+        assert resolver.resolve(make_entry()) is not None
+    else:
+        with pytest.raises(ResourceResolutionError, match="requires Frankenstein"):
+            resolver.resolve(make_entry())
+
+
+def test_resource_rejects_invalid_frankenstein_compatibility_constraint(tmp_path):
+    resolver, builtin, _, _ = make_resolver(tmp_path)
+    make_resource(builtin, compatibility={"frankenstein": "not-a-version-range"})
+
+    with pytest.raises(ResourceResolutionError, match="invalid Frankenstein version constraint"):
+        resolver.resolve(make_entry())
