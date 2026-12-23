@@ -794,8 +794,10 @@ class HarnessExecutionCoordinator:
         try:
             acknowledge(execution_id)
         except Exception as exc:
+            detail = " ".join(str(exc).split())[:180]
             raise HarnessExecutionCoordinatorError(
-                f"Supervisor terminal acknowledgement failed: {type(exc).__name__}"
+                "Supervisor terminal acknowledgement failed: "
+                f"{type(exc).__name__}: {detail}"
             ) from exc
         return True
 
