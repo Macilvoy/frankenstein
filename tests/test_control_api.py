@@ -801,3 +801,46 @@ def test_tracked_dispatch_authorizes_before_inspecting_default_integration_catal
     assert result.success is False
     assert result.error.code == "forbidden"
     assert calls == []
+
+
+
+class _NoOffsetTimezone:
+    def utcoffset(self, dt):
+        return None
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda timestamp: ControlCommand(
+            command_id="cmd-naive", name="environment.inspect", actor="operator",
+            submitted_at=timestamp,
+        ),
+        lambda timestamp: ControlResult(
+            command_id="cmd-naive-result", success=True, completed_at=timestamp,
+        ),
+        lambda timestamp: ControlEvent(
+            event_id="evt-naive", sequence=1, event_type="operation.output",
+            occurred_at=timestamp,
+        ),
+        lambda timestamp: ControlOperation(
+            operation_id="op-naive", operation_type="services.start",
+            state="queued", submitted_at=timestamp,
+        ),
+    ],
+)
+def test_control_contracts_reject_tzinfo_without_utc_offset(factory):
+    with pytest.raises(ValueError, match="timezone-aware"):
+        factory(datetime(2026, 12, 24, 1, 0, tzinfo=_NoOffsetTimezone()))
+
+
+@pytest.mark.parametrize("progress", [float("nan"), float("inf"), float("-inf")])
+def test_control_operation_rejects_nonfinite_progress(progress):
+    with pytest.raises(ValueError, match="progress"):
+        ControlOperation(
+            operation_id="op-invalid-progress",
+            operation_type="services.start",
+            state="running",
+            submitted_at=datetime.now(timezone.utc),
+            progress_percent=progress,
+        )
