@@ -2,7 +2,7 @@
 
 ## Status
 
-Implemented and target-Windows verified. The detached launcher/bootstrap transport, live reconnect provider, durable output restoration, terminal-ACK outbox recovery, and worker-kill/replacement path are implemented. Native Hermes restart acceptance passed on 2026-12-23: the replacement worker reattached to the existing supervisor, resumed durable output, observed successful task completion, and persisted terminal acknowledgement without redispatch.
+Implemented and target-Windows verified for both supported native harnesses. The detached launcher/bootstrap transport, live reconnect provider, durable output restoration, terminal-ACK outbox recovery, and worker-kill/replacement path are implemented. Native Hermes/Qwen4 and OMP/Qwen4 restart acceptance both passed on 2026-12-23: after forced termination of the original worker, a replacement worker reattached to the existing supervisor, resumed durable output, observed successful task completion, and persisted terminal acknowledgement without redispatch. Detached supervision remains an explicit deployment opt-in; this acceptance does not enable it by default.
 
 ## Live reconnect boundary
 
@@ -436,3 +436,15 @@ The opt-in native acceptance test `test_windows_worker_process_restart_reattache
 A defect discovered during acceptance was corrected in the Windows native handle adapter: trusted directory handles now request `FILE_LIST_DIRECTORY` in addition to the existing metadata/DACL rights, allowing handle-relative journal enumeration during terminal acknowledgement. The focused Windows handle regression suite passed (70 tests, 0.68 seconds). No trusted-root reprovisioning was required.
 
 This acceptance is specific to the configured Windows Hermes deployment. OMP restart acceptance remains a separate target-machine check; do not generalize the Hermes result to OMP or enable detached supervision by default for deployments that have not completed their own acceptance.
+
+
+## Target-Windows restart acceptance — Hermes and OMP — 2026-12-23
+
+The opt-in native acceptance test `test_windows_worker_process_restart_reattaches_real_detached_supervisor` has now passed with both installed harnesses against the provisioned Windows deployment:
+
+- **Hermes/Qwen4:** 1 passed, 16 deselected; 562.86 seconds.
+- **OMP/Qwen4:** 1 passed, 18 deselected; 163.16 seconds.
+
+Both runs exercised a real detached supervisor, durable output capture, forced termination of the original worker, replacement-worker startup and reattachment, output continuity, task/attempt finalization, and durable terminal acknowledgement. The replacement reused the existing supervisor and harness execution; it did not create a new attempt or redispatch the task. The acceptance therefore verifies the worker-kill/replacement path for both supported native harness integrations on this Windows deployment.
+
+The trusted supervisor deployment was provisioned once and reused for both runs; no reprovisioning was performed or required. Detached supervision remains an explicit deployment composition and opt-in. These results do not enable it by default for other deployments. Component-level cancellation-after-reattachment and identity-negative/PID-reuse checks remain covered by their focused regression suites; they are distinct from this two-harness process-restart acceptance.
