@@ -6,6 +6,7 @@ from typing import Any, Callable, Mapping
 
 from core.application import ApplicationRuntime
 from core.control.contracts import ControlCommand, ControlError, ControlResult
+from core.control.store import ControlOperationNotFound, PostgresControlStore
 
 
 Authorizer = Callable[[ControlCommand], bool]
@@ -30,11 +31,15 @@ class ControlApi:
         application: ApplicationRuntime,
         *,
         authorizer: Authorizer | None = None,
+        operation_store: PostgresControlStore | None = None,
     ) -> None:
         if application is None:
             raise ValueError("An application runtime is required.")
         self.application = application
         self.authorizer = authorizer
+        if operation_store is not None and not isinstance(operation_store, PostgresControlStore):
+            raise TypeError("operation_store must be a PostgresControlStore.")
+        self.operation_store = operation_store
         self._handlers = {
             "environment.inspect": self._environment_inspect,
             "environment.plan_installation": self._environment_plan,
@@ -44,6 +49,8 @@ class ControlApi:
             "services.stop": self._services_stop,
             "services.recover": self._services_recover,
             "integrations.install": self._integrations_install,
+            "operations.get": self._operations_get,
+            "operations.events": self._operations_events,
         }
 
     def dispatch(self, command: ControlCommand) -> ControlResult:
@@ -53,7 +60,7 @@ class ControlApi:
         if handler is None:
             return self._failure(command, "unknown_command", "The requested command is not supported.")
 
-        if command.name in self._MUTATING:
+        if command.name in self._MUTATING or command.name.startswith("operations."):
             if self.authorizer is None:
                 return self._failure(command, "forbidden", "A configured authorization policy is required.")
             try:
@@ -91,6 +98,8 @@ class ControlApi:
                     ),
                 )
             return ControlResult(command.command_id, True, data=data)
+        except ControlOperationNotFound:
+            return self._failure(command, "not_found", "The control operation was not found.")
         except PermissionError:
             return self._failure(command, "forbidden", "The operation is not permitted.")
         except KeyError:
@@ -207,6 +216,34 @@ class ControlApi:
             self._identifier(payload), max_attempts=attempts,
         )
         return {"operation": self._plain(result), "service": self._plain(inspection)}
+
+    def _operation_store(self) -> PostgresControlStore:
+        if self.operation_store is None:
+            raise RuntimeError("Durable operation storage is not configured.")
+        return self.operation_store
+
+    def _operations_get(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"operation_id"})
+        operation_id = payload.get("operation_id")
+        if not isinstance(operation_id, str) or not operation_id.strip() or operation_id != operation_id.strip():
+            raise ValueError("A trimmed operation_id is required.")
+        return {"operation": self._plain(self._operation_store().get_operation(operation_id))}
+
+    def _operations_events(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"operation_id", "after_sequence", "limit"})
+        operation_id = payload.get("operation_id")
+        after_sequence = payload.get("after_sequence", 0)
+        limit = payload.get("limit", 100)
+        if not isinstance(operation_id, str) or not operation_id.strip() or operation_id != operation_id.strip():
+            raise ValueError("A trimmed operation_id is required.")
+        if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
+            raise ValueError("after_sequence must be a non-negative integer.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000.")
+        events = self._operation_store().list_events(
+            operation_id, after_sequence=after_sequence, limit=limit,
+        )
+        return {"events": self._plain(events)}
 
     def _integrations_install(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"integrations", "offline", "wheelhouse"})
