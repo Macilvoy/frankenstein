@@ -177,3 +177,72 @@ def test_project_bound_factory_rejects_noncurrent_attempt_before_composition():
         assert str(exc) == "attempt_not_current"
     else:
         raise AssertionError("Stale attempt operation was composed.")
+
+
+
+def test_project_bound_factory_rejects_dispatch_not_confirmed():
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    operation = _project_operation()
+    task, attempt = _active_snapshot()
+    attempt.metadata = {"dispatch_state": "prepared"}
+    factory = create_project_bound_github_repository_metadata_invocation_service_factory(
+        repository=_ProjectRepository((task, attempt)),
+        operations_by_project={"project-1": operation},
+        requester_id="frankenstein-worker",
+    )
+
+    try:
+        factory("task-1", "attempt-1")
+    except BrokerOperationError as exc:
+        assert str(exc) == "dispatch_not_confirmed"
+    else:
+        raise AssertionError("Unstarted dispatch was accepted.")
+
+
+def test_project_bound_factory_freezes_operation_allowlist_at_composition():
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    first = _project_operation("project-1")
+    second = _project_operation("project-2")
+    configured = {"project-1": first}
+    factory = create_project_bound_github_repository_metadata_invocation_service_factory(
+        repository=_ProjectRepository(_active_snapshot("project-2")),
+        operations_by_project=configured,
+        requester_id="frankenstein-worker",
+    )
+    configured["project-2"] = second
+
+    try:
+        factory("task-1", "attempt-1")
+    except BrokerOperationError as exc:
+        assert str(exc) == "project_operation_not_registered"
+    else:
+        raise AssertionError("Post-composition mapping mutation widened the allowlist.")
+
+
+def test_project_bound_factory_converts_repository_failure_to_safe_error():
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    class _UnavailableRepository:
+        def get_broker_execution_snapshot(self, _task_id, _attempt_id):
+            raise RuntimeError("sensitive database detail")
+
+    factory = create_project_bound_github_repository_metadata_invocation_service_factory(
+        repository=_UnavailableRepository(),
+        operations_by_project={"project-1": _project_operation()},
+        requester_id="frankenstein-worker",
+    )
+    try:
+        factory("task-1", "attempt-1")
+    except BrokerOperationError as exc:
+        assert str(exc) == "execution_state_unavailable"
+        assert "sensitive" not in str(exc)
+    else:
+        raise AssertionError("Unavailable task state was accepted.")
