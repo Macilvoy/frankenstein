@@ -343,3 +343,14 @@ when no policy is configured. This is an application boundary, not an HTTP
 server: no network listener, session system, persistence layer, or event broker
 is implied. Transport selection remains deferred until the operation and
 security contracts are established.
+
+
+### 17.1. Dispatch semantics and data minimization
+
+A command result must reflect the outcome of the underlying application operation,
+not merely successful dispatch. Failed service operations and partial integration
+installation results therefore produce a failed ControlResult while retaining
+safe structured outcome metadata. Raw adapter diagnostics and local runtime paths
+are withheld from Control API responses; detailed local diagnostics remain
+available through the trusted operator surface. Mutating commands remain denied
+unless an authorization policy is explicitly injected.
