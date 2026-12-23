@@ -728,7 +728,7 @@ Added migration 013 and a PostgreSQL Control store for durable operation snapsho
 
 ## M33.6 — Exact-type operation outcome resolver registry (implementation added; verification pending, 2026-12-24)
 
-Added `ControlOperationResolverRegistry` to dispatch interrupted-operation reconciliation only to a resolver registered for the exact operation type. Unknown operation types have no fallback; duplicate registrations and invalid resolver outputs are rejected. Exported the registry and added focused contract tests. No concrete service/integration resolver is claimed: durable operation snapshots do not yet retain the safe target selector needed to identify which external resource must be inspected. The next implementation slice is a versioned allowlisted operation-request context, followed by domain resolvers that query the owning subsystem. Tests remain unrun pending the consolidated regression pass.
+Added `ControlOperationResolverRegistry` to dispatch interrupted-operation reconciliation only to a resolver registered for the exact operation type. Unknown operation types have no fallback; duplicate registrations and invalid resolver outputs are rejected. Exported the registry and added focused contract tests. The safe selector dependency identified in this milestone was resolved in M33.7: migration 014 persists allowlisted service/integration selectors, with concrete managed-service and inspectable-integration resolvers composed explicitly through the Environment Manager. Unobservable external integrations remain unresolved. Tests remain unrun pending the consolidated regression pass.
 
 
 ## M33.7 — Safe operation request context and managed-service reconciliation (implementation added; verification pending, 2026-12-24)
