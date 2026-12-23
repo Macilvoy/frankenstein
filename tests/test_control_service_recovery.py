@@ -6,6 +6,7 @@ from core.control.contracts import ControlOperation
 from core.control.recovery import (
     ControlOperationResolverRegistry,
     ManagedServiceOutcomeResolver,
+    create_environment_operation_resolver_registry,
 )
 from core.environment.services import ServiceInspection
 
@@ -110,3 +111,21 @@ def test_registry_composes_same_service_resolver_for_exact_lifecycle_types():
     })
     result = registry(_operation("services.recover"))
     assert result.state == "succeeded"
+
+
+def test_environment_resolver_composition_registers_only_supported_mutations():
+    class Environment:
+        services = ServiceManager(ServiceInspection("postgresql", "ready", healthy=True))
+
+        def inspect_integration(self, identifier):
+            from core.environment.integrations import IntegrationStatus
+            return IntegrationStatus(identifier, True, installed=True)
+
+        def list_integrations(self):
+            return ()
+
+    registry = create_environment_operation_resolver_registry(Environment())
+    assert registry.operation_types == (
+        "integrations.install", "services.recover", "services.start", "services.stop",
+    )
+    assert registry(_operation()).state == "succeeded"
