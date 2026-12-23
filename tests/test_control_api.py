@@ -556,6 +556,14 @@ def test_control_api_reconnect_returns_snapshot_and_events_after_client_cursor()
     assert result.data["next_sequence"] == 3
     assert result.data["has_more"] is True
 
+    final_page = api.dispatch(_command(
+        "operations.reconnect",
+        {"operation_id": "op-reconnect", "after_sequence": 3, "limit": 2},
+    ))
+    assert [event["sequence"] for event in final_page.data["events"]] == [4]
+    assert final_page.data["next_sequence"] == 4
+    assert final_page.data["has_more"] is False
+
 
 def test_control_api_reconnect_requires_authorization_and_valid_cursor():
     store = MemoryControlStore()
