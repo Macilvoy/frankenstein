@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from dataclasses import replace
 from contextlib import contextmanager
-from threading import Lock
+from threading import Event, Lock, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -270,8 +270,12 @@ class MemoryControlStore(PostgresControlStore):
     @contextmanager
     def operation_exclusive_lock(self, operation_id):
         lock = self._reconcile_locks.setdefault(operation_id, Lock())
-        with lock:
+        if not lock.acquire(blocking=False):
+            raise ControlOperationConflict("already executing or reconciling")
+        try:
             yield
+        finally:
+            lock.release()
 
     def get_operation(self, operation_id):
         if operation_id not in self.operations:
@@ -561,3 +565,46 @@ def test_control_api_reconnect_requires_authorization_and_valid_cursor():
     ))
     assert denied.success is False and denied.error.code == "forbidden"
     assert invalid.success is False and invalid.error.code == "invalid_request"
+
+
+def test_tracked_execution_excludes_concurrent_reconciliation_until_command_finishes():
+    entered = Event()
+    release = Event()
+    store = MemoryControlStore()
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: True, operation_store=store,
+    )
+    reconciler = ControlOperationReconciler(
+        store,
+        outcome_resolver=lambda operation: ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="service-inspection:postgresql:healthy",
+            result={"healthy": True},
+        ),
+    )
+
+    class Application:
+        def start_managed_service(self, identifier):
+            entered.set()
+            assert release.wait(timeout=5)
+            return (
+                ServiceOperationResult(identifier, True, "ready"),
+                ServiceInspection(identifier, "ready", healthy=True),
+            )
+
+    api.application = Application()
+    results = []
+    worker = Thread(target=lambda: results.append(api.dispatch_tracked(
+        _command("services.start", {"identifier": "postgresql"}),
+        operation_id="op-exclusive",
+    )))
+    worker.start()
+    assert entered.wait(timeout=5)
+    with pytest.raises(ControlOperationConflict, match="already executing or reconciling"):
+        reconciler.reconcile("op-exclusive")
+    release.set()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert results[0].success is True
+    assert store.get_operation("op-exclusive").state == "succeeded"
