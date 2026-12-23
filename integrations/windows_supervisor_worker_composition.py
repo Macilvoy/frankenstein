@@ -6,6 +6,7 @@ files; the CLI/installer must verify those before calling it.
 """
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,33 @@ class InstalledWindowsSupervisorWorkerComposition:
     live_reconnect_provider: WindowsSupervisorLiveReconnectProvider
 
 
+def _supervisor_python_environment(working_directory: Path) -> dict[str, str]:
+    """Build the minimal child environment while preserving this interpreter's packages.
+
+    A Windows venv's python.exe is a redirector. CreateProcessW must launch the
+    base interpreter directly so the process that inherits the restricted pipe
+    handles is also the process that consumes them and reports readiness.
+    """
+    names = (
+        "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA",
+        "APPDATA", "PROGRAMDATA", "USERPROFILE", "PATHEXT", "COMSPEC",
+    )
+    environment = {
+        name: value for name in names
+        if isinstance((value := os.environ.get(name)), str)
+    }
+    venv_root = Path(sys.executable).resolve().parent.parent
+    site_packages = venv_root / "Lib" / "site-packages"
+    python_paths = [str(working_directory)]
+    if site_packages.is_dir():
+        python_paths.insert(0, str(site_packages))
+    inherited_pythonpath = os.environ.get("PYTHONPATH")
+    if inherited_pythonpath:
+        python_paths.append(inherited_pythonpath)
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return environment
+
+
 def build_installed_windows_supervisor_worker_composition(
     *,
     database: DatabaseRuntime,
@@ -54,10 +82,12 @@ def build_installed_windows_supervisor_worker_composition(
 ) -> InstalledWindowsSupervisorWorkerComposition:
     """Compose detached launch, durable output, live reconnect, and ACK recovery.
 
-    The supervisor command is the current Python interpreter running the
-    installed package entrypoint. Prepared credentials remain rejected by the
-    launch provider until an explicitly authorized credential-transfer provider
-    is supplied; this helper never exports credentials implicitly.
+    The default supervisor executable is the base interpreter corresponding to
+    the worker's Python environment, not the Windows venv redirector. The
+    environment explicitly exposes that venv's site-packages and the package
+    working directory. Prepared credentials remain rejected by the launch
+    provider until an explicitly authorized credential-transfer provider is
+    supplied; this helper never exports credentials implicitly.
     """
     if not isinstance(database, DatabaseRuntime):
         raise TypeError("database must be a DatabaseRuntime")
@@ -79,7 +109,9 @@ def build_installed_windows_supervisor_worker_composition(
     if not trusted_directory_dacl_sddl or not trusted_file_dacl_sddl:
         raise ValueError("Installer-supplied deployment directory and file DACLs are required")
 
-    executable = Path(supervisor_executable or sys.executable).resolve()
+    executable = Path(
+        supervisor_executable or getattr(sys, "_base_executable", sys.executable)
+    ).resolve()
     working_directory = Path(
         supervisor_working_directory or Path(__file__).resolve().parents[1]
     ).resolve()
@@ -92,6 +124,7 @@ def build_installed_windows_supervisor_worker_composition(
         "--trusted-directory-dacl-sddl", trusted_directory_dacl_sddl,
         "--trusted-file-dacl-sddl", trusted_file_dacl_sddl,
     )
+    supervisor_environment = _supervisor_python_environment(working_directory)
 
     hermes_launch = WindowsSupervisorDetachedLaunchProvider(
         deployment=deployment,
@@ -100,6 +133,7 @@ def build_installed_windows_supervisor_worker_composition(
         harness_id="hermes",
         supervisor_command=supervisor_command,
         supervisor_working_directory=working_directory,
+        supervisor_environment=supervisor_environment,
         output_limit_bytes=output_limit_bytes,
     )
     omp_launch = WindowsSupervisorDetachedLaunchProvider(
@@ -109,6 +143,7 @@ def build_installed_windows_supervisor_worker_composition(
         harness_id="omp",
         supervisor_command=supervisor_command,
         supervisor_working_directory=working_directory,
+        supervisor_environment=supervisor_environment,
         output_limit_bytes=output_limit_bytes,
     )
     output_factory = lambda execution_id: PostgresSupervisorOutputStore(
