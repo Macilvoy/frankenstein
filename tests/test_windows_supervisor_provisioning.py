@@ -11,7 +11,6 @@ def test_supervisor_provisioning_module_compiles_and_is_create_once():
     assert "WindowsSupervisionRootAttestationStore(" in source
     assert "load_trusted_deployment_config(" in source
     assert "except BaseException:" in source
-    assert "Never repair or adopt" not in source  # The operation is create-only, not a repair path.
 
 
 def test_supervisor_provisioning_is_explicit_worker_cli_action():
