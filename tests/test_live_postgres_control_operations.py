@@ -1,0 +1,134 @@
+"""Opt-in live PostgreSQL acceptance tests for durable Control operations.
+
+Run on the Windows development host with:
+    $env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"
+    .\\.venv\\Scripts\\python.exe -m pytest -q tests\\test_live_postgres_control_operations.py
+
+Each test uses a fresh disposable schema.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import warnings
+from dataclasses import replace
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+
+from core.control.contracts import ControlOperation
+from core.control.store import (
+    ControlOperationConflict,
+    ControlOperationNotFound,
+    PostgresControlStore,
+)
+from core.orchestrator.bootstrap import create_local_database_runtime
+from core.orchestrator.database import DatabaseRuntime
+from core.orchestrator.migrations import apply_migrations
+
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("FRANKENSTEIN_POSTGRES_INTEGRATION") != "1",
+    reason="Set FRANKENSTEIN_POSTGRES_INTEGRATION=1 to enable live PostgreSQL tests.",
+)
+
+
+@pytest.fixture(scope="module")
+def live_database():
+    pytest.importorskip("psycopg")
+    configured = create_local_database_runtime()
+    schema = f"frank_control_it_{uuid4().hex[:18]}"
+    database = DatabaseRuntime(
+        settings=replace(configured.settings, schema=schema),
+        connection_factory=configured.connection_factory,
+    )
+    try:
+        apply_migrations(database)
+        yield database
+    finally:
+        active_exception = sys.exc_info()[0] is not None
+        try:
+            with database.connect(purpose="orchestration.migrations") as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        except Exception as exc:
+            message = (
+                "Could not clean up the isolated Control-operation schema "
+                f"({type(exc).__name__})."
+            )
+            if active_exception:
+                warnings.warn(message, RuntimeWarning, stacklevel=2)
+            else:
+                pytest.fail(message)
+
+
+def _operation(operation_id: str) -> ControlOperation:
+    return ControlOperation(
+        operation_id=operation_id,
+        operation_type="services.start",
+        state="queued",
+        submitted_at=datetime.now(timezone.utc),
+        request_context={"identifier": "postgresql"},
+    )
+
+
+def test_live_atomic_running_creation_and_snapshot_consistent_reconnect(live_database):
+    store = PostgresControlStore(live_database)
+    running = store.create_running_operation(
+        _operation("op-live-running"),
+        queued_event_id="evt-live-queued",
+        running_event_id="evt-live-running",
+    )
+
+    snapshot, events = store.reconnect_operation(
+        "op-live-running", after_sequence=0, limit=1,
+    )
+
+    assert running.state == "running"
+    assert running.version == 2
+    assert snapshot.state == "running"
+    assert snapshot.version == 2
+    assert [event.sequence for event in events] == [1, 2]
+    assert [event.event_type for event in events] == [
+        "operation.queued", "operation.running",
+    ]
+
+
+def test_live_atomic_running_creation_rolls_back_snapshot_and_first_event_on_second_event_failure(live_database):
+    import psycopg
+
+    store = PostgresControlStore(live_database)
+    store.create_operation(
+        _operation("op-live-existing"),
+        event_id="evt-live-collision",
+    )
+
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        store.create_running_operation(
+            _operation("op-live-rollback"),
+            queued_event_id="evt-live-new-queued",
+            running_event_id="evt-live-collision",
+        )
+
+    with pytest.raises(ControlOperationNotFound):
+        store.get_operation("op-live-rollback")
+    assert [event.event_id for event in store.list_events(
+        "op-live-existing", after_sequence=0, limit=10,
+    )] == ["evt-live-collision"]
+
+
+def test_live_operation_exclusive_lock_is_session_scoped_nonblocking_and_namespaced(live_database):
+    store = PostgresControlStore(live_database)
+
+    with store.operation_exclusive_lock("op-live-lock"):
+        with pytest.raises(ControlOperationConflict):
+            with store.operation_exclusive_lock("op-live-lock"):
+                pytest.fail("A second PostgreSQL session acquired the same operation lock")
+        # A different operation has an independent advisory-lock key.
+        with store.operation_exclusive_lock("op-live-other"):
+            pass
+
+    # Releasing the first context makes the operation available again.
+    with store.operation_exclusive_lock("op-live-lock"):
+        pass
