@@ -3759,6 +3759,13 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         assert task.status == TaskStatus.COMPLETED
         assert final_attempt.status == AttemptStatus.SUCCEEDED
         assert final_attempt.metadata["harness_execution_id"] == original_execution_id
+        for identity_key in (
+            "supervisor_pid", "supervisor_endpoint_id", "supervisor_root_id",
+        ):
+            assert (
+                final_attempt.metadata[identity_key]
+                == initial_attempt.metadata[identity_key]
+            ), f"Replacement worker must remain attached to the same supervisor ({identity_key})."
         assert len(repository.get_attempts(task_id)) == 1, (
             "Recovery must continue the original attempt, never redispatch a new attempt."
         )
