@@ -204,7 +204,7 @@ class PostgresControlStore:
         return tuple(_operation(row) for row in rows)
 
     @contextmanager
-    def reconciliation_lock(self, operation_id: str):
+    def operation_exclusive_lock(self, operation_id: str):
         """Hold a per-operation PostgreSQL session lock during outcome inspection.
 
         The lock is non-blocking and spans the resolver call, but no database
