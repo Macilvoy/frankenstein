@@ -28,6 +28,26 @@ class SupervisorManifestError(ValueError):
     """A supervision record is malformed or unsafe to consume."""
 
 
+def _apply_created_file_dacl(adapter: Any, handle: Any, expected_sddl: str) -> None:
+    """Apply and verify the attested protected DACL on a newly-created file.
+
+    NtCreateFile inherits the parent DACL but does not mark the child's DACL
+    protected. Stores therefore set the exact installer-attested DACL through
+    the still-open create handle before writing any durable payload.
+    """
+    actual = adapter.read_file_handle_dacl_sddl(handle)
+    if protected_dacl_sddl_matches(actual, expected_sddl):
+        return
+    writer = getattr(adapter, "write_file_handle_dacl_sddl", None)
+    if not callable(writer):
+        raise SupervisorManifestError("Adapter cannot protect a newly-created file DACL.")
+    writer(handle, expected_sddl)
+    if not protected_dacl_sddl_matches(
+        adapter.read_file_handle_dacl_sddl(handle), expected_sddl,
+    ):
+        raise SupervisorManifestError("Created file DACL does not match protected policy.")
+
+
 def _identifier(value: object, field: str) -> str:
     if not isinstance(value, str) or not _IDENTIFIER_RE.fullmatch(value):
         raise SupervisorManifestError(f"{field} is invalid.")
@@ -445,7 +465,7 @@ class WindowsReconnectCapabilityStore:
         name = self._filename(execution_id)
         access = (
             self._GENERIC_READ | self._GENERIC_WRITE | self._READ_CONTROL
-            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE | 0x00040000
         )
         created = self._adapter.create_file_child(
             self._directory, name, desired_access=access
@@ -455,10 +475,7 @@ class WindowsReconnectCapabilityStore:
                 raise SupervisorManifestError("Created capability file is a reparse point.")
             if not self._adapter.file_handle_is_regular(created):
                 raise SupervisorManifestError("Capability target is not a regular file.")
-            if not protected_dacl_sddl_matches(
-                self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
-            ):
-                raise SupervisorManifestError("Capability file DACL does not match policy.")
+            _apply_created_file_dacl(self._adapter, created, self._file_dacl)
             created_identity = self._adapter.file_handle_identity(created)
             fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
             try:
@@ -691,7 +708,7 @@ class WindowsSupervisorManifestStore:
         name = self._filename(manifest.execution_id)
         access = (
             self._GENERIC_READ | self._GENERIC_WRITE | self._READ_CONTROL
-            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE | 0x00040000
         )
         created = self._adapter.create_file_child(
             self._directory, name, desired_access=access
@@ -701,10 +718,7 @@ class WindowsSupervisorManifestStore:
                 raise SupervisorManifestError("Created manifest file is a reparse point.")
             if not self._adapter.file_handle_is_regular(created):
                 raise SupervisorManifestError("Created manifest target is not a regular file.")
-            if not protected_dacl_sddl_matches(
-                self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
-            ):
-                raise SupervisorManifestError("Created manifest file DACL does not match policy.")
+            _apply_created_file_dacl(self._adapter, created, self._file_dacl)
             identity = self._adapter.file_handle_identity(created)
             fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
             try:
@@ -992,7 +1006,7 @@ class WindowsSupervisorJournalStore:
         name = self._filename(execution_id, sequence)
         access = (
             self._GENERIC_READ | self._GENERIC_WRITE | self._READ_CONTROL
-            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE
+            | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE | 0x00040000
         )
         created = self._adapter.create_file_child(
             self._directory, name, desired_access=access
@@ -1000,10 +1014,7 @@ class WindowsSupervisorJournalStore:
         try:
             if self._adapter.file_handle_is_reparse_point(created) or not self._adapter.file_handle_is_regular(created):
                 raise SupervisorManifestError("Created journal target is not a regular non-reparse file.")
-            if not protected_dacl_sddl_matches(
-                self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
-            ):
-                raise SupervisorManifestError("Created journal record DACL does not match policy.")
+            _apply_created_file_dacl(self._adapter, created, self._file_dacl)
             identity = self._adapter.file_handle_identity(created)
             fd = self._adapter.file_handle_open_fd(created, os.O_RDWR)
             try:
