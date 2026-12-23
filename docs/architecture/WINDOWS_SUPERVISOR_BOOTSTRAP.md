@@ -334,7 +334,7 @@ the native acceptance exercise.
 ## Native Windows worker-crash/replacement acceptance
 
 The opt-in process-level acceptance test is
-`tests/test_windows_supervisor_restart_worker.py` plus
+`tests/windows_supervisor_restart_worker.py` plus
 `test_windows_worker_process_restart_reattaches_real_detached_supervisor`
 in `tests/test_live_postgres_worker_integration.py`. It starts an actual
 worker subprocess against the test's isolated PostgreSQL schema, dispatches a
@@ -349,12 +349,10 @@ startup to report one recovered execution, the original attempt and supervisor
 identity to remain unchanged, the durable output stream to retain its
 pre-crash byte prefix, the real task result to contain its unique marker, and
 the terminal-ACK outbox row to be acknowledged. A new attempt or redispatch
-fails the test. The local database bootstrap allowlist and all four credential
-policy layers explicitly authorize only the two additional output-store
-operations, `supervisor.output_persist` and `supervisor.output_recover`. The live identity
-lookup additionally requires `supervisor.live_reconnect`; it is separately
-allowlisted in the local database bootstrap and all four credential-policy
-layers. Focused policy tests cover all three operations.
+fails the test. The local database bootstrap allowlist and all four credential-policy layers
+explicitly authorize the output-store operations `supervisor.output_persist`
+and `supervisor.output_recover`, plus the live identity lookup operation
+`supervisor.live_reconnect`. Focused policy tests cover all three operations.
 
 This is a destructive, opt-in acceptance test: it launches a real harness and
 forcibly terminates a worker subprocess. Run it only on the target Windows
