@@ -264,6 +264,9 @@ class TaskResourceStore:
                     elif depth == 1 and entry.name not in reverse_types:
                         problems.append(f"Unknown task resource type directory: {path}")
                         continue
+                    elif depth in {2, 3} and not _SAFE_TASK_ID.fullmatch(entry.name):
+                        problems.append(f"Invalid task resource path segment: {path}")
+                        continue
                     visit(path, depth + 1, parts + (entry.name,))
                     continue
 
@@ -289,6 +292,14 @@ class TaskResourceStore:
                     )
                     if not isinstance(manifest, dict):
                         raise ResourceResolutionError("Task resource manifest must be an object.")
+                    if (
+                        manifest.get("id") != resource_id
+                        or manifest.get("type") != reverse_types[type_directory]
+                        or manifest.get("version") != version
+                    ):
+                        raise ResourceResolutionError(
+                            "Task resource manifest does not match its package path."
+                        )
                     reference = expected.get(key)
                     if reference is None:
                         reference = TaskResourceReference(
