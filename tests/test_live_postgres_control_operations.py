@@ -236,3 +236,35 @@ def test_live_event_replay_rejects_unknown_operation(live_database):
     store = PostgresControlStore(live_database)
     with pytest.raises(ControlOperationNotFound):
         store.list_events("op-live-does-not-exist", after_sequence=0, limit=10)
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        "operation.queued",
+        "operation.running",
+        "operation.progress",
+        "operation.succeeded",
+        "operation.failed",
+        "operation.cancelled",
+    ],
+)
+def test_live_generic_event_append_cannot_forge_lifecycle_state(live_database, event_type):
+    store = PostgresControlStore(live_database)
+    store.create_running_operation(
+        _operation("op-live-forged-event"),
+        queued_event_id="evt-live-forged-queued",
+        running_event_id="evt-live-forged-running",
+    )
+    with pytest.raises(ValueError, match="Lifecycle events must be written"):
+        store.append_event(
+            "op-live-forged-event",
+            event_id=f"evt-live-forged-{event_type.split('.')[-1]}",
+            event_type=event_type,
+        )
+    snapshot = store.get_operation("op-live-forged-event")
+    assert snapshot.state == "running"
+    assert snapshot.version == 2
+    assert [event.event_type for event in store.list_events(
+        "op-live-forged-event", after_sequence=0, limit=10,
+    )] == ["operation.queued", "operation.running"]
