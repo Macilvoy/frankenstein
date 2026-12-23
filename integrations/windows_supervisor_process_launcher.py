@@ -141,10 +141,16 @@ class WindowsSupervisorLaunch:
             wait_process = getattr(self._backend, "wait_process", None)
             get_exit_code = getattr(self._backend, "exit_code", None)
             exit_code = None
+            process_exited = False
             try:
-                if callable(wait_process) and wait_process(self._process_handle, 0):
-                    if callable(get_exit_code):
-                        exit_code = get_exit_code(self._process_handle)
+                # Broken-pipe delivery can race the child's final interpreter
+                # shutdown. Give the native process object a short bounded
+                # window to become signalled before falling back to the raw
+                # pipe error; otherwise the most useful startup evidence is lost.
+                if callable(wait_process):
+                    process_exited = bool(wait_process(self._process_handle, 1500))
+                if process_exited and callable(get_exit_code):
+                    exit_code = get_exit_code(self._process_handle)
             except Exception:
                 exit_code = None
             if exit_code is not None:
@@ -152,7 +158,14 @@ class WindowsSupervisorLaunch:
                     "Supervisor exited before consuming the bootstrap request "
                     f"(pid={self.pid}, exit_code={exit_code})."
                 ) from exc
-            raise
+            if process_exited:
+                raise WindowsSupervisorLaunchError(
+                    f"Supervisor exited before consuming the bootstrap request (pid={self.pid})."
+                ) from exc
+            raise WindowsSupervisorLaunchError(
+                "Supervisor closed the bootstrap request pipe but remained alive "
+                f"after the 1500ms diagnostic wait (pid={self.pid})."
+            ) from exc
         self._request_sent = True
 
     def receive_ready(self, *, timeout_seconds: float = 30.0):
