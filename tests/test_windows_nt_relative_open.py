@@ -86,7 +86,7 @@ def test_open_child_uses_parent_handle_and_no_follow_directory_options():
         "root": 0x9876,
         "name": "ProgramData",
         "attributes": opener.OBJ_CASE_INSENSITIVE,
-        "desired": 0x20000 | 0x40000 | opener.FILE_READ_ATTRIBUTES | opener.FILE_TRAVERSE | opener.SYNCHRONIZE,
+        "desired": 0x20000 | 0x40000 | opener.FILE_READ_ATTRIBUTES | opener.FILE_LIST_DIRECTORY | opener.FILE_TRAVERSE | opener.SYNCHRONIZE,
         "share": opener.FILE_SHARE_ALL,
         "disposition": opener.FILE_OPEN,
         "options": (
