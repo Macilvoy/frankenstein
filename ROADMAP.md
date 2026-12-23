@@ -2446,3 +2446,6 @@ those packages are already installed.
 
 
 - **M33.25 — Strict Control JSON payload normalization (implementation added; verification pending, 2026-12-24):** Reject non-string JSON object keys and naive datetimes; normalize aware datetimes to UTC. Regression coverage added; verification remains deferred.
+
+
+- **M33.26 — Control contract timestamp and progress validation (implementation added; verification pending, 2026-12-24):** Require genuine timezone offsets on command/result/event/operation timestamps and finite progress percentages. Regression coverage added; not run.
