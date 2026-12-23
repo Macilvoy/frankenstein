@@ -420,3 +420,6 @@ The local PostgreSQL credential boundary explicitly allowlists each Control stor
 
 
 Operation creation requires a caller snapshot at version 1 for both queued-only and atomic queued-to-running insertion; the latter persists version 2. This prevents callers from smuggling an arbitrary optimistic-concurrency version into a newly created row. The PostgreSQL acceptance suite also exercises the failure boundary in both directions: closing the lock-owning connection releases the session advisory lock, and a failed lifecycle-event insert rolls back its associated terminal snapshot update so the operation remains recoverable.
+
+
+Both the combined reconnect read and standalone event replay now distinguish an unknown operation from an existing operation with no later events. They also reject cursors beyond the latest durable event sequence, preventing clients from silently moving beyond the stream. Standalone replay performs its existence, latest-sequence, and page reads in one read-only repeatable-read transaction.
