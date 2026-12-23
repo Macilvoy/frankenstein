@@ -711,6 +711,39 @@ Portable tests now cover AppContainer profile identity and cleanup, child
 profile/Job lifetime ordering, broker listener cancellation, and supervisor
 composition of the execution-scoped broker endpoint.
 
+### 6.13 M28.53 explicit project operation and installed-worker composition
+
+Added `create_project_github_repository_metadata_operation()` as the
+trusted application-side builder for one project binding. It loads the
+project's credential-reference registry and four-layer authorization policy
+from caller-selected configuration files, narrows the reference registry to
+the single configured project credential, and requires an explicit provider
+instance. It constructs project-owned lifecycle and append-only audit
+storage, an execution lease registry, the resolver, and the fixed GitHub
+metadata operation. The project authorization layer must contain an exact
+allow rule for the registered project, credential, and fixed operation.
+
+The builder never reads credential values from configuration. The provider
+resolves the named value only at invocation time. Configuration paths and
+provider instances remain trusted deployment inputs; callers must source
+configuration from application-controlled locations and must not accept paths,
+provider identifiers, or project bindings from a harness request.
+
+The installed Windows deployment now exposes
+`create_installed_supervisor_project_github_broker_factory()`. It creates
+the local database runtime and `PostgresTaskRepository`, then binds the
+already-composed project operation allowlist to persisted task/attempt
+selection. Pass its returned callback explicitly to
+`run_installed_supervisor_bootstrap(broker_invocation_service_factory=...)`
+to opt in. The normal installed entrypoint still supplies no broker callback,
+so this work does not enable managed credential delivery by default or
+change Hermes/OMP launch configuration.
+
+Component regressions cover the deployment builder's exact project
+credential, policy and provider requirements, and the installed-worker
+callback composition seam. Tests remain unrun pending the consolidated
+regression pass. No native AppContainer MCP acceptance is claimed.
+
 ### 6.12 M28.52 project credential graph validation
 
 The project-bound GitHub operation composition gate now validates the full
