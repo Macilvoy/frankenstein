@@ -448,3 +448,12 @@ The opt-in native acceptance test `test_windows_worker_process_restart_reattache
 Both runs exercised a real detached supervisor, durable output capture, forced termination of the original worker, replacement-worker startup and reattachment, output continuity, task/attempt finalization, and durable terminal acknowledgement. The replacement reused the existing supervisor and harness execution; it did not create a new attempt or redispatch the task. The acceptance therefore verifies the worker-kill/replacement path for both supported native harness integrations on this Windows deployment.
 
 The trusted supervisor deployment was provisioned once and reused for both runs; no reprovisioning was performed or required. Detached supervision remains an explicit deployment composition and opt-in. These results do not enable it by default for other deployments. Component-level cancellation-after-reattachment and identity-negative/PID-reuse checks remain covered by their focused regression suites; they are distinct from this two-harness process-restart acceptance.
+
+
+## Optional project-bound credential broker composition
+
+The installed deployment now exposes `create_installed_supervisor_project_github_broker_factory()` for deployments that have separately prepared trusted project-bound GitHub metadata operations. It creates the local PostgreSQL task repository and returns the callback that selects an operation using the persisted task/attempt snapshot. Supply that callback explicitly to `run_installed_supervisor_bootstrap(broker_invocation_service_factory=...)`; omitting it preserves the existing no-broker behavior.
+
+Each operation can be built with `create_project_github_repository_metadata_operation()` using application-controlled credential-reference and authorization-policy files, explicit provider instances, and project-specific lifecycle/audit directories. The project policy must explicitly allow the exact fixed metadata operation. Never source any of these inputs from task metadata, harness arguments, or model output. Protect configuration paths with the same installer/application trust boundary as the deployment; the builder does not independently attest arbitrary caller-supplied paths.
+
+This is composition support only. The default installed entrypoint does not create or pass the callback, and managed credential delivery remains disabled unless an operator deliberately opts in. Native AppContainer MCP acceptance and real credential-operation verification remain separate gates.
