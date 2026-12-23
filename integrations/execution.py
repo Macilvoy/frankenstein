@@ -85,6 +85,17 @@ class HarnessExecutionCoordinator:
         self._artifact_redactor = artifact_redactor
         self._output_redactors: dict[str, SecretRedactor] = {}
         self._output_redaction_failures: set[str] = set()
+        self._completion_ack_outbox = None
+        self._completion_reconciliation = None
+        database = getattr(repository, "database", None)
+        if database is not None:
+            # Optional durable acknowledgement support is installed only when
+            # an adapter exposes the completion-acknowledgement contract.
+            from integrations.windows_supervisor_ack_outbox import PostgresSupervisorAckOutbox
+            from integrations.windows_supervisor_reconciliation import PostgresSupervisorReconciliationStore
+
+            self._completion_ack_outbox = PostgresSupervisorAckOutbox(database)
+            self._completion_reconciliation = PostgresSupervisorReconciliationStore(database)
 
     def recovery_capabilities(
         self, harness_id: str
@@ -106,8 +117,33 @@ class HarnessExecutionCoordinator:
         return frozenset(declared)
 
     def supports_adapter_restoration(self, harness_id: str) -> bool:
-        """Whether this adapter requires explicit in-memory restoration before polling."""
-        return callable(getattr(self._adapter(harness_id), "restore_existing", None))
+        """Whether this configured adapter requires explicit restoration before polling."""
+        adapter = self._adapter(harness_id)
+        configured = getattr(adapter, "supports_adapter_restoration", None)
+        if configured is not None:
+            return configured is True
+        return callable(getattr(adapter, "restore_existing", None))
+
+    def validate_recovery_identity(
+        self, harness_id: str, metadata: dict[str, Any]
+    ) -> bool:
+        """Delegate native identity validation to the assigned adapter."""
+        adapter = self._adapter(harness_id)
+        validator = getattr(adapter, "validate_recovery_identity", None)
+        if callable(validator):
+            return validator(metadata) is True
+        if self.supports_adapter_restoration(harness_id):
+            return (
+                metadata.get("dispatch_state") == "started"
+                and isinstance(metadata.get("harness_execution_id"), str)
+                and bool(metadata["harness_execution_id"].strip())
+            )
+        return all(
+            isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+            for key in (
+                "native_process_id", "native_manifest_path", "native_session_id",
+            )
+        )
 
     def restore_existing(self, request: HarnessExecutionRequest, *, actor: str = "recovery") -> Any:
         """Restore adapter-local state around an authenticated existing execution."""
@@ -751,19 +787,33 @@ class HarnessExecutionCoordinator:
         # Output is stored separately from attempt metadata and remains task-authorized.
         return result
 
-    def supervisor_ack_required(self, task_id: str, attempt_id: str) -> bool:
-        """Return whether this persisted execution requires detached ACK handling."""
+    def completion_ack_required(self, task_id: str, attempt_id: str) -> bool:
+        """Whether the assigned adapter requires a post-finalization acknowledgement."""
         attempt = self._attempt(task_id, attempt_id)
         if not attempt.harness_id or not self._execution_id(attempt):
             return False
-        return callable(getattr(self._adapter(attempt.harness_id), "acknowledge_terminal", None))
+        return callable(
+            getattr(self._adapter(attempt.harness_id), "acknowledge_terminal", None)
+        )
 
-    def acknowledge_terminal(self, task_id: str, attempt_id: str) -> bool:
-        """Acknowledge detached capture only after worker task finalization."""
+    def persist_completion_ack_intent(self, task_id: str, attempt_id: str) -> bool:
+        """Persist an adapter completion-ack intent before task finalization."""
+        if not self.completion_ack_required(task_id, attempt_id):
+            return False
+        outbox = self._completion_ack_outbox
+        if outbox is None:
+            raise HarnessExecutionCoordinatorError(
+                "Execution completion acknowledgement requires durable outbox storage."
+            )
+        outbox.record_pending(task_id=task_id, attempt_id=attempt_id)
+        return True
+
+    def acknowledge_completion(self, task_id: str, attempt_id: str) -> bool:
+        """Acknowledge adapter-owned execution only after task finalization."""
         attempt = self._attempt(task_id, attempt_id)
         if attempt.status not in _TERMINAL:
             raise HarnessExecutionCoordinatorError(
-                "Supervisor acknowledgement requires a persisted terminal attempt."
+                "Execution acknowledgement requires a persisted terminal attempt."
             )
         execution_id = self._execution_id(attempt)
         if not execution_id or not attempt.harness_id:
@@ -789,17 +839,45 @@ class HarnessExecutionCoordinator:
             }
         ):
             raise HarnessExecutionCoordinatorError(
-                "Supervisor acknowledgement requires the matching task to be finalized."
+                "Execution acknowledgement requires the matching task to be finalized."
             )
         try:
             acknowledge(execution_id)
         except Exception as exc:
-            detail = " ".join(str(exc).split())[:500]
-            raise HarnessExecutionCoordinatorError(
-                "Supervisor terminal acknowledgement failed: "
-                f"{type(exc).__name__}: {detail}"
-            ) from exc
+            # A lost response may follow a successful durable remote commit.
+            # Confirm it from the persisted execution evidence before retrying.
+            evidence = self._completion_reconciliation
+            confirmed = False
+            if evidence is not None:
+                try:
+                    confirmed = evidence.has_terminal_ack(
+                        execution_id=execution_id,
+                        task_id=task_id,
+                        attempt_id=attempt_id,
+                    )
+                except Exception:
+                    confirmed = False
+            if not confirmed:
+                detail = " ".join(str(exc).split())[:500]
+                raise HarnessExecutionCoordinatorError(
+                    "Execution completion acknowledgement failed: "
+                    f"{type(exc).__name__}: {detail}"
+                ) from exc
+        outbox = self._completion_ack_outbox
+        if outbox is not None:
+            marked = outbox.mark_acknowledged(execution_id)
+            if marked is not True:
+                raise HarnessExecutionCoordinatorError(
+                    "Execution acknowledgement succeeded but durable confirmation failed."
+                )
         return True
+
+    # Compatibility aliases for callers from the M31 detached-supervisor slice.
+    def supervisor_ack_required(self, task_id: str, attempt_id: str) -> bool:
+        return self.completion_ack_required(task_id, attempt_id)
+
+    def acknowledge_terminal(self, task_id: str, attempt_id: str) -> bool:
+        return self.acknowledge_completion(task_id, attempt_id)
 
     def execution_snapshot(
         self,
