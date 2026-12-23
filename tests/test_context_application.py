@@ -50,7 +50,7 @@ def prepare_project(tmp_path, name="project-one"):
     return project_dir
 
 
-def make_application(tmp_path, registry):
+def make_application(tmp_path, registry, *, task_repository=None, task_resource_store=None):
     global_root = tmp_path / "global"
     global_root.mkdir()
 
@@ -60,6 +60,8 @@ def make_application(tmp_path, registry):
         location_registry=registry,
         builtin_resource_root=ROOT / "resources",
         global_resource_root=global_root,
+        task_repository=task_repository,
+        task_resource_store=task_resource_store,
     )
 
 
@@ -281,5 +283,99 @@ def test_create_application_wires_project_authorization_and_artifact_redactor(
             "service_resolver": resolver,
             "artifact_redactor": redactor,
         }
+    finally:
+        application.close()
+
+
+def test_application_retention_inventory_automatically_includes_task_references(tmp_path):
+    import hashlib
+
+    from core.orchestrator.models import TaskResourceReference
+    from core.resources.task_store import TaskResourceStore
+
+    project_dir = prepare_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(project_dir)
+    content = "Application-managed task resource."
+    pin = TaskResourceReference(
+        id="task.instructions",
+        type="instruction",
+        version="1.0.0",
+        checksum=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+    )
+    store = TaskResourceStore(tmp_path / "task-store")
+    store.install("task-app-001", pin, content)
+
+    class Repository:
+        def __init__(self):
+            self.calls = 0
+
+        def list_task_resource_references(self):
+            self.calls += 1
+            return (("task-app-001", (pin,)),)
+
+    repository = Repository()
+    application = make_application(
+        tmp_path,
+        registry,
+        task_repository=repository,
+        task_resource_store=store,
+    )
+
+    try:
+        inventory = application.resource_retention_inventory()
+
+        assert repository.calls == 1
+        assert inventory.complete
+        assert len(inventory.task_references) == 1
+        assert inventory.task_references[0].task_id == "task-app-001"
+        assert inventory.safe_to_prune == ()
+    finally:
+        application.close()
+
+
+def test_application_retention_inventory_fails_closed_when_task_store_is_not_configured(tmp_path):
+    project_dir = prepare_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(project_dir)
+
+    class Repository:
+        def list_task_resource_references(self):
+            return ()
+
+    application = make_application(
+        tmp_path,
+        registry,
+        task_repository=Repository(),
+    )
+
+    try:
+        inventory = application.resource_retention_inventory()
+
+        assert not inventory.complete
+        assert any("requires both" in problem for problem in inventory.problems)
+        assert inventory.safe_to_prune == ()
+    finally:
+        application.close()
+
+
+def test_application_retention_inventory_fails_closed_when_task_repository_is_not_configured(tmp_path):
+    from core.resources.task_store import TaskResourceStore
+
+    project_dir = prepare_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(project_dir)
+    application = make_application(
+        tmp_path,
+        registry,
+        task_resource_store=TaskResourceStore(tmp_path / "task-store"),
+    )
+
+    try:
+        inventory = application.resource_retention_inventory()
+
+        assert not inventory.complete
+        assert any("requires both" in problem for problem in inventory.problems)
+        assert inventory.safe_to_prune == ()
     finally:
         application.close()
