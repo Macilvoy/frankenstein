@@ -354,6 +354,10 @@ def test_worker_service_executes_prepared_attempt_through_terminal_persistence()
     assert repository.attempt.status == AttemptStatus.RUNNING
     assert repository.attempt.metadata["dispatch_state"] == "started"
     assert repository.attempt.metadata["harness_execution_id"] == "integration-execution"
+    assert repository.attempt.metadata["execution_recovery_capabilities"] == [
+        "live_process_reattachment",
+        "terminal_state_reconciliation",
+    ]
     assert len(adapter.started) == 1
 
     completed = service.run_once()
