@@ -112,23 +112,33 @@ class WindowsSupervisorControlPlane:
 
             if request.operation == "ack_terminal":
                 if not self._terminal():
-                    raise SupervisorControlPlaneError(
-                        "Terminal acknowledgement requires child exit and finalized redacted output."
-                    )
+                    return self._encode({
+                        "acknowledged": False,
+                        "stage": "terminal_check",
+                        "error_type": "SupervisorControlPlaneError",
+                    })
                 if self._persist_terminal_ack is None:
-                    raise SupervisorControlPlaneError(
-                        "Terminal acknowledgement requires a durable persistence callback."
-                    )
+                    return self._encode({
+                        "acknowledged": False,
+                        "stage": "persistence_callback",
+                        "error_type": "SupervisorControlPlaneError",
+                    })
                 try:
                     persisted = self._persist_terminal_ack()
                 except Exception as exc:
-                    raise SupervisorControlPlaneError(
-                        "Could not persist terminal acknowledgement."
-                    ) from exc
+                    # Return bounded diagnostic metadata over the authenticated
+                    # pipe. Never forward exception messages or database details.
+                    return self._encode({
+                        "acknowledged": False,
+                        "stage": "persist_terminal_ack",
+                        "error_type": type(exc).__name__[:80],
+                    })
                 if persisted is not True:
-                    raise SupervisorControlPlaneError(
-                        "Durable acknowledgement callback did not confirm persistence."
-                    )
+                    return self._encode({
+                        "acknowledged": False,
+                        "stage": "persistence_confirmation",
+                        "error_type": "SupervisorControlPlaneError",
+                    })
                 self._acknowledged = True
                 return self._encode({"acknowledged": True})
 
