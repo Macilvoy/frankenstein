@@ -833,3 +833,8 @@ Rejected non-string JSON object keys and timezone-naive datetimes at the Control
 ## M33.26 — Control contract timestamp and progress validation (implementation added; verification pending, 2026-12-24)
 
 Hardened Control contract timestamps to require a real UTC offset and rejected non-finite operation progress values. Added regression tests; not run.
+
+
+## M33.27 — Immutable reconciliation evidence snapshots (implementation added; verification pending, 2026-12-24)
+
+Reconciliation result evidence now uses recursive Control JSON validation and immutable nested snapshots; invalid mapping keys and invalid observation timezone offsets are rejected. Added tests; not run.
