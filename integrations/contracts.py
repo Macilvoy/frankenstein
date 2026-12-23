@@ -222,6 +222,24 @@ class HarnessAdapter(Protocol):
         ...
 
 
+class HarnessExecutionProvider(Protocol):
+    """Optional execution lifecycle provider injected behind a harness adapter.
+
+    Providers may implement platform-specific process management, remote
+    execution, persistence, and restoration. Harness adapters only translate
+    native commands and payloads; the worker sees the common execution contract.
+    """
+
+    def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
+        ...
+
+    def get_result(self, execution_id: str) -> HarnessExecutionResult:
+        ...
+
+    def cancel(self, execution_id: str) -> None:
+        ...
+
+
 class HarnessAdapterError(RuntimeError):
     """Base error for harness adapter operations."""
 
