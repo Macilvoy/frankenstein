@@ -1,0 +1,104 @@
+from pathlib import Path
+
+from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
+from integrations.windows_acl_handles import WindowsDirectoryIdentity
+from integrations.windows_supervisor_composition import WindowsSupervisorRootTrust
+from integrations.windows_supervisor_deployment import WindowsSupervisorDeploymentConfig
+from integrations.windows_supervisor_worker_composition import (
+    build_installed_windows_supervisor_worker_composition,
+)
+
+
+def test_installed_worker_composition_shares_database_and_enables_both_reconnectors(
+    tmp_path, monkeypatch,
+):
+    import integrations.windows_supervisor_worker_composition as composition_module
+
+    database = DatabaseRuntime(
+        settings=DatabaseSettings(
+            backend="postgresql", schema="public", connection_profile="pg0",
+        ),
+        connection_factory=lambda settings, *, purpose: None,
+    )
+    parent = tmp_path / "trusted"
+    root = parent / "supervisor-root"
+    parent.mkdir()
+    root.mkdir()
+    trust = WindowsSupervisorRootTrust(
+        root_id="root-a",
+        parent_path=parent,
+        root_path=root,
+        parent_identity=WindowsDirectoryIdentity(123, 456),
+        parent_dacl_sddl="D:P(A;;FA;;;SY)",
+        attestation_file_dacl_sddl="D:P(A;;FA;;;SY)",
+    )
+    deployment = WindowsSupervisorDeploymentConfig(
+        config_root=tmp_path,
+        roots=(trust,),
+    )
+    launchers = []
+    reconnectors = []
+    recoveries = []
+
+    class LaunchProvider:
+        def __init__(self, **kwargs):
+            self._harness_id = kwargs["harness_id"]
+            self.kwargs = kwargs
+            launchers.append(self)
+
+        def __call__(self, *_args):
+            raise AssertionError("launch must not run during composition")
+
+    class ReconnectProvider:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            reconnectors.append(self)
+
+        def reconnect(self, **_kwargs):
+            raise AssertionError("reconnect must not run during composition")
+
+    class AckRecovery:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            recoveries.append(self)
+
+        def recover_pending(self):
+            return None
+
+    monkeypatch.setattr(
+        composition_module, "WindowsSupervisorDetachedLaunchProvider", LaunchProvider,
+    )
+    monkeypatch.setattr(
+        composition_module, "WindowsSupervisorLiveReconnectProvider", ReconnectProvider,
+    )
+    monkeypatch.setattr(
+        composition_module, "WindowsSupervisorPendingAckRecovery", AckRecovery,
+    )
+
+    result = build_installed_windows_supervisor_worker_composition(
+        database=database,
+        deployment=deployment,
+        worker_id="worker-a",
+        root_id="root-a",
+        supervisor_executable=Path("C:/Python/python.exe"),
+        supervisor_working_directory=tmp_path,
+    )
+
+    assert {provider._harness_id for provider in launchers} == {"hermes", "omp"}
+    assert all(provider.kwargs["deployment"] is deployment for provider in launchers)
+    assert all(provider.kwargs["worker_id"] == "worker-a" for provider in launchers)
+    assert len(reconnectors) == 1
+    assert reconnectors[0].kwargs == {
+        "database": database,
+        "deployment": deployment,
+    }
+    assert len(recoveries) == 1
+    assert recoveries[0].kwargs == {
+        "database": database,
+        "deployment": deployment,
+    }
+    assert result.startup_recovery == recoveries[0].recover_pending
+    assert result.live_reconnect_provider is reconnectors[0]
+    assert result.harness_registry.get_adapter("hermes").recovery_capabilities
+    assert result.harness_registry.get_adapter("omp").recovery_capabilities
+    assert result.harness_registry.get_adapter("codex").recovery_capabilities == frozenset()
