@@ -527,13 +527,13 @@ def test_stale_session_cleanup_does_not_remove_newer_heartbeat_session():
 
 
 def test_adapter_recovery_rebuilds_request_and_restores_existing_execution_before_poll():
-    detached_metadata = {
+    persisted_metadata = {
         "dispatch_state": "started",
         "harness_execution_id": EXECUTION_ID,
         "adapter_execution_key": "opaque-authenticated-reference",
     }
     worker, repository, orchestration, worker_coordinator, executions, lease = make_worker(
-        attempt=make_attempt(detached_metadata),
+        attempt=make_attempt(persisted_metadata),
     )
     task = repository.task
     task.request = SimpleNamespace(project_id=None, checkout_id=None)
