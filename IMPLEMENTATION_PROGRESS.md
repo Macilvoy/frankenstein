@@ -803,3 +803,8 @@ The lock context now preserves the original handler/resolver exception if unlock
 ## M33.20 — Exact-boundary reconnect pagination regression (implementation added; verification pending, 2026-12-24)
 
 Added an API regression case where the final reconnect page is exactly full but has no lookahead event. `has_more` must be false; this complements multi-page and partial-final-page coverage. Tests not run.
+
+
+## M33.21 — Event replay API not-found contract (implementation added; verification pending, 2026-12-24)
+
+Added Control API coverage that unknown operation IDs requested via `operations.events` return `not_found`, preserving the distinction between absent operations and valid empty pages. Tests not run.
