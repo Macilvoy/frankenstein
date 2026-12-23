@@ -119,8 +119,9 @@ def _project_operation(project_id="project-1"):
         repository="example-repo",
         credential_id="github-read",
     )
-    operation.resolver = object.__new__(CredentialResolver)
-    operation.resolver.lease_registry = object()
+    resolver = object.__new__(CredentialResolver)
+    object.__setattr__(resolver, "lease_registry", object())
+    operation.resolver = resolver
     operation.audit_storage = object.__new__(CredentialAuditStorage)
     operation.audit_storage.scope = "project"
     operation.audit_storage.owner_id = project_id
