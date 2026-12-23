@@ -3597,6 +3597,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
 
     def launch_worker(label: str):
         ready_file = tmp_path / f"{label}.ready.json"
+        stop_file = tmp_path / f"{label}.stop"
         log_path = tmp_path / f"{label}.log"
         command = [
             sys.executable, str(helper),
@@ -3607,6 +3608,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             "--attempt-id", attempt_id,
             "--marker", marker,
             "--ready-file", str(ready_file),
+            "--stop-file", str(stop_file),
             "--deployment-config", str(deployment_path),
             "--root-id", required["FRANKENSTEIN_SUPERVISOR_ROOT_ID"],
             "--trusted-volume-serial", str(volume_serial),
@@ -3629,7 +3631,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
         )
-        return process, log, ready_file, log_path
+        return process, log, ready_file, log_path, stop_file
 
     def wait_until(predicate, description: str, *, seconds: float):
         deadline = time.monotonic() + seconds
@@ -3651,8 +3653,9 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
 
     first = replacement = None
     first_log = replacement_log = None
+    first_stop = replacement_stop = None
     try:
-        first, first_log, first_ready, first_log_path = launch_worker("worker-before-crash")
+        first, first_log, first_ready, first_log_path, first_stop = launch_worker("worker-before-crash")
         wait_until(
             lambda: first_ready.is_file() or first.poll() is not None,
             "initial worker readiness",
@@ -3724,7 +3727,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
 
         wait_until(lease_expired, "crashed worker lease expiry", seconds=45)
 
-        replacement, replacement_log, replacement_ready, replacement_log_path = (
+        replacement, replacement_log, replacement_ready, replacement_log_path, replacement_stop = (
             launch_worker("replacement-worker")
         )
         wait_until(
@@ -3790,10 +3793,24 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 ack = cursor.fetchone()
         assert ack is not None and ack[0] == "acknowledged"
     finally:
-        for process in (first, replacement):
+        # Ask any surviving worker to stop claiming and drain its attached
+        # execution before resorting to process termination. The deliberately
+        # crashed first worker is already gone on the successful path.
+        for process, stop_file in (
+            (first, first_stop),
+            (replacement, replacement_stop),
+        ):
             if process is not None and process.poll() is None:
-                process.kill()
-                process.wait(timeout=20)
+                if stop_file is not None:
+                    stop_file.write_text("stop", encoding="ascii")
+                try:
+                    process.wait(timeout=max(60, min(timeout_seconds, 1800)))
+                except subprocess.TimeoutExpired:
+                    # The detached supervisor is independent and continues
+                    # its bounded harness run; only this isolated worker is
+                    # terminated as a final cleanup fallback.
+                    process.kill()
+                    process.wait(timeout=20)
         for stream in (first_log, replacement_log):
             if stream is not None and not stream.closed:
                 stream.close()
