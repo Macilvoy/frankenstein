@@ -36,6 +36,7 @@ class Adapter:
         self.child_reparse = False
         self.parent_identity = self.parent.identity
         self.dacl_mismatch = False
+        self.file_dacls = {}
 
     def resolve_sid(self, principal):
         return {"SYSTEM": "S-1-5-18", "BUILTIN\\Administrators": "S-1-5-32-544"}[principal]
@@ -67,6 +68,8 @@ class Adapter:
             self.writes.append(sddl)
         else:
             handle.dacl = sddl
+            if hasattr(handle, "path"):
+                self.file_dacls[handle.path] = sddl
 
     def read_handle_dacl_sddl(self, handle):
         if handle is self.parent:
@@ -83,13 +86,14 @@ class Adapter:
         handle = Handle(WindowsDirectoryIdentity(1, path.stat().st_ino))
         handle.path = path
         handle.dacl = self.dacl
+        self.file_dacls[path] = self.dacl
         return handle
 
     def open_file_child(self, parent, name, *, desired_access):
         path = parent.path / name
         handle = Handle(WindowsDirectoryIdentity(1, path.stat().st_ino))
         handle.path = path
-        handle.dacl = self.dacl
+        handle.dacl = self.file_dacls.get(path, self.dacl)
         return handle
 
     def file_handle_is_reparse_point(self, handle):
