@@ -781,3 +781,21 @@ MCP clients can start this bridge inside the AppContainer and successfully
 call the operation. Native AppContainer launch and same-user
 non-AppContainer rejection must be verified on the target Windows machine.
 Managed credential delivery remains disabled.
+
+
+### 6.10 M28.47 target-Windows peer acceptance harness
+
+`tests/test_windows_broker_ipc_native.py` adds opt-in native acceptance cases
+gated by `FRANKENSTEIN_RUN_BROKER_IPC_ACCEPTANCE=1`:
+
+- A real AppContainer child connects to the execution-specific pipe, is
+  authenticated against the package SID and Job Object, submits a protocol
+  request, and receives a correlated broker response.
+- A same-user process outside the AppContainer/Job boundary connects to the
+  same DACL-authorized pipe and must be rejected before dispatch.
+
+The test uses a standard-library-only pipe client inside the child process so
+that the peer-authentication assertion does not depend on the MCP wrapper.
+These tests have been added but have **not** been executed on the target
+Windows machine. They are acceptance harnesses, not evidence that native
+AppContainer launch or IPC compatibility has passed.
