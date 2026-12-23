@@ -2,15 +2,20 @@
 
 ## Status
 
-M31 design and implementation boundary. This document defines the safety
-contract before Hermes or Oh My Pi can advertise live-process reattachment.
-The current ProcessHarnessAdapter remains the supported in-memory adapter
-and continues to declare no LIVE_PROCESS_REATTACHMENT capability.
+**Historical design record; superseded by the implemented provider boundary.**
+This document captures the original M31 safety proposal and implementation
+sequence. Its early status statements and planned acceptance gates describe
+the design stage, not the current runtime state. For current composition,
+capability-driven recovery, and verified behavior, see
+`EXECUTION_PROVIDER_BOUNDARY.md`, `INDEPENDENT_WORKER_SERVICE.md`, and
+`WINDOWS_SUPERVISOR_BOOTSTRAP.md`.
 
-The target is Windows-first. This design adds no boot-start worker, Windows
-service, always-on daemon, or Linux implementation. A supervisor runtime is
-created only when a native execution is dispatched and remains alive only
-while it owns active executions or a bounded cleanup window.
+The detached Windows supervisor remains an experimental opt-in provider,
+not the default execution path. Native Hermes worker-restart acceptance passed
+on the target Windows machine. OMP launch, completion, durable output, and
+terminal acknowledgement were verified, but OMP restart acceptance was not
+exercised and is not a release gate. No boot-start worker or Linux
+implementation is introduced by this optional provider.
 
 ## Problem
 
