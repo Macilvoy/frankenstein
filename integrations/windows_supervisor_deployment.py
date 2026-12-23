@@ -262,6 +262,60 @@ def run_installed_supervisor_bootstrap(
     )
 
 
+def create_installed_supervisor_project_github_broker_factory(
+    *,
+    deployment: WindowsSupervisorDeploymentConfig,
+    operations_by_project,
+    database_config_root: str | Path | None = None,
+    database_schema: str | None = None,
+    requester_id: str = "frankenstein-worker",
+    requester_kind: str = "system",
+):
+    """Build the explicit opt-in installed-worker GitHub broker callback.
+
+    The caller supplies already trusted, project-bound operations. This
+    function constructs the installed PostgreSQL task repository and binds
+    project selection to its persisted task/attempt snapshot. Pass the result
+    as broker_invocation_service_factory to
+    run_installed_supervisor_bootstrap(); it is never enabled implicitly.
+    """
+    if not isinstance(deployment, WindowsSupervisorDeploymentConfig):
+        raise TypeError("deployment must be a verified WindowsSupervisorDeploymentConfig")
+    from core.orchestrator.bootstrap import create_local_database_runtime
+    from core.orchestrator.repositories import PostgresTaskRepository
+    from core.credentials.broker_github import (
+        create_project_bound_github_repository_metadata_invocation_service_factory,
+    )
+
+    db_root = (
+        Path(database_config_root)
+        if database_config_root is not None
+        else deployment.config_root
+    )
+    if not db_root.is_absolute():
+        raise WindowsSupervisorDeploymentError("Database config root must be absolute.")
+    configured = create_local_database_runtime(config_root=db_root)
+    if database_schema is not None:
+        if not isinstance(database_schema, str) or not database_schema:
+            raise WindowsSupervisorDeploymentError("Database schema override is invalid.")
+        configured = DatabaseRuntime(
+            settings=replace(configured.settings, schema=database_schema),
+            connection_factory=configured.connection_factory,
+        )
+    repository = PostgresTaskRepository(configured)
+    try:
+        return create_project_bound_github_repository_metadata_invocation_service_factory(
+            repository=repository,
+            operations_by_project=operations_by_project,
+            requester_id=requester_id,
+            requester_kind=requester_kind,
+        )
+    except Exception:
+        raise WindowsSupervisorDeploymentError(
+            "Installed project GitHub broker composition is invalid."
+        ) from None
+
+
 def create_installed_supervisor_ack_recovery(
     *,
     deployment: WindowsSupervisorDeploymentConfig,
