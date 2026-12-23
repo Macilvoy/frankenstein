@@ -215,7 +215,7 @@ class PostgresControlStore:
         with self.database.connect(purpose="control.operation.exclusive_lock") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
+                    "SELECT pg_try_advisory_lock(hashtextextended('frankenstein.control.operation:' || %s, 0))",
                     (operation_id,),
                 )
                 acquired = cursor.fetchone()[0]
@@ -226,7 +226,7 @@ class PostgresControlStore:
             finally:
                 with connection.cursor() as cursor:
                     cursor.execute(
-                        "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
+                        "SELECT pg_advisory_unlock(hashtextextended('frankenstein.control.operation:' || %s, 0))",
                         (operation_id,),
                     )
                     released = cursor.fetchone()[0]
