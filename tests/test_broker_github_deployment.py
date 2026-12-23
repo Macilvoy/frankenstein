@@ -7,7 +7,7 @@ from core.credentials.broker_github_deployment import (
     create_project_github_repository_metadata_operation,
 )
 from core.credentials.authorization import CredentialAuthorizationRequest
-from core.credentials.broker_github_deployment import initialize_project_github_broker_credential
+from core.credentials.broker_github_deployment import (\n    initialize_project_github_broker_credential,\n    revoke_project_github_broker_credential,\n)
 from core.credentials.providers import EnvironmentCredentialProvider
 
 
@@ -48,10 +48,10 @@ def _write_configs(tmp_path, *, credential_scope="project", include_project_rule
     policies = {
         "schema_version": 1,
         "layers": {
-            "user": {"allow": [user_rule, {**user_rule, "operation": "initialize"}]},
-            "project": {"allow": [project_rule, {**project_rule, "operation": "initialize"}]},
-            "task": {"allow": [task_rule, {**task_rule, "operation": "initialize"}]},
-            "harness": {"allow": [harness_rule, {**harness_rule, "operation": "initialize"}]},
+            "user": {"allow": [user_rule, {**user_rule, "operation": "initialize"}, {**user_rule, "operation": "revoke"}]},
+            "project": {"allow": [project_rule, {**project_rule, "operation": "initialize"}, {**project_rule, "operation": "revoke"}]},
+            "task": {"allow": [task_rule, {**task_rule, "operation": "initialize"}, {**task_rule, "operation": "revoke"}]},
+            "harness": {"allow": [harness_rule, {**harness_rule, "operation": "initialize"}, {**harness_rule, "operation": "revoke"}]},
         },
     }
     references_path = tmp_path / "credential-references.json"
@@ -162,3 +162,27 @@ def test_broker_credential_initialization_requires_policy_permission(tmp_path):
             operation=operation,
             request=_initialization_request(requester_id="untrusted-process"),
         )
+
+
+def test_broker_credential_revocation_is_explicit_and_persistent(tmp_path):
+    operation = _compose(tmp_path)
+    initialize_project_github_broker_credential(
+        operation=operation, request=_initialization_request()
+    )
+    values = {
+        "credential_id": "github-read",
+        "execution_id": "credential-revoke",
+        "role": "reviewer",
+        "harness": "hermes",
+        "operation": "revoke",
+        "requester_id": "frankenstein-worker",
+        "requester_kind": "system",
+        "project_id": "project-1",
+        "task_id": "task-1",
+    }
+    record = revoke_project_github_broker_credential(
+        operation=operation, request=CredentialAuthorizationRequest(**values)
+    )
+
+    assert record.status == "revoked"
+    assert record.last_operation == "revoked"
