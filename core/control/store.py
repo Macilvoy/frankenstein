@@ -470,7 +470,7 @@ class PostgresControlStore:
         self._validate_token(operation_id, "operation identifier")
         if isinstance(after_sequence, bool) or not isinstance(after_sequence, int) or after_sequence < 0:
             raise ValueError("Invalid event cursor.")
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1001:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("Invalid event page size.")
         with self.database.connect(purpose="control.events.read") as connection:
             with connection.cursor() as cursor:
