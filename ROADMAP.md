@@ -2361,3 +2361,10 @@ those packages are already installed.
 - Added opt-in `tests/test_live_postgres_control_operations.py` using the existing Windows local PostgreSQL integration setup and a fresh disposable schema per module.
 - Covers atomic running-snapshot/event persistence and reconnect replay against real PostgreSQL; forces the second lifecycle event insert to fail and verifies the operation row plus first event both roll back; verifies advisory-lock contention across independent PostgreSQL sessions, operation-key isolation, and release/reacquisition.
 - Tests are not run. The suite remains opt-in under `FRANKENSTEIN_POSTGRES_INTEGRATION=1` and will be included in the consolidated verification pass.
+
+
+## M33.13 — Control store credential-boundary integration (implementation added; verification pending, 2026-12-24)
+
+- Source review found that the new Control store connection purposes were not yet included in the local database runtime's strict operation allowlist or the four-layer credential authorization policy. This would block the real PostgreSQL Control workflow despite unit-level store coverage.
+- Added the nine exact Control connection purposes to `_ALLOWED_OPERATIONS` and the user, project, task, and harness policy layers, scoped to the existing local Frankenstein identities and `pg0` profile.
+- Added tests requiring complete runtime allowlist and credential-policy coverage. No broad database permission or arbitrary SQL capability was added. Tests remain unrun.
