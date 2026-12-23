@@ -783,3 +783,8 @@ New durable operations must begin at version 1; the atomic running snapshot is v
 ## M33.16 — PostgreSQL crash-release and lifecycle atomicity acceptance (implementation added; verification pending, 2026-12-24)
 
 Enforced the initial-version invariant on atomic running creation. Added opt-in live PostgreSQL acceptance cases for session-lock release on connection close and transaction rollback when terminal event persistence fails, followed by successful completion with a fresh event ID. No tests run.
+
+
+## M33.17 — Strict event replay lookup and cursor semantics (implementation added; verification pending, 2026-12-24)
+
+Standalone event replay now distinguishes unknown operations from empty pages and rejects future cursors. Operation existence, latest event sequence, and event page are read from one repeatable-read snapshot. Added unit and opt-in live PostgreSQL coverage. Tests not run.
