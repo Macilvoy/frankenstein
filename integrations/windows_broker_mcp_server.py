@@ -44,6 +44,7 @@ class WindowsBrokerMcpServer:
         if not callable(client_factory):
             raise TypeError("client_factory must be callable")
         self._client = client_factory(pipe_name)
+        self._cached_tool_result: dict[str, Any] | None = None
 
     @staticmethod
     def _error(request_id: Any, code: int, message: str) -> dict[str, Any]:
@@ -108,6 +109,12 @@ class WindowsBrokerMcpServer:
             arguments = params.get("arguments", {})
             if not isinstance(arguments, dict) or arguments:
                 return self._error(request_id, -32602, "This tool accepts no arguments.")
+            if self._cached_tool_result is not None:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": self._cached_tool_result,
+                }
             broker_request = BrokerRequest(
                 request_id=str(uuid4()),
                 operation_id=_OPERATION_ID,
@@ -149,14 +156,15 @@ class WindowsBrokerMcpServer:
                 allow_nan=False,
                 separators=(",", ":"),
             )
+            self._cached_tool_result = {
+                "isError": False,
+                "content": [{"type": "text", "text": rendered}],
+                "structuredContent": dict(response.result or {}),
+            }
             return {
                 "jsonrpc": "2.0",
                 "id": request_id,
-                "result": {
-                    "isError": False,
-                    "content": [{"type": "text", "text": rendered}],
-                    "structuredContent": dict(response.result or {}),
-                },
+                "result": self._cached_tool_result,
             }
         if is_notification:
             return None
