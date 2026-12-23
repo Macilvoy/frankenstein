@@ -931,3 +931,31 @@ lookup. The configured mapping is copied and frozen at factory construction,
 so later mutation of the caller's original dictionary cannot widen the
 project allowlist. Repository errors are converted to stable non-sensitive
 broker errors.
+
+
+### 6.6 Explicit project credential lifecycle bootstrap
+
+The trusted deployment builder composes a project-scoped credential reference,
+provider registry, four-layer authorizer, persistent lifecycle store, audit
+store, lease registry, and fixed GitHub metadata operation. Composition does
+not activate the credential. A newly composed credential has no lifecycle
+record and the resolver denies use until an explicit initialization operation
+succeeds.
+
+`initialize_project_github_broker_credential` is the separate deployment
+step. The caller supplies a `CredentialAuthorizationRequest` whose project
+and credential must exactly match the fixed operation registration and whose
+operation is `initialize`. The existing user, project, task, and harness
+policy layers must each explicitly permit initialization. The lifecycle
+manager verifies that the configured provider can resolve the reference,
+writes the durable active record under its transaction lock, and uses the
+existing audit barriers. Provider values are never copied into lifecycle
+state or configuration.
+
+The initialization call is intentionally not performed by the operation
+builder: constructing a broker must not silently grant credential use. The
+installer/operator must arrange a trusted initialization request and ensure
+that the policy configuration contains the corresponding exact-match rules.
+Revocation remains a separate authorized lifecycle operation. The current
+deployment helper does not modify provider-side secret values or harness
+configuration.
