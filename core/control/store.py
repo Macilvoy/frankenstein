@@ -205,11 +205,12 @@ class PostgresControlStore:
 
     @contextmanager
     def operation_exclusive_lock(self, operation_id: str):
-        """Hold a per-operation PostgreSQL session lock during outcome inspection.
+        """Serialize tracked execution and recovery for one operation ID.
 
-        The lock is non-blocking and spans the resolver call, but no database
-        transaction is held open while external state is inspected.
+        The non-blocking session lock spans the command or resolver call, but no
+        database transaction is held open while external work is performed.
         """
+
         self._validate_token(operation_id, "operation identifier")
         with self.database.connect(purpose="control.operation.reconcile_lock") as connection:
             with connection.cursor() as cursor:
