@@ -254,3 +254,54 @@ def test_installed_live_reconnect_factory_builds_provider_from_verified_deployme
         "adapter_factory": "adapter", "api_factory": "api",
         "process_inspector": "inspector",
     }
+
+
+
+def test_installed_project_github_broker_factory_builds_persisted_repository_callback(monkeypatch):
+    import sys
+    import types
+    import core.credentials.broker_github as broker_module
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    deployment = deployment_config_from_data(deployment_data())
+    database = object()
+    operations = {"project-1": object()}
+    calls = {}
+
+    core_bootstrap = types.ModuleType("core.orchestrator.bootstrap")
+    core_bootstrap.create_local_database_runtime = lambda *, config_root: (
+        calls.setdefault("config_root", config_root) or database
+    )
+    repositories = types.ModuleType("core.orchestrator.repositories")
+
+    class Repository:
+        def __init__(self, configured):
+            calls["database"] = configured
+
+    repositories.PostgresTaskRepository = Repository
+    monkeypatch.setitem(sys.modules, "core.orchestrator.bootstrap", core_bootstrap)
+    monkeypatch.setitem(sys.modules, "core.orchestrator.repositories", repositories)
+
+    callback = lambda task_id, attempt_id: (task_id, attempt_id)
+    def compose(**kwargs):
+        calls["composition"] = kwargs
+        return callback
+
+    monkeypatch.setattr(
+        broker_module,
+        "create_project_bound_github_repository_metadata_invocation_service_factory",
+        compose,
+        raising=False,
+    )
+    factory = deployment_module.create_installed_supervisor_project_github_broker_factory(
+        deployment=deployment,
+        operations_by_project=operations,
+        requester_id="frankenstein-worker",
+    )
+
+    assert factory("task-1", "attempt-1") == ("task-1", "attempt-1")
+    assert calls["config_root"] == deployment.config_root
+    assert calls["database"] is database
+    assert calls["composition"]["operations_by_project"] is operations
+    assert calls["composition"]["repository"].__class__ is Repository
+    assert calls["composition"]["requester_id"] == "frankenstein-worker"
