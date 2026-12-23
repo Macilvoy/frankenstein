@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from dataclasses import fields, is_dataclass
 from pathlib import Path
+from uuid import uuid4
 from typing import Any, Callable, Mapping
 
 from core.application import ApplicationRuntime
-from core.control.contracts import ControlCommand, ControlError, ControlResult
+from core.control.contracts import ControlCommand, ControlError, ControlOperation, ControlResult
 from core.control.store import ControlOperationNotFound, PostgresControlStore
 
 
@@ -54,21 +55,34 @@ class ControlApi:
         }
 
     def dispatch(self, command: ControlCommand) -> ControlResult:
+        return self._dispatch(command, authorization_checked=False)
+
+    def _authorize(self, command: ControlCommand) -> ControlResult | None:
+        if command.name not in self._MUTATING and not command.name.startswith("operations."):
+            return None
+        if self.authorizer is None:
+            return self._failure(command, "forbidden", "A configured authorization policy is required.")
+        try:
+            allowed = self.authorizer(command)
+        except Exception:
+            return self._failure(command, "authorization_error", "Command authorization could not be evaluated.")
+        if allowed is not True:
+            return self._failure(command, "forbidden", "The command is not authorized.")
+        return None
+
+    def _dispatch(
+        self, command: ControlCommand, *, authorization_checked: bool,
+    ) -> ControlResult:
         if not isinstance(command, ControlCommand):
             raise TypeError("dispatch requires a ControlCommand.")
         handler = self._handlers.get(command.name)
         if handler is None:
             return self._failure(command, "unknown_command", "The requested command is not supported.")
 
-        if command.name in self._MUTATING or command.name.startswith("operations."):
-            if self.authorizer is None:
-                return self._failure(command, "forbidden", "A configured authorization policy is required.")
-            try:
-                allowed = self.authorizer(command)
-            except Exception:
-                return self._failure(command, "authorization_error", "Command authorization could not be evaluated.")
-            if allowed is not True:
-                return self._failure(command, "forbidden", "The command is not authorized.")
+        if not authorization_checked:
+            denied = self._authorize(command)
+            if denied is not None:
+                return denied
 
         try:
             data = handler(command.payload)
@@ -110,6 +124,74 @@ class ControlApi:
             return self._failure(command, "operation_failed", "The application could not complete the operation.")
         except Exception:
             return self._failure(command, "internal_error", "The application encountered an unexpected error.")
+
+    def dispatch_tracked(
+        self, command: ControlCommand, *, operation_id: str,
+    ) -> ControlResult:
+        """Execute one authorized mutation with a durable operation lifecycle.
+
+        The caller supplies a stable operation_id as its idempotency key. An
+        existing operation is returned without re-executing its side effect.
+        """
+        if not isinstance(command, ControlCommand):
+            raise TypeError("dispatch_tracked requires a ControlCommand.")
+        if command.name not in self._MUTATING:
+            return self._failure(
+                command, "invalid_request",
+                "Only mutating commands can use durable operation dispatch.",
+            )
+        try:
+            operation = ControlOperation(
+                operation_id=operation_id, operation_type=command.name,
+                state="queued", submitted_at=command.submitted_at,
+            )
+        except (TypeError, ValueError):
+            return self._failure(command, "invalid_request", "The operation identifier is invalid.")
+        denied = self._authorize(command)
+        if denied is not None:
+            return denied
+        try:
+            store = self._operation_store()
+            try:
+                existing = store.get_operation(operation_id)
+            except ControlOperationNotFound:
+                existing = None
+            if existing is not None:
+                if existing.operation_type != command.name:
+                    return self._failure(command, "operation_conflict", "The operation identifier is already assigned to another command.")
+                if existing.state == "succeeded":
+                    return ControlResult(command.command_id, True, data={"operation": self._plain(existing), "replayed": True})
+                return ControlResult(
+                    command.command_id, False,
+                    data={"operation": self._plain(existing), "replayed": True},
+                    error=ControlError("operation_incomplete", "The existing operation has not completed successfully.", retryable=existing.state in {"queued", "running"}),
+                )
+            store.create_operation(operation, event_id=f"evt-{uuid4().hex}")
+            running = store.transition_operation(
+                operation_id, target_state="running",
+                event_id=f"evt-{uuid4().hex}", expected_version=1,
+            )
+            result = self._dispatch(command, authorization_checked=True)
+            if result.success:
+                terminal = store.transition_operation(
+                    operation_id, target_state="succeeded",
+                    event_id=f"evt-{uuid4().hex}", result=result.data,
+                    expected_version=running.version,
+                )
+            else:
+                terminal = store.transition_operation(
+                    operation_id, target_state="failed",
+                    event_id=f"evt-{uuid4().hex}",
+                    error=result.error or ControlError("operation_failed", "The command did not complete successfully."),
+                    expected_version=running.version,
+                )
+            return ControlResult(
+                command.command_id, result.success,
+                data={"operation": self._plain(terminal), "result": self._plain(result.data)},
+                error=result.error,
+            )
+        except Exception:
+            return self._failure(command, "operation_failed", "The durable operation could not be completed or recorded.")
 
     @staticmethod
     def _failure(command: ControlCommand, code: str, message: str) -> ControlResult:
