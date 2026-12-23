@@ -186,6 +186,9 @@ class ControlApi:
                 command, "invalid_request",
                 "Only mutating commands can use durable operation dispatch.",
             )
+        denied = self._authorize(command)
+        if denied is not None:
+            return denied
         try:
             request_context = self._tracked_request_context(command)
             operation = ControlOperation(
@@ -195,9 +198,6 @@ class ControlApi:
             )
         except (TypeError, ValueError):
             return self._failure(command, "invalid_request", "The operation identifier or request is invalid.")
-        denied = self._authorize(command)
-        if denied is not None:
-            return denied
         try:
             store = self._operation_store()
             with store.operation_exclusive_lock(operation_id):
