@@ -388,3 +388,24 @@ def test_pre_readiness_recovery_failure_keeps_service_unready():
         service.start()
     assert service.snapshot()["state"] == "created"
     assert service.snapshot()["ready"] is False
+
+
+
+def test_worker_failure_health_preserves_safe_harness_worker_diagnostic():
+    class FailingPollWorker(FakeWorker):
+        def poll(self, session):
+            raise HarnessWorkerError(
+                "Task finalization succeeded but supervisor acknowledgement remains pending; "
+                "retry reconciliation without releasing or reacquiring the task lease."
+            )
+
+    worker = FailingPollWorker(recover=[Session("task", "attempt")])
+    service = WorkerService(worker, max_consecutive_failures=1)
+    service.start()
+
+    snapshot = service.run_once()
+    assert snapshot["state"] == "failed"
+    assert snapshot["last_error"] == (
+        "Task finalization succeeded but supervisor acknowledgement remains pending; "
+        "retry reconciliation without releasing or reacquiring the task lease."
+    )
