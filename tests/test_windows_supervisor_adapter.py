@@ -412,3 +412,62 @@ def test_bridge_refuses_live_restore_without_durable_cursor_reader(tmp_path, mon
 
     with pytest.raises(DetachedSupervisorAdapterError, match="durable output store"):
         bridge.restore(request, reconnected)
+
+
+def test_restored_execution_cancellation_uses_existing_supervisor_and_finalizes_cancelled(
+    tmp_path, monkeypatch,
+):
+    request = make_request(tmp_path)
+    client = WindowsSupervisorExecutionClient(
+        endpoint_id=uuid4().hex, execution_id=uuid4().hex,
+        capability=b"x" * 32, api_factory=lambda: object(),
+    )
+    events = []
+    monkeypatch.setattr(client, "status", lambda: SupervisorRemoteStatus(
+        "terminal", 1, 1, True,
+    ))
+    monkeypatch.setattr(client, "read_output", lambda after, **kwargs: SupervisorOutputBatch(
+        after, 1, b"cancelled tail", True,
+    ))
+    monkeypatch.setattr(client, "cancel", lambda: (
+        events.append("remote-cancel") or {
+            "cancel_requested": True, "state": "cancelling",
+        }
+    ))
+
+    class DurablePersistence:
+        next_sequence = 0
+
+        def __call__(self, _payload, _sequence):
+            return True
+
+        def output_bytes(self):
+            return b"output before worker restart"
+
+    identity = SimpleNamespace(
+        task_id=request.task_id,
+        attempt_id=request.attempt_id,
+        harness_id="hermes",
+        endpoint_id=client.endpoint_id,
+        execution_id=client.execution_id,
+        supervisor_pid=4321,
+        root_id="trusted-root",
+    )
+    reconnected = SimpleNamespace(identity=identity, client=client)
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="hermes",
+        launch=lambda *_args: (_ for _ in ()).throw(
+            AssertionError("cancellation after restore must not launch")
+        ),
+        command_builder=lambda _request: ("hermes", "chat"),
+        persistence_factory=lambda _execution_id: DurablePersistence(),
+    )
+
+    restored = bridge.restore(request, reconnected)
+    bridge.cancel(restored.execution_id)
+    result = bridge.get_result(restored.execution_id)
+
+    assert events == ["remote-cancel"]
+    assert result.status == "cancelled"
+    assert result.output == "output before worker restartcancelled tail"
+
