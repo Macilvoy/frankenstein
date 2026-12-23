@@ -2449,3 +2449,6 @@ those packages are already installed.
 
 
 - **M33.26 — Control contract timestamp and progress validation (implementation added; verification pending, 2026-12-24):** Require genuine timezone offsets on command/result/event/operation timestamps and finite progress percentages. Regression coverage added; not run.
+
+
+- **M33.27 — Immutable reconciliation evidence snapshots (implementation added; verification pending, 2026-12-24):** Validate and freeze reconciliation results using the shared Control JSON contract; require a genuine timezone offset for observation timestamps. Regression coverage added; not run.
