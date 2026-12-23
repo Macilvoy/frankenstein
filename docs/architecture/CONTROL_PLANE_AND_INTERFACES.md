@@ -450,3 +450,8 @@ Control command/result/event/operation timestamps now require a genuinely aware 
 ### M33.27 — Immutable reconciliation evidence snapshots (implementation added; verification pending, 2026-12-24)
 
 Reconciliation results now pass through the recursive Control operation JSON contract, rejecting non-string keys and non-finite values while freezing nested mappings and sequences. Observation timestamps require a genuine UTC offset. Added regression coverage for key rejection, mutation isolation, and invalid timezone offsets. Tests remain unrun.
+
+
+### M33.28 — Store-level finite progress enforcement (implementation added; verification pending, 2026-12-24)
+
+The PostgreSQL Control store now rejects NaN and infinite progress values before opening a database connection, matching the immutable ControlOperation contract. Added regression cases proving rejection occurs before persistence access. Tests remain unrun.
