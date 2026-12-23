@@ -2375,3 +2375,10 @@ those packages are already installed.
 - Reconnect now checks the supplied exclusive cursor against the latest durable event sequence inside the same repeatable-read transaction as the operation snapshot and event page.
 - A cursor ahead of the stream is rejected as an invalid request instead of silently returning an empty page with a cursor that could strand the client beyond future events.
 - Added unit and live PostgreSQL acceptance assertions for future-cursor rejection. Tests remain unrun.
+
+
+### M33.15 — Operation creation and lock-key invariants (implementation added; verification pending)
+
+- New durable operation creation now requires version 1; atomic queued-to-running creation returns version 2. This prevents caller-supplied versions from disagreeing with the persisted database default.
+- Advisory-lock keys now include the validated database schema as well as the operation ID, avoiding accidental cross-schema contention in isolated test schemas sharing one PostgreSQL database.
+- Added tests for initial-version validation and schema-scoped lock identity. Tests remain unrun.
