@@ -12,6 +12,32 @@ from core.resources.updates import (
 )
 
 
+def _reconcile_in_separate_process(
+    lock_path,
+    history_id,
+    action,
+    roots,
+    start_event,
+    result_queue,
+):
+    """Run one recovery operation in an independent OS process."""
+    try:
+        manager = ResourceUpdateManager(
+            catalog=ResourceCatalog(**{
+                f"{name}_root": root for name, root in roots.items()
+            }),
+            resolver=ResourceResolver(**{
+                f"{name}_root": root for name, root in roots.items()
+            }),
+        )
+        if not start_event.wait(timeout=15):
+            raise TimeoutError("Concurrent recovery start signal timed out.")
+        result = manager.reconcile_recovery(lock_path, history_id, action)
+        result_queue.put(("ok", result.status))
+    except BaseException as exc:
+        result_queue.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
 def make_package(root, resource_id, version, *, resource_type="workflow",
                  content="resource content", dependencies=None,
                  extends=None, mandatory=False):
@@ -1015,3 +1041,59 @@ def test_transition_lock_rejects_symlinked_lock_file(tmp_path):
     with pytest.raises(ResourceUpdateError):
         with ResourceUpdateManager._transition_lock(lock_path):
             pass
+
+
+def test_concurrent_reconciliation_is_serialized_across_processes(tmp_path):
+    import multiprocessing
+
+    manager, roots = make_manager(tmp_path)
+    lock_path = tmp_path / "resource-lock.yaml"
+    before = b"schema_version: 1\\nresources: []\\n"
+    after = before + b"# applied\\n"
+    lock_path.write_bytes(after)
+
+    entry = _make_prepared_transition(
+        manager, lock_path, before, after
+    )
+
+    context = multiprocessing.get_context("spawn")
+    start_event = context.Event()
+    result_queue = context.Queue()
+    processes = [
+        context.Process(
+            target=_reconcile_in_separate_process,
+            args=(
+                str(lock_path),
+                entry.history_id,
+                "finalize",
+                {name: str(root) for name, root in roots.items()},
+                start_event,
+                result_queue,
+            ),
+        )
+        for _ in range(2)
+    ]
+
+    try:
+        for process in processes:
+            process.start()
+        start_event.set()
+
+        results = [result_queue.get(timeout=30) for _ in processes]
+
+        for process in processes:
+            process.join(timeout=30)
+            assert not process.is_alive()
+            assert process.exitcode == 0
+
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
+        result_queue.close()
+        result_queue.join_thread()
+
+    assert results == [("ok", "committed"), ("ok", "committed")]
+    assert lock_path.read_bytes() == after
+    assert manager.list_history(lock_path)[0].status == "committed"
