@@ -87,6 +87,23 @@ class ApplicationRuntime:
             raise RuntimeError("Application runtime is closed.")
         return self.environment.diagnose_environment()
 
+    def diagnose_managed_services(self) -> tuple[ServiceInspection, ...]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.services.diagnose_services()
+
+    def plan_environment_installation(self, identifiers=None) -> tuple[dict, ...]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.plan_installation(identifiers)
+
+    def ensure_integrations(self, identifiers=None, *, wheelhouse=None, offline=False):
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.ensure_integrations(
+            identifiers, wheelhouse=wheelhouse, offline=offline,
+        )
+
     def list_managed_services(self):
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
