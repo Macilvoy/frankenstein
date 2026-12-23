@@ -378,3 +378,18 @@ def test_control_store_reconnect_rejects_cursor_ahead_of_event_stream():
     )
     with pytest.raises(ValueError, match="ahead of the operation event stream"):
         store.reconnect_operation("operation-1", after_sequence=3, limit=10)
+
+
+def test_control_store_rejects_new_operation_with_noninitial_version():
+    invalid = ControlOperation(
+        "operation-invalid-version", "services.start", "queued",
+        datetime.now(timezone.utc), version=4,
+    )
+    store, _ = make_store()
+    with pytest.raises(ValueError, match="version 1"):
+        store.create_operation(invalid, event_id="event-invalid-version")
+    with pytest.raises(ValueError, match="version 1"):
+        store.create_running_operation(
+            invalid, queued_event_id="event-invalid-queued",
+            running_event_id="event-invalid-running",
+        )
