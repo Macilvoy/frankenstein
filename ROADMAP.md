@@ -295,6 +295,15 @@ histories are then accepted by the retention inventory with both snapshots
 preserved. This verifies the two interrupted rollback boundaries, not
 cross-process concurrency or deletion safety; `safe_to_prune()` remains empty.
 
+Replaced task-resource version retention: the user-reported focused
+`test_resource_service.py`, `test_resource_updates.py`,
+`test_task_resource_retention.py`, and `test_task_resource_store.py` run
+passed **74 tests with 3 skipped in 13.39s** on 2026-12-23. A regression pins
+the newer version of a task resource while retaining the older package in the
+store; inventory reports the old version as unreferenced, verifies the new pin,
+and reports no scan problems. This confirms version-level orphan reporting,
+not deletion safety; `safe_to_prune()` remains empty.
+
 History-entry payload validation: the user-reported focused
 `test_resource_service.py`, `test_resource_updates.py`,
 `test_task_resource_retention.py`, and `test_task_resource_store.py` run
