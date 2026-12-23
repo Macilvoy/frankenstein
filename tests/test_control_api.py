@@ -482,3 +482,18 @@ def test_tracked_request_context_rejects_path_like_service_and_integration_selec
     assert service.success is False and service.error.code == "invalid_request"
     assert integration.success is False and integration.error.code == "invalid_request"
     assert store.operations == {}
+
+
+def test_control_operation_freezes_and_validates_request_context():
+    context = {"identifier": "postgresql", "options": ["safe"]}
+    operation = ControlOperation(
+        "op-context", "services.start", "queued", datetime.now(timezone.utc),
+        request_context=context,
+    )
+    context["options"].append("mutated")
+    assert operation.request_context["options"] == ("safe",)
+    with pytest.raises(ValueError, match="non-finite"):
+        ControlOperation(
+            "op-context-invalid", "services.start", "queued",
+            datetime.now(timezone.utc), request_context={"value": float("nan")},
+        )
