@@ -466,3 +466,19 @@ def test_control_api_does_not_reconcile_without_explicit_resolver() -> None:
 
     assert result.success is False
     assert result.error.code == "operation_failed"
+
+
+def test_tracked_request_context_rejects_path_like_service_and_integration_selectors():
+    store = MemoryControlStore()
+    api = ControlApi(SimpleNamespace(), authorizer=lambda command: True, operation_store=store)
+    service = api.dispatch_tracked(
+        _command("services.start", {"identifier": "C:/private/service"}),
+        operation_id="op-invalid-service-selector",
+    )
+    integration = api.dispatch_tracked(
+        _command("integrations.install", {"integrations": ["../private"]}),
+        operation_id="op-invalid-integration-selector",
+    )
+    assert service.success is False and service.error.code == "invalid_request"
+    assert integration.success is False and integration.error.code == "invalid_request"
+    assert store.operations == {}
