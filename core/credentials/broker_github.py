@@ -434,6 +434,8 @@ def create_project_bound_github_repository_metadata_invocation_service_factory(
         if not isinstance(metadata, dict) or metadata.get("dispatch_state") != "started":
             raise BrokerOperationError("dispatch_not_confirmed")
         project_id = getattr(getattr(task, "request", None), "project_id", None)
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise BrokerOperationError("project_identity_unavailable")
         operation = frozen_operations.get(project_id)
         if operation is None:
             raise BrokerOperationError("project_operation_not_registered")
