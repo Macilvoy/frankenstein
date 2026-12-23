@@ -3801,7 +3801,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             wait_until(
                 acceptance_finalized,
                 "task finalization and durable supervisor acknowledgement",
-                seconds=timeout_seconds,
+                seconds=min(timeout_seconds, 300),
             )
         except AssertionError as exc:
             try:
@@ -3868,7 +3868,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 if stop_file is not None:
                     stop_file.write_text("stop", encoding="ascii")
                 try:
-                    process.wait(timeout=max(60, min(timeout_seconds, 1800)))
+                    process.wait(timeout=max(60, min(timeout_seconds, 300)))
                 except subprocess.TimeoutExpired:
                     # The detached supervisor is independent and continues
                     # its bounded harness run; only this isolated worker is
