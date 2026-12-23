@@ -20,8 +20,8 @@ class FakeBackend:
         self.events = []
         self.exit_code = None
 
-    def create_suspended(self, command, cwd, env):
-        self.events.append(("create_suspended", tuple(command), cwd, dict(env)))
+    def create_suspended(self, command, cwd, env, *, appcontainer_sid=None):
+        self.events.append(("create_suspended", tuple(command), cwd, dict(env), appcontainer_sid))
         return (11, 12, 13, 14, 15, 321)
 
     def open_read_handle(self, handle):
@@ -63,6 +63,7 @@ def test_creation_is_suspended_until_explicit_resume_and_job_is_owned():
         environment={"PATH": r"C:\bin"}, backend=backend,
     )
     assert child.pid == 321
+    assert child.job_handle == 13
     assert child.resumed is False
     assert [event[0] for event in backend.events] == [
         "create_suspended", "open_read", "open_read"
@@ -73,6 +74,28 @@ def test_creation_is_suspended_until_explicit_resume_and_job_is_owned():
     child.close()
     assert ("close_job", 13) in backend.events
     assert child.exit_code == 1
+
+
+def test_appcontainer_sid_is_forwarded_to_native_child_creation():
+    backend = FakeBackend()
+    child = WindowsSuspendedChildProcess.create_suspended(
+        ["harness.exe"], cwd=r"C:\work", environment={},
+        appcontainer_sid="S-1-15-2-123-456", backend=backend,
+    )
+    assert backend.events[0][-1] == "S-1-15-2-123-456"
+    assert child.job_handle == 13
+    child.close()
+
+
+@pytest.mark.parametrize("sid", ["S-1-5-21-1", "not-a-sid", "", 123])
+def test_invalid_appcontainer_sid_is_rejected_before_child_creation(sid):
+    backend = FakeBackend()
+    with pytest.raises(ValueError, match="package SID"):
+        WindowsSuspendedChildProcess.create_suspended(
+            ["harness.exe"], cwd=r"C:\work", environment={},
+            appcontainer_sid=sid, backend=backend,
+        )
+    assert backend.events == []
 
 
 def test_child_can_be_resumed_only_once():
