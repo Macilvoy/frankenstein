@@ -2298,3 +2298,13 @@ those packages are already installed.
 - Evidence reference and observation timestamp are persisted in the same terminal lifecycle event. Event metadata cannot overwrite reserved lifecycle fields.
 - Added authorized `operations.reconcile` Control API command; it is unavailable unless an explicit reconciler using the API's same operation store is configured.
 - No automatic retry, command replay, or process restart is performed. Added regression tests for confirmed success/failure, unknown outcomes, invalid states/evidence, authorization, and audit-event integrity. Tests remain unrun pending the consolidated verification pass.
+
+
+
+## M33.6 — Exact-type operation outcome resolver registry (implementation added; verification pending, 2026-12-24)
+
+- Added `ControlOperationResolverRegistry` as an explicit dispatcher from exact durable `operation_type` values to domain-owned outcome resolvers.
+- Rejects duplicate/malformed registrations, missing resolver types, non-`ControlOperation` inputs, and resolver results that are not `ControlOperationResolution` values.
+- Unknown operation types remain unresolved; there is no generic success/failure inference or side-effect retry. Exported the registry from `core.control`.
+- Added focused registry contract tests for exact dispatch, unknown types, duplicate registration, invalid handlers/results, and explicit failure outcomes. Tests remain unrun pending the consolidated regression pass.
+- **Important remaining dependency:** durable `ControlOperation` snapshots currently omit the original command's safe domain selector. Therefore this milestone does not claim concrete `services.*` or `integrations.install` outcome resolvers. The next slice must persist a strictly allowlisted, sanitized request context (not arbitrary command payloads or local paths/secrets) before those domain resolvers can be safely composed.
