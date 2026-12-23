@@ -132,6 +132,7 @@ def test_output_store_detects_corrupt_persisted_payload():
 @pytest.mark.parametrize("operation", [
     "supervisor.output_persist",
     "supervisor.output_recover",
+    "supervisor.live_reconnect",
 ])
 def test_installed_database_policy_authorizes_durable_supervisor_output_operations(
     operation,
