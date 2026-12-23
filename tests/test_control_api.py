@@ -529,6 +529,7 @@ def test_control_api_reconnect_returns_snapshot_and_events_after_client_cursor()
                     ControlEvent("evt-1", 1, "operation.queued", datetime.now(timezone.utc), {}),
                     ControlEvent("evt-2", 2, "operation.running", datetime.now(timezone.utc), {}),
                     ControlEvent("evt-3", 3, "operation.progress", datetime.now(timezone.utc), {"progress_percent": 40}),
+                    ControlEvent("evt-4", 4, "operation.progress", datetime.now(timezone.utc), {"progress_percent": 60}),
                 )
                 if event.sequence > after_sequence
             )[:limit]
@@ -547,13 +548,13 @@ def test_control_api_reconnect_returns_snapshot_and_events_after_client_cursor()
     )
     result = api.dispatch(_command(
         "operations.reconnect",
-        {"operation_id": "op-reconnect", "after_sequence": 1, "limit": 10},
+        {"operation_id": "op-reconnect", "after_sequence": 1, "limit": 2},
     ))
     assert result.success is True
     assert result.data["operation"]["state"] == "running"
     assert [event["sequence"] for event in result.data["events"]] == [2, 3]
     assert result.data["next_sequence"] == 3
-    assert result.data["has_more"] is False
+    assert result.data["has_more"] is True
 
 
 def test_control_api_reconnect_requires_authorization_and_valid_cursor():
