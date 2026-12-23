@@ -3797,7 +3797,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             wait_until(
                 acceptance_finalized,
                 "task finalization and durable supervisor acknowledgement",
-                seconds=60,
+                seconds=timeout_seconds,
             )
         except AssertionError as exc:
             try:
