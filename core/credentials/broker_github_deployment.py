@@ -68,6 +68,16 @@ def create_project_github_repository_metadata_operation(
         project_references = CredentialReferenceRegistry((reference,))
 
         policies = load_credential_policies(authorization_policy_config)
+        project_policy = policies.get("project_policy")
+        if not any(
+            rule.get("project_id") == project_id
+            and rule.get("credential_id") == credential_id
+            and rule.get("operation") == "github.repository.read_metadata.v1"
+            for rule in getattr(project_policy, "rules", ())
+        ):
+            raise GitHubBrokerDeploymentError(
+                "Project authorization does not permit this registered credential operation."
+            )
         authorizer = CredentialAuthorizer(**policies)
         provider_registry = CredentialProviderRegistry(tuple(providers))
         provider_registry.get(reference.provider)
