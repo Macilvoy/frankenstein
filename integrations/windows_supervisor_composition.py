@@ -25,6 +25,7 @@ from integrations.windows_supervisor_lifecycle import (
     WindowsSupervisorExecutionLifecycle,
     WindowsSupervisorExecutionSpec,
 )
+from integrations.windows_process_supervision import SupervisorManifestError
 
 
 class WindowsSupervisorCompositionError(RuntimeError):
@@ -224,12 +225,34 @@ def build_detached_supervisor_host(
     except WindowsSupervisorCompositionError:
         raise
     except Exception as exc:
-        # Never forward exception messages: OS/provider errors can embed
-        # paths, request fields, or credential material. Stage + type localize
-        # the failure without disclosing exception contents.
+        # Never forward arbitrary exception messages: OS/provider errors can
+        # embed paths, request fields, or credential material. The following
+        # SupervisorManifestError messages are fixed validation outcomes from
+        # trusted-store constructors, so allow-list them to identify which
+        # root invariant rejected the retained handle.
         cause_type = type(exc).__name__[:80]
-        detail = f"Detached supervisor composition failed during {stage} ({cause_type})."
-        raise WindowsSupervisorCompositionError(detail) from exc
+        detail = f"Detached supervisor composition failed during {stage} ({cause_type})"
+        safe_manifest_details = {
+            "Capability storage root is not a directory.",
+            "Capability storage root cannot be a reparse point.",
+            "Capability storage root identity changed.",
+            "Capability storage root DACL does not match policy.",
+            "Manifest storage root is not a directory.",
+            "Manifest storage root is a reparse point.",
+            "Manifest storage root identity changed.",
+            "Manifest storage root DACL changed.",
+            "Journal root is not a directory.",
+            "Journal root is a reparse point.",
+            "Journal root identity changed.",
+            "Journal root DACL changed.",
+            "Spool root is not a directory.",
+            "Spool root is a reparse point.",
+            "Spool root identity changed.",
+            "Spool root DACL changed.",
+        }
+        if isinstance(exc, SupervisorManifestError) and str(exc) in safe_manifest_details:
+            detail += f": {exc}"
+        raise WindowsSupervisorCompositionError(detail + ".") from exc
     finally:
         if working_handle is not None:
             working_handle.close()
