@@ -1,6 +1,6 @@
 ﻿# Control Plane and User Interfaces
 
-**Status:** Proposed architecture; shared application/runtime foundations exist, full Control API and interface integration remain outstanding
+**Status:** Shared application/runtime foundations and a transport-neutral Control API contract/dispatcher exist; persistent operation storage, transport, authentication integration, events, and dashboard remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
@@ -327,3 +327,19 @@ Observability must not expose secrets or unauthorized project data.
 - Local operation is secure by default.
 - Remote dashboard access requires explicit secure configuration.
 - Interface failures do not silently corrupt or terminate application state.
+
+
+## 17. Initial transport-neutral Control API foundation
+
+The initial implementation defines immutable command, result, error, event, and
+long-running-operation contracts. Payloads are restricted to finite JSON values
+and recursively frozen. The in-process dispatcher exposes environment
+inspection/planning, service inspection/list/start/stop/recovery, and explicit
+integration installation through ApplicationRuntime. It validates exact
+payload fields and returns stable sanitized errors.
+
+Mutating commands require an injected authorization callback and fail closed
+when no policy is configured. This is an application boundary, not an HTTP
+server: no network listener, session system, persistence layer, or event broker
+is implied. Transport selection remains deferred until the operation and
+security contracts are established.
