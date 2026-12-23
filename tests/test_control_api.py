@@ -7,6 +7,7 @@ import pytest
 
 from core.control.api import ControlApi
 from core.environment.services import ServiceInspection, ServiceOperationResult
+from core.control.store import ControlOperationNotFound, PostgresControlStore
 from core.control.contracts import (
     ControlCommand,
     ControlError,
@@ -183,3 +184,53 @@ def test_control_api_redacts_local_dependency_paths() -> None:
     assert dependency["environment_path"] == "[redacted]"
     assert dependency["interpreter_path"] == "[redacted]"
     assert "C:/Users" not in str(result.data)
+
+
+def test_control_api_exposes_authorized_operation_snapshot_and_event_replay() -> None:
+    from datetime import datetime, timezone
+    from core.control.contracts import ControlEvent, ControlOperation
+
+    class Store(PostgresControlStore):
+        def get_operation(self, operation_id):
+            return ControlOperation(
+                operation_id, "integrations.install", "running",
+                datetime.now(timezone.utc), progress_percent=30,
+            )
+
+        def list_events(self, operation_id, *, after_sequence=0, limit=100):
+            return (ControlEvent(
+                "event-2", 2, "operation.progress",
+                datetime.now(timezone.utc), {"progress_percent": 30},
+            ),)
+
+    api = ControlApi(
+        SimpleNamespace(),
+        authorizer=lambda command: command.actor == "operator",
+        operation_store=Store.__new__(Store),
+    )
+    snapshot = api.dispatch(_command(
+        "operations.get", {"operation_id": "operation-1"},
+    ))
+    replay = api.dispatch(_command(
+        "operations.events",
+        {"operation_id": "operation-1", "after_sequence": 1, "limit": 10},
+    ))
+
+    assert snapshot.success is True
+    assert snapshot.data["operation"]["state"] == "running"
+    assert replay.success is True
+    assert replay.data["events"][0]["sequence"] == 2
+
+
+def test_control_api_requires_authorization_for_operation_recovery_queries() -> None:
+    class Store(PostgresControlStore):
+        def get_operation(self, operation_id):
+            raise ControlOperationNotFound("not found")
+
+    api = ControlApi(SimpleNamespace(), operation_store=Store.__new__(Store))
+    result = api.dispatch(_command(
+        "operations.get", {"operation_id": "operation-1"},
+    ))
+
+    assert result.success is False
+    assert result.error.code == "forbidden"
