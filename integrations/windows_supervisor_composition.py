@@ -163,7 +163,7 @@ def build_detached_supervisor_host(
             root_trust.root_path.name, root_trust.root_path,
         )
         stage = "reopen_attested_supervision_root"
-        root_lease = WindowsSupervisorRootProvisioner(filesystem).open_existing(
+        root_lease = WindowsSupervisionRootProvisioner(filesystem).open_existing(
             parent_handle=parent_handle,
             parent_identity=root_trust.parent_identity,
             root_name=root_trust.root_path.name,
