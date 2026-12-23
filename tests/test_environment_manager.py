@@ -298,3 +298,27 @@ def test_service_diagnostics_sanitize_adapter_health_check_failure() -> None:
     assert results[0].state == "failed"
     assert results[0].diagnostic == "Health check failed: OSError."
     assert "sensitive path" not in results[0].diagnostic
+
+
+def test_service_manager_rejects_success_without_expected_state() -> None:
+    class LyingAdapter(FakeServiceAdapter):
+        def start(self):
+            self.start_calls += 1
+            return ServiceOperationResult(self.identifier, True, "installed", changed=True)
+
+    adapter = LyingAdapter("sample-service", ServiceInspection("sample-service", "installed", "frankenstein_managed"))
+    manager = ServiceManager(ServiceRegistry((ManagedServiceSpec("sample-service", "Sample service"),)), {"sample-service": adapter})
+    with pytest.raises(RuntimeError, match="without reaching 'ready'"):
+        manager.start("sample-service")
+
+
+def test_service_manager_rejects_install_success_without_install_state() -> None:
+    class LyingAdapter(FakeServiceAdapter):
+        def install(self):
+            self.install_calls += 1
+            return ServiceOperationResult(self.identifier, True, "not_installed", changed=True)
+
+    adapter = LyingAdapter("sample-service", ServiceInspection("sample-service", "not_installed", "unknown"))
+    manager = ServiceManager(ServiceRegistry((ManagedServiceSpec("sample-service", "Sample service"),)), {"sample-service": adapter})
+    with pytest.raises(RuntimeError, match="without reaching 'installed'"):
+        manager.install("sample-service")
