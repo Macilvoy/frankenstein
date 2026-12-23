@@ -1433,9 +1433,21 @@ class HarnessWorker:
                 except Exception:
                     confirmed = False
             if not confirmed:
+                # The execution coordinator exposes only a bounded diagnostic
+                # from the authenticated supervisor ACK protocol. Preserve it
+                # here so startup/IPC persistence failures can be distinguished
+                # without forwarding arbitrary exception representations.
+                detail = " ".join(str(exc).split())[:220]
+                safe_detail = (
+                    f": {detail}"
+                    if isinstance(exc, Exception)
+                    and detail.startswith("Supervisor terminal acknowledgement failed:")
+                    else ""
+                )
                 raise HarnessWorkerError(
                     "Remote supervisor ACK failed "
-                    f"({type(exc).__name__}); no durable supervisor ACK evidence exists."
+                    f"({type(exc).__name__}){safe_detail}; "
+                    "no durable supervisor ACK evidence exists."
                 ) from exc
         outbox = getattr(self, "_supervisor_ack_outbox", None)
         if outbox is not None:
