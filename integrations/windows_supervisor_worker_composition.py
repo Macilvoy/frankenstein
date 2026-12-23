@@ -115,8 +115,11 @@ def build_installed_windows_supervisor_worker_composition(
     working_directory = Path(
         supervisor_working_directory or Path(__file__).resolve().parents[1]
     ).resolve()
+    venv_root = Path(sys.executable).resolve().parent.parent
+    site_packages = venv_root / "Lib" / "site-packages"
     supervisor_command = (
-        str(executable), "-m", "integrations.windows_supervisor_entrypoint",
+        str(executable), "-m", "integrations.windows_supervisor_python_bootstrap",
+        str(site_packages),
         "--deployment-config", str(config_path),
         "--database-config-root", str(db_config_root),
         "--trusted-directory-volume-serial", str(trusted_directory_identity.volume_serial),
