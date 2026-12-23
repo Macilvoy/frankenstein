@@ -285,25 +285,31 @@ class ControlOperationReconciler:
         self.outcome_resolver = outcome_resolver
 
     def reconcile(self, operation_id: str) -> ControlOperation:
-        operation = self.store.get_operation(operation_id)
-        if operation.state != "running":
-            raise ControlOperationConflict(
-                "Only running operations with an uncertain outcome can be reconciled."
+        lock = getattr(self.store, "reconciliation_lock", None)
+        if not callable(lock):
+            raise TypeError("The operation store must provide a reconciliation lock.")
+        # The lock serializes the full observe-and-commit sequence across worker
+        # processes. Snapshot/version checks remain the final write guard.
+        with lock(operation_id):
+            operation = self.store.get_operation(operation_id)
+            if operation.state != "running":
+                raise ControlOperationConflict(
+                    "Only running operations with an uncertain outcome can be reconciled."
+                )
+            resolution = self.outcome_resolver(operation)
+            if not isinstance(resolution, ControlOperationResolution):
+                raise TypeError("The outcome resolver returned an invalid resolution.")
+            event_id = f"evt-{uuid4().hex}"
+            return self.store.transition_operation(
+                operation_id,
+                target_state=resolution.state,
+                event_id=event_id,
+                result=resolution.result if resolution.state == "succeeded" else None,
+                error=resolution.error,
+                expected_version=operation.version,
+                event_payload={
+                    "reconciled": True,
+                    "evidence_reference": resolution.evidence_reference,
+                    "observed_at": resolution.observed_at.isoformat(),
+                },
             )
-        resolution = self.outcome_resolver(operation)
-        if not isinstance(resolution, ControlOperationResolution):
-            raise TypeError("The outcome resolver returned an invalid resolution.")
-        event_id = f"evt-{uuid4().hex}"
-        return self.store.transition_operation(
-            operation_id,
-            target_state=resolution.state,
-            event_id=event_id,
-            result=resolution.result if resolution.state == "succeeded" else None,
-            error=resolution.error,
-            expected_version=operation.version,
-            event_payload={
-                "reconciled": True,
-                "evidence_reference": resolution.evidence_reference,
-                "observed_at": resolution.observed_at.isoformat(),
-            },
-        )
