@@ -67,7 +67,8 @@ def test_mcp_tool_call_sends_fixed_empty_broker_request_and_caches_result():
     })
 
     assert first["result"]["isError"] is False
-    assert first["result"]["structuredContent"]["full_name"] == "owner/repo"
+    rendered = first["result"]["content"][0]["text"]
+    assert json.loads(rendered)["full_name"] == "owner/repo"
     assert second["id"] == 4
     assert second["result"] == first["result"]
     assert len(client.calls) == 1
