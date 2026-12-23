@@ -2232,3 +2232,12 @@ those packages are already installed.
 - Exceptions and failed readiness checks stop recovery immediately. No automatic stop, process kill, or restart is performed; user-owned services are refused.
 - Exposed recovery through ApplicationRuntime and `frank services recover ID --attempts N`.
 - Added transient retry, readiness-failure no-restart, user-owned refusal, and attempt-bound regressions. Tests remain unrun pending the consolidated regression pass.
+
+
+## M33.1 — Shared Control API contracts and in-process dispatcher (implementation added; verification pending, 2026-12-24)
+
+- Added immutable transport-neutral contracts for commands, results, structured errors, replay-friendly events, and long-running operation snapshots. Payloads accept only finite JSON values and are recursively frozen.
+- Added an in-process ControlApi dispatcher over ApplicationRuntime for environment inspection/planning, service listing/inspection/start/stop/recovery, and explicit integration installation.
+- Commands reject unexpected fields; mutating operations require an injected authorizer and fail closed when none is configured. Errors are normalized and sanitized without exposing internal exception text.
+- No HTTP framework, network listener, persistence store, event broker, or dashboard dependency was introduced. Transport remains deliberately deferred.
+- Added contract, dispatch, authorization, validation, and error-sanitization regressions. Tests remain unrun pending the consolidated regression pass.
