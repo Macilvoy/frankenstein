@@ -430,10 +430,10 @@ class WindowsBrokerPipeServer:
         self._served = True
         api = self._api or WindowsBrokerPipeApi()
         handle = api.create_server(self.pipe_name, self.user_sid, self.package_sid)
-        if on_listening is not None:
-            on_listening()
         connected = False
         try:
+            if on_listening is not None:
+                on_listening()
             api.connect(handle)
             connected = True
             # Authenticate the actual process token and Job membership before
