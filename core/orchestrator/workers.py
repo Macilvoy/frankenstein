@@ -595,19 +595,12 @@ class WorkerCoordinator:
                           AND NULLIF(a.metadata->>'harness_execution_id','') IS NOT NULL
                           AND (
                               (
-                                  a.harness_id='codex'
-                                  AND NULLIF(a.metadata->>'native_process_id','') IS NOT NULL
-                                  AND NULLIF(a.metadata->>'native_manifest_path','') IS NOT NULL
-                                  AND NULLIF(a.metadata->>'native_session_id','') IS NOT NULL
+                                  a.status = 'running'
+                                  AND (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
                               )
                               OR (
-                                  a.status='running'
-                                  AND a.harness_id IN ('hermes','omp')
-                                  AND a.metadata->>'native_dispatch_mode'='detached_windows_supervisor'
-                                  AND NULLIF(a.metadata->>'supervisor_root_id','') IS NOT NULL
-                                  AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}$'
-                                  AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}$'
-                                  AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id','') IS NOT NULL)
+                                  a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
+                                  AND (a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation')
                               )
                           )
                           AND (%s::uuid IS NULL OR t.id=%s)
@@ -682,19 +675,12 @@ class WorkerCoordinator:
                       AND NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL
                       AND (
                           (
-                              a.harness_id = 'codex'
-                              AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
-                              AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
-                              AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                              a.status = 'running'
+                              AND (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
                           )
                           OR (
-                              a.status = 'running'
-                              AND a.harness_id IN ('hermes', 'omp')
-                              AND a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor'
-                              AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
-                              AND a.metadata->>'supervisor_endpoint_id' ~ '^[0-9a-f]{{32}}$'
-                              AND a.metadata->>'supervisor_pid' ~ '^[1-9][0-9]{{0,9}}$'
-                              AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
+                              a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
+                              AND (a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation')
                           )
                       )
                       AND (%s::uuid IS NULL OR t.id = %s)
@@ -749,7 +735,7 @@ class WorkerCoordinator:
                 attempt_id = UUID(str(current_attempt_id))
                 cursor.execute(
                     f"""
-                    SELECT id, status, metadata, harness_id
+                    SELECT id, status, metadata
                     FROM {attempts}
                     WHERE id = %s AND task_id = %s
                     FOR UPDATE
@@ -763,7 +749,6 @@ class WorkerCoordinator:
                     return None
                 attempt_status = str(attempt_row[1])
                 metadata = attempt_row[2] or {}
-                harness_id = str(attempt_row[3])
 
                 if isinstance(metadata, str):
                     try:
@@ -775,41 +760,21 @@ class WorkerCoordinator:
 
                 terminal_statuses = {"succeeded", "failed", "cancelled", "interrupted"}
                 is_terminal = attempt_status in terminal_statuses
-                required_native_fields = (
-                    "harness_execution_id",
-                    "native_process_id",
-                    "native_manifest_path",
-                    "native_session_id",
+                capabilities = metadata.get("execution_recovery_capabilities", ())
+                if not isinstance(capabilities, (list, tuple, set, frozenset)):
+                    return None
+                required_capability = (
+                    "terminal_state_reconciliation"
+                    if is_terminal else "live_process_reattachment"
                 )
-                codex_identity_complete = (
-                    harness_id == "codex"
-                    and all(
-                        isinstance(metadata.get(key), str) and metadata[key].strip()
-                        for key in required_native_fields
-                    )
-                )
-                supervisor_pid = metadata.get("supervisor_pid")
-                detached_identity_complete = (
-                    harness_id in {"hermes", "omp"}
-                    and attempt_status == "running"
-                    and metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
-                    and isinstance(metadata.get("harness_execution_id"), str)
+                execution_identity_complete = (
+                    isinstance(metadata.get("harness_execution_id"), str)
                     and bool(metadata["harness_execution_id"].strip())
-                    and isinstance(metadata.get("supervisor_root_id"), str)
-                    and bool(metadata["supervisor_root_id"].strip())
-                    and isinstance(metadata.get("supervisor_endpoint_id"), str)
-                    and re.fullmatch(r"[0-9a-f]{32}", metadata["supervisor_endpoint_id"]) is not None
-                    and isinstance(supervisor_pid, str)
-                    and re.fullmatch(r"[1-9][0-9]{0,9}", supervisor_pid) is not None
-                    and (harness_id != "omp" or (
-                        isinstance(metadata.get("native_session_id"), str)
-                        and bool(metadata["native_session_id"].strip())
-                    ))
+                    and required_capability in capabilities
                 )
                 if (
                     metadata.get("dispatch_state") != "started"
-                    or not (codex_identity_complete or detached_identity_complete)
-                    or (is_terminal and not codex_identity_complete)
+                    or not execution_identity_complete
                 ):
                     return None
                 if is_terminal:
