@@ -100,3 +100,17 @@ def test_confirmed_install_failure_is_conclusive_even_if_another_status_is_unkno
     )
     assert result.state == "failed"
     assert result.error.code == "integration_install_incomplete"
+
+
+def test_install_resolver_uses_persisted_targets_even_if_registry_defaults_change():
+    environment = Environment({
+        "llmlingua": IntegrationStatus("llmlingua", True, installed=True),
+        "rtk": IntegrationStatus("rtk", True, installed=False),
+    })
+    # This selector list is captured when the original operation is submitted.
+    # The current registry's default set must not silently replace it at recovery.
+    result = ManagedIntegrationInstallOutcomeResolver(environment)(
+        _operation(("llmlingua",))
+    )
+    assert result.state == "succeeded"
+    assert environment.calls == ["llmlingua"]
