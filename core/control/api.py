@@ -65,6 +65,31 @@ class ControlApi:
 
         try:
             data = handler(command.payload)
+            failed_operation = data.get("operation")
+            if isinstance(failed_operation, Mapping) and failed_operation.get("success") is False:
+                return ControlResult(
+                    command.command_id,
+                    False,
+                    data=data,
+                    error=ControlError(
+                        "operation_failed",
+                        "The requested operation did not complete successfully.",
+                    ),
+                )
+            integration_results = data.get("results")
+            if isinstance(integration_results, list) and any(
+                isinstance(item, Mapping) and item.get("success") is False
+                for item in integration_results
+            ):
+                return ControlResult(
+                    command.command_id,
+                    False,
+                    data=data,
+                    error=ControlError(
+                        "operation_failed",
+                        "One or more requested integrations could not be installed.",
+                    ),
+                )
             return ControlResult(command.command_id, True, data=data)
         except PermissionError:
             return self._failure(command, "forbidden", "The operation is not permitted.")
@@ -107,6 +132,8 @@ class ControlApi:
             for item in value
         ):
             raise ValueError("integrations must be a list of trimmed identifiers.")
+        if len({item.casefold() for item in value}) != len(value):
+            raise ValueError("integrations must not contain duplicates.")
         return tuple(value)
 
     @staticmethod
