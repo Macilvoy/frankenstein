@@ -3590,6 +3590,8 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
     )
     helper = Path(__file__).with_name("windows_supervisor_restart_worker.py")
     repository_root = Path(__file__).resolve().parents[1]
+    harness_workspace = tmp_path / "isolated-harness-workspace"
+    harness_workspace.mkdir()
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(repository_root) + os.pathsep + environment.get(
         "PYTHONPATH", "",
@@ -3617,7 +3619,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             required["FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_DACL_SDDL"],
             "--trusted-file-dacl",
             required["FRANKENSTEIN_SUPERVISOR_TRUSTED_FILE_DACL_SDDL"],
-            "--working-directory", str(repository_root),
+            "--working-directory", str(harness_workspace),
             "--model-id", model_id,
         ]
         if database_config_root is not None:
