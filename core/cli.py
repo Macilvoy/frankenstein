@@ -945,6 +945,19 @@ def _supervisor_deployment_cli_options(args) -> tuple[str, ...]:
     missing = [name for name, value in values.items() if value is None]
     if missing:
         raise ValueError("Detached supervisor configuration requires all installer trust anchors.")
+    config_path = Path(values["supervisor_deployment_config"])
+    if not config_path.is_absolute():
+        raise ValueError("Supervisor deployment config path must be absolute.")
+    if not isinstance(values["supervisor_root_id"], str) or not values["supervisor_root_id"].strip():
+        raise ValueError("Supervisor root ID must be non-empty.")
+    for name in ("supervisor_trusted_directory_volume_serial", "supervisor_trusted_directory_file_index"):
+        if type(values[name]) is not int or values[name] < 0:
+            raise ValueError("Supervisor directory identity values must be non-negative integers.")
+    if values["supervisor_trusted_directory_file_index"] == 0:
+        raise ValueError("Supervisor directory file index must be positive.")
+    for name in ("supervisor_trusted_directory_dacl_sddl", "supervisor_trusted_file_dacl_sddl"):
+        if not isinstance(values[name], str) or not values[name].strip():
+            raise ValueError("Supervisor trust DACL anchors must be non-empty strings.")
     pairs = (
         ("--supervisor-deployment-config", str(values["supervisor_deployment_config"])),
         ("--supervisor-root-id", values["supervisor_root_id"]),
