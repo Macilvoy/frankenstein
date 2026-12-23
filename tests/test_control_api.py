@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.control.api import ControlApi
+from core.environment.services import ServiceInspection, ServiceOperationResult
 from core.control.contracts import (
     ControlCommand,
     ControlError,
@@ -134,8 +135,8 @@ def test_control_api_propagates_domain_operation_failure_without_leaking_diagnos
     class Application:
         def start_managed_service(self, identifier):
             return (
-                SimpleNamespace(identifier=identifier, success=False, state="failed", diagnostic="C:/private/secret.txt"),
-                SimpleNamespace(identifier=identifier, state="failed", healthy=False),
+                ServiceOperationResult(identifier, False, "failed", "C:/private/secret.txt"),
+                ServiceInspection(identifier, "failed", healthy=False),
             )
 
     result = ControlApi(
