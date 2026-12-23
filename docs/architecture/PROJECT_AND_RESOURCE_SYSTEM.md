@@ -252,8 +252,10 @@ a garbage-collection authorization mechanism. It examines each registered
 checkout independently, reads its active resource lock, and includes the
 before/after snapshots of validated canonical history entries. A malformed
 lock, unavailable checkout, invalid history record or snapshot, unresolved
-prepared transition, missing/non-committed parent, or discontinuous parent/child
-snapshot checksum makes the overall inventory incomplete. For every linked
+prepared transition, missing/non-committed parent, cyclic provenance graph, or discontinuous
+parent/child snapshot checksum makes the overall inventory incomplete. Cycle
+detection is performed across the complete recorded parent graph, in addition
+to validating each individual parent link. For every linked
 transition, the parent's recorded resulting checksum must equal the child's
 recorded starting checksum. Root transitions without a parent are permitted,
 including a new provenance branch after a schema-valid out-of-band lock edit.
