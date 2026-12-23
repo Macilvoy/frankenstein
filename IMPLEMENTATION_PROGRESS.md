@@ -673,3 +673,8 @@ Added shared command/result/error/event/operation contracts and a transport-neut
 
 
 **M33.1 hardening — command outcome and data minimization (implementation added; verification pending, 2026-12-24):** Control command results now preserve failed operation status, serialize immutable typed snapshots, and redact local paths/raw diagnostics. Additional regression coverage was added; tests remain unrun pending the consolidated pass.
+
+
+## M33.2 — Durable Control operation and event lifecycle (implementation added; verification pending, 2026-12-24)
+
+Added migration 013 and a PostgreSQL Control store for durable operation snapshots and ordered events. Operation transitions and their events are transactional, version-checked, and constrained to a defined lifecycle; running operations support versioned progress updates and replay is sequence-paginated. Tests added but unrun pending consolidated verification.
