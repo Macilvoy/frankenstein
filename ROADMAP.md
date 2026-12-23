@@ -2253,3 +2253,6 @@ those packages are already installed.
 - Event sequence allocation occurs under the parent operation row lock. State changes and lifecycle events commit atomically; terminal operations cannot be mutated or receive later events.
 - Store is non-owning and uses the caller-managed `DatabaseRuntime`; it does not apply migrations or create an independent connection pool.
 - Added tests for creation, reads, replay, state transitions, progress, optimistic concurrency, failure metadata, and missing/terminal operation handling. Tests remain unrun pending consolidated verification.
+
+
+**M33.2 follow-on — authorized reconnect reads (implementation added; verification pending, 2026-12-24):** The Control API now optionally composes the durable store and exposes authorized `operations.get` and `operations.events` commands. Event replay is cursor-based and bounded; operation queries fail closed without an injected authorizer or configured store. Regression coverage added; tests remain unrun.
