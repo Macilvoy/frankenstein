@@ -12,6 +12,14 @@ _NAME = re.compile(r"^[a-z][a-z0-9_.]{0,127}$")
 _TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 
+def _is_aware_datetime(value: Any) -> bool:
+    return (
+        isinstance(value, datetime)
+        and value.tzinfo is not None
+        and value.utcoffset() is not None
+    )
+
+
 def _validate_json_value(value: Any, *, path: str = "payload") -> None:
     if value is None or isinstance(value, (str, bool, int)):
         return
@@ -67,7 +75,7 @@ class ControlCommand:
             raise ValueError("Invalid control command name.")
         if not isinstance(self.actor, str) or not self.actor.strip() or self.actor != self.actor.strip():
             raise ValueError("Control command actor must be non-empty and trimmed.")
-        if not isinstance(self.submitted_at, datetime) or self.submitted_at.tzinfo is None:
+        if not _is_aware_datetime(self.submitted_at):
             raise ValueError("Control command timestamp must be timezone-aware.")
         object.__setattr__(self, "payload", _frozen_mapping(self.payload, label="payload"))
 
@@ -110,7 +118,7 @@ class ControlResult:
             raise ValueError("Successful control results cannot contain an error.")
         if not self.success and self.error is None:
             raise ValueError("Failed control results require a structured error.")
-        if not isinstance(self.completed_at, datetime) or self.completed_at.tzinfo is None:
+        if not _is_aware_datetime(self.completed_at):
             raise ValueError("Control result timestamp must be timezone-aware.")
         object.__setattr__(self, "data", _frozen_mapping(self.data, label="data"))
 
@@ -132,7 +140,7 @@ class ControlEvent:
             raise ValueError("Control event sequence must be a positive integer.")
         if not isinstance(self.event_type, str) or not _NAME.fullmatch(self.event_type):
             raise ValueError("Invalid control event type.")
-        if not isinstance(self.occurred_at, datetime) or self.occurred_at.tzinfo is None:
+        if not _is_aware_datetime(self.occurred_at):
             raise ValueError("Control event timestamp must be timezone-aware.")
         object.__setattr__(self, "payload", _frozen_mapping(self.payload, label="payload"))
 
@@ -165,6 +173,7 @@ class ControlOperation:
         if self.progress_percent is not None and (
             isinstance(self.progress_percent, bool)
             or not isinstance(self.progress_percent, (int, float))
+            or not math.isfinite(self.progress_percent)
             or not 0 <= self.progress_percent <= 100
         ):
             raise ValueError("Operation progress must be between 0 and 100.")
