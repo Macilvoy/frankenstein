@@ -328,6 +328,20 @@ def _dispatch(
                 Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
             )
             supervisor_options = _supervisor_deployment_cli_options(args)
+            if args.worker_action == "install" and supervisor_options:
+                from integrations.windows_acl_handles import WindowsDirectoryIdentity
+                from integrations.windows_supervisor_deployment import load_trusted_deployment_config
+                deployment = load_trusted_deployment_config(
+                    args.supervisor_deployment_config,
+                    trusted_directory_identity=WindowsDirectoryIdentity(
+                        args.supervisor_trusted_directory_volume_serial,
+                        args.supervisor_trusted_directory_file_index,
+                    ),
+                    trusted_directory_dacl_sddl=args.supervisor_trusted_directory_dacl_sddl,
+                    trusted_file_dacl_sddl=args.supervisor_trusted_file_dacl_sddl,
+                )
+                if deployment.resolve_root(args.supervisor_root_id) is None:
+                    raise ValueError("Selected supervisor root is not present in the trusted deployment.")
             manager = WindowsTaskScheduler(
                 args.worker_id,
                 policy_path=policy_path,
