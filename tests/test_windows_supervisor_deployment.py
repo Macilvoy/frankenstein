@@ -269,9 +269,10 @@ def test_installed_project_github_broker_factory_builds_persisted_repository_cal
     calls = {}
 
     core_bootstrap = types.ModuleType("core.orchestrator.bootstrap")
-    core_bootstrap.create_local_database_runtime = lambda *, config_root: (
-        calls.setdefault("config_root", config_root) or database
-    )
+    def create_database(*, config_root):
+        calls["config_root"] = config_root
+        return database
+    core_bootstrap.create_local_database_runtime = create_database
     repositories = types.ModuleType("core.orchestrator.repositories")
 
     class Repository:
