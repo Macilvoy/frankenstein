@@ -272,6 +272,8 @@ Task-scoped resource verification: the focused contract, store, context, analysi
 
 Resource compatibility verification: the user-reported focused resolver, catalog, project-runtime, task-preparation, context-application, and task-resource-context regression set passed **94 tests with 4 skipped in 4.99s** on 2026-12-23. This covers version-specifier validation and the selected-harness project-resource gate; it does not close the remaining resource lifecycle, retention, dispatch-time revalidation, or end-to-end execution criteria.
 
+Dispatch-time resource compatibility verification: the user-reported focused task-execution-request, task-preparation, project-runtime, registered-project-runtime, context-application, worker-recovery, and execution-lifecycle regression set passed **73 tests in 1.72s** on 2026-12-23. The default `TaskExecutionRequestFactory` now reloads the registered project/checkout runtime and rechecks resource harness compatibility against the persisted attempt's selected harness immediately before request construction; failures block dispatch. Custom request factories remain responsible for equivalent validation. This closes the default-path preparation-to-dispatch compatibility gap, but does not close broader task/checkout revalidation, resource lifecycle, retention, or end-to-end criteria.
+
 ### Dependencies
 
 Some end-to-end security tests depend on the execution and output pipelines introduced by later phases. They must remain explicitly tracked rather than being incorrectly marked complete.
