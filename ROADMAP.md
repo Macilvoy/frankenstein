@@ -2405,3 +2405,10 @@ those packages are already installed.
 - Generic `append_event` now rejects all reserved lifecycle event types. Queued/running/progress/terminal events can only be persisted through the transaction methods that update or create the corresponding operation snapshot.
 - This prevents an event-only write from claiming success, failure, cancellation, or progress while leaving the operation snapshot unchanged.
 - Added parameterized unit and live PostgreSQL acceptance coverage for all six reserved lifecycle event types. Tests remain unrun.
+
+
+## M33.19 — Advisory-lock cleanup exception preservation (implementation added; verification pending, 2026-12-24)
+
+- Refined the exclusive-lock context so an exception from the command or resolver remains the primary failure if unlock SQL or its commit also fails.
+- On cleanup failure during an active exception, leaving the connection scope closes the owning PostgreSQL session and releases its session-level lock. On normal exit, cleanup failures remain visible to the caller.
+- Added a regression test simulating both handler and unlock failure. Tests remain unrun.
