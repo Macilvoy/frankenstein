@@ -245,11 +245,12 @@ class WindowsSupervisionRootAttestationStore:
         created = self._adapter.create_file_child(
             self._parent, name,
             desired_access=self._GENERIC_READ | self._GENERIC_WRITE
-            | self._READ_CONTROL | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE,
+            | self._READ_CONTROL | self._FILE_READ_ATTRIBUTES | self._SYNCHRONIZE | 0x00040000,
         )
         try:
             if self._adapter.file_handle_is_reparse_point(created) or not self._adapter.file_handle_is_regular(created):
                 raise WindowsAclError("Created root attestation is not a regular non-reparse file.")
+            self._adapter.write_handle_dacl_sddl(created, self._file_dacl)
             if not protected_dacl_sddl_matches(
                 self._adapter.read_file_handle_dacl_sddl(created), self._file_dacl,
             ):
