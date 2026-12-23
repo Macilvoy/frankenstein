@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
@@ -201,6 +202,35 @@ class PostgresControlStore:
                     )
                 rows = cursor.fetchall()
         return tuple(_operation(row) for row in rows)
+
+    @contextmanager
+    def reconciliation_lock(self, operation_id: str):
+        """Hold a per-operation PostgreSQL session lock during outcome inspection.
+
+        The lock is non-blocking and spans the resolver call, but no database
+        transaction is held open while external state is inspected.
+        """
+        self._validate_token(operation_id, "operation identifier")
+        with self.database.connect(purpose="control.operation.reconcile_lock") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
+                    (operation_id,),
+                )
+                acquired = cursor.fetchone()[0]
+            if not acquired:
+                raise ControlOperationConflict("Another worker is already reconciling this operation.")
+            try:
+                yield
+            finally:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
+                        (operation_id,),
+                    )
+                    released = cursor.fetchone()[0]
+                    if released is not True:
+                        raise ControlStoreError("The operation reconciliation lock was not released cleanly.")
 
     def transition_operation(
         self,
