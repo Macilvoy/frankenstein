@@ -444,7 +444,7 @@ Control event and operation JSON normalization now rejects non-string object key
 
 ### M33.26 — Control contract timestamp and progress validation (implementation added; verification pending, 2026-12-24)
 
-Control command/result/event/operation timestamps now require a genuinely aware datetime with a non-null UTC offset; a custom tzinfo object that returns no offset is rejected. Operation progress rejects NaN and positive/negative infinity. Added contract regression coverage. Tests remain unrun.
+Control command/result/event/operation timestamps now use the same genuine-awareness predicate, including operation snapshots; a custom tzinfo object returning no offset is rejected; a custom tzinfo object that returns no offset is rejected. Operation progress rejects NaN and positive/negative infinity. Added contract regression coverage. Tests remain unrun.
 
 
 ### M33.27 — Immutable reconciliation evidence snapshots (implementation added; verification pending, 2026-12-24)
@@ -455,3 +455,8 @@ Reconciliation results now pass through the recursive Control operation JSON con
 ### M33.28 — Store-level finite progress enforcement (implementation added; verification pending, 2026-12-24)
 
 The PostgreSQL Control store now rejects NaN and infinite progress values before opening a database connection, matching the immutable ControlOperation contract. Added regression cases proving rejection occurs before persistence access. Tests remain unrun.
+
+
+### M33.29 — Operation snapshot timestamp predicate alignment (implementation added; verification pending, 2026-12-24)
+
+Corrected `ControlOperation.submitted_at` to use the shared genuine-timezone-awareness predicate. Source review found that the existing regression test covered a custom `tzinfo` whose `utcoffset()` returns `None`, but the operation contract still checked only whether `tzinfo` was present. This made the M33.26 contract test fail for operation snapshots despite command, result, and event contracts rejecting the same invalid timestamp. The implementation now aligns all four contracts. Tests remain unrun pending consolidated verification.
