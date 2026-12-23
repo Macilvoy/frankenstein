@@ -3766,15 +3766,56 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         assert recovered_snapshot["recovered"] == 1
         assert recovered_snapshot["active_execution_count"] == 1
 
-        def task_terminal():
-            return read_attempt().status in {
-                AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
-                AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
-            }
-
-        wait_until(task_terminal, "reattached real harness terminal result", seconds=timeout_seconds)
-        final_attempt = read_attempt()
         repository = PostgresTaskRepository(live_database)
+
+        def acceptance_finalized():
+            attempt = read_attempt()
+            task = repository.get_task(task_id)
+            if (
+                attempt.status not in {
+                    AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+                    AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
+                }
+                or task.status not in {
+                    TaskStatus.COMPLETED, TaskStatus.FAILED,
+                    TaskStatus.CANCELLED,
+                }
+            ):
+                return False
+            with live_database.connect(purpose="supervisor.terminal_ack") as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f\\"\\"\\"SELECT state
+                            FROM "{live_database.settings.schema}".frank_supervisor_terminal_ack_outbox
+                            WHERE execution_id=%s\\"\\"\\",
+                        (original_execution_id,),
+                    )
+                    ack = cursor.fetchone()
+            return ack is not None and ack[0] == "acknowledged"
+
+        try:
+            wait_until(
+                acceptance_finalized,
+                "task finalization and durable supervisor acknowledgement",
+                seconds=60,
+            )
+        except AssertionError as exc:
+            try:
+                worker_status = json.loads(
+                    replacement_status_file.read_text(encoding="utf-8")
+                )
+            except (OSError, ValueError):
+                worker_status = None
+            current_attempt = read_attempt()
+            current_task = repository.get_task(task_id)
+            pytest.fail(
+                f"{exc} attempt_status={current_attempt.status.value}; "
+                f"task_status={current_task.status.value}; "
+                f"attempt_metadata={current_attempt.metadata!r}; "
+                f"worker_health={worker_status!r}; "
+                f"worker_log={log_text(replacement_log_path)[-12000:]}"
+            )
+        final_attempt = read_attempt()
         task = repository.get_task(task_id)
         persisted = repository.get_execution_result(task_id, attempt_id)
 
