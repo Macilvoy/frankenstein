@@ -65,11 +65,3 @@ def build_windows_supervisor_harness_registry(
             OmpAdapter(omp_executable, execution_provider=omp_provider),
         ),
     )
-            OmpAdapter(
-                omp_executable,
-                detached_launch=omp_launch_provider,
-                detached_persistence_factory=omp_persistence_factory,
-                detached_reconnect_provider=omp_reconnect_provider,
-            ),
-        ),
-    )
