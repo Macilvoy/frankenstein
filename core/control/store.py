@@ -221,6 +221,8 @@ class PostgresControlStore:
         if event_payload is not None and not isinstance(event_payload, Mapping):
             raise TypeError("Operation event payload must be a mapping.")
         if event_payload is not None:
+            if {"from_state", "to_state", "progress_percent"} & set(event_payload):
+                raise ValueError("Operation event payload cannot override lifecycle fields.")
             json.dumps(_json_value(event_payload), allow_nan=False)
         if expected_version is not None and (
             isinstance(expected_version, bool)
