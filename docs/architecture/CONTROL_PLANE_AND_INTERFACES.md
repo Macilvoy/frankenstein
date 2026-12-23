@@ -369,3 +369,8 @@ The in-process Control API can be composed with a PostgresControlStore to expose
 ### 17.4. Lifecycle invariants and validation
 
 The durable store validates operation/event identifiers and JSON event payloads before opening a database connection. Event sequence pagination is exclusive (`sequence > after_sequence`) and bounded. Repeated running-state updates emit `operation.progress` events and increment the operation version. Progress is preserved unless explicitly updated; successful completion sets it to 100%. Error metadata is valid only on failed operations.
+
+
+### 17.5. Public operation version
+
+Every operation snapshot exposes its persisted monotonically increasing `version`. Clients use this value as `expected_version` on subsequent transitions to detect stale state. The version is returned by both initial operation reads and post-transition snapshots; it is not a server-only concurrency field.
