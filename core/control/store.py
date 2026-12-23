@@ -182,7 +182,7 @@ class PostgresControlStore:
                     cursor.execute(
                         f"""SELECT operation_id, operation_type, state, submitted_at,
                                    progress_percent, result, error_code, error_message,
-                                   error_retryable, version
+                                   error_retryable, request_context, version
                             FROM {self._operations}
                             ORDER BY submitted_at DESC, operation_id DESC
                             LIMIT %s""",
