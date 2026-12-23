@@ -2,7 +2,7 @@
 
 ## Status
 
-Design contract for M31.2 implementation. The native suspended-child primitive and in-process execution lifecycle composition are implemented and target-Windows verified. Detached launcher/bootstrap transport is implemented. The live reconnect provider is now explicitly injectable into Hermes/OMP adapters; the worker reconstructs the task request, restores the durable output cursor and adapter record, and can perform a bounded recovery scan before readiness when configured. Component regression verification and target-Windows worker-kill/replacement acceptance remain outstanding.
+Implemented and target-Windows verified. The detached launcher/bootstrap transport, live reconnect provider, durable output restoration, terminal-ACK outbox recovery, and worker-kill/replacement path are implemented. Native Hermes restart acceptance passed on 2026-12-23: the replacement worker reattached to the existing supervisor, resumed durable output, observed successful task completion, and persisted terminal acknowledgement without redispatch.
 
 ## Live reconnect boundary
 
@@ -427,3 +427,12 @@ If a worker records an ambiguous detached dispatch with a bootstrap-pipe write f
 ## Trusted directory enumeration access
 
 The retained trusted directory handles used by the manifest, capability, spool, and authenticated journal stores must include `FILE_LIST_DIRECTORY` (`0x0001`) in addition to their identity, traversal, and DACL rights. This access is required by the handle-relative `NtQueryDirectoryFile` journal scan during terminal acknowledgement. It is granted only on directory handles; file opens continue to use explicit per-file access masks. The target-Windows handle test verifies that an anchored trusted directory can enumerate its children without falling back to path-based access.
+
+
+## Target-Windows restart acceptance — 2026-12-23
+
+The opt-in native acceptance test `test_windows_worker_process_restart_reattaches_real_detached_supervisor` passed with the installed Hermes/Qwen4 harness (1 passed, 16 deselected; 562.86 seconds). The test exercised a real detached supervisor, durable output capture, forced worker-process termination, replacement-worker startup and reattachment, task/attempt finalization, and durable terminal acknowledgement. The existing supervisor and native harness were not relaunched by the replacement worker; the attempt remained singular and the acceptance test completed successfully.
+
+A defect discovered during acceptance was corrected in the Windows native handle adapter: trusted directory handles now request `FILE_LIST_DIRECTORY` in addition to the existing metadata/DACL rights, allowing handle-relative journal enumeration during terminal acknowledgement. The focused Windows handle regression suite passed (70 tests, 0.68 seconds). No trusted-root reprovisioning was required.
+
+This acceptance is specific to the configured Windows Hermes deployment. OMP restart acceptance remains a separate target-machine check; do not generalize the Hermes result to OMP or enable detached supervision by default for deployments that have not completed their own acceptance.
