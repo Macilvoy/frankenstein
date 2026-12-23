@@ -25,7 +25,9 @@ class Cursor:
 
     def execute(self, sql, params=None):
         statement = " ".join(sql.split())
-        if statement.startswith("SELECT pg_try_advisory_lock"):
+        if statement.startswith("SET TRANSACTION"):
+            pass
+        elif statement.startswith("SELECT pg_try_advisory_lock"):
             self.row = (not self.lock_acquired,)
             self.lock_acquired = True
         elif statement.startswith("SELECT pg_advisory_unlock"):
@@ -337,3 +339,16 @@ def test_control_store_rejects_duplicate_event_ids_for_atomic_running_creation()
         store.create_running_operation(
             operation(), queued_event_id="same-event", running_event_id="same-event",
         )
+
+
+def test_control_store_reconnect_reads_snapshot_and_lookahead_events():
+    store, cursor = make_store()
+    store.create_running_operation(
+        operation(), queued_event_id="event-queued", running_event_id="event-running",
+    )
+    operation_snapshot, events = store.reconnect_operation(
+        "operation-1", after_sequence=0, limit=1,
+    )
+    assert operation_snapshot.state == "running"
+    assert operation_snapshot.version == 2
+    assert [event.sequence for event in events] == [1, 2]
