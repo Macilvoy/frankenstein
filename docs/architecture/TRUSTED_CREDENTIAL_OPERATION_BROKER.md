@@ -1,6 +1,6 @@
 # Trusted Credential-Operation Broker
 
-**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition are implemented. M28.40–M28.42 establish and verify the Windows isolation primitives. M28.44 adds an execution-scoped Windows broker named-pipe transport that authenticates the actual AppContainer process token and Job Object membership before reading request bytes. Production worker/launch composition, bounded I/O deadlines and cancellation, real-harness compatibility, and managed credential delivery remain outstanding; delivery stays disabled.  
+**Status:** Architecture, internal GitHub metadata handler, transport-independent protocol framing, immutable dispatch, persisted execution binding, and in-process invocation composition are implemented. M28.40–M28.42 establish and verify the Windows isolation primitives. M28.44 adds an execution-scoped Windows broker named-pipe transport that authenticates the actual AppContainer process token and Job Object membership before reading request bytes. M28.45 adds opt-in AppContainer profile ownership, suspended AppContainer process creation, and supervisor-lifecycle broker endpoint composition with cancellation of blocked synchronous I/O. Default detached execution is unchanged; real-harness tool mediation, target-machine compatibility acceptance, and managed credential delivery remain outstanding; delivery stays disabled.  
 **Scope:** Phase 3 credential foundations integrated with Phase 5 authorization and Phase 6 harness execution  
 **Platform sequence:** Windows first; preserve portable contracts for later platforms
 
@@ -666,3 +666,54 @@ provide explicit request deadlines or cancellation. Real Hermes/OMP broker
 tool mediation and target-machine negative peer tests remain required.
 Managed credential delivery remains disabled. This milestone must not be
 described as production-ready broker delivery.
+
+
+### 6.8 M28.45 AppContainer process and broker lifecycle composition
+
+The Windows suspended-child backend now supports the
+`PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` startup attribute. When an
+execution-scoped package SID is supplied, the process is created suspended
+with an AppContainer token while retaining the existing explicit inherited
+standard-handle list and kill-on-close Job Object assignment. The Job Object
+handle is exposed only as a borrowed supervisor-side property; it is not in
+the child handle inheritance list.
+
+`WindowsAppContainerProfile` creates a uniquely named profile derived from
+the 128-bit execution ID and refuses to adopt an existing profile. The
+returned package SID is converted to its string form and the native SID
+allocation is released with `FreeSid`. Profile deletion is ordered after
+successful child/Job teardown. If child teardown is uncertain, the profile is
+retained rather than deleted underneath a potentially live process.
+
+`WindowsAppContainerChildProcess` composes profile and suspended-child
+ownership. `WindowsSupervisorExecutionLifecycle.from_trusted_root()` now
+supports explicit `appcontainer_isolation=True`; it remains opt-in and does
+not change the default detached Hermes/OMP execution path.
+
+The lifecycle also accepts a trusted
+`broker_invocation_service_factory(task_id, attempt_id)`. When supplied
+together with AppContainer isolation, it injects only the execution-specific
+pipe name into the child environment, creates the broker server using the
+child's package SID and worker-owned Job Object handle, and starts the
+single-request endpoint before resuming the child. The broker invocation
+service receives task and attempt selectors from trusted lifecycle
+composition, never from the wire request. When the harness exits without
+using the broker, the supervisor cancels the server thread's blocked
+synchronous I/O and joins it before closing the child. Unexpected broker
+server failures fail the execution rather than silently disappearing.
+
+The Windows broker API uses `CancelSynchronousIo` on the server thread to
+release blocked connect/read/write calls during teardown. Cancellation is
+treated as normal only when initiated by the supervisor. Native operation
+remains opt-in pending target-machine verification.
+
+Portable tests now cover AppContainer profile identity and cleanup, child
+profile/Job lifetime ordering, broker listener cancellation, and supervisor
+composition of the execution-scoped broker endpoint.
+
+**Still not complete:** Hermes and OMP do not yet have their native tool
+registrations connected to `WindowsBrokerPipeClient`; the environment
+variable is a transport rendezvous only, not proof that either harness can
+invoke the broker. Native AppContainer launch and same-user non-AppContainer
+rejection must be verified on the target Windows machine. Managed credential
+delivery remains disabled.
