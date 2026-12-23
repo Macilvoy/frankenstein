@@ -134,3 +134,16 @@ def test_output_request_enforces_protocol_bounds():
         instance.read_output(-1)
     with pytest.raises(ValueError, match="max_bytes"):
         instance.read_output(0, max_bytes=0)
+
+
+
+def test_terminal_acknowledgement_surfaces_bounded_supervisor_failure_stage():
+    response = (
+        b'{"acknowledged":false,"stage":"persist_terminal_ack",'
+        b'"error_type":"SupervisorReconciliationError"}'
+    )
+    with pytest.raises(
+        WindowsSupervisorClientError,
+        match="persist_terminal_ack \(SupervisorReconciliationError\)",
+    ):
+        client(lambda: FakePipeApi(response)).acknowledge_terminal()
