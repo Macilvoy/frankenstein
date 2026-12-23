@@ -88,3 +88,15 @@ def test_install_resolver_rejects_non_boolean_installed_observation():
     })
     with pytest.raises(RuntimeError, match="no authoritative installed-state"):
         ManagedIntegrationInstallOutcomeResolver(environment)(_operation())
+
+
+def test_confirmed_install_failure_is_conclusive_even_if_another_status_is_unknown():
+    environment = Environment({
+        "llmlingua": IntegrationStatus("llmlingua", True, installed=False),
+        "rtk": IntegrationStatus("rtk", True, installed=None),
+    })
+    result = ManagedIntegrationInstallOutcomeResolver(environment)(
+        _operation(("llmlingua", "rtk"))
+    )
+    assert result.state == "failed"
+    assert result.error.code == "integration_install_incomplete"
