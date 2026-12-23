@@ -90,3 +90,24 @@ def test_context_engine_rejects_task_resource_when_resource_context_excluded(tmp
             )
         )
     engine.close()
+
+def test_context_request_preserves_durable_task_resource_pins():
+    from core.orchestrator.models import TaskRequest
+
+    reference = pinned_reference("Pinned content.")
+    task_request = TaskRequest(
+        request="Complete the task.",
+        project_id="project-1",
+        checkout_id="checkout-1",
+        acceptance_criteria=("Verify the result.",),
+        task_resources=(reference,),
+    )
+
+    request = ContextRequest.from_task_request("task-123", task_request)
+
+    assert request.task_id == "task-123"
+    assert request.task_description == "Complete the task."
+    assert request.project_id == "project-1"
+    assert request.checkout_location_id == "checkout-1"
+    assert request.acceptance_criteria == ("Verify the result.",)
+    assert request.task_resources == (reference,)
