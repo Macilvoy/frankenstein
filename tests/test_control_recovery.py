@@ -204,3 +204,40 @@ def test_concurrent_reconciliation_is_single_flight_per_operation():
     assert len(results) == 1
     assert results[0].state == "succeeded"
     assert calls == ["op-interrupted"]
+
+
+
+def test_reconciliation_resolution_rejects_non_string_result_keys():
+    with pytest.raises(TypeError, match="keys must be strings"):
+        ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="inspection:authoritative",
+            result={1: "invalid"},
+        )
+
+
+def test_reconciliation_resolution_freezes_nested_result_data():
+    source = {"service": {"ready": True}}
+    resolution = ControlOperationResolution(
+        state="succeeded",
+        evidence_reference="inspection:authoritative",
+        result=source,
+    )
+    source["service"]["ready"] = False
+    assert resolution.result["service"]["ready"] is True
+    with pytest.raises(TypeError):
+        resolution.result["service"]["ready"] = False
+
+
+class _NoOffsetResolutionTimezone:
+    def utcoffset(self, dt):
+        return None
+
+
+def test_reconciliation_resolution_rejects_timezone_without_offset():
+    with pytest.raises(ValueError, match="timezone-aware"):
+        ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="inspection:authoritative",
+            observed_at=datetime(2026, 12, 24, 1, 0, tzinfo=_NoOffsetResolutionTimezone()),
+        )
