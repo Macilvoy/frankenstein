@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from core.control.contracts import ControlError, ControlOperation
+from core.control.store import (
+    ControlOperationConflict,
+    ControlOperationNotFound,
+    PostgresControlStore,
+)
+from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
+
+
+class Cursor:
+    def __init__(self):
+        self.row = None
+        self.rows = []
+        self.sequence = 0
+        self.operations = {}
+        self.events = []
+
+    def execute(self, sql, params=None):
+        statement = " ".join(sql.split())
+        if statement.startswith("INSERT INTO") and "frank_control_operations" in statement:
+            self.operations[params[0]] = {
+                "id": params[0], "type": params[1], "state": "queued",
+                "submitted": params[2], "progress": None, "result": {},
+                "code": None, "message": None, "retryable": None, "version": 1,
+            }
+        elif statement.startswith("SELECT COALESCE(MAX(sequence)"):
+            self.row = (self.sequence + 1,)
+        elif statement.startswith("INSERT INTO") and "frank_control_events" in statement:
+            self.sequence += 1
+            self.events.append((params[0], params[2], params[3], params[4], params[5]))
+        elif "FROM" in statement and "frank_control_operations" in statement:
+            item = self.operations.get(params[0])
+            if item is None:
+                self.row = None
+            else:
+                self.row = (
+                    item["id"], item["type"], item["state"], item["submitted"],
+                    item["progress"], item["result"], item["code"], item["message"],
+                    item["retryable"], item["version"],
+                )
+        elif statement.startswith("UPDATE") and "frank_control_operations" in statement:
+            item = self.operations[params[6]]
+            (item["state"], item["progress"], raw, item["code"],
+             item["message"], item["retryable"]) = params[:6]
+            import json
+            item["result"] = json.loads(raw)
+            item["version"] += 1
+        elif "FROM" in statement and "frank_control_events" in statement:
+            self.rows = [
+                (event[0], event[1], event[2], event[3], {})
+                for event in self.events if event[1] > params[1]
+            ]
+        else:
+            self.row = None
+            self.rows = []
+
+    def fetchone(self):
+        return self.row
+
+    def fetchall(self):
+        return self.rows
+
+
+class Connection:
+    def __init__(self, cursor):
+        self._cursor = cursor
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False
+    def transaction(self):
+        return self
+    def cursor(self):
+        return self._cursor
+
+
+def make_store():
+    cursor = Cursor()
+    settings = DatabaseSettings("postgresql", "public", "pg0")
+    database = DatabaseRuntime(settings, lambda settings, *, purpose: Connection(cursor))
+    return PostgresControlStore(database), cursor
+
+
+def operation():
+    return ControlOperation(
+        "operation-1", "environment.install", "queued",
+        datetime.now(timezone.utc),
+    )
+
+
+def test_control_store_creates_operation_and_initial_event() -> None:
+    store, cursor = make_store()
+    created = store.create_operation(operation(), event_id="event-1")
+    assert created.state == "queued"
+    assert cursor.operations["operation-1"]["state"] == "queued"
+    assert cursor.events[0][1:3] == (1, "operation.queued")
+
+
+def test_control_store_transitions_atomically_and_replays_ordered_events() -> None:
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    running = store.transition_operation(
+        "operation-1", target_state="running", event_id="event-2",
+        expected_version=1,
+    )
+    assert running.state == "running"
+    assert cursor.operations["operation-1"]["version"] == 2
+    assert [event[2] for event in cursor.events] == [
+        "operation.queued", "operation.running",
+    ]
+
+
+def test_control_store_rejects_stale_and_terminal_transitions() -> None:
+    store, _ = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    with pytest.raises(ControlOperationConflict, match="version changed"):
+        store.transition_operation(
+            "operation-1", target_state="running", event_id="event-2",
+            expected_version=99,
+        )
+    store.transition_operation(
+        "operation-1", target_state="running", event_id="event-3",
+    )
+    store.transition_operation(
+        "operation-1", target_state="succeeded", event_id="event-4",
+        result={"installed": True},
+    )
+    with pytest.raises(ControlOperationConflict, match="Invalid"):
+        store.transition_operation(
+            "operation-1", target_state="running", event_id="event-5",
+        )
+
+
+def test_control_store_failed_state_requires_structured_error() -> None:
+    store, _ = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    store.transition_operation(
+        "operation-1", target_state="running", event_id="event-2",
+    )
+    with pytest.raises(ValueError, match="structured error"):
+        store.transition_operation(
+            "operation-1", target_state="failed", event_id="event-3",
+        )
+    failed = store.transition_operation(
+        "operation-1", target_state="failed", event_id="event-4",
+        error=ControlError("operation_failed", "Operation failed."),
+    )
+    assert failed.state == "failed"
+    assert failed.error.code == "operation_failed"
+
+
+def test_control_store_requires_existing_nonterminal_operation_for_events() -> None:
+    store, _ = make_store()
+    with pytest.raises(ControlOperationNotFound):
+        store.append_event(
+            "missing", event_id="event-1", event_type="operation.progress",
+        )
+    store.create_operation(operation(), event_id="event-2")
+    event = store.append_event(
+        "operation-1", event_id="event-3", event_type="operation.progress",
+        payload={"percent": 25},
+    )
+    assert event.sequence == 2
