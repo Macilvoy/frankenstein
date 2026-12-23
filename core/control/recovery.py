@@ -287,9 +287,9 @@ class ControlOperationReconciler:
     def reconcile(self, operation_id: str) -> ControlOperation:
         lock = getattr(self.store, "operation_exclusive_lock", None)
         if not callable(lock):
-            raise TypeError("The operation store must provide a reconciliation lock.")
-        # The lock serializes the full observe-and-commit sequence across worker
-        # processes. Snapshot/version checks remain the final write guard.
+            raise TypeError("The operation store must provide an exclusive operation lock.")
+        # The lock serializes active execution and the full observe-and-commit
+        # sequence across worker processes. Version checks remain the final write guard.
         with lock(operation_id):
             operation = self.store.get_operation(operation_id)
             if operation.state != "running":
