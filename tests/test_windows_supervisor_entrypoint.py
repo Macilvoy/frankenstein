@@ -208,3 +208,35 @@ def test_installed_entrypoint_loads_config_with_explicit_trust_anchors(monkeypat
         "database_config_root": str(database_root),
     }
 
+
+
+
+def test_installed_entrypoint_reports_trust_config_failure_before_bootstrap(monkeypatch, tmp_path):
+    import integrations.windows_supervisor_deployment as deployment_module
+    import integrations.windows_supervisor_entrypoint as entrypoint_module
+    from integrations.windows_supervisor_entrypoint import main
+
+    diagnostic_errors = []
+
+    def fail_load(*_args, **_kwargs):
+        raise RuntimeError("trusted config validation failed")
+
+    monkeypatch.setattr(deployment_module, "load_trusted_deployment_config", fail_load)
+    monkeypatch.setattr(
+        entrypoint_module, "_send_prebootstrap_error", diagnostic_errors.append,
+    )
+    config_path = tmp_path / "supervisor.json"
+    database_root = tmp_path / "database"
+
+    with pytest.raises(RuntimeError, match="trusted config validation failed"):
+        main([
+            "--deployment-config", str(config_path),
+            "--database-config-root", str(database_root),
+            "--trusted-directory-volume-serial", "123",
+            "--trusted-directory-file-index", "456",
+            "--trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+            "--trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+        ])
+
+    assert len(diagnostic_errors) == 1
+    assert isinstance(diagnostic_errors[0], RuntimeError)
