@@ -403,7 +403,7 @@ def test_worker_failure_health_preserves_safe_harness_worker_diagnostic():
     service = WorkerService(worker, max_consecutive_failures=1)
     service.start()
 
-    snapshot = service.run_once()
+    snapshot = service.run_forever()
     assert snapshot["state"] == "failed"
     assert snapshot["last_error"] == (
         "Task finalization succeeded but supervisor acknowledgement remains pending; "
