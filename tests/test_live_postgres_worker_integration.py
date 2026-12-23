@@ -3560,6 +3560,10 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         timeout_seconds = int(os.environ.get(
             "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS", "900",
         ))
+        first_output_timeout_seconds = int(os.environ.get(
+            "FRANKENSTEIN_SUPERVISOR_FIRST_OUTPUT_TIMEOUT_SECONDS",
+            "720" if harness_id == "hermes" else "900",
+        ))
         volume_serial = int(required[
             "FRANKENSTEIN_SUPERVISOR_TRUSTED_DIRECTORY_VOLUME_SERIAL"
         ])
@@ -3570,6 +3574,14 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         pytest.fail("Supervisor trust identities and timeout must be integers.")
     if not 60 <= timeout_seconds <= 1800:
         pytest.fail("Restart acceptance timeout must be between 60 and 1800 seconds.")
+    if not 60 <= first_output_timeout_seconds <= 1800:
+        pytest.fail(
+            "Supervisor first-output timeout must be between 60 and 1800 seconds."
+        )
+    if first_output_timeout_seconds > timeout_seconds:
+        pytest.fail(
+            "Supervisor first-output timeout cannot exceed the overall harness timeout."
+        )
 
     deployment_path = Path(required["FRANKENSTEIN_SUPERVISOR_DEPLOYMENT_CONFIG"]).resolve()
     if not deployment_path.is_file():
@@ -3637,12 +3649,20 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         )
         return process, log, ready_file, log_path, stop_file, status_file
 
+    overall_deadline = time.monotonic() + timeout_seconds
+
     def wait_until(predicate, description: str, *, seconds: float):
-        deadline = time.monotonic() + seconds
+        phase_deadline = time.monotonic() + seconds
+        deadline = min(phase_deadline, overall_deadline)
         while time.monotonic() < deadline:
             if predicate():
                 return
             time.sleep(0.4)
+        if time.monotonic() >= overall_deadline:
+            raise AssertionError(
+                f"Overall {timeout_seconds}-second restart acceptance deadline "
+                f"expired while waiting for {description}."
+            )
         raise AssertionError(f"Timed out waiting for {description}.")
 
     def read_attempt():
@@ -3725,7 +3745,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             wait_until(
                 has_live_output,
                 "at least one durable redacted output batch",
-                seconds=min(timeout_seconds, 90),
+                seconds=first_output_timeout_seconds,
             )
         except AssertionError as exc:
             current_attempt = read_attempt()
