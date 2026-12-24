@@ -940,3 +940,13 @@ Added an authorized `operations.cancel` command and a store-level cancellation b
 ## Control Plane scope decision — 2026-12-24
 
 HTTP transport and the optional dashboard are deferred by explicit scope decision. Current work remains focused on the transport-neutral Control API, production authenticated-principal/policy composition, and CLI operator workflows. No HTTP server, network listener, dashboard, or browser-specific dependency is required for the current milestone. Verification remains reserved for the consolidated pass.
+
+
+### M33.51 — recursive sensitive-result redaction (implemented; unverified)
+
+- Reused the authorization layer's canonical sensitive-key denylist for Control API result serialization.
+- Redacts nested mappings and arrays, normalizing case and hyphen/underscore spelling.
+- Preserves null values and safe fields while replacing non-null sensitive values with `[redacted]`.
+- Added regression coverage for nested credentials, authorization headers, mixed key spelling, arrays, and safe-field preservation.
+- No tests run; verification remains reserved for the consolidated pass.
+- HTTP transport and dashboard are explicitly deferred. CLI integration and trusted production identity/policy composition remain active milestone work.
