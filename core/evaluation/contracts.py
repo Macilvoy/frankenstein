@@ -388,8 +388,8 @@ class EvaluationExperiment:
             raise ValueError(
                 "variant_fingerprints must cover the baseline and every comparison variant exactly."
             )
-        if not isinstance(self.fixture_fingerprints, tuple):
-            raise ValueError("fixture_fingerprints must be a tuple.")
+        if not isinstance(self.fixture_fingerprints, tuple) or len(self.fixture_fingerprints) > 10000:
+            raise ValueError("fixture_fingerprints must be a tuple of at most 10000 entries.")
         fixture_ids = set()
         for index, reference in enumerate(self.fixture_fingerprints):
             if not isinstance(reference, tuple) or len(reference) != 2:
