@@ -954,3 +954,10 @@ An experiment using this fixture must include the fixture ID and the computed SH
 
 
 A human review file is a bounded JSON array in the exact acceptance-criteria order. Each entry has criterion, passed (true/false/null), and evidence_reference (a bounded string or null). A pass requires an evidence reference; an unknown result cannot claim evidence. The CLI requires explicit confirmation, matches the completed run to the built-in TrendScope workload version, and stores only the reviewer identity, decisions, evidence references, and score—not the prompt or execution output.
+
+
+## 33. Explicit human-review quality source
+
+The default comparison quality source remains deterministic evaluator output. Operators may explicitly select latest-human to overlay the latest append-only human review for each run. In that mode, an unreviewed run has unknown quality even if a deterministic score exists; this prevents silent mixing of human and automated assessments. A fully decided review derives its score from the exact criterion results and carries reviewer identity, timestamp, and deduplicated evidence references. An incomplete review leaves quality unknown.
+
+The compare, uncertainty, and evaluate CLI commands accept --quality-source deterministic or --quality-source latest-human. Persisted decision policy JSON records the selected quality source alongside all thresholds, so promotion audit can be traced to the exact assessment source. Human review still does not override stored metric samples or become the default quality source.
