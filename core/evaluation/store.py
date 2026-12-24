@@ -313,6 +313,15 @@ class PostgresEvaluationStore:
                 raise EvaluationStoreError("Persisted human quality review criteria are invalid.")
             passed_values = [item["passed"] for item in criteria]
             complete = all(item is not None for item in passed_values)
+            expected_score = (
+                sum(item is True for item in passed_values) / len(passed_values)
+                if complete and passed_values else None
+            )
+            if (
+                (complete and (score is None or abs(float(score) - expected_score) > 1e-12))
+                or (not complete and score is not None)
+            ):
+                raise EvaluationStoreError("Persisted human quality score does not match its criterion results.")
             reviewed.append(replace(
                 sample,
                 acceptance_criteria_total=len(criteria) if complete else None,
