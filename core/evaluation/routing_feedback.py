@@ -47,6 +47,10 @@ def build_evaluation_routing_feedback(
         raise TypeError("decision must be an EvaluationDecision.")
     if isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int) or not 2 <= minimum_samples <= 100000:
         raise ValueError("minimum_samples must be between 2 and 100000.")
+    if not any(item.variant == baseline_variant for item in samples):
+        raise ValueError("The baseline variant has no evaluation samples.")
+    if not any(item.variant == variant for item in samples):
+        raise ValueError("The candidate variant has no evaluation samples.")
     summary = summarize_workflow_evaluations(samples, variant=variant)
     paired_count = decision.paired_sample_count
     reasons = []
