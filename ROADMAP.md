@@ -2740,3 +2740,10 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Freeze ControlApi's application, authorizer, operation store, and reconciler references after composition.
 - Expose command routing through an immutable mapping to prevent post-construction handler substitution.
 - Add mutation-rejection regressions; verification remains pending.
+
+
+### M33.80 — Normalize Control CLI identity acquisition failures
+
+- Convert all ordinary Windows process-token identity acquisition exceptions into a concise fail-closed CLI denial.
+- Keep exception details out of terminal output and prevent dispatch.
+- Add native and malformed-identity regressions; verification remains pending.
