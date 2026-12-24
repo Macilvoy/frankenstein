@@ -31,6 +31,7 @@ class EvaluationRoute:
     harness_id: str
     model_id: str
     execution_mode: str = "local"
+    estimated_cost_usd_per_run: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.harness_id, str) or self.harness_id not in {"hermes", "omp"}:
@@ -44,6 +45,13 @@ class EvaluationRoute:
             raise ValueError("model_id must be a trimmed, control-free identifier of at most 256 characters.")
         if not isinstance(self.execution_mode, str) or self.execution_mode not in {"local", "cloud", "mixed"}:
             raise ValueError("execution_mode must be local, cloud, or mixed.")
+        if self.estimated_cost_usd_per_run is not None and (
+            isinstance(self.estimated_cost_usd_per_run, bool)
+            or not isinstance(self.estimated_cost_usd_per_run, (int, float))
+            or not isfinite(self.estimated_cost_usd_per_run)
+            or self.estimated_cost_usd_per_run < 0
+        ):
+            raise ValueError("estimated_cost_usd_per_run must be finite and non-negative when supplied.")
 
 
     @property
@@ -52,6 +60,7 @@ class EvaluationRoute:
             "harness_id": self.harness_id,
             "model_id": self.model_id,
             "execution_mode": self.execution_mode,
+            "estimated_cost_usd_per_run": self.estimated_cost_usd_per_run,
         }
         encoded = json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
@@ -444,6 +453,7 @@ class LiveHarnessEvaluationExecutor:
             harness_id=route.harness_id,
             duration_ms=elapsed_ms,
             failure_category=failure,
+            estimated_cost_usd=route.estimated_cost_usd_per_run,
         )
         # Raw result remains ephemeral and is available only to an explicitly
         # configured quality evaluator; the store receives metrics alone.
