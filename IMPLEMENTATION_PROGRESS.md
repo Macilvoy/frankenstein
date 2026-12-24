@@ -1373,3 +1373,14 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Changed `EvaluationExperimentResult` to retain a paired comparison for every declared comparison variant.
 - Kept a first-comparison convenience property for existing single-comparison callers.
 - Added regression coverage for experiments with multiple comparison variants. Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.24–M34.25 — Native evaluation execution and approval Control
+
+- `LiveHarnessEvaluationExecutor` executes foreground evaluation runs through the existing native Hermes/OMP adapter boundary. It uses exact experiment-pinned fixtures, explicit per-variant model routes, bounded wall-clock polling, and no hidden retry.
+- `frank evaluation experiments run` now wires the durable evaluation service to the application's configured harness registry and PostgreSQL store. Prompts and raw outputs are not written to evaluation tables.
+- Added route example and executor/CLI regression tests.
+- Added bounded pending-approval listing to the PostgreSQL task repository and orchestration service.
+- Added shared Control API `tasks.approvals.list`, `tasks.approve`, and `tasks.reject`. Approval identity is the trusted Control command actor, and decisions require explicit confirmation plus version/policy evidence.
+- Added dashboard approval queue and approve/reject flows; opening or refreshing the queue never performs a decision.
+- Verification remains pending. The native command has not yet been run against the user's configured Windows Hermes/OMP processes or model endpoint. Adapter-provided token/cost/resource telemetry remains optional and is not fabricated.
