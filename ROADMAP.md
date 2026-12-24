@@ -3020,3 +3020,25 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Reject and require recomputation if samples/runs/reviews changed during comparison.
 - Invalidate promotion records when new runs, in-flight work, newer decisions, or newer human reviews appear.
 - Add store regressions and document the evidence consistency boundary. Verification remains pending.
+
+
+### M34.24 — Foreground native Hermes/OMP evaluation execution
+
+- Add a concrete evaluator using the shared `HarnessExecutionCoordinator` and configured native harness adapters.
+- Require exact explicit variant-to-Hermes/OMP/model routes; do not mutate production routing or start background workers.
+- Require local fixture fingerprints and workload versions to match the experiment pins exactly.
+- Restrict live fixture material to synthetic/public workloads, bound raw output, and persist metrics only.
+- Poll native execution to terminal state; enforce a hard timeout, request cancellation, and fail the durable run reservation rather than retrying.
+- Add `frank evaluation experiments run` and a route configuration example.
+- Resource/token/cost/TTFT fields remain unknown until adapters provide verified measurements; no synthetic values are inserted.
+
+### M34.25 — Shared Control approval operations
+
+- Add bounded pending-approval listing through the task repository with project-scope authorization.
+- Add approve/reject commands to the shared Control API.
+- Derive approver identity from the authenticated command principal; never accept caller-selected approver identity.
+- Require explicit confirmation, expected task version, policy reference, policy-context fingerprint, requirements covered/rejected, and reason.
+- Expose queue and decisions in the local dashboard; preserve repository-level stale-version and policy-context checks.
+- Add API regressions and operator documentation.
+
+**Verification status:** implementation and regression tests added; no test suite or Windows native-harness acceptance run has been performed in this batch. Actual model-backed benchmark results, measured resource/token/cost data, and live routing activation remain dependent on local configured harnesses and explicit operator authorization.
