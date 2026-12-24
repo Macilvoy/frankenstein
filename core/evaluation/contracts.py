@@ -383,7 +383,7 @@ def compare_workflow_evaluation_variants(
 
     from collections import Counter
 
-    def key(item: TaskEvaluationMetrics) -> tuple[str, str]:
+    def key(item: TaskEvaluationMetrics) -> tuple[str, str, str]:
         return item.workload_id, item.dataset_version, item.task_id
 
     baseline_counts = Counter(key(item) for item in baseline_items)
