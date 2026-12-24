@@ -891,3 +891,7 @@ Expanded Control API path redaction from pathlib.Path to pathlib.PurePath, cover
 ## M33.39 — Overflow-safe progress validation (implementation added; verification pending, 2026-12-24)
 
 Fixed an overflow edge case in progress validation: `math.isfinite` raises OverflowError for sufficiently large Python integers, despite integers being finite. Range validation now rejects out-of-range values first, and finiteness is checked only for floats. Added oversized-integer cases to the ControlOperation and store regression suites. Tests remain unrun pending consolidated verification.
+
+## M33.40 — Immutable event append input snapshot (implementation added; verification pending, 2026-12-24)
+
+Closed a validation-to-use race in `append_event`: the store previously validated a normalized copy but passed the caller's original mutable mapping into the transaction. It now passes the detached normalized snapshot through persistence and return. Added a regression test that mutates the source mapping at connection acquisition and checks the persisted event remains identical to the prevalidated snapshot. Tests remain unrun pending consolidated verification.
