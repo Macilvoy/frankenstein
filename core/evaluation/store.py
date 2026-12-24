@@ -543,12 +543,17 @@ class PostgresEvaluationStore:
     def _quality_reviews(self) -> str:
         return f"{self._schema}.frank_evaluation_quality_reviews"
 
-    def record_quality_review(self, experiment_id: str, assessment) -> str:
+    def record_quality_review(self, experiment_id: str, workload, assessment) -> str:
         """Persist append-only human review evidence for one completed run."""
         from core.evaluation.quality import TaskQualityAssessment
+        from core.evaluation.contracts import EvaluationWorkload
         self._validate_experiment_id(experiment_id)
+        if not isinstance(workload, EvaluationWorkload):
+            raise TypeError("An EvaluationWorkload is required.")
         if not isinstance(assessment, TaskQualityAssessment):
             raise TypeError("A TaskQualityAssessment is required.")
+        if tuple(item.criterion for item in assessment.criteria) != workload.acceptance_criteria:
+            raise ValueError("Human review criteria must match the pinned workload definition.");
         if not assessment.evaluator_id.startswith("human:"):
             raise ValueError("Only explicitly identified human assessments use this record path.")
         reviewer_id = assessment.evaluator_id.removeprefix("human:")
@@ -583,7 +588,9 @@ class PostgresEvaluationStore:
                     raise EvaluationExperimentNotFound("The evaluation sample for this review was not found.")
                 sample = _sample_from_payload(row[0])
                 if (
-                    sample.task_id != assessment.task_id
+                    (sample.workload_id, sample.dataset_version)
+                    != (workload.workload_id, workload.dataset_version)
+                    or sample.task_id != assessment.task_id
                     or sample.workload_id != assessment.workload_id
                     or sample.dataset_version != assessment.dataset_version
                 ):
@@ -647,8 +654,14 @@ class PostgresEvaluationStore:
         result = []
         for row in rows:
             item = dict(zip(names, row))
-            item["criteria"] = list(_json_object(item["criteria"]).values()) if isinstance(item["criteria"], Mapping) else item["criteria"]
-            item["evidence_references"] = list(item["evidence_references"]) if not isinstance(item["evidence_references"], str) else json.loads(item["evidence_references"])
+            if isinstance(item["criteria"], str):
+                item["criteria"] = json.loads(item["criteria"])
+            if not isinstance(item["criteria"], list):
+                raise EvaluationStoreError("Persisted quality review criteria are invalid.")
+            if isinstance(item["evidence_references"], str):
+                item["evidence_references"] = json.loads(item["evidence_references"])
+            if not isinstance(item["evidence_references"], list):
+                raise EvaluationStoreError("Persisted quality review evidence references are invalid.")
             result.append(item)
         return tuple(result)
 
