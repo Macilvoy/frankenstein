@@ -230,7 +230,11 @@ def test_native_sid_resolver_rejects_successful_token_open_without_handle(monkey
         def __call__(self, *args):
             return self.callback(*args)
 
-    kernel32 = SimpleNamespace(GetCurrentProcess=Function(lambda: 123))
+    kernel32 = SimpleNamespace(
+        GetCurrentProcess=Function(lambda: 123),
+        CloseHandle=Function(lambda _handle: 1),
+        LocalFree=Function(lambda _pointer: None),
+    )
     advapi32 = SimpleNamespace(
         OpenProcessToken=Function(lambda process, access, output: 1),
         GetTokenInformation=Function(lambda *args: pytest.fail("must not query a null token")),
@@ -274,6 +278,7 @@ def test_native_sid_resolver_closes_partially_returned_handle_when_token_open_fa
         CloseHandle=Function(
             lambda token: calls.__setitem__("close", calls["close"] + 1) or close_result
         ),
+        LocalFree=Function(lambda _pointer: None),
     )
     advapi32 = SimpleNamespace(
         OpenProcessToken=Function(open_token),
@@ -316,6 +321,7 @@ def test_native_sid_resolver_rejects_unexpected_success_from_token_user_sizing_c
     kernel32 = SimpleNamespace(
         GetCurrentProcess=Function(lambda: 123),
         CloseHandle=Function(lambda token: calls.__setitem__("close", calls["close"] + 1) or 1),
+        LocalFree=Function(lambda _pointer: None),
     )
     advapi32 = SimpleNamespace(
         OpenProcessToken=Function(
