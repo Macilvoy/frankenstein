@@ -44,14 +44,17 @@ class ControlOperationResolution:
         # Reuse the public operation contract's recursive JSON validation and
         # immutable snapshot semantics rather than relying on json.dumps(), which
         # silently coerces non-string mapping keys.
-        snapshot = ControlOperation(
-            operation_id="resolution-validation",
-            operation_type="control.reconcile",
-            state="succeeded",
-            submitted_at=datetime.now(timezone.utc),
-            progress_percent=100,
-            result=self.result,
-        )
+        try:
+            snapshot = ControlOperation(
+                operation_id="resolution-validation",
+                operation_type="control.reconcile",
+                state="succeeded",
+                submitted_at=datetime.now(timezone.utc),
+                progress_percent=100,
+                result=self.result,
+            )
+        except (TypeError, ValueError):
+            raise ValueError("Reconciliation result must contain JSON-safe values.") from None
         object.__setattr__(self, "result", snapshot.result)
         if self.state == "failed" and not isinstance(self.error, ControlError):
             raise ValueError("A failed reconciliation requires a structured error.")
