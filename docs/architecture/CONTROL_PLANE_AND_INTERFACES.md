@@ -541,7 +541,7 @@ The current Control Plane milestone is intentionally CLI-first. The transport-ne
 - HTTP/network transport, including loopback server lifecycle, request authentication, transport schemas, and streaming delivery.
 - Optional web dashboard and browser-specific interaction/state management.
 
-The active milestone scope is to finish the shared Control API contract and its CLI integration, provide explicit production composition for authenticated identity and command policy, and ensure the CLI exposes the essential operation inspection, reconnect, cancellation, and recovery workflows without duplicating domain logic. The CLI must remain independently usable; no dashboard process or network listener is required. Deferred interfaces must consume the same Control API later rather than introduce parallel business logic.
+The active implementation scope is complete: the shared Control API contract, explicit Windows process-token identity and command-policy composition, and CLI workflows for operation inspection, event replay/reconnect, queued cancellation, and evidence-gated recovery are implemented. The CLI remains independently usable; no dashboard process or network listener is required. Consolidated regression verification is a separate pending activity and is not represented as complete here. Deferred interfaces must consume the same Control API later rather than introduce parallel business logic.
 
 
 ### M33.51 — recursive sensitive-result redaction
@@ -609,3 +609,10 @@ M33.61 hardens native identity resource handling: failure to release the convert
 M33.62 also rejects a nominally successful OpenProcessToken call that returns a null handle, before attempting any TokenUser query. A regression verifies that no later native API is invoked for this invalid handle state.
 
 CLI help text now distinguishes the two state transitions accurately: cancellation applies to queued operations, while reconciliation applies to running operations and requires authoritative evidence.
+
+
+### M33.83 — Implementation scope closeout
+
+The shared Control API and standalone Windows CLI implementation scope is complete. Durable operation/event persistence, tracked mutation execution, authenticated process identity, explicit command policy, operation discovery and reconnect, queued cancellation, and authoritative evidence-based reconciliation are implemented. The CLI is the only current interface.
+
+HTTP transport, loopback/network listeners, streaming delivery, and the optional dashboard remain deferred and are not blockers for this milestone. Consolidated regression verification has not yet been run; implementation completion must not be interpreted as verified test status.
