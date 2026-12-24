@@ -151,9 +151,9 @@ def test_claims_only_running_detached_supervisor_identity(harness_id):
         "dispatch_state": "started",
         "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
         "native_dispatch_mode": "detached_windows_supervisor",
-        "supervisor_root_id": "trusted-root",
-        "supervisor_endpoint_id": "a" * 32,
-        "supervisor_pid": "12345",
+        "native_root_id": "trusted-root",
+        "native_endpoint_id": "a" * 32,
+        "native_process_id": "12345",
     }
     if harness_id == "omp":
         metadata["native_session_id"] = "22222222-2222-4222-8222-222222222222"
@@ -167,8 +167,8 @@ def test_claims_only_running_detached_supervisor_identity(harness_id):
     assert lease.task_id == UUID(TASK_ID)
     claim_query = cursor.calls[0][0]
     assert "native_dispatch_mode" in claim_query
-    assert "supervisor_endpoint_id" in claim_query
-    assert "supervisor_pid" in claim_query
+    assert "native_endpoint_id" in claim_query
+    assert "native_process_id" in claim_query
 
 
 def test_process_local_hermes_is_not_claimed_as_detached_supervisor():
@@ -191,9 +191,9 @@ def test_detached_omp_requires_persisted_native_session_identity():
         "dispatch_state": "started",
         "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
         "native_dispatch_mode": "detached_windows_supervisor",
-        "supervisor_root_id": "trusted-root",
-        "supervisor_endpoint_id": "a" * 32,
-        "supervisor_pid": "12345",
+        "native_root_id": "trusted-root",
+        "native_endpoint_id": "a" * 32,
+        "native_process_id": "12345",
     }
     coordinator, cursor, _ = build(
         "running", harness_id="omp", metadata=metadata,
