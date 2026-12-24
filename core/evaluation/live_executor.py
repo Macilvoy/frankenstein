@@ -310,16 +310,21 @@ class LiveHarnessEvaluationExecutor:
             "succeeded", "success", "completed", "failed", "error",
             "cancelled", "canceled", "interrupted",
         }
-        while time.monotonic() < deadline:
-            try:
-                result = coordinator.poll(task_id, attempt_id, actor="evaluation")
-            except Exception as exc:
-                raise NativeEvaluationUnresolvedError(
-                    "Native evaluation state could not be polled after cancellation; do not retry until inspected."
-                ) from exc
-            if str(getattr(result, "status", "")).lower() in terminal:
-                return result
-            time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
+        try:
+            while time.monotonic() < deadline:
+                try:
+                    result = coordinator.poll(task_id, attempt_id, actor="evaluation")
+                except Exception as exc:
+                    raise NativeEvaluationUnresolvedError(
+                        "Native evaluation state could not be polled after cancellation; do not retry until inspected."
+                    ) from exc
+                if str(getattr(result, "status", "")).lower() in terminal:
+                    return result
+                time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
+        except KeyboardInterrupt as exc:
+            raise NativeEvaluationUnresolvedError(
+                "Cancellation wait was interrupted; native execution may still be active. Inspect before retrying."
+            ) from exc
         raise NativeEvaluationUnresolvedError(
             "Native evaluation cancellation was requested but execution remains unresolved. Inspect the native harness before retrying."
         )
