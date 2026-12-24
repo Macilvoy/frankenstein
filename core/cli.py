@@ -545,7 +545,7 @@ def _dispatch_control_server(args: argparse.Namespace, application: ApplicationR
             "operations.list", "operations.get", "operations.events",
             "operations.reconnect", "operations.cancel", "services.list",
             "environment.inspect", "tasks.get", "tasks.progress", "tasks.events",
-            "projects.list", "projects.get",
+            "projects.list", "projects.get", "workers.status",
         },
         trusted_issuers={provider.issuer},
         trusted_provider_ids={provider.provider_id},
@@ -553,9 +553,11 @@ def _dispatch_control_server(args: argparse.Namespace, application: ApplicationR
     authorizer = AuthenticatedControlAuthorizer(provider, policy)
     registry = create_environment_operation_resolver_registry(application.environment)
     reconciler = ControlOperationReconciler(store, outcome_resolver=registry)
+    from integrations.worker_status import WorkerStatusStore
     api = ControlApi(
         application, authorizer=authorizer, operation_store=store,
         operation_reconciler=reconciler,
+        worker_status_provider=WorkerStatusStore.read,
     )
     authenticator = BearerTokenAuthenticator(token, actor=provider.resolve_current_principal().subject)
     try:
