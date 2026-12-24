@@ -162,3 +162,13 @@ def test_evaluation_cli_parser_exposes_explicit_human_quality_source():
     assert compare.quality_source == "latest-human"
     assert evaluate.quality_source == "latest-human"
     assert uncertainty.quality_source == "latest-human"
+
+
+
+def test_evaluation_cli_parser_exposes_offline_fixture_fingerprinting(tmp_path):
+    args = _build_parser().parse_args([
+        "evaluation", "fixtures", "fingerprints", "--directory", str(tmp_path),
+    ])
+    assert args.evaluation_group == "fixtures"
+    assert args.fixture_action == "fingerprints"
+    assert args.directory == tmp_path
