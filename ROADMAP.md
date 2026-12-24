@@ -2670,3 +2670,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Treat exact `directory` and `dir` result keys as path-bearing fields and redact their string values recursively.
 - Cover both aliases in tests while preserving count/metadata fields. Verification pending.
+
+
+### M33.69 — Enforce a five-minute principal freshness ceiling
+
+- Reject non-positive and greater-than-five-minute `max_authentication_age` settings in the shared Control authorizer.
+- Preserve independent expiry and future-timestamp checks; allow stricter caller-configured windows. Verification pending.
