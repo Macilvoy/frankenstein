@@ -94,6 +94,12 @@ def _build_parser() -> argparse.ArgumentParser:
     reviews.add_argument("experiment_id")
     reviews.add_argument("--run-id")
     reviews.add_argument("--limit", type=int, default=1000)
+    review = experiments.add_parser("review", help="Record a human quality review against a completed TrendScope sample.")
+    review.add_argument("experiment_id")
+    review.add_argument("run_id")
+    review.add_argument("--reviewer-id", required=True)
+    review.add_argument("--criteria-file", type=Path, required=True)
+    review.add_argument("--confirm", action="store_true", required=True)
     compare = experiments.add_parser("compare", help="Compare persisted baseline and comparison samples.")
     compare.add_argument("experiment_id")
     compare.add_argument("--variant", dest="comparison_variant")
@@ -475,6 +481,52 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         rendered = list(store.list_quality_reviews(
             args.experiment_id, run_id=args.run_id, limit=args.limit,
         ))
+    elif action == "review":
+        from core.evaluation import (
+            AcceptanceCriterionResult,
+            create_human_quality_assessment,
+            get_trendscope_baseline_workloads,
+        )
+        def reject_review_duplicates(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate quality review JSON key.")
+                result[key] = value
+            return result
+        try:
+            review_payload = json.loads(
+                args.criteria_file.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_review_duplicates,
+            )
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("The quality review file is unreadable or invalid JSON.") from None
+        if not isinstance(review_payload, list) or not 1 <= len(review_payload) <= 1000:
+            raise ValueError("The quality review file must contain 1–1000 criterion results.")
+        criteria = []
+        for item in review_payload:
+            if not isinstance(item, dict) or set(item) != {"criterion", "passed", "evidence_reference"}:
+                raise ValueError("Each review criterion must contain criterion, passed, and evidence_reference.")
+            criteria.append(AcceptanceCriterionResult(
+                item["criterion"], item["passed"], item["evidence_reference"],
+            ))
+        samples = store.list_samples(args.experiment_id, limit=100000)
+        sample = next((item for item in samples if item.run_id == args.run_id), None)
+        if sample is None:
+            raise ValueError("The requested completed evaluation run was not found.")
+        workload = next((
+            item for item in get_trendscope_baseline_workloads()
+            if (item.workload_id, item.dataset_version)
+            == (sample.workload_id, sample.dataset_version)
+        ), None)
+        if workload is None:
+            raise ValueError("No built-in TrendScope workload definition matches this sample.")
+        assessment = create_human_quality_assessment(
+            workload, sample, reviewer_id=args.reviewer_id, criteria=tuple(criteria),
+        )
+        rendered = {"review_id": store.record_quality_review(
+            args.experiment_id, workload, assessment,
+        )}
     elif action == "compare":
         rendered = asdict(store.compare_variants(
             args.experiment_id, comparison_variant=args.comparison_variant,
