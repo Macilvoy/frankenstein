@@ -2603,3 +2603,9 @@ M33.56 follow-up: identity-provider regressions now cover non-Windows rejection 
 
 
 M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration and native process-token acquisition failure, both rejected before any Control operation is dispatched.
+
+
+### M33.58 — Strict Windows SID validation
+
+- Validate canonical SID components, identifier-authority and subauthority numeric bounds, and maximum subauthority count at both native extraction and provider boundaries.
+- Added malformed/overflowing SID regressions. Verification pending.
