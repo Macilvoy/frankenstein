@@ -314,8 +314,6 @@ def test_store_persists_human_review_only_for_matching_completed_sample():
     store, factory = _store()
     experiment = _experiment()
     sample = _sample()
-    workload = __import__("core.evaluation.datasets.trendscope", fromlist=["TREND_SCOPE_BASELINE_WORKLOADS"]).TREND_SCOPE_BASELINE_WORKLOADS[0]
-    # Use a local workload whose identity and criterion list are explicitly pinned.
     from core.evaluation.contracts import EvaluationWorkload
     workload = EvaluationWorkload(
         workload_id="workload-a", category="coding", expected_outcome="reviewed",
@@ -328,6 +326,7 @@ def test_store_persists_human_review_only_for_matching_completed_sample():
         criteria=(AcceptanceCriterionResult("Tests pass", True, "review:evidence"),),
     )
     factory.responses.append([
+        (_experiment_json(experiment),),
         (_sample_json(sample),),
         ("review-" + "a" * 32,),
     ])
