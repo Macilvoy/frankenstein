@@ -601,3 +601,6 @@ M33.59 makes the reusable command policy a frozen, slotted dataclass. All config
 
 
 M33.60 adds a dedicated operator guide at `docs/CONTROL_CLI_OPERATIONS.md`, linked from the README. It documents prerequisites, exact CLI syntax, reconnect cursors, queued-only cancellation, evidence-only reconciliation, supported resolver types, identity semantics, output redaction, and deferred HTTP/dashboard scope.
+
+
+M33.61 hardens native identity resource handling: failure to release the converted SID allocation or close the process-token handle now fails closed. The original native-operation exception is preserved while token cleanup is attempted on failure paths. Regression coverage exercises both cleanup-failure branches.
