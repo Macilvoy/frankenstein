@@ -89,6 +89,7 @@ def test_workload_rejects_invalid_metadata(kwargs):
         {"outcome": "unknown"},
         {"execution_mode": "unspecified"},
         {"duration_ms": float("nan")},
+        {"duration_ms": 10**1000},
         {"estimated_cost_usd": -0.1},
         {"input_tokens": True},
         {"quality_score": 1.1},
@@ -345,3 +346,7 @@ def test_variant_comparison_does_not_pair_different_dataset_versions():
     )
     assert result.paired_sample_count == 0
     assert result.quality_comparable is False
+
+
+def test_unknown_execution_mode_is_explicitly_representable():
+    assert _sample(execution_mode="unknown").execution_mode == "unknown"
