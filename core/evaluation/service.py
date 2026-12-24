@@ -96,6 +96,9 @@ class EvaluationService:
         if callable(validate_executor):
             validate_executor(experiment)
         workload_snapshot = tuple(workloads)
+        validate_workloads = getattr(self._executor, "validate_workloads", None)
+        if callable(validate_workloads):
+            validate_workloads(workload_snapshot)
         if (
             not isinstance(runs_per_workload, int)
             or isinstance(runs_per_workload, bool)
