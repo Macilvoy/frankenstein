@@ -173,7 +173,7 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "Task workspace" in page
         assert "Projects" in page
         assert "projects.get" in page
-        assert "Use project for new task" in page
+        assert "Use project and active checkout for new task" in page
         assert "capabilities.discover" in page
         assert "evaluation.experiments.get" in page
         assert "Worker status" in page
