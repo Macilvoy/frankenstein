@@ -213,4 +213,4 @@ def test_native_sid_resolver_fails_closed_when_native_cleanup_fails(
 
     with pytest.raises(OSError, match=message):
         identity._resolve_current_process_user_sid()
-    assert calls["close"] == (2 if free_result else 1)
+    assert calls["close"] == 1
