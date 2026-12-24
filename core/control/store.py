@@ -398,8 +398,8 @@ class PostgresControlStore:
             raise ValueError("Failed operations require a structured error.")
         if target_state != "failed" and error is not None:
             raise ValueError("Only failed operations may carry an error.")
-        if target_state not in {"succeeded", "failed"} and result:
-            raise ValueError("Only terminal operations may carry result data.")
+        if target_state != "succeeded" and result:
+            raise ValueError("Only succeeded operations may carry result data.")
         if progress_percent is not None and (
             isinstance(progress_percent, bool)
             or not isinstance(progress_percent, (int, float))
