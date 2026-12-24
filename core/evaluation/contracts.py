@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from math import fsum, isfinite
 from statistics import fmean
 from typing import Iterable
-import unicodedata
 
 
 _OUTCOMES = frozenset({"succeeded", "failed", "partial", "cancelled"})
@@ -19,7 +19,9 @@ def _identifier(value: str, name: str) -> None:
     if value != value.strip() or any(
         unicodedata.category(char) in {"Cc", "Cf"} for char in value
     ):
-        raise ValueError(f"{name} must be trimmed and contain no control or format characters.")
+        raise ValueError(
+            f"{name} must be trimmed and contain no control or format characters."
+        )
 
 
 def _optional_identifier(value: str | None, name: str) -> None:
