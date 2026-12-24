@@ -895,3 +895,7 @@ Fixed an overflow edge case in progress validation: `math.isfinite` raises Overf
 ## M33.40 — Immutable event append input snapshot (implementation added; verification pending, 2026-12-24)
 
 Closed a validation-to-use race in `append_event`: the store previously validated a normalized copy but passed the caller's original mutable mapping into the transaction. It now passes the detached normalized snapshot through persistence and return. Added a regression test that mutates the source mapping at connection acquisition and checks the persisted event remains identical to the prevalidated snapshot. Tests remain unrun pending consolidated verification.
+
+### M33.41 — Reconciliation success contract alignment (implementation added; verification pending, 2026-12-24)
+
+Source review found that M33.37's requirement for succeeded ControlOperation snapshots to carry 100 percent progress also applied to the temporary snapshot used to validate reconciliation evidence. The reconciliation validator now supplies completed progress when constructing that validation snapshot, so conclusive success resolutions remain valid while retaining the shared recursive JSON and immutability checks. Added a focused regression test; tests remain unrun pending consolidated verification.
