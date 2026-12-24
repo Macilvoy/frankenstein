@@ -2616,3 +2616,9 @@ M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration 
 - Converted ControlCommandPolicy into a frozen, slotted policy value.
 - Snapshot all allowlist inputs into frozensets; later caller collection changes and runtime reassignment cannot alter the policy.
 - Added regression coverage for both input isolation and frozen attributes. Verification pending.
+
+
+### M33.60 — Control CLI operator documentation
+
+- Added `docs/CONTROL_CLI_OPERATIONS.md` with prerequisites, exact command syntax, pagination/reconnect semantics, cancellation and reconciliation boundaries, supported resolver types, identity semantics, and redaction behavior.
+- Linked the guide from README. Documentation-only; verification remains pending with the consolidated pass.
