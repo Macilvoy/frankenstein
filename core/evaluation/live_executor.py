@@ -32,7 +32,7 @@ class EvaluationRoute:
             raise ValueError("Evaluation routes support only configured Hermes or OMP adapters.")
         if not isinstance(self.model_id, str) or not self.model_id.strip():
             raise ValueError("An explicit model_id is required.")
-        if self.execution_mode not in {"local", "cloud", "mixed"}:
+        if not isinstance(self.execution_mode, str) or self.execution_mode not in {"local", "cloud", "mixed"}:
             raise ValueError("execution_mode must be local, cloud, or mixed.")
 
 
@@ -122,6 +122,8 @@ class LiveHarnessEvaluationExecutor:
         route = self._routes.get(variant)
         if route is None:
             raise ValueError("No explicit native harness route exists for this variant.")
+        if workload.privacy_classification not in {"synthetic", "public"}:
+            raise ValueError("Live native evaluation accepts only synthetic or public workload fixtures.")
         fixture = self._fixtures.select(workload, task_id)
         attempt_id = f"eval-{run_id}"
         attempt = ExecutionAttempt(
@@ -164,12 +166,17 @@ class LiveHarnessEvaluationExecutor:
                 pass
             raise TimeoutError("Native evaluation execution exceeded its wall-clock budget.")
         elapsed_ms = (time.monotonic() - started) * 1000.0
+        output = getattr(result, "output", "")
+        if not isinstance(output, str) or len(output) > 1_000_000:
+            raise ValueError("Native evaluation output must be text within the 1 MiB quality-evaluation limit.")
         raw_status = str(getattr(result, "status", "")).lower()
         if raw_status in {"succeeded", "success", "completed"}:
             outcome, failure = "succeeded", None
         elif raw_status in {"failed", "error"}:
             outcome = "failed"
             failure = "harness_execution_failed"
+        elif raw_status in {"interrupted", "partial"}:
+            outcome, failure = "partial", None
         else:
             outcome, failure = "cancelled", None
         metrics = TaskEvaluationMetrics(
