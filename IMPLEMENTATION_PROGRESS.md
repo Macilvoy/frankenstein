@@ -1342,3 +1342,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Require complete resource measurement coverage for cost/duration gates. Decision results do not promote configurations, trigger rollback, or modify routing.
 - Added tests for accepted improvements, quality regression, incomplete cost data, and no-improvement cases. Tests remain unrun pending the consolidated verification pass.
 - Statistical uncertainty analysis, durable promotion/rollback records, and routing feedback remain outstanding.
+
+
+## M34.13 — Evaluation decision service and CLI report (implementation added; verification pending, 2026-12-24)
+
+- Added `EvaluationService.evaluate()` over persisted paired comparisons and the explicit decision policy.
+- Added `frank evaluation experiments evaluate ID --variant VARIANT` for an operator-readable conservative decision report.
+- Updated README and evaluation specification; added parser coverage. Tests remain unrun pending the consolidated verification pass.
+- Decisions remain advisory and do not promote variants or modify production routing.
