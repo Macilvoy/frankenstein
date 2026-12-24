@@ -2458,3 +2458,6 @@ those packages are already installed.
 
 
 - **M33.29 — Operation snapshot timestamp predicate alignment (implementation added; verification pending, 2026-12-24):** Route `ControlOperation.submitted_at` through the shared genuine-awareness predicate, closing the source/test mismatch for custom `tzinfo` implementations with no UTC offset. Tests remain unrun.
+
+
+- **M33.30 — Control operation result/state invariant (implementation added; verification pending, 2026-12-24):** Restrict non-empty operation result data to succeeded snapshots, matching store transitions and reconciliation semantics. Added regression coverage for queued, running, failed, and cancelled states; tests remain unrun.
