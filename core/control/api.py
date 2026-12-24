@@ -368,6 +368,8 @@ class ControlApi:
                 item.name: getattr(value, item.name)
                 for item in fields(value)
             })
+        if isinstance(value, (set, frozenset)):
+            return [ControlApi._plain(item) for item in sorted(value, key=str)]
         if isinstance(value, tuple):
             return [ControlApi._plain(item) for item in value]
         if isinstance(value, list):
