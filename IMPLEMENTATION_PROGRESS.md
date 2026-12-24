@@ -984,3 +984,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - This is policy composition, not an OS authentication implementation. Production composition must still supply a genuinely trusted principal provider and explicitly choose permitted commands; no username/environment-derived identity shortcut was introduced.
 - Added regressions for command allowlisting, issuer/provider/subject mismatch, stale identity, and invalid freshness settings.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.56 — Windows process-token identity adapter (implementation added; verification pending, 2026-12-24)
+
+- Added an isolated Windows identity adapter that reads the current process access token's TokenUser SID through Win32 APIs and mints a short-lived authenticated-principal assertion (60 seconds by default; maximum five minutes).
+- Native token handles and allocated SID strings are released on all paths. Invalid or unavailable token data fails closed.
+- The provider identifies the Windows process security principal; it is not interactive re-authentication and does not itself authorize any command. It must be combined with the explicit ControlCommandPolicy.
+- Added injected-resolver tests for principal provenance, lifetime bounds, and invalid SID rejection. Windows-native API execution and consolidated suite verification remain pending.
