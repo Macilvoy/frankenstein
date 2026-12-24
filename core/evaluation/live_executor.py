@@ -19,7 +19,7 @@ from typing import Mapping
 
 from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload, TaskEvaluationMetrics
 from core.evaluation.fixtures import EvaluationFixtureRegistry
-from core.evaluation.service import EvaluationExecutionOutput
+from core.evaluation.service import EvaluationExecutionOutput, NativeEvaluationUnresolvedError
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt
 from integrations.contracts import HarnessExecutionRequest
 from integrations.execution import HarnessExecutionCoordinator
@@ -302,18 +302,25 @@ class LiveHarnessEvaluationExecutor:
         try:
             coordinator.cancel(task_id, attempt_id)
         except Exception as exc:
-            raise RuntimeError("Native evaluation cancellation could not be confirmed.") from exc
+            raise NativeEvaluationUnresolvedError(
+                "Native evaluation cancellation could not be confirmed; inspect the native harness before retry."
+            ) from exc
         deadline = time.monotonic() + self._cancellation_grace
         terminal = {
             "succeeded", "success", "completed", "failed", "error",
             "cancelled", "canceled", "interrupted",
         }
         while time.monotonic() < deadline:
-            result = coordinator.poll(task_id, attempt_id, actor="evaluation")
+            try:
+                result = coordinator.poll(task_id, attempt_id, actor="evaluation")
+            except Exception as exc:
+                raise NativeEvaluationUnresolvedError(
+                    "Native evaluation state could not be polled after cancellation; do not retry until inspected."
+                ) from exc
             if str(getattr(result, "status", "")).lower() in terminal:
                 return result
             time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
-        raise RuntimeError(
+        raise NativeEvaluationUnresolvedError(
             "Native evaluation cancellation was requested but execution remains unresolved. Inspect the native harness before retrying."
         )
 
@@ -365,7 +372,22 @@ class LiveHarnessEvaluationExecutor:
             metadata={"harness_id": route.harness_id, "evaluation_fixture_id": fixture.fixture_id},
         )
         started = time.monotonic()
-        coordinator.start(request, actor="evaluation")
+        try:
+            coordinator.start(request, actor="evaluation")
+        except Exception as exc:
+            try:
+                current_attempts = repository.get_attempts(task_id)
+            except Exception as inspect_exc:
+                raise NativeEvaluationUnresolvedError(
+                    "Native dispatch failed and its persisted state cannot be inspected."
+                ) from inspect_exc
+            if not current_attempts or (current_attempts[0].metadata or {}).get("dispatch_state") in {
+                "starting", "started", "ambiguous",
+            }:
+                raise NativeEvaluationUnresolvedError(
+                    "Native dispatch outcome is uncertain; inspect the persisted native attempt before retrying."
+                ) from exc
+            raise
         deadline = started + self._timeout
         result = None
         terminal = {
@@ -381,6 +403,12 @@ class LiveHarnessEvaluationExecutor:
         except KeyboardInterrupt:
             self._cancel_and_wait(coordinator, task_id, attempt_id)
             raise
+        except NativeEvaluationUnresolvedError:
+            raise
+        except Exception as exc:
+            raise NativeEvaluationUnresolvedError(
+                "Native evaluation polling failed; the native process may still be active. Inspect before retrying."
+            ) from exc
         if result is None or str(getattr(result, "status", "")).lower() not in terminal:
             self._cancel_and_wait(coordinator, task_id, attempt_id)
             raise TimeoutError("Native evaluation exceeded its wall-clock budget and was cancelled.")
