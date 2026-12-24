@@ -1059,3 +1059,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 
 - CLI help now describes cancellation as queued-only and reconciliation as evidence-based resolution of a running operation, avoiding the previous shared help text that blurred their distinct lifecycle boundaries.
 - Updated the operator guide accordingly. Verification pending.
+
+
+## M33.64 — Close partially returned process-token handles (implementation added; verification pending, 2026-12-24)
+
+- Hardened the Windows identity adapter for the defensive edge case where OpenProcessToken reports failure but leaves a non-null output handle.
+- Capture the native error before cleanup, attempt to close the unexpected handle, preserve the original acquisition error, and never query TokenUser after a failed open.
+- Added a mocked regression proving the unexpected handle is closed and later token APIs are not called.
+- Reviewed the cancellation path: queued cancellation acquires the same per-operation advisory lock used by tracked execution and reconciliation, re-reads the persisted state under that lock, and uses a version-checked terminal transition. Running operations remain deliberately non-cancellable through the generic store.
+- Tests remain unrun pending the consolidated verification pass.
