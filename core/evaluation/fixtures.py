@@ -15,6 +15,12 @@ _MAX_FIXTURE_JSON_BYTES = 1024 * 1024
 _MAX_PROMPT_CHARS = 200_000
 _MAX_CONTEXT_BYTES = 2 * 1024 * 1024
 _MAX_CONTEXT_FILES = 100
+_MAX_FIXTURES = 10000
+
+
+def _is_link_or_junction(path: Path) -> bool:
+    junction_check = getattr(path, "is_junction", None)
+    return path.is_symlink() or (callable(junction_check) and junction_check())
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -170,7 +176,7 @@ def load_evaluation_fixtures(
 ) -> EvaluationFixtureRegistry:
     """Load bounded local JSON fixtures without persisting prompt/context content."""
     root = Path(directory)
-    if root.is_symlink() or not root.is_dir():
+    if _is_link_or_junction(root) or not root.is_dir():
         raise ValueError("The evaluation fixture directory must be a real existing directory.")
     root = root.resolve(strict=True)
     workload_snapshot = tuple(workloads)
@@ -178,8 +184,11 @@ def load_evaluation_fixtures(
         (item.workload_id, item.dataset_version): item for item in workload_snapshot
     }
     fixtures = []
-    for fixture_path in sorted(root.glob("*.json")):
-        if fixture_path.is_symlink() or not fixture_path.is_file():
+    fixture_paths = sorted(root.glob("*.json"))
+    if len(fixture_paths) > _MAX_FIXTURES:
+        raise ValueError("The fixture directory contains too many fixture definitions.")
+    for fixture_path in fixture_paths:
+        if _is_link_or_junction(fixture_path) or not fixture_path.is_file():
             raise ValueError("Fixture entries must be regular non-symlink files.")
         if fixture_path.stat().st_size > _MAX_FIXTURE_JSON_BYTES:
             raise ValueError("An evaluation fixture JSON file exceeds the size limit.")
@@ -218,7 +227,7 @@ def load_evaluation_fixtures(
             current = root
             for part in pure.parts:
                 current = current / part
-                if current.is_symlink():
+                if _is_link_or_junction(current):
                     raise ValueError("Symlinked fixture context files are not permitted.")
             resolved = candidate.resolve(strict=True)
             if not resolved.is_relative_to(root) or not resolved.is_file():
