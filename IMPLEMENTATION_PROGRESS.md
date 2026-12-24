@@ -1414,3 +1414,5 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Task preparation consumes active profiles only with explicit `--use-promoted-routes`; current capability discovery and authorization remain in force. Rollback removes the profile from subsequent opted-in preparations.
 - No configuration file is silently rewritten and no evaluation result auto-activates routing.
 - Verification remains pending; no Windows acceptance or test execution has been performed.
+
+- Activation revalidates exported profile metrics against the immutable stored samples, the exact persisted decision policy/quality source, the paired sample count, and a digest of evidence run IDs. Manually editing a profile cannot substitute invented metrics.
