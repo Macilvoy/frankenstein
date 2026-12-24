@@ -212,3 +212,17 @@ def test_evaluation_cli_parser_exposes_evidence_gated_routing_feedback():
     assert str(args.routes) == "routes.json"
     assert args.quality_source == "latest-human"
     assert args.minimum_samples == 8
+
+
+
+def test_evaluation_cli_parser_exposes_native_attempt_inspection_and_reconciliation():
+    inspect_args = _build_parser().parse_args([
+        "evaluation", "experiments", "native-attempt", "exp-1", "run-1",
+    ])
+    reconcile_args = _build_parser().parse_args([
+        "evaluation", "experiments", "reconcile-run", "exp-1", "run-1", "--confirm",
+    ])
+    assert inspect_args.evaluation_action == "native-attempt"
+    assert inspect_args.run_id == "run-1"
+    assert reconcile_args.evaluation_action == "reconcile-run"
+    assert reconcile_args.confirm is True
