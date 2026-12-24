@@ -652,7 +652,12 @@ class PostgresEvaluationStore:
             model_id = routing_profile["model_id"]
             execution_mode = routing_profile["execution_mode"]
             route_fingerprint = routing_profile["route_fingerprint"]
-            if not isinstance(harness_id, str) or harness_id not in {"hermes", "omp"} or not isinstance(model_id, str) or not model_id.strip() or model_id != model_id.strip():
+            if (
+                not isinstance(harness_id, str) or harness_id not in {"hermes", "omp"}
+                or not isinstance(model_id, str) or not model_id.strip()
+                or model_id != model_id.strip() or len(model_id) > 256
+                or any(ord(char) < 32 or ord(char) == 127 for char in model_id)
+            ):
                 raise ValueError("routing_profile must identify a valid Hermes/OMP model.")
             if not isinstance(execution_mode, str) or execution_mode not in {"local", "cloud", "mixed"} or type(routing_profile["local"]) is not bool:
                 raise ValueError("routing_profile execution mode/locality is invalid.")
@@ -679,8 +684,10 @@ class PostgresEvaluationStore:
                 if not finite or value < 0 or (name == "quality_score" and value > 1):
                     raise ValueError(f"routing_profile {name} is outside its supported range.")
             metadata = routing_profile["metadata"]
-            if not isinstance(metadata, Mapping) or any(
-                not isinstance(key, str) or not isinstance(value, str)
+            if not isinstance(metadata, Mapping) or len(metadata) > 16 or any(
+                not isinstance(key, str) or not key.strip() or len(key) > 128
+                or not isinstance(value, str) or len(value) > 1024
+                or any(ord(char) < 32 or ord(char) == 127 for char in key + value)
                 for key, value in metadata.items()
             ):
                 raise ValueError("routing_profile metadata must contain string values.")
@@ -696,6 +703,8 @@ class PostgresEvaluationStore:
             ):
                 raise ValueError("routing_profile is missing sufficient persisted decision/sample provenance.")
             profile_json = _json_text(routing_profile)
+            if len(profile_json.encode("utf-8")) > 16 * 1024:
+                raise ValueError("routing_profile exceeds the 16 KiB storage limit.")
             profile_target = (harness_id, model_id)
         promotion_id = f"promotion-{uuid4().hex}"
         with self.database.connect(purpose="orchestration") as connection:
