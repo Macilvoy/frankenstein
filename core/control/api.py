@@ -316,7 +316,7 @@ class ControlApi:
             }
             normalized = {}
             for key, item in value.items():
-                normalized_key = str(key).strip().lower().replace("-", "_")
+                normalized_key = str(key).strip().lower().replace("-", "_").replace(".", "_")
                 if (
                     is_sensitive_field_name(normalized_key)
                     or normalized_key in redacted_fields
