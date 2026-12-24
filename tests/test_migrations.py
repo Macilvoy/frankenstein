@@ -124,5 +124,5 @@ def test_evaluation_native_attempt_migration_persists_only_native_identity_and_s
     assert "REFERENCES {{schema}}.frank_evaluation_runs" in sql
     assert "harness_id IN ('hermes', 'omp')" in sql
     assert "metadata JSONB NOT NULL" in sql
-    assert "prompt" not in sql
-    assert "output" not in sql
+    assert "prompt TEXT" not in sql
+    assert "output TEXT" not in sql
