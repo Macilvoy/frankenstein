@@ -2519,3 +2519,7 @@ Integration outcome reconciliation no longer substitutes the current default-ins
 ### M33.45 — JSON-compatible tracked selector reconstruction (implementation added; verification pending, 2026-12-24)
 
 Adjusted the reconstructed tracked-install command to use a JSON-compatible list when copying persisted selector values back into the immutable ControlCommand contract. The durable request-context snapshot is recursively frozen to tuples, while ControlCommand payload validation intentionally accepts JSON arrays as lists; converting back to a list preserves the exact selector values without violating the command contract. Existing tracked-default regression coverage exercises this reconstruction. Tests remain unrun pending consolidated verification.
+
+### M33.46 — Revalidate persisted recovery selectors at the domain boundary (implementation added; verification pending, 2026-12-24)
+
+Managed-service and integration outcome resolvers now independently enforce the same bounded identifier syntax used by tracked submission before calling subsystem inspection methods. This protects recovery from malformed or manually altered durable request-context values instead of relying solely on the original Control API validation path. Added regression coverage proving path-like persisted selectors are rejected without invoking service or integration inspection. Tests remain unrun pending consolidated verification.
