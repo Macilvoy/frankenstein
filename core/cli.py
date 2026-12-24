@@ -1735,7 +1735,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "evaluation" and args.evaluation_group == "fixtures":
+    if args.command == "evaluation" and args.evaluation_group in {"fixtures", "routes"}:
         try:
             return _dispatch_evaluation(args, None)
         except (KeyError, OSError, PermissionError, RuntimeError, TypeError, ValueError) as exc:
