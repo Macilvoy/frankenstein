@@ -544,7 +544,8 @@ def _dispatch_control_server(args: argparse.Namespace, application: ApplicationR
         allowed_commands={
             "operations.list", "operations.get", "operations.events",
             "operations.reconnect", "operations.cancel", "services.list",
-            "environment.inspect",
+            "environment.inspect", "tasks.get", "tasks.progress", "tasks.events",
+            "projects.list", "projects.get",
         },
         trusted_issuers={provider.issuer},
         trusted_provider_ids={provider.provider_id},
