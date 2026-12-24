@@ -190,8 +190,13 @@ byId("rotate-token").addEventListener("click", () => guarded(async () => {
 byId("refresh").addEventListener("click", () => guarded(refreshOperations));
 const setMetric = (id, value) => { byId(id).textContent = value === null || value === undefined ? "—" : String(value); };
 const refreshOverview = async () => {
-  const names = ["operations.list", "tasks.approvals.list", "projects.list", "services.list"];
-  const results = await Promise.allSettled(names.map(name => command(name, name === "operations.list" ? {limit: 200} : {limit: 200})));
+  const reads = [
+    ["operations.list", {limit: 200}],
+    ["tasks.approvals.list", {limit: 200}],
+    ["projects.list", {}],
+    ["services.list", {}],
+  ];
+  const results = await Promise.allSettled(reads.map(([name, payload]) => command(name, payload)));
   const [operations, approvals, projects, services] = results;
   if (operations.status === "fulfilled") {
     const rows = operations.value.operations || [];
