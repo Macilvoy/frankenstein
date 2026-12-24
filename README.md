@@ -25,11 +25,13 @@ Harnesses remain responsible for their native agent loops, tools, and session be
 
 ## User interfaces
 
-Frankenstein currently operates through its standalone CLI. HTTP transport
-and a web dashboard are deferred; neither is required to start, operate, or
-manage the system. Future interfaces must reuse the transport-neutral
-Control API and authoritative application state rather than introduce
-parallel business logic.
+Frankenstein currently supports its standalone CLI and an explicitly
+started, authenticated IPv4-loopback HTTP Control interface with a
+dependency-free local operator dashboard. The HTTP listener is opt-in and
+requires a deployment-provided bearer token; it never binds to a LAN or
+wildcard address. All interfaces reuse the transport-neutral Control API,
+trusted process identity, and authoritative application state rather than
+introducing parallel business logic.
 
 Background execution is independent of either interface. Closing the
 CLI terminal must not implicitly stop running tasks.
