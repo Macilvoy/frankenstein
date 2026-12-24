@@ -578,6 +578,7 @@ def _dispatch_control_operation(args: argparse.Namespace, application: Applicati
         name=command_name,
         actor=principal.subject,
         payload=payload,
+        confirmed=getattr(args, "confirm", False),
     )
     result = api.dispatch(command)
     rendered = {
