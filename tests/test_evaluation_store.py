@@ -228,13 +228,17 @@ def test_store_persists_decision_policy_and_reason_array():
     experiment = _experiment()
     decision = EvaluationDecision("accepted", 4, ("quality improved",))
     policy = EvaluationDecisionPolicy(min_paired_samples=4)
-    factory.responses.append([(_experiment_json(experiment),)])
+    factory.responses.append([
+        (_experiment_json(experiment),),
+        (0, 0, None, 0, None),
+    ])
 
     decision_id = store.record_decision(
         experiment.experiment_id,
         comparison_variant="candidate",
         decision=decision,
         policy=policy,
+        snapshot_marker=(0, 0, None, 0, None),
     )
     assert decision_id.startswith("decision-")
     _, params = factory.cursors[-1].calls[-1]
@@ -395,3 +399,23 @@ def test_store_latest_human_quality_source_keeps_unreviewed_scores_unknown():
     )
     assert reviewed[0].quality_score is None
     assert reviewed[0].quality_evaluator_id is None
+
+
+
+def test_store_rejects_decision_when_evaluation_snapshot_changed():
+    store, factory = _store()
+    experiment = _experiment()
+    decision = EvaluationDecision("accepted", 4, ("quality improved",))
+    policy = EvaluationDecisionPolicy(min_paired_samples=4)
+    factory.responses.append([
+        (_experiment_json(experiment),),
+        (1, 0, datetime.now(timezone.utc), 0, None),
+    ])
+    with pytest.raises(EvaluationRecordConflict, match="data changed"):
+        store.record_decision(
+            experiment.experiment_id,
+            comparison_variant="candidate",
+            decision=decision,
+            policy=policy,
+            snapshot_marker=(0, 0, None, 0, None),
+        )
