@@ -202,4 +202,20 @@ inspection, event history/live streaming, queued cancellation, service listing,
 and environment inspection. See
 [`CONTROL_CLI_OPERATIONS.md`](docs/CONTROL_CLI_OPERATIONS.md).
 
+Persisted workflow evaluation experiments can be inspected and compared through the CLI:
+
+```powershell
+frank evaluation experiments create .\experiments\context-routing.json
+frank evaluation experiments list
+frank evaluation experiments get EXPERIMENT_ID
+frank evaluation experiments samples EXPERIMENT_ID --variant candidate
+frank evaluation experiments compare EXPERIMENT_ID --variant candidate
+```
+
+Experiment definitions and structured metric samples are stored in PostgreSQL
+after migration 017 is applied. The bounded runner and programmatic
+`EvaluationService` are available for injected executors; an end-to-end
+production task executor, automated quality evaluator, and routing feedback
+are not yet enabled.
+
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
