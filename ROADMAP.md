@@ -2635,3 +2635,6 @@ M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration 
 
 - Require both OpenProcessToken success and a non-null returned handle before querying TokenUser.
 - Added a regression proving a null handle fails closed without further native calls. Verification pending.
+
+
+M33.63 — Corrected CLI help to distinguish queued-only cancellation from evidence-based reconciliation of running operations.
