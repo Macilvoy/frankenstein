@@ -1,6 +1,6 @@
 # Workflow Evaluation and Experimentation
 
-- **Status:** Workload/metric contracts, bounded runner, PostgreSQL persistence, durable run lifecycle, evidence-backed quality assessment, paired bootstrap uncertainty, decision records, and promotion/rollback audit implemented; executable real-harness fixtures, measured baselines, and production routing activation remain outstanding
+- **Status:** Workload/metric contracts, bounded runner, PostgreSQL persistence, durable run lifecycle, evidence-backed quality assessment, paired bootstrap uncertainty, decision records, paired uncertainty, executable local fixtures, native Hermes/OMP execution, evidence-gated routing feedback, and explicit promotion activation/rollback implemented; measured baselines and Windows acceptance remain outstanding
 - **Phase:** 7 — Real-World Validation (architecture defined in Phase 1)
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `ORCHESTRATION_ENGINE.md`, `MODEL_AND_HARNESS_ROUTING.md`
 
