@@ -1007,3 +1007,9 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added dispatch-level CLI tests proving reconnect commands are passed through ControlApi with the Windows process-token subject bound as actor, and confirmed cancellation is authorized through the explicit allowlist.
 - Source review corrected Win32 API ownership: OpenProcessToken and GetTokenInformation are bound from Advapi32; GetCurrentProcess, CloseHandle, and LocalFree from Kernel32; SID string conversion from Advapi32.
 - No tests or Windows-native execution have been run. Verification remains reserved for the consolidated pass.
+
+
+### M33.56 follow-up — native Win32 boundary regression
+
+- Added a mocked native API test for the TokenUser resolver. It verifies that OpenProcessToken/GetTokenInformation are resolved from Advapi32 and that CloseHandle/LocalFree are called after successful SID extraction.
+- The test is platform-independent; actual Windows API execution remains unverified until the consolidated Windows pass.
