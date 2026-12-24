@@ -284,7 +284,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError("Incomplete request body.")
             decoded = raw.decode("utf-8")
             body = json.loads(decoded, object_pairs_hook=_reject_duplicate_keys)
-            if not isinstance(body, dict) or set(body) - {"command_id", "name", "payload"}:
+            if not isinstance(body, dict) or set(body) - {"command_id", "name", "payload", "confirmed"}:
                 raise ValueError("Unexpected command envelope fields.")
             command_id = body.get("command_id")
             name = body.get("name")
@@ -293,11 +293,15 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError("command_id and name are required strings.")
             if not isinstance(payload, dict):
                 raise ValueError("payload must be a JSON object.")
+            confirmed = body.get("confirmed", False)
+            if not isinstance(confirmed, bool):
+                raise ValueError("confirmed must be a boolean.")
             command = ControlCommand(
                 command_id=command_id,
                 name=name,
                 actor=actor,
                 payload=payload,
+                confirmed=confirmed,
             )
         except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
             self._send_json(400, {"error": "invalid_command_envelope"})
