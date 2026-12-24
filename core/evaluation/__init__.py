@@ -1,4 +1,4 @@
-from core.evaluation.datasets import (\n    TREND_SCOPE_BASELINE_WORKLOADS,\n    TREND_SCOPE_DATASET_VERSION,\n    get_trendscope_baseline_workloads,\n)\nfrom core.evaluation.contracts import (
+from core.evaluation.datasets import (\n    TREND_SCOPE_BASELINE_WORKLOADS,\n    TREND_SCOPE_DATASET_VERSION,\n    get_trendscope_baseline_workloads,\n)\nfrom core.evaluation.runner import EvaluationExperimentResult, EvaluationExperimentRunner\nfrom core.evaluation.contracts import (
     EvaluationExperiment,
     EvaluationWorkload,
     TaskEvaluationMetrics,
