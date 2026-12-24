@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+from dataclasses import asdict
+from datetime import datetime
+import json
+import re
+from typing import Any, Mapping
+
+from core.evaluation.contracts import EvaluationExperiment, TaskEvaluationMetrics
+from core.orchestrator.database import DatabaseRuntime
+
+
+class EvaluationStoreError(RuntimeError):
+    """A durable evaluation record could not be stored or loaded."""
+
+
+class EvaluationExperimentNotFound(EvaluationStoreError):
+    """The requested evaluation experiment does not exist."""
+
+
+class EvaluationRecordConflict(EvaluationStoreError):
+    """A duplicate or over-budget evaluation record was rejected."""
+
+
+def _json_object(value: Any) -> Mapping[str, Any]:
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, Mapping):
+        raise EvaluationStoreError("Persisted evaluation JSON is invalid.")
+    return value
+
+
+def _json_text(value: Mapping[str, Any]) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _experiment_payload(experiment: EvaluationExperiment) -> dict[str, Any]:
+    value = asdict(experiment)
+    value["created_at"] = experiment.created_at.isoformat()
+    return value
+
+
+def _experiment_from_payload(value: Any) -> EvaluationExperiment:
+    payload = dict(_json_object(value))
+    for name in (
+        "comparison_variants", "control_conditions", "metric_names",
+        "success_criteria", "regression_criteria",
+    ):
+        payload[name] = tuple(payload[name])
+    for name in ("variant_fingerprints", "workload_versions"):
+        payload[name] = tuple(tuple(item) for item in payload[name])
+    payload["created_at"] = datetime.fromisoformat(payload["created_at"])
+    return EvaluationExperiment(**payload)
+
+
+def _sample_payload(sample: TaskEvaluationMetrics) -> dict[str, Any]:
+    value = asdict(sample)
+    value["measured_at"] = sample.measured_at.isoformat()
+    return value
+
+
+def _sample_from_payload(value: Any) -> TaskEvaluationMetrics:
+    payload = dict(_json_object(value))
+    payload["measured_at"] = datetime.fromisoformat(payload["measured_at"])
+    return TaskEvaluationMetrics(**payload)
+
+
+class PostgresEvaluationStore:
+    """Non-owning PostgreSQL store for immutable experiment and run records."""
+
+    __slots__ = ("database", "_schema")
+
+    def __init__(self, database: DatabaseRuntime) -> None:
+        if not isinstance(database, DatabaseRuntime):
+            raise TypeError("A DatabaseRuntime is required.")
+        schema = database.settings.schema
+        if not isinstance(schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
+            raise ValueError("Invalid database schema.")
+        self.database = database
+        self._schema = f'"{schema}"'
+
+    @property
+    def _experiments(self) -> str:
+        return f"{self._schema}.frank_evaluation_experiments"
+
+    @property
+    def _samples(self) -> str:
+        return f"{self._schema}.frank_evaluation_samples"
+
+    def create_experiment(self, experiment: EvaluationExperiment) -> EvaluationExperiment:
+        if not isinstance(experiment, EvaluationExperiment):
+            raise TypeError("An EvaluationExperiment is required.")
+        payload = _json_text(_experiment_payload(experiment))
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""INSERT INTO {self._experiments}
+                        (experiment_id, created_at, definition)
+                        VALUES (%s, %s, %s::jsonb)
+                        ON CONFLICT (experiment_id) DO NOTHING
+                        RETURNING experiment_id""",
+                    (experiment.experiment_id, experiment.created_at, payload),
+                )
+                if cursor.fetchone() is None:
+                    raise EvaluationRecordConflict("The experiment identifier already exists.")
+        return experiment
+
+    def get_experiment(self, experiment_id: str) -> EvaluationExperiment:
+        self._validate_experiment_id(experiment_id)
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s",
+                    (experiment_id,),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
+        return _experiment_from_payload(row[0])
+
+    def list_experiments(self, *, limit: int = 100) -> tuple[EvaluationExperiment, ...]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000.")
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT definition FROM {self._experiments}
+                        ORDER BY created_at DESC, experiment_id LIMIT %s""",
+                    (limit,),
+                )
+                rows = cursor.fetchall()
+        return tuple(_experiment_from_payload(row[0]) for row in rows)
+
+    def record_sample(
+        self,
+        experiment_id: str,
+        sample: TaskEvaluationMetrics,
+    ) -> TaskEvaluationMetrics:
+        self._validate_experiment_id(experiment_id)
+        if not isinstance(sample, TaskEvaluationMetrics):
+            raise TypeError("A TaskEvaluationMetrics record is required.")
+        payload = _json_text(_sample_payload(sample))
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                # Serialize writes per experiment so max_runs and pinned variant
+                # membership cannot be bypassed by concurrent local workers.
+                cursor.execute(
+                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s FOR UPDATE",
+                    (experiment_id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
+                experiment = _experiment_from_payload(row[0])
+                if sample.variant not in {
+                    experiment.baseline_variant, *experiment.comparison_variants,
+                }:
+                    raise ValueError("The sample variant is not part of the experiment.")
+                if (sample.workload_id, sample.dataset_version) not in set(experiment.workload_versions):
+                    raise ValueError("The sample workload version is not pinned by the experiment.")
+                cursor.execute(
+                    f"SELECT COUNT(*) FROM {self._samples} WHERE experiment_id = %s",
+                    (experiment_id,),
+                )
+                count = cursor.fetchone()[0]
+                if count >= experiment.max_runs:
+                    raise EvaluationRecordConflict("The experiment max_runs budget is exhausted.")
+                cursor.execute(
+                    f"""INSERT INTO {self._samples}
+                        (experiment_id, run_id, task_id, workload_id, dataset_version,
+                         variant, outcome, measured_at, metrics)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                        ON CONFLICT (experiment_id, run_id) DO NOTHING
+                        RETURNING run_id""",
+                    (
+                        experiment_id, sample.run_id, sample.task_id,
+                        sample.workload_id, sample.dataset_version, sample.variant,
+                        sample.outcome, sample.measured_at, payload,
+                    ),
+                )
+                if cursor.fetchone() is None:
+                    raise EvaluationRecordConflict("The run identifier already exists in this experiment.")
+        return sample
+
+    def list_samples(
+        self,
+        experiment_id: str,
+        *,
+        variant: str | None = None,
+        limit: int = 1000,
+    ) -> tuple[TaskEvaluationMetrics, ...]:
+        self._validate_experiment_id(experiment_id)
+        if variant is not None and (
+            not isinstance(variant, str) or not variant.strip() or variant != variant.strip()
+        ):
+            raise ValueError("variant must be a non-empty trimmed string or None.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000.")
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                if variant is None:
+                    cursor.execute(
+                        f"""SELECT metrics FROM {self._samples}
+                            WHERE experiment_id = %s
+                            ORDER BY measured_at, run_id LIMIT %s""",
+                        (experiment_id, limit),
+                    )
+                else:
+                    cursor.execute(
+                        f"""SELECT metrics FROM {self._samples}
+                            WHERE experiment_id = %s AND variant = %s
+                            ORDER BY measured_at, run_id LIMIT %s""",
+                        (experiment_id, variant, limit),
+                    )
+                rows = cursor.fetchall()
+        return tuple(_sample_from_payload(row[0]) for row in rows)
+
+    @staticmethod
+    def _validate_experiment_id(value: str) -> None:
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value):
+            raise ValueError("Invalid evaluation experiment identifier.")
