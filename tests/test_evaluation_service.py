@@ -139,3 +139,6 @@ def test_evaluation_service_applies_quality_checks_before_persisting_metrics():
     assert all(sample.acceptance_criteria_total == 1 for sample in store.samples)
     assert all(sample.acceptance_criteria_passed == 1 for sample in store.samples)
     assert all(sample.quality_score == 1.0 for sample in store.samples)
+    assert all(sample.quality_evaluator_id == "acceptance-checks-v1" for sample in store.samples)
+    assert all(sample.quality_evidence_references == ("test:acceptance",) for sample in store.samples)
+    assert all(sample.quality_assessed_at is not None for sample in store.samples)
