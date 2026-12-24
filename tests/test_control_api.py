@@ -1230,7 +1230,7 @@ def test_control_api_requires_explicit_confirmation_before_authorizing_mutations
 def test_control_api_exposes_authorized_task_and_project_read_models():
     task_calls = []
     project_calls = []
-    task = SimpleNamespace(task_id="task-1", status="ready")
+    task = {"task_id": "task-1", "status": "ready"}
 
     class Orchestration:
         def get_task(self, task_id):
