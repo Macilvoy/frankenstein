@@ -2609,3 +2609,10 @@ M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration 
 
 - Validate canonical SID components, identifier-authority and subauthority numeric bounds, and maximum subauthority count at both native extraction and provider boundaries.
 - Added malformed/overflowing SID regressions. Verification pending.
+
+
+### M33.59 — Immutable Control command policy
+
+- Converted ControlCommandPolicy into a frozen, slotted policy value.
+- Snapshot all allowlist inputs into frozensets; later caller collection changes and runtime reassignment cannot alter the policy.
+- Added regression coverage for both input isolation and frozen attributes. Verification pending.
