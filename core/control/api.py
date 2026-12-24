@@ -104,6 +104,7 @@ class ControlApi:
     def _authorize(self, command: ControlCommand) -> ControlResult | None:
         requires_authorization = (
             command.name in self._MUTATING
+            or command.name == "tasks.approvals.list"
             or command.name.startswith("operations.")
             or self.authorizer is not None
         )
