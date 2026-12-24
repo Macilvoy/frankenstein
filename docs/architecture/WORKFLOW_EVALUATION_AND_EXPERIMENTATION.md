@@ -828,6 +828,7 @@ frank evaluation experiments create .\experiments\context-routing.json
 frank evaluation experiments list
 frank evaluation experiments get EXPERIMENT_ID
 frank evaluation experiments samples EXPERIMENT_ID --variant candidate
+frank evaluation experiments reviews EXPERIMENT_ID --run-id RUN_ID
 frank evaluation experiments compare EXPERIMENT_ID --variant candidate
 frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate
 ```
