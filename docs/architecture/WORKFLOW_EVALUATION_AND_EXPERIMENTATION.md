@@ -816,3 +816,24 @@ definition.
 This service is a programmatic application boundary. CLI and Control API
 commands for experiment management, background execution/recovery, automatic
 quality assessment, and routing feedback are still future integration work.
+
+
+## 25. Operator access to persisted experiments
+
+The CLI exposes read and definition-management operations for the durable
+evaluation store:
+
+```powershell
+frank evaluation experiments create .\experiments\context-routing.json
+frank evaluation experiments list
+frank evaluation experiments get EXPERIMENT_ID
+frank evaluation experiments samples EXPERIMENT_ID --variant candidate
+frank evaluation experiments compare EXPERIMENT_ID --variant candidate
+```
+
+The JSON definition contains only the fields of `EvaluationExperiment`.
+Collection fields are JSON arrays; variant fingerprints and workload versions
+are arrays of two-element arrays; `created_at` is an ISO-8601 timestamp with a
+timezone. Unknown fields and duplicate JSON object keys are rejected. The CLI
+does not yet launch experiments because production task execution still needs
+an explicit, isolated evaluation executor and quality-assessment policy.
