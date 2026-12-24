@@ -32,7 +32,9 @@ def _is_valid_sid_text(value: object) -> bool:
     if not isinstance(value, str) or len(value) > 184:
         return False
     parts = value.split("-")
-    if len(parts) < 3 or len(parts) > 18 or parts[:2] != ["S", "1"]:
+    # A TokenUser account SID must include at least one subauthority (the
+    # account/identifier RID); an authority-only SID is not a user identity.
+    if len(parts) < 4 or len(parts) > 18 or parts[:2] != ["S", "1"]:
         return False
     numbers = parts[2:]
     if any(not part or not part.isascii() or not part.isdecimal() for part in numbers):
