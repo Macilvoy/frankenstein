@@ -62,7 +62,7 @@ def test_control_command_validates_and_snapshots_nested_mappings_in_one_pass():
 
 
 def test_control_command_freezes_and_validates_json_payload() -> None:
-    payload = {"integrations": ["hindsight"]}
+    payload = {"integrations": ("hindsight",)}
     command = _command("environment.plan_installation", payload)
 
     payload["integrations"].append("unexpected")
@@ -128,7 +128,7 @@ def test_control_api_dispatches_environment_inspection_without_domain_logic() ->
 
     assert result.success is True
     assert result.data["closed"] is False
-    assert result.data["dependencies"] == []
+    assert result.data["dependencies"] == ()
 
 
 def test_control_api_requires_authorization_for_mutating_commands() -> None:
@@ -1272,7 +1272,7 @@ def test_control_api_exposes_authorized_task_and_project_read_models():
     assert task_result.data["task"]["task_id"] == "task-1"
     assert progress.success is True
     assert events.success is True
-    assert projects.data["projects"] == []
+    assert projects.data["projects"] == ()
     assert project.data["project"]["project_id"] == "trendscope"
     assert task_calls[0] == ("get", "task-1")
     assert project_calls == ["list", "trendscope"]
