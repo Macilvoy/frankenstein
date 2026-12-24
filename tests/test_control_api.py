@@ -1582,3 +1582,50 @@ def test_control_api_task_preparation_reuses_shared_preparation_coordinator(monk
     assert [item[0] for item in calls] == ["coordinator", "analyze", "approve", "prepare"]
     assert calls[1] == ("analyze", "task-1", 4, "trusted-operator")
     assert calls[2][3]["approved_by"] == "trusted-operator"
+
+
+def test_control_api_task_cancel_reports_stale_version_as_conflict():
+    class Orchestration:
+        def transition_task(self, task_id, target, **kwargs):
+            raise RuntimeError("Task version changed: expected 4, found 5")
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: True,
+    )
+    result = api.dispatch(_command(
+        "tasks.cancel",
+        {"task_id": "task-1", "expected_version": 4, "reason": "Operator cancelled"},
+        confirmed=True,
+    ))
+    assert result.success is False
+    assert result.error.code == "task_conflict"
+    assert "Refresh it" in result.error.message
+
+
+def test_control_api_exposes_authorized_results_and_artifact_metadata():
+    calls = []
+    class Orchestration:
+        def get_task_results(self, task_id):
+            calls.append(("results", task_id))
+            return ({"attempt_id": "attempt-1", "output": "verified result"},)
+        def list_task_artifacts(self, task_id, attempt_id):
+            calls.append(("artifacts", task_id, attempt_id))
+            return ({"artifact_id": "artifact-1", "media_type": "text/plain"},)
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    results = api.dispatch(_command(
+        "tasks.results", {"task_id": "task-1"}, actor="trusted-operator",
+    ))
+    artifacts = api.dispatch(_command(
+        "tasks.artifacts.list", {"task_id": "task-1", "attempt_id": "attempt-1"},
+        actor="trusted-operator",
+    ))
+    assert results.success is True
+    assert results.data["results"][0]["output"] == "verified result"
+    assert artifacts.success is True
+    assert artifacts.data["artifacts"][0]["artifact_id"] == "artifact-1"
+    assert calls == [("results", "task-1"), ("artifacts", "task-1", "attempt-1")]
