@@ -988,3 +988,14 @@ frank evaluation routes fingerprints --routes .\evaluation-routes.json
 ```
 
 Copy the resulting variant fingerprints into `variant_fingerprints` in the experiment definition. Any harness, model, or execution-mode drift rejects the run before the first native dispatch. This keeps benchmark comparisons tied to the exact route configuration that was reviewed.
+
+
+## 36. Evidence-gated routing feedback
+
+Generate a routing-profile recommendation from a persisted experiment:
+
+```powershell
+frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes .\evaluation-routes.json --quality-source latest-human --minimum-samples 5
+```
+
+The command revalidates every route fingerprint against the experiment, captures a quiescent data snapshot, persists a fresh paired decision, and emits a candidate planning profile only if the decision is accepted and the configured minimum paired sample count, complete quality coverage, complete duration coverage, and complete cost-per-successful-task coverage are all satisfied. The report includes the exact decision ID and a digest of evidence run IDs. Missing measurements are never estimated or replaced with zeros. This is an operator-review artifact; it does not change active routing configuration. A separate explicitly authorized activation/rollback path remains a deployment control, not an automatic consequence of an evaluation result.
