@@ -1622,7 +1622,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "evaluation" and args.evaluation_group == "fixtures":
         try:
             return _dispatch_evaluation(args, None)
-        except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
+        except (KeyError, OSError, PermissionError, RuntimeError, TypeError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 
