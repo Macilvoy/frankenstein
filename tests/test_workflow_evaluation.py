@@ -287,9 +287,9 @@ def test_variant_comparison_uses_paired_workloads_and_includes_failed_run_cost()
     assert result.quality_comparable is True
     assert result.task_success_rate_delta == 0
     assert result.quality_score_delta == pytest.approx(0.05)
-    assert result.total_tokens_delta == -57.5
-    assert result.duration_ms_delta == -300
-    assert result.cost_usd_delta == pytest.approx(-0.005)
+    assert result.average_tokens_per_run_delta == -57.5
+    assert result.average_duration_per_run_delta == -300
+    assert result.average_cost_per_run_delta == pytest.approx(-0.005)
     assert result.baseline.total_measured_cost_usd == pytest.approx(0.05)
     assert result.comparison.total_measured_cost_usd == pytest.approx(0.04)
 
@@ -310,7 +310,7 @@ def test_variant_comparison_marks_duplicate_and_unmatched_workloads_non_comparab
     assert result.unmatched_baseline_sample_count == 2
     assert result.unmatched_comparison_sample_count == 2
     assert result.quality_comparable is False
-    assert result.total_tokens_delta is None
+    assert result.average_tokens_per_run_delta is None
 
 
 def test_variant_comparison_rejects_identical_variant_names():
