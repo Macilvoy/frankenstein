@@ -56,7 +56,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action_parser.add_argument("--after-sequence", type=int, default=0)
         action_parser.add_argument("--limit", type=int, default=100)
     for action in ("cancel", "reconcile"):
-        action_parser = operations.add_parser(action, help=f"{action.title()} one queued or interrupted operation.")
+        help_text = (
+            "Cancel a queued operation."
+            if action == "cancel"
+            else "Reconcile a running operation from authoritative evidence."
+        )
+        action_parser = operations.add_parser(action, help=help_text)
         action_parser.add_argument("operation_id")
         action_parser.add_argument(
             "--confirm", action="store_true", required=True,
