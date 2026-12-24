@@ -378,7 +378,7 @@ def create_github_repository_metadata_invocation_service(
     """
     if not _validate_project_operation_binding(operation):
         raise TypeError(
-            "A fully authorized, lifecycle-managed project GitHub operation is required."
+            "A trusted GitHub repository metadata operation must be a fully initialized project-bound, authorized lifecycle-managed operation."
         )
 
     from core.credentials.broker_dispatch import BrokerOperationRegistration
