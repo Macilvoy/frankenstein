@@ -640,3 +640,19 @@ Still required before treating the interface as complete:
 - Consolidated verification and security review.
 
 The dashboard intentionally does not fabricate reconciliation evidence or expose recovery as a one-click action. Evidence-based reconciliation remains in the trusted CLI workflow until an equally explicit evidence input and confirmation flow is implemented.
+
+
+## 26. Shared consequential-action confirmation
+
+Confirmation is part of the transport-neutral `ControlCommand` contract, not a
+CLI-only convention. The API rejects consequential commands unless the command
+carries `confirmed=True` before invoking the configured authorizer. This
+applies to managed service start/stop/recovery, integration installation,
+queued operation cancellation, and running-operation reconciliation.
+
+The CLI binds its required `--confirm` option into the command. HTTP clients
+must set the explicit `confirmed` boolean in the command envelope; the local
+dashboard sends it only after its confirmation prompt. Authorization remains
+independent: confirmation does not grant permission and an authorized identity
+does not bypass confirmation. Cancellation remains queued-only, and
+reconciliation remains evidence-gated.
