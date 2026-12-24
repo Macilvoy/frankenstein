@@ -336,3 +336,16 @@ def test_native_sid_resolver_rejects_unexpected_success_from_token_user_sizing_c
     with pytest.raises(OSError, match="Could not size the Windows TokenUser record"):
         identity._resolve_current_process_user_sid()
     assert calls == {"close": 1, "information": 1}
+
+
+
+def test_windows_process_token_provider_freezes_identity_source_and_lifetime():
+    from dataclasses import FrozenInstanceError
+
+    provider = WindowsProcessTokenPrincipalProvider(sid_resolver=lambda: "S-1-5-21-100")
+    with pytest.raises(FrozenInstanceError):
+        provider._sid_resolver = lambda: "S-1-5-21-200"
+    with pytest.raises(FrozenInstanceError):
+        provider._assertion_lifetime = timedelta(minutes=5)
+
+    assert provider.resolve_current_principal().subject == "sid:S-1-5-21-100"
