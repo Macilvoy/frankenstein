@@ -126,7 +126,9 @@ class WindowsProcessTokenPrincipalProvider:
             raise ValueError("assertion_lifetime must be positive and no longer than five minutes.")
         if sid_resolver is not None and not callable(sid_resolver):
             raise TypeError("sid_resolver must be callable.")
-        self._sid_resolver = sid_resolver or _resolve_current_process_user_sid
+        self._sid_resolver = (
+            _resolve_current_process_user_sid if sid_resolver is None else sid_resolver
+        )
         self._assertion_lifetime = assertion_lifetime
 
     def resolve_current_principal(self) -> AuthenticatedPrincipal:
