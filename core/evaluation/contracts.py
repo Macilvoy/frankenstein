@@ -267,3 +267,55 @@ def summarize_workflow_evaluations(
         total_user_interventions=sum(item.user_interventions or 0 for item in selected),
         execution_modes=tuple(sorted({item.execution_mode for item in selected})),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationExperiment:
+    """Reproducible, bounded experiment definition without private task content."""
+
+    experiment_id: str
+    objective: str
+    hypothesis: str
+    baseline_variant: str
+    comparison_variants: tuple[str, ...]
+    variable_under_test: str
+    control_conditions: tuple[str, ...]
+    workload_ids: tuple[str, ...]
+    metric_names: tuple[str, ...]
+    max_runs: int
+    rollback_strategy: str
+    created_at: datetime
+    max_cost_usd: float | None = None
+    max_duration_ms: float | None = None
+
+    def __post_init__(self) -> None:
+        for name in (
+            "experiment_id", "objective", "hypothesis", "baseline_variant",
+            "variable_under_test", "rollback_strategy",
+        ):
+            _identifier(getattr(self, name), name)
+        _aware_datetime(self.created_at, "created_at")
+        if not isinstance(self.comparison_variants, tuple) or not self.comparison_variants:
+            raise ValueError("comparison_variants must be a non-empty tuple.")
+        if not isinstance(self.control_conditions, tuple) or not self.control_conditions:
+            raise ValueError("control_conditions must be a non-empty tuple.")
+        if not isinstance(self.workload_ids, tuple) or not self.workload_ids:
+            raise ValueError("workload_ids must be a non-empty tuple.")
+        if not isinstance(self.metric_names, tuple) or not self.metric_names:
+            raise ValueError("metric_names must be a non-empty tuple.")
+        for field_name, values in (
+            ("comparison_variants", self.comparison_variants),
+            ("control_conditions", self.control_conditions),
+            ("workload_ids", self.workload_ids),
+            ("metric_names", self.metric_names),
+        ):
+            for index, value in enumerate(values):
+                _identifier(value, f"{field_name}[{index}]")
+            if len(set(values)) != len(values):
+                raise ValueError(f"{field_name} must not contain duplicates.")
+        if self.baseline_variant in self.comparison_variants:
+            raise ValueError("baseline_variant cannot also be a comparison variant.")
+        if isinstance(self.max_runs, bool) or not isinstance(self.max_runs, int) or self.max_runs <= 0:
+            raise ValueError("max_runs must be a positive integer.")
+        _measurement(self.max_cost_usd, "max_cost_usd")
+        _measurement(self.max_duration_ms, "max_duration_ms")
