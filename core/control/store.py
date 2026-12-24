@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
+from uuid import uuid4
 
 from core.control.contracts import ControlError, ControlEvent, ControlOperation
 from core.orchestrator.database import DatabaseRuntime
