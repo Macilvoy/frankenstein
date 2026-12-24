@@ -209,7 +209,8 @@ def test_native_sid_resolver_fails_closed_when_native_cleanup_fails(
     monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kwargs: {
         "kernel32": kernel32, "advapi32": advapi32,
     }[name], raising=False)
-    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+    errors = iter((122, 5))
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: next(errors, 5), raising=False)
 
     with pytest.raises(OSError, match=message):
         identity._resolve_current_process_user_sid()
