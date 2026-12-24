@@ -162,12 +162,24 @@ class TaskEvaluationMetrics:
             _measurement(self.quality_score, "quality_score")
             if self.quality_score > 1:
                 raise ValueError("quality_score must be between 0 and 1.")
+        if (self.acceptance_criteria_total is None) != (
+            self.acceptance_criteria_passed is None
+        ):
+            raise ValueError(
+                "acceptance_criteria_total and acceptance_criteria_passed must be supplied together."
+            )
         if (
             self.acceptance_criteria_total is not None
             and self.acceptance_criteria_passed is not None
             and self.acceptance_criteria_passed > self.acceptance_criteria_total
         ):
             raise ValueError("acceptance_criteria_passed cannot exceed the total.")
+        if (
+            self.duration_ms is not None
+            and self.time_to_first_token_ms is not None
+            and self.time_to_first_token_ms > self.duration_ms
+        ):
+            raise ValueError("time_to_first_token_ms cannot exceed duration_ms.")
         if self.outcome == "failed" and not self.failure_category:
             raise ValueError("failed outcomes require a failure_category.")
         if self.outcome != "failed" and self.failure_category is not None:
