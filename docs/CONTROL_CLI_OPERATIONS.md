@@ -110,11 +110,13 @@ Windows process-token principal and its explicit allowlist.
 
 The dashboard supports operation listing/inspection, event history and bounded
 SSE streaming, queued cancellation, service listing, environment inspection,
-task lookup/progress/event history, and project registry inspection. Task and
-project reads continue through the application authorization boundary and the
-Control API's path/secret redaction. Worker health and human approval actions
-are not exposed in this dashboard slice; no approval is inferred from task
-inspection.
+task lookup/progress/event history, project registry inspection,
+and read-only worker health snapshots. Worker health is injected by the
+Windows host adapter; the transport-neutral Control API does not import
+platform-specific worker status code. Task and project reads continue through
+the application authorization boundary and the Control API's path/secret
+redaction. Human approval actions are not exposed in this dashboard slice; no
+approval is inferred from task inspection.
 
 The dashboard includes token rotation at POST /v1/auth/rotate. It requires the
 currently authenticated token and a new 32–512 character URL-safe token. The
