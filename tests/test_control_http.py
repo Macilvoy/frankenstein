@@ -152,6 +152,12 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "Harness/model inventory is not yet exposed" in page
         assert "Evaluation and optimization" in page
         assert "does not yet expose a dashboard read surface" in page
+        assert page.count('id="operations"') == 1
+        assert page.count('id="environment"') == 1
+        assert 'data-target="operation-workspace"' in page
+        assert 'id="operation-workspace"' in page
+        assert 'data-target="environment-workspace"' in page
+        assert 'id="environment-workspace"' in page
         assert "localStorage" not in page
         assert "textContent" in page
         assert "Stream live events" in page
