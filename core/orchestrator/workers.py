@@ -606,7 +606,7 @@ class WorkerCoordinator:
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
                                   )
                                   OR (
-                                      a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor'
+                                      NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_endpoint_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_pid', '') IS NOT NULL
@@ -625,7 +625,7 @@ class WorkerCoordinator:
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
                                   )
                                   OR (
-                                      a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor'
+                                      NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_endpoint_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_pid', '') IS NOT NULL
@@ -820,7 +820,7 @@ class WorkerCoordinator:
                     )
                 )
                 detached_supervisor_identity = (
-                    metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+                    bool(metadata.get("native_dispatch_mode"))
                     and all(
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                         for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
@@ -1142,7 +1142,7 @@ class WorkerCoordinator:
                                 "live_process_reattachment" in capabilities
                                 or legacy_process_identity
                                 or (
-                                    metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+                                    bool(metadata.get("native_dispatch_mode"))
                                     and all(
                                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                                         for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
