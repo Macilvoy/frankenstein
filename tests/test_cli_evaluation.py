@@ -188,3 +188,13 @@ def test_evaluation_cli_parser_exposes_real_native_harness_run():
     assert str(args.routes) == "routes.json"
     assert args.runs_per_workload == 2
     assert args.timeout == 900
+
+
+
+def test_evaluation_cli_parser_exposes_offline_route_fingerprinting():
+    args = _build_parser().parse_args([
+        "evaluation", "routes", "fingerprints", "--routes", "routes.json",
+    ])
+    assert args.evaluation_group == "routes"
+    assert args.route_action == "fingerprints"
+    assert str(args.routes) == "routes.json"
