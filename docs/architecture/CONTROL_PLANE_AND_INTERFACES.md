@@ -607,3 +607,5 @@ M33.61 hardens native identity resource handling: failure to release the convert
 
 
 M33.62 also rejects a nominally successful OpenProcessToken call that returns a null handle, before attempting any TokenUser query. A regression verifies that no later native API is invoked for this invalid handle state.
+
+CLI help text now distinguishes the two state transitions accurately: cancellation applies to queued operations, while reconciliation applies to running operations and requires authoritative evidence.
