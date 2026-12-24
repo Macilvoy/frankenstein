@@ -419,3 +419,26 @@ def test_store_rejects_decision_when_evaluation_snapshot_changed():
             policy=policy,
             snapshot_marker=(0, 0, None, 0, None),
         )
+
+
+
+def test_store_reconciles_abandoned_run_and_marks_native_attempt_interrupted():
+    store, factory = _store()
+    factory.responses.append([
+        ("running",),
+        ("running", {"dispatch_state": "started", "harness_execution_id": "native-1"}),
+    ])
+    assert store.reconcile_interrupted_run("store-experiment", "run-1") is True
+    calls = factory.cursors[0].calls
+    assert len(calls) == 3
+    assert "SET status = 'interrupted'" in calls[1][0]
+    assert "operator_reconciled" in calls[1][0]
+    assert "SET state = 'failed'" in calls[2][0]
+    assert calls[2][1][-1] == "run-1"
+
+
+def test_store_does_not_reconcile_a_terminal_run_again():
+    store, factory = _store()
+    factory.responses.append([("failed",)])
+    assert store.reconcile_interrupted_run("store-experiment", "run-1") is False
+    assert len(factory.cursors[0].calls) == 1
