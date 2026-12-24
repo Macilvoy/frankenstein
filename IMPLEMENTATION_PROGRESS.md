@@ -1211,3 +1211,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Removed the test's former post-construction application reassignment, which is intentionally prohibited by M33.79.
 - Added a global pytest import for the new parameterized CLI identity failure cases.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.83 — Close shared Control API implementation scope (implementation complete; verification pending, 2026-12-24)
+
+- Closed the implementation scope for the shared transport-neutral Control API and standalone Windows Control CLI: durable operation/event persistence, tracked mutations, trusted process-token identity, explicit command policy, operation inspection/list/reconnect, queued cancellation, and evidence-gated reconciliation are implemented.
+- Reaffirmed that HTTP transport, network listeners, and the optional dashboard are deferred. The current interface requires no browser or network service; future interfaces must reuse the shared API contracts and lifecycle.
+- Updated architecture and Control Plane documentation to remove stale statements that CLI integration remained outstanding and to make the current scope unambiguous.
+- No tests were run. Consolidated regression verification remains pending by design for the later requested verification pass.
