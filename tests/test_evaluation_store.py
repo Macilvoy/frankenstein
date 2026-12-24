@@ -136,7 +136,7 @@ def test_store_rehydrates_experiment_and_metrics():
     sample = _sample()
     factory.responses.extend([
         [(_experiment_json(experiment),)],
-        [(_experiment_json(experiment),), (0,), (sample.run_id,)],
+        [(_experiment_json(experiment),), (0,), (sample.run_id,), (sample.run_id,)],
     ])
 
     assert store.get_experiment(experiment.experiment_id) == experiment
