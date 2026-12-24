@@ -539,3 +539,7 @@ Replaced the previous validate-then-freeze traversal in Control contract mapping
 ### M33.48 — Rehydrate immutable JSON arrays safely (implementation added; verification pending, 2026-12-24)
 
 Extended the single-pass Control contract snapshotter to accept tuples as JSON arrays as well as lists. Control snapshots intentionally freeze arrays into tuples; durable store paths and recovery code can legitimately reconstruct a contract from an existing immutable snapshot. Rejecting those tuples made such round-trips fail despite the data already satisfying the JSON array contract. Added a reconstruction regression for an operation with frozen integration selectors. Tests remain unrun pending consolidated verification.
+
+### M33.49 — Canonical UTC reconciliation evidence timestamps (implementation added; verification pending, 2026-12-24)
+
+Reconciliation evidence observations now normalize valid timezone-aware timestamps to UTC at the resolution contract boundary. The persisted lifecycle event therefore uses a canonical timestamp representation regardless of the resolver's local offset, while naive or invalid-offset timestamps remain rejected. Added a non-UTC offset normalization regression. Tests remain unrun pending consolidated verification.
