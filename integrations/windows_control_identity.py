@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ctypes
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -18,7 +17,6 @@ from core.policies.authorization import AuthenticatedPrincipal
 _TOKEN_QUERY = 0x0008
 _TOKEN_USER = 1
 _ERROR_INSUFFICIENT_BUFFER = 122
-_SID_PATTERN = re.compile(r"S-1-(?:\d+-)*\d+\Z")
 
 
 class _SidAndAttributes(ctypes.Structure):
@@ -27,6 +25,25 @@ class _SidAndAttributes(ctypes.Structure):
 
 class _TokenUser(ctypes.Structure):
     _fields_ = [("user", _SidAndAttributes)]
+
+
+def _is_valid_sid_text(value: object) -> bool:
+    """Validate canonical Windows SID structure and numeric component bounds."""
+    if not isinstance(value, str) or len(value) > 184:
+        return False
+    parts = value.split("-")
+    if len(parts) < 3 or len(parts) > 18 or parts[:2] != ["S", "1"]:
+        return False
+    numbers = parts[2:]
+    if any(not part or not part.isascii() or not part.isdecimal() for part in numbers):
+        return False
+    if any(len(part) > 1 and part.startswith("0") for part in numbers):
+        return False
+    authority = int(numbers[0])
+    subauthorities = tuple(int(part) for part in numbers[1:])
+    return authority <= (2**48 - 1) and all(
+        item <= (2**32 - 1) for item in subauthorities
+    )
 
 
 def _resolve_current_process_user_sid() -> str:
@@ -82,7 +99,7 @@ def _resolve_current_process_user_sid() -> str:
             sid = sid_text.value
         finally:
             kernel32.LocalFree(ctypes.cast(sid_text, ctypes.c_void_p))
-        if not isinstance(sid, str) or not _SID_PATTERN.fullmatch(sid) or len(sid) > 184:
+        if not isinstance(sid, str) or not _is_valid_sid_text(sid):
             raise OSError("The current process token returned an invalid user SID.")
         return sid
     finally:
@@ -114,7 +131,7 @@ class WindowsProcessTokenPrincipalProvider:
 
     def resolve_current_principal(self) -> AuthenticatedPrincipal:
         sid = self._sid_resolver()
-        if not isinstance(sid, str) or not _SID_PATTERN.fullmatch(sid) or len(sid) > 184:
+        if not isinstance(sid, str) or not _is_valid_sid_text(sid):
             raise ValueError("The Windows process-token provider returned an invalid user SID.")
         now = datetime.now(timezone.utc)
         return AuthenticatedPrincipal(
