@@ -200,15 +200,18 @@ does not start automatically, and reuses the shared Control API and Windows
 process-token authorization. The dashboard supports durable operation inspection, event history/live
 streaming, queued cancellation, task lookup/progress/events, project registry
 inspection, worker health snapshots, service listing, environment inspection,
-and in-memory bearer-token rotation. Update the launching environment secret
-before restarting after a rotation. Human approval actions are not exposed in
-the dashboard yet. See
+in-memory bearer-token rotation, and an authenticated pending-approval queue
+with evidence-backed approve/reject actions. Update the launching environment
+secret before restarting after a rotation. See
 [`CONTROL_CLI_OPERATIONS.md`](docs/CONTROL_CLI_OPERATIONS.md).
 
 Persisted workflow evaluation experiments can be inspected and compared through the CLI:
 
 ```powershell
+frank evaluation fixtures fingerprints --directory .\evaluation-fixtures
+frank evaluation routes fingerprints --routes .\evaluation-routes.json
 frank evaluation experiments create .\experiments\context-routing.json
+frank evaluation experiments run EXPERIMENT_ID --fixtures .\evaluation-fixtures --routes .\evaluation-routes.json
 frank evaluation experiments list
 frank evaluation experiments get EXPERIMENT_ID
 frank evaluation experiments samples EXPERIMENT_ID --variant candidate
@@ -232,12 +235,13 @@ fingerprint, but they do not mutate live routing. Append-only human quality
 reviews can be recorded against completed runs and their pinned workload
 criteria without copying raw execution output. An isolated local fixture
 registry loads prompt/context material with strict path and size checks, keeps
-it out of PostgreSQL, and supplies paired fixture selection to injected
-executors. Comparisons can explicitly select the latest human review per run;
-unreviewed runs remain unknown and the chosen source is recorded in decisions.
-The programmatic
-`EvaluationService` accepts injected executors; the production Hermes/OMP
-executor, isolated fixtures, human-review capture, and measured baselines are
-still outstanding.
+it out of PostgreSQL, and supplies paired fixture selection to the foreground
+Hermes/OMP executor. Native routes and fixture contents are SHA-256 pinned;
+route drift is rejected before dispatch. Local TrendScope repository metadata
+can only be sent to local routes. Human reviews are append-only, and comparisons
+can explicitly select the latest review without silently falling back to
+automated scores. The live executor records duration and outcome; token, cost,
+resource, and TTFT values remain unknown until adapters provide verified
+measurements. No test or native benchmark result is claimed until it is run.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
