@@ -370,3 +370,6 @@ Control API serialization redacts string values under generic path-bearing field
 ## Windows TokenUser SID Semantic Validation
 
 The process-token adapter validates the SID as a user identity, not merely as a syntactically shaped SID string. In addition to revision, component bounds, canonical decimal encoding, and the Windows subauthority-count limit, it requires at least one subauthority. An authority-only SID cannot identify the current account's TokenUser principal and is rejected before an authenticated principal is minted.
+
+
+The generic path-field matcher also treats exact `directory` and `dir` keys as path-bearing values. This complements suffix matching for names such as `cache_directory` and `project_dir`, while avoiding unrelated keys such as `service_directory_count`.
