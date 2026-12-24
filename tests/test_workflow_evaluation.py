@@ -6,6 +6,7 @@ from core.evaluation import (
     EvaluationExperiment,
     EvaluationWorkload,
     TaskEvaluationMetrics,
+    compare_workflow_evaluation_variants,
     summarize_workflow_evaluations,
 )
 
@@ -224,3 +225,92 @@ def test_experiment_contract_captures_reproducible_controls_and_budgets():
 def test_experiment_contract_rejects_unsafe_or_unbounded_definitions(kwargs):
     with pytest.raises(ValueError):
         _experiment(**kwargs)
+
+
+def test_variant_comparison_uses_paired_workloads_and_includes_failed_run_cost():
+    samples = [
+        _sample(
+            run_id="base-success",
+            task_id="task-a",
+            variant="baseline",
+            outcome="succeeded",
+            input_tokens=100,
+            output_tokens=50,
+            cost=0.02,
+            duration_ms=1000,
+            quality_score=0.9,
+        ),
+        _sample(
+            run_id="new-success",
+            task_id="task-a",
+            variant="optimized",
+            outcome="succeeded",
+            input_tokens=70,
+            output_tokens=40,
+            cost=0.015,
+            duration_ms=900,
+            quality_score=0.95,
+        ),
+        _sample(
+            run_id="base-failure",
+            task_id="task-b",
+            variant="baseline",
+            outcome="failed",
+            input_tokens=200,
+            output_tokens=50,
+            cost=0.03,
+            duration_ms=2000,
+            failure_category="timeout",
+        ),
+        _sample(
+            run_id="new-failure",
+            task_id="task-b",
+            variant="optimized",
+            outcome="failed",
+            input_tokens=150,
+            output_tokens=25,
+            cost=0.025,
+            duration_ms=1500,
+            failure_category="timeout",
+        ),
+    ]
+    result = compare_workflow_evaluation_variants(
+        samples,
+        baseline_variant="baseline",
+        comparison_variant="optimized",
+    )
+    assert result.paired_sample_count == 2
+    assert result.quality_comparable is True
+    assert result.task_success_rate_delta == 0
+    assert result.quality_score_delta == pytest.approx(0.05)
+    assert result.total_tokens_delta == -57.5
+    assert result.duration_ms_delta == -300
+    assert result.cost_usd_delta == pytest.approx(-0.01)
+    assert result.baseline.total_measured_cost_usd == pytest.approx(0.05)
+    assert result.comparison.total_measured_cost_usd == pytest.approx(0.04)
+
+
+def test_variant_comparison_marks_duplicate_and_unmatched_workloads_non_comparable():
+    samples = [
+        _sample(run_id="base-1", task_id="task-a", variant="baseline"),
+        _sample(run_id="base-2", task_id="task-a", variant="baseline"),
+        _sample(run_id="new-1", task_id="task-a", variant="optimized"),
+        _sample(run_id="new-2", task_id="task-b", variant="optimized"),
+    ]
+    result = compare_workflow_evaluation_variants(
+        samples,
+        baseline_variant="baseline",
+        comparison_variant="optimized",
+    )
+    assert result.paired_sample_count == 0
+    assert result.unmatched_baseline_sample_count == 2
+    assert result.unmatched_comparison_sample_count == 2
+    assert result.quality_comparable is False
+    assert result.total_tokens_delta is None
+
+
+def test_variant_comparison_rejects_identical_variant_names():
+    with pytest.raises(ValueError):
+        compare_workflow_evaluation_variants(
+            [_sample()], baseline_variant="baseline", comparison_variant="baseline"
+        )
