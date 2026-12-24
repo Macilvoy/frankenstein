@@ -228,6 +228,7 @@ class ControlApi:
                     actor=command.actor,
                     payload=dispatch_payload,
                     submitted_at=command.submitted_at,
+                    confirmed=command.confirmed,
                 )
         except (TypeError, ValueError):
             return self._failure(command, "invalid_request", "The operation identifier or request is invalid.")
