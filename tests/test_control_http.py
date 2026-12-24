@@ -172,6 +172,10 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "Rotate token" in page
         assert "Task workspace" in page
         assert "Projects" in page
+        assert "projects.get" in page
+        assert "Use project for new task" in page
+        assert "capabilities.discover" in page
+        assert "evaluation.experiments.get" in page
         assert "Worker status" in page
         assert "streamCursor" in page
         assert "Last-Event-ID" in page
@@ -362,3 +366,15 @@ def test_dashboard_exposes_real_task_lifecycle_controls_and_no_mock_actions():
     assert "Task creation and preparation are not yet exposed" not in page
     assert "localStorage" not in page
     assert "sessionStorage" not in page
+
+
+def test_dashboard_dom_ids_and_navigation_targets_are_unique_and_resolvable():
+    import re
+    from core.control.dashboard import DASHBOARD_HTML
+
+    identifiers = re.findall(r'\\bid="([^"]+)"', DASHBOARD_HTML)
+    targets = re.findall(r'data-target="([^"]+)"', DASHBOARD_HTML)
+    assert len(identifiers) == len(set(identifiers))
+    assert set(targets) <= set(identifiers)
+    assert "localStorage" not in DASHBOARD_HTML
+    assert "sessionStorage" not in DASHBOARD_HTML
