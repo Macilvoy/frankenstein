@@ -186,7 +186,7 @@ byId("stream").addEventListener("click", () => guarded(async () => {
     const chunk = await reader.read();
     if (chunk.done) break;
     const decoded = decoder.decode(chunk.value, {stream: true});
-    output += decoded;
+    output = (output + decoded).slice(-120000);
     pending += decoded;
     const lines = pending.split("\n");
     pending = lines.pop() || "";
@@ -195,10 +195,10 @@ byId("stream").addEventListener("click", () => guarded(async () => {
         streamCursor = Math.max(streamCursor, Number(line.slice(4)));
       }
     }
-    show("detail", output.slice(-120000));
+    show("detail", output);
   }
   output += decoder.decode();
-  show("detail", output.slice(-120000) || "No new events.");
+  show("detail", output || "No new events.");
 }));
 byId("cancel").addEventListener("click", () => guarded(async () => {
   if (!selectedOperation || !confirm("Cancel this queued operation?")) return;
