@@ -2676,3 +2676,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Reject non-positive and greater-than-five-minute `max_authentication_age` settings in the shared Control authorizer.
 - Preserve independent expiry and future-timestamp checks; allow stricter caller-configured windows. Verification pending.
+
+
+### M33.70 — Reject DEL in evidence references
+
+- Reject ASCII DEL (0x7F) in reconciliation evidence references to keep audit metadata free of terminal/log control characters.
+- Add a focused invalid-reference regression. Verification pending.
