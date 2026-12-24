@@ -247,7 +247,7 @@ def test_control_command_policy_rejects_unicode_control_and_format_characters():
     import pytest
     from core.control.auth import ControlCommandPolicy
 
-    for value in ("issuer\\x85alias", "provider\\u202e-id", "subject\\x9f"):
+    for value in ("issuer\x85alias", "provider\u202e-id", "subject\x9f"):
         with pytest.raises(ValueError, match="invalid value"):
             ControlCommandPolicy(
                 allowed_commands={"operations.get"},
@@ -262,11 +262,11 @@ def test_authenticated_principal_rejects_unicode_controls_and_format_characters(
 
     now = datetime.now(timezone.utc)
     for field, value in (
-        ("issuer", "issuer\\x85name"),
-        ("provider_id", "provider\\u202e-id"),
-        ("authentication_method", "method\\u2066"),
-        ("assurance_level", "level\\x9f"),
-        ("subject", "operator\\u202e"),
+        ("issuer", "issuer\x85name"),
+        ("provider_id", "provider\u202e-id"),
+        ("authentication_method", "method\u2066"),
+        ("assurance_level", "level\x9f"),
+        ("subject", "operator\u202e"),
     ):
         values = {
             "issuer": "issuer",
@@ -285,6 +285,6 @@ def test_authenticated_principal_rejects_unicode_controls_and_format_characters(
 def test_control_command_rejects_unicode_controls_in_actor():
     import pytest
 
-    for actor in ("operator\\x85", "operator\\u202e"):
+    for actor in ("operator\x85", "operator\u202e"):
         with pytest.raises(ValueError, match="actor"):
             _command(actor=actor)
