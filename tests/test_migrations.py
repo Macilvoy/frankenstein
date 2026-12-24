@@ -33,8 +33,10 @@ def test_control_operation_event_migration_is_discovered_in_order() -> None:
     assert migrations[-3][1] == "control_operation_result_invariant"
     assert migrations[-2][0] == 16
     assert migrations[-2][1] == "control_operation_success_progress"
-    assert migrations[-1][0] == 17
-    assert migrations[-1][1] == "evaluation_experiments"
+    assert migrations[-2][0] == 17
+    assert migrations[-2][1] == "evaluation_experiments"
+    assert migrations[-1][0] == 18
+    assert migrations[-1][1] == "evaluation_run_lifecycle"
 
 
 def test_control_operation_result_migration_enforces_success_only_object_results() -> None:
@@ -66,3 +68,16 @@ def test_evaluation_migration_persists_only_structured_experiment_and_metric_rec
     assert "REFERENCES {{schema}}.frank_evaluation_experiments" in sql
     assert "outcome IN ('succeeded', 'failed', 'partial', 'cancelled')" in sql
     assert "jsonb_typeof(metrics) = 'object'" in sql
+
+
+
+def test_evaluation_run_lifecycle_migration_records_reservations_and_audit() -> None:
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    migration = directory / "018_evaluation_run_lifecycle.sql"
+    sql = migration.read_text(encoding="utf-8")
+
+    assert "frank_evaluation_runs" in sql
+    assert "frank_evaluation_decisions" in sql
+    assert "frank_evaluation_promotions" in sql
+    assert "ON CONFLICT (experiment_id, run_id) DO NOTHING" in sql
+    assert "state IN ('running', 'completed', 'failed')" in sql
