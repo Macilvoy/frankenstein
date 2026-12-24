@@ -3100,3 +3100,5 @@ Verification remains pending; activation and rollback have not been exercised on
 - Add regression coverage for multiple invocations and document the pairing contract.
 
 Verification remains pending; tests have been added but not executed.
+
+- Human quality review commands derive reviewer identity from the Windows process-token SID; caller-supplied reviewer labels are no longer accepted. Interactive presence/re-authentication remains outside this identity assertion.
