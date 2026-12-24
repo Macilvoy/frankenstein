@@ -567,3 +567,8 @@ Extended the shared sensitive-field detector to cover session, identity, bearer,
 ### M33.55 — Explicit Control command policy and fresh identity assertions
 
 Added a reusable explicit command allowlist constrained by trusted principal issuer and provider provenance, with an optional exact subject allowlist. Empty allowlists deny by construction; mutations are never implicitly enabled. The authenticated authorizer also rejects principal assertions older than its configurable five-minute default, in addition to future, expired, mismatched, or untrusted assertions. This strengthens policy composition without inventing an OS identity provider or treating a process username/environment variable as authentication. Regression coverage covers command allowlisting, issuer/provider/subject mismatch, stale identity, and invalid freshness configuration. Verification remains pending.
+
+
+### M33.56 — Windows process-token principal provider
+
+Added an isolated Windows identity adapter that reads the current process access token's TokenUser SID through Win32 APIs and mints a short-lived authenticated-principal assertion. Native handles and LocalAlloc SID strings are released on all paths; malformed or unavailable token data fails closed. The provider is explicitly described as process-token identity, not interactive re-authentication, and must be combined with the explicit command policy. Added platform-independent injected-resolver tests for principal provenance, bounded assertion lifetime, and malformed SID rejection. Windows-native API execution remains part of the later Windows verification pass.
