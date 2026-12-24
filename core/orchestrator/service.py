@@ -223,6 +223,19 @@ class OrchestrationService:
                 f"{type(exc).__name__}; installed packages remain visible to retention inventory"
             ) from exc
 
+    def list_pending_approvals(self, *, limit: int = 100) -> tuple[Any, ...]:
+        """Return only approval-waiting tasks through the repository's scope checks."""
+        method = getattr(self._tasks, "list_pending_approvals", None)
+        if not callable(method):
+            raise OrchestrationServiceError("Task repository does not support approval queue inspection.")
+        try:
+            tasks = method(limit=limit)
+            return tuple(self._authorize_task(task) for task in tasks)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Approval queue lookup failed: {type(exc).__name__}"
+            ) from exc
+
     def get_task(self, task_id: str) -> Any:
         try:
             task = self._tasks.get_task(task_id)
