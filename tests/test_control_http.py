@@ -149,7 +149,10 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "data-target=\"task-workspace\"" in page
         assert "aria-label=\"Dashboard sections\"" in page
         assert "metric-operations" in page
-        assert "Task creation and preparation are not yet exposed" in page
+        assert "task-submit-form" in page
+        assert "tasks.prepare" in page
+        assert "tasks.list" in page
+        assert "tasks.cancel" in page
         assert "Harness/model inventory is not yet exposed" in page
         assert "Evaluation and optimization" in page
         assert "does not yet expose a dashboard read surface" in page
