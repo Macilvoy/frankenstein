@@ -372,3 +372,18 @@ def test_frozen_resolver_registry_rejects_direct_internal_replacement():
         registry.extra = "mutable"
     with pytest.raises(RuntimeError, match="registry is frozen"):
         registry.register("services.stop", resolver)
+
+
+def test_registry_freeze_always_seals_mapping_even_if_flag_was_set_early():
+    from core.control.recovery import ControlOperationResolverRegistry
+
+    resolver = lambda operation: None
+    registry = ControlOperationResolverRegistry({"services.start": resolver})
+    # The composition flag is not itself the immutability mechanism.
+    registry._frozen = True
+    registry.freeze()
+
+    with pytest.raises(TypeError):
+        registry._resolvers["services.stop"] = resolver
+    with pytest.raises(AttributeError, match="registry is frozen"):
+        registry._resolvers = {}
