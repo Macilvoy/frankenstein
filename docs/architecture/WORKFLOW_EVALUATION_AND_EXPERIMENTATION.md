@@ -1,7 +1,7 @@
 # Workflow Evaluation and Experimentation
 
-- **Status:** Proposed
-- **Phase:** 1 — Product Definition and Architecture
+- **Status:** Foundational contracts implemented; experiment execution, persistence, representative datasets, and routing feedback remain outstanding
+- **Phase:** 7 — Real-World Validation (architecture defined in Phase 1)
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `ORCHESTRATION_ENGINE.md`, `MODEL_AND_HARNESS_ROUTING.md`
 
 ## 1. Purpose
@@ -673,7 +673,20 @@ Reports should be concise by default, with detailed diagnostics available when n
 - Safe cleanup.
 - Auditability.
 
-## 18. Implementation sequence
+## 18. Current implementation boundary
+
+The initial implementation provides immutable workload metadata and task-execution
+measurement contracts plus variant aggregation. Measurements distinguish unknown
+values from measured zeroes. Aggregation includes resource consumption from failed,
+partial, and cancelled runs; tokens/cost per successful task are emitted only when
+the corresponding resource measurements cover every included run.
+
+This is a measurement foundation, not a complete evaluation platform. There is
+not yet an experiment runner, durable experiment/result store, bundled real-world
+dataset, automated quality evaluator, regression detector, promotion workflow,
+or routing-feedback loop. Do not infer those capabilities from the contracts.
+
+## 19. Implementation sequence
 
 1. Define evaluation metadata and metric contracts.
 2. Establish baseline workloads and acceptance criteria.
@@ -689,7 +702,7 @@ Reports should be concise by default, with detailed diagnostics available when n
 12. Integrate evaluation feedback with routing and context optimization.
 13. Validate against representative real-world projects.
 
-## 19. Acceptance criteria
+## 20. Acceptance criteria
 
 The evaluation system is ready when:
 
