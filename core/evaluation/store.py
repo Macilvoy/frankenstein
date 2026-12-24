@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from uuid import uuid4
 import json
@@ -236,9 +236,12 @@ class PostgresEvaluationStore:
         *,
         variant: str | None = None,
         limit: int = 1000,
+        quality_source: str = "deterministic",
     ) -> tuple[TaskEvaluationMetrics, ...]:
         self._validate_experiment_id(experiment_id)
         self.get_experiment(experiment_id)
+        if quality_source not in {"deterministic", "latest-human"}:
+            raise ValueError("quality_source must be deterministic or latest-human.")
         if variant is not None and (
             not isinstance(variant, str) or not variant.strip() or variant != variant.strip()
         ):
@@ -247,22 +250,79 @@ class PostgresEvaluationStore:
             raise ValueError("limit must be between 1 and 100000.")
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
-                if variant is None:
-                    cursor.execute(
-                        f"""SELECT metrics FROM {self._samples}
-                            WHERE experiment_id = %s
-                            ORDER BY measured_at, run_id LIMIT %s""",
-                        (experiment_id, limit),
-                    )
+                if quality_source == "deterministic":
+                    if variant is None:
+                        cursor.execute(
+                            f"""SELECT metrics FROM {self._samples}
+                                WHERE experiment_id = %s
+                                ORDER BY measured_at, run_id LIMIT %s""",
+                            (experiment_id, limit),
+                        )
+                    else:
+                        cursor.execute(
+                            f"""SELECT metrics FROM {self._samples}
+                                WHERE experiment_id = %s AND variant = %s
+                                ORDER BY measured_at, run_id LIMIT %s""",
+                            (experiment_id, variant, limit),
+                        )
+                    rows = cursor.fetchall()
                 else:
+                    where_variant = "" if variant is None else " AND s.variant = %s"
+                    parameters = (experiment_id, limit) if variant is None else (experiment_id, variant, limit)
                     cursor.execute(
-                        f"""SELECT metrics FROM {self._samples}
-                            WHERE experiment_id = %s AND variant = %s
-                            ORDER BY measured_at, run_id LIMIT %s""",
-                        (experiment_id, variant, limit),
+                        f"""SELECT s.metrics, r.reviewer_id, r.assessed_at,
+                                   r.criteria, r.evidence_references, r.quality_score
+                            FROM {self._samples} AS s
+                            LEFT JOIN LATERAL (
+                                SELECT reviewer_id, assessed_at, criteria,
+                                       evidence_references, quality_score
+                                FROM {self._quality_reviews}
+                                WHERE experiment_id = s.experiment_id AND run_id = s.run_id
+                                ORDER BY assessed_at DESC, review_id DESC
+                                LIMIT 1
+                            ) AS r ON TRUE
+                            WHERE s.experiment_id = %s{where_variant}
+                            ORDER BY s.measured_at, s.run_id LIMIT %s""",
+                        parameters,
                     )
-                rows = cursor.fetchall()
-        return tuple(_sample_from_payload(row[0]) for row in rows)
+                    rows = cursor.fetchall()
+        if quality_source == "deterministic":
+            return tuple(_sample_from_payload(row[0]) for row in rows)
+        reviewed = []
+        for row in rows:
+            sample = _sample_from_payload(row[0])
+            reviewer_id, assessed_at, criteria, evidence, score = row[1:]
+            if reviewer_id is None:
+                reviewed.append(replace(
+                    sample,
+                    acceptance_criteria_total=None,
+                    acceptance_criteria_passed=None,
+                    quality_score=None,
+                    quality_evaluator_id=None,
+                    quality_evidence_references=(),
+                    quality_assessed_at=None,
+                ))
+                continue
+            if isinstance(criteria, str):
+                criteria = json.loads(criteria)
+            if isinstance(evidence, str):
+                evidence = json.loads(evidence)
+            if not isinstance(criteria, list) or not isinstance(evidence, list):
+                raise EvaluationStoreError("Persisted human quality review JSON is invalid.")
+            if any(not isinstance(item, dict) or not isinstance(item.get("passed"), (bool, type(None))) for item in criteria):
+                raise EvaluationStoreError("Persisted human quality review criteria are invalid.")
+            passed_values = [item["passed"] for item in criteria]
+            complete = all(item is not None for item in passed_values)
+            reviewed.append(replace(
+                sample,
+                acceptance_criteria_total=len(criteria) if complete else None,
+                acceptance_criteria_passed=sum(item is True for item in passed_values) if complete else None,
+                quality_score=score,
+                quality_evaluator_id=f"human:{reviewer_id}",
+                quality_evidence_references=tuple(dict.fromkeys(evidence)),
+                quality_assessed_at=assessed_at,
+            ))
+        return tuple(reviewed)
 
     def begin_run(
         self,
@@ -700,12 +760,13 @@ class PostgresEvaluationStore:
         *,
         comparison_variant: str | None = None,
         limit: int = 100000,
+        quality_source: str = "deterministic",
     ) -> WorkflowEvaluationComparison:
         experiment = self.get_experiment(experiment_id)
         selected = comparison_variant or experiment.comparison_variants[0]
         if selected not in experiment.comparison_variants:
             raise ValueError("comparison_variant is not part of the experiment.")
-        samples = self.list_samples(experiment_id, limit=limit)
+        samples = self.list_samples(experiment_id, limit=limit, quality_source=quality_source)
         return compare_workflow_evaluation_variants(
             samples,
             baseline_variant=experiment.baseline_variant,
