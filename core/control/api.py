@@ -202,7 +202,7 @@ class ControlApi:
                 # defaults again inside the Environment Manager could otherwise
                 # make the durable request context disagree with the side effect.
                 dispatch_payload = dict(command.payload)
-                dispatch_payload["integrations"] = tuple(
+                dispatch_payload["integrations"] = list(
                     operation.request_context["integrations"]
                 )
                 dispatch_command = ControlCommand(
