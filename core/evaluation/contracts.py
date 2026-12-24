@@ -376,6 +376,7 @@ class WorkflowEvaluationComparison:
     paired_sample_count: int
     unmatched_baseline_sample_count: int
     unmatched_comparison_sample_count: int
+    all_samples_paired: bool
     quality_comparable: bool
     task_success_rate_delta: float | None
     quality_score_delta: float | None
@@ -439,7 +440,7 @@ def compare_workflow_evaluation_variants(
         getter,
     ) -> tuple[int, float | None]:
         deltas = []
-        for item_key in paired_keys:
+        for item_key in sorted(paired_keys):
             old_value = getter(baseline_by_key[item_key])
             new_value = getter(comparison_by_key[item_key])
             if old_value is not None and new_value is not None:
@@ -461,10 +462,16 @@ def compare_workflow_evaluation_variants(
         paired_sample_count=paired_count,
         unmatched_baseline_sample_count=unmatched_baseline,
         unmatched_comparison_sample_count=unmatched_comparison,
+        all_samples_paired=(
+            unmatched_baseline == 0
+            and unmatched_comparison == 0
+            and len(baseline_items) == len(comparison_items)
+        ),
         quality_comparable=(
             unmatched_baseline == 0
             and unmatched_comparison == 0
             and len(baseline_items) == len(comparison_items)
+            and quality_count == paired_count
         ),
         task_success_rate_delta=success_delta,
         quality_score_delta=quality_delta,
