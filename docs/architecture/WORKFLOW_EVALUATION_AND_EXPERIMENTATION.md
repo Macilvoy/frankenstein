@@ -750,3 +750,26 @@ identifiers and metadata only: they do not contain executable prompts, raw
 repository context, reference answers, or captured measurements. The next step
 is to build isolated fixtures and human/deterministic evaluation rubrics, then
 capture actual baseline runs for the supported model/harness variants.
+
+
+## 22. Bounded experiment runner
+
+`EvaluationExperimentRunner` executes an explicit schedule through an injected
+executor. It requires an exact match between the experiment's pinned workload
+ID/version references and the supplied workload definitions. It creates paired
+task identities across baseline and comparison variants, generates unique run
+identifiers, validates that returned metrics match the scheduled run, and
+performs no implicit retries.
+
+The runner refuses a schedule larger than the experiment run budget. If a
+declared cost or duration budget lacks a measurement, it stops before launching
+another run. If a completed run exceeds a budget, the runner records that stop
+reason and does not launch subsequent work. A single in-flight task cannot be
+preempted by this synchronous runner; executors remain responsible for their
+own safe cancellation and timeout behavior.
+
+The runner returns in-memory run metrics and a paired comparison when both
+variants have usable samples. It does not persist results, generate prompts,
+choose routes, judge output quality, promote configurations, or feed results
+back into production routing. Those capabilities require the durable store,
+isolated fixtures, evaluator, and explicit promotion workflow.
