@@ -89,8 +89,7 @@ class PostgresEvaluationStore:
     def create_experiment(self, experiment: EvaluationExperiment) -> EvaluationExperiment:
         if not isinstance(experiment, EvaluationExperiment):
             raise TypeError("An EvaluationExperiment is required.")
-        if len(experiment.experiment_id) > 128:
-            raise ValueError("experiment_id exceeds the durable storage limit.")
+        self._validate_experiment_id(experiment.experiment_id)
         payload = _json_text(_experiment_payload(experiment))
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
@@ -117,7 +116,10 @@ class PostgresEvaluationStore:
                 row = cursor.fetchone()
         if row is None:
             raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
-        return _experiment_from_payload(row[0])
+        experiment = _experiment_from_payload(row[0])
+        if experiment.experiment_id != experiment_id:
+            raise EvaluationStoreError("Persisted experiment identity does not match its database key.")
+        return experiment
 
     def list_experiments(self, *, limit: int = 100) -> tuple[EvaluationExperiment, ...]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
@@ -153,6 +155,8 @@ class PostgresEvaluationStore:
                 if row is None:
                     raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
                 experiment = _experiment_from_payload(row[0])
+                if experiment.experiment_id != experiment_id:
+                    raise EvaluationStoreError("Persisted experiment identity does not match its database key.")
                 if sample.variant not in {
                     experiment.baseline_variant, *experiment.comparison_variants,
                 }:
