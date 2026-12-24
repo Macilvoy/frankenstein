@@ -52,7 +52,7 @@ def _measurement(value: float | None, name: str) -> None:
 def _mean(values: list[float]) -> float | None:
     if not values:
         return None
-    return fsum(value / len(values) for value in values)
+    return fsum(values) / len(values)
 
 
 def _aware_datetime(value: datetime, name: str) -> None:
