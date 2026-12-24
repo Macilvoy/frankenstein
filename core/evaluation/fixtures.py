@@ -125,6 +125,8 @@ class EvaluationFixtureRegistry:
             key = (fixture.workload_id, fixture.dataset_version)
             if key not in workload_map:
                 raise ValueError("A fixture references an unregistered workload version.")
+            if len(fixture_map) >= _MAX_FIXTURES:
+                raise ValueError("The fixture registry cannot contain more than 10000 fixtures.")
             if fixture.fixture_id in fixture_map:
                 raise ValueError("Fixture identifiers must be unique.")
             fixture_map[fixture.fixture_id] = fixture
