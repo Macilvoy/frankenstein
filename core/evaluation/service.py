@@ -156,7 +156,7 @@ class EvaluationService:
                         "The executor returned metrics for a different scheduled run."
                     )
                 return self._store.complete_run(experiment_id, sample)
-            except Exception:
+            except BaseException:
                 self._store.fail_run(
                     experiment_id, run_id, failure_category="executor_or_evaluation_error",
                 )
