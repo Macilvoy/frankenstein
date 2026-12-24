@@ -38,6 +38,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <button type="button" data-target="projects">Projects</button>
 <button type="button" data-target="execution">Execution</button>
 <button type="button" data-target="environment">Environment</button>
+<button type="button" data-target="evaluation">Evaluation</button>
 <button type="button" data-target="settings">Settings</button>
 </nav>
 <section id="settings">
@@ -99,6 +100,10 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <h2>Operation details</h2>
 <div class="actions"><button id="events" disabled>Load events</button><button id="stream" disabled>Stream live events</button><button id="cancel" disabled>Cancel queued operation</button></div>
 <pre id="detail" class="muted">Select an operation to inspect it.</pre>
+</section>
+<section id="evaluation">
+<div class="toolbar"><h2>Evaluation and optimization</h2></div>
+<div class="notice">Evaluation definitions, paired samples, quality reviews, uncertainty, decisions, and promotion history are durable Frankenstein capabilities, but the Control API does not yet expose a dashboard read surface for them. This view is intentionally read-only and reports the current limitation rather than displaying fabricated or incomplete evidence.</div>
 </section>
 <script>
 "use strict";
