@@ -168,9 +168,11 @@ class EvaluationService:
         experiment_id: str,
         *,
         comparison_variant: str | None = None,
+        quality_source: str = "deterministic",
     ) -> WorkflowEvaluationComparison:
         return self._store.compare_variants(
             experiment_id, comparison_variant=comparison_variant,
+            quality_source=quality_source,
         )
 
     def record_human_review(
@@ -198,10 +200,13 @@ class EvaluationService:
         comparison_variant: str | None = None,
         iterations: int = 5000,
         confidence_level: float = 0.95,
+        quality_source: str = "deterministic",
     ) -> EvaluationUncertaintyReport:
         experiment = self._store.get_experiment(experiment_id)
         selected_variant = comparison_variant or experiment.comparison_variants[0]
-        samples = self._store.list_samples(experiment_id, limit=100000)
+        samples = self._store.list_samples(
+            experiment_id, limit=100000, quality_source=quality_source,
+        )
         return paired_bootstrap_uncertainty(
             samples,
             baseline_variant=experiment.baseline_variant,
@@ -217,11 +222,13 @@ class EvaluationService:
         *,
         comparison_variant: str | None = None,
         policy: EvaluationDecisionPolicy = EvaluationDecisionPolicy(),
+        quality_source: str = "deterministic",
     ) -> EvaluationDecision:
         experiment = self._store.get_experiment(experiment_id)
         selected_variant = comparison_variant or experiment.comparison_variants[0]
         comparison = self._store.compare_variants(
             experiment_id, comparison_variant=selected_variant,
+            quality_source=quality_source,
         )
         decision = evaluate_workflow_comparison(comparison, policy)
         decision_id = self._store.record_decision(
@@ -229,6 +236,7 @@ class EvaluationService:
             comparison_variant=selected_variant,
             decision=decision,
             policy=policy,
+            quality_source=quality_source,
         )
         return replace(decision, decision_id=decision_id)
 
