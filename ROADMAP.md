@@ -2645,3 +2645,10 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - If OpenProcessToken returns failure with a non-null output handle, attempt CloseHandle before returning the captured native error.
 - Preserve the primary acquisition failure if cleanup also fails; do not query or trust a token after failed acquisition.
 - Add regression coverage for partial native output and ensure no later token APIs are called. Verification pending.
+
+
+### M33.65 — Close alternate path-key redaction spellings
+
+- Normalize dotted and hyphenated key separators before checking Control API path redaction fields.
+- Preserve original key names while redacting the values, including nested path-bearing fields.
+- Add regression coverage for environment, data, interpreter, executable, and wheelhouse path aliases. Verification pending.
