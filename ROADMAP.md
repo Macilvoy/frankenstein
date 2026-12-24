@@ -2733,3 +2733,10 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Enforce canonical operation identifiers in resolver registration.
 - Prevent direct registry attribute replacement after freeze, in addition to blocking registration and mapping mutation.
 - Add mutation and identifier regressions; verification remains pending.
+
+
+### M33.79 — Seal Control API authorization and handler configuration
+
+- Freeze ControlApi's application, authorizer, operation store, and reconciler references after composition.
+- Expose command routing through an immutable mapping to prevent post-construction handler substitution.
+- Add mutation-rejection regressions; verification remains pending.
