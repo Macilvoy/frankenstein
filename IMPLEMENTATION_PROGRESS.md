@@ -875,3 +875,7 @@ Added migration 015 with a PostgreSQL CHECK constraint that enforces object-shap
 ## M33.35 — Generic filesystem path redaction (implementation added; verification pending, 2026-12-24)
 
 Changed Control API serialization so any pathlib Path value is emitted as [redacted], including nested paths and fields outside the explicit sensitive-name list. Previously unknown path-bearing fields were converted to their full local filesystem strings. Added regression coverage. Tests remain unrun pending consolidated verification.
+
+## M33.36 — Pre-connection request-context serialization (implementation added; verification pending, 2026-12-24)
+
+Moved request_context normalization and JSON serialization out of both operation-creation transactions and before database connection acquisition. Added parameterized regression coverage for queued and atomic-running creation, using an oversized integer that cannot be serialized by Python's JSON encoder and asserting zero connection attempts. Tests remain unrun pending consolidated verification.
