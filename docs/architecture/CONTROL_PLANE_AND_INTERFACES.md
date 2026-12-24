@@ -586,3 +586,6 @@ The Windows identity regression suite also includes a mocked native-boundary tes
 
 
 CLI integration follow-up: interactive help now advertises the Control operation command family. Failure to read the current Windows process token is converted into a concise, fail-closed CLI error rather than allowing a raw Win32 OSError to escape the command boundary.
+
+
+The Windows identity tests now also cover non-Windows fail-closed behavior and verify that the process-token handle is closed when TokenUser retrieval fails, not only on the successful SID-conversion path.
