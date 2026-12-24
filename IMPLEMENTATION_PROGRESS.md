@@ -1281,3 +1281,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Each workload declares expected outcomes, acceptance criteria, evaluation method, privacy classification, difficulty, and environment constraints.
 - Kept executable prompts, raw repository context, reference answers, and benchmark measurements out of the shared dataset module.
 - Added dataset contract tests and updated the evaluation specification and roadmap. Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.7 — Bounded paired experiment runner (implementation added; verification pending, 2026-12-24)
+
+- Added `EvaluationExperimentRunner` with an injected executor, exact workload/version pinning, stable paired task identities, unique run IDs, and strict executor-result identity validation.
+- Refuses schedules exceeding `max_runs`; stops before starting more work when required cost/duration measurements are missing or measured budgets are exceeded. It performs no implicit retries and does not change production routing.
+- Returns in-memory task metrics and a paired baseline comparison when both variants have usable samples.
+- Added tests for paired scheduling, budget stops, pinned workload validation, max-run enforcement, and executor identity mismatches. Tests remain unrun pending the consolidated verification pass.
+- Durable experiment/result persistence, isolated executable benchmark fixtures, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding.
