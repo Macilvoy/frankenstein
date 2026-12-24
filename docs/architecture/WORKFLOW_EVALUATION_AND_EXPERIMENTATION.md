@@ -676,10 +676,19 @@ Reports should be concise by default, with detailed diagnostics available when n
 ## 18. Current implementation boundary
 
 The initial implementation provides immutable workload metadata, bounded/reproducible
-experiment definitions, task-execution measurement contracts, and variant aggregation. Measurements distinguish unknown
-values from measured zeroes. Aggregation includes resource consumption from failed,
-partial, and cancelled runs; tokens/cost per successful task are emitted only when
-the corresponding resource measurements cover every included run.
+experiment definitions, task-execution measurement contracts, variant aggregation,
+and paired baseline comparisons. Workload references pin dataset versions; each
+experiment pins a SHA-256 configuration fingerprint for its baseline and every
+comparison variant, and records controls, budgets, success/regression criteria,
+and rollback strategy.
+
+Measurements distinguish unknown values from measured zeroes. Aggregation includes
+resource consumption from failed, partial, and cancelled runs; tokens/cost per
+successful task are emitted only when the corresponding resource measurements
+cover every included run. Comparisons pair only unique workload ID, dataset version,
+and task ID identities. Duplicate/unmatched records remain visible; metric deltas
+use only pairs with both measurements, and a quality-comparable claim additionally
+requires quality scores for every paired sample.
 
 This is a measurement foundation, not a complete evaluation platform. There is
 not yet an experiment runner, durable experiment/result store, bundled real-world
