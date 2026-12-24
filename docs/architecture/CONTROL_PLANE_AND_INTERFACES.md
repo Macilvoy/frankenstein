@@ -1,6 +1,6 @@
 ﻿# Control Plane and User Interfaces
 
-**Status:** Shared application/runtime foundations, transport-neutral Control API, PostgreSQL-backed operation/event persistence, authenticated Windows process identity and explicit command policy, durable operation inspection/reconnect/cancellation/reconciliation, standalone CLI, authenticated loopback HTTP transport, and initial local dashboard are implemented; consolidated regression verification remains pending; streaming, broader dashboard workflows, and production hardening remain outstanding
+**Status:** Shared application/runtime foundations, transport-neutral Control API, PostgreSQL-backed operation/event persistence, authenticated Windows process identity and explicit command policy, durable operation inspection/reconnect/cancellation/reconciliation, standalone CLI, authenticated loopback HTTP transport, and initial local dashboard are implemented; consolidated regression verification remains pending; broader dashboard workflows and production hardening remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
@@ -625,7 +625,7 @@ The initial local interface implementation provides:
 - An explicitly started IPv4 loopback listener bound only to `127.0.0.1`.
 - A deployment-provided bearer token; no token is generated, persisted, printed, or placed in browser storage by the interface.
 - Actor identity derived from the authenticated listener configuration rather than accepted from request JSON. The shared Control authorizer independently verifies that actor against the trusted Windows process-token principal and command policy.
-- A bounded JSON command envelope at `POST /v1/commands`, duplicate-key rejection, a 1 MiB request limit, strict content type, and generic error responses.
+- A bounded JSON command envelope at `POST /v1/commands`, duplicate-key rejection, a 1 MiB request limit, strict content type, and generic error responses.\n- Authenticated server-sent events at `GET /v1/operations/{operation_id}/events/stream`, with replay cursors, snapshot/event frames, terminal-state closure, and a 60-second maximum connection lifetime.
 - A self-contained dashboard at `/` for operation inspection, event history, queued cancellation, service listing, and environment inspection.
 - No CORS exposure, external scripts, third-party assets, or wildcard/LAN bind option.
 
