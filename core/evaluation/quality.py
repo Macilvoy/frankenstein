@@ -178,10 +178,10 @@ def apply_quality_assessment(
             acceptance_criteria_passed=None,
             quality_score=None,
             quality_evaluator_id=assessment.evaluator_id,
-            quality_evidence_references=tuple(
+            quality_evidence_references=tuple(dict.fromkeys(
                 item.evidence_reference for item in assessment.criteria
                 if item.evidence_reference is not None
-            ),
+            )),
             quality_assessed_at=assessment.assessed_at,
         )
     passed = sum(item.passed is True for item in assessment.criteria)
