@@ -607,9 +607,9 @@ class WorkerCoordinator:
                                   )
                                   OR (
                                       NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'supervisor_endpoint_id', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'supervisor_pid', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_root_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_endpoint_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                                   )
                               )
@@ -626,9 +626,9 @@ class WorkerCoordinator:
                                   )
                                   OR (
                                       NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'supervisor_endpoint_id', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'supervisor_pid', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_root_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_endpoint_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                                   )
                               )
@@ -823,7 +823,7 @@ class WorkerCoordinator:
                     bool(metadata.get("native_dispatch_mode"))
                     and all(
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
-                        for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
+                        for key in ("native_root_id", "native_endpoint_id", "native_process_id")
                     )
                     and (harness_id != "omp" or bool(metadata.get("native_session_id")))
                 )
@@ -1145,7 +1145,7 @@ class WorkerCoordinator:
                                     bool(metadata.get("native_dispatch_mode"))
                                     and all(
                                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
-                                        for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
+                                        for key in ("native_root_id", "native_endpoint_id", "native_process_id")
                                     )
                                     and (attempt_harness_id != "omp" or bool(metadata.get("native_session_id")))
                                 )
