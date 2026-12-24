@@ -25,7 +25,7 @@ class ControlApi:
     state transitions remain in the application and subsystem services.
     """
 
-    __slots__ = ("application", "authorizer", "operation_store", "operation_reconciler", "_handlers", "_sealed")
+    __slots__ = ("application", "authorizer", "operation_store", "operation_reconciler", "worker_status_provider", "_handlers", "_sealed")
 
     def __setattr__(self, name: str, value: Any) -> None:
         if getattr(self, "_sealed", False):
@@ -50,6 +50,7 @@ class ControlApi:
         authorizer: Authorizer | None = None,
         operation_store: PostgresControlStore | None = None,
         operation_reconciler: ControlOperationReconciler | None = None,
+        worker_status_provider: Callable[[str], Any] | None = None,
     ) -> None:
         if application is None:
             raise ValueError("An application runtime is required.")
@@ -63,6 +64,9 @@ class ControlApi:
         if operation_reconciler is not None and operation_store is not operation_reconciler.store:
             raise ValueError("The operation reconciler must use the configured operation store.")
         self.operation_reconciler = operation_reconciler
+        if worker_status_provider is not None and not callable(worker_status_provider):
+            raise TypeError("worker_status_provider must be callable or None.")
+        self.worker_status_provider = worker_status_provider
         self._handlers = MappingProxyType({
             "environment.inspect": self._environment_inspect,
             "tasks.get": self._tasks_get,
@@ -70,6 +74,7 @@ class ControlApi:
             "tasks.events": self._tasks_events,
             "projects.list": self._projects_list,
             "projects.get": self._projects_get,
+            "workers.status": self._workers_status,
             "environment.plan_installation": self._environment_plan,
             "services.list": self._services_list,
             "services.inspect": self._services_inspect,
@@ -406,6 +411,19 @@ class ControlApi:
                 self._task_id(payload), after_sequence=after, limit=limit,
             )
         )}
+
+    def _workers_status(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"worker_id"})
+        worker_id = payload.get("worker_id")
+        if (
+            not isinstance(worker_id, str) or not worker_id.strip()
+            or worker_id != worker_id.strip() or len(worker_id) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in worker_id)
+        ):
+            raise ValueError("A valid worker_id is required.")
+        if self.worker_status_provider is None:
+            raise RuntimeError("Worker status provider is not configured.")
+        return {"worker": self._plain(self.worker_status_provider(worker_id))}
 
     def _project_registry(self):
         registry = getattr(self.application, "location_registry", None)
