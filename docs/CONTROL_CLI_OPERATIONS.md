@@ -72,11 +72,11 @@ present. All commands are authorized through the shared Control API.
 - **Output:** Control API serialization recursively redacts credential-bearing
   fields and local filesystem paths before CLI output.
 
-## Deferred interfaces
+## Shared interface boundary
 
-HTTP transport and the optional web dashboard are deferred. Future interfaces
-must consume the same Control API and authorization boundary rather than
-creating parallel operation or lifecycle logic.
+The CLI, local HTTP transport, and dashboard consume the same transport-neutral
+Control API. Domain state changes remain in application services. The optional
+HTTP listener is explicit opt-in and never starts automatically.
 
 
 Identity acquisition is fail-closed: native token errors, malformed SID/provider output, and adapter failures all produce the same concise denial. No command is dispatched when the current process identity cannot be established.
@@ -108,10 +108,23 @@ API rejects unconfirmed mutations before authorization. The shared
 Control authorizer independently checks the actor against the current
 Windows process-token principal and its explicit allowlist.
 
-The initial dashboard supports operation listing/inspection, event history,
-queued cancellation, service listing, and environment inspection. Cancellation
-is still limited to queued operations. Evidence-based reconciliation remains
-in the CLI because the dashboard does not yet collect and present authoritative
-reconciliation evidence. Streaming event delivery and broader task/project/
-worker workflows are still planned. The HTTP interface is not remotely
-accessible and is not started automatically.
+The dashboard supports operation listing/inspection, event history and bounded
+SSE streaming, queued cancellation, service listing, environment inspection,
+task lookup/progress/event history, and project registry inspection. Task and
+project reads continue through the application authorization boundary and the
+Control API's path/secret redaction. Worker health and human approval actions
+are not exposed in this dashboard slice; no approval is inferred from task
+inspection.
+
+The dashboard includes token rotation at POST /v1/auth/rotate. It requires the
+currently authenticated token and a new 32–512 character URL-safe token. The
+server replaces the in-memory token immediately; the previous token stops
+working. The new token is not returned by the server. Update the launching
+PowerShell environment or approved secret store before restarting the listener,
+because a process restart loads FRANKENSTEIN_CONTROL_HTTP_TOKEN again. Token
+rotation is protected by the same loopback and request authentication checks.
+
+The SSE endpoint accepts either the after_sequence query parameter or the
+Last-Event-ID header for reconnect. Streams are bounded to 60 seconds and
+clients should reconnect with the last received sequence. The HTTP interface
+is not remotely accessible and is not started automatically.
