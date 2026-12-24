@@ -458,12 +458,17 @@ class PostgresEvaluationStore:
                  "state", "started_at", "finished_at", "failure_category")
         return tuple(dict(zip(names, row)) for row in rows)
 
-    def record_decision(self, experiment_id: str, *, comparison_variant: str, decision, policy) -> str:
+    def record_decision(
+        self, experiment_id: str, *, comparison_variant: str, decision, policy,
+        quality_source: str = "deterministic",
+    ) -> str:
         """Persist the exact advisory gate result and thresholds used to derive it."""
         from dataclasses import asdict
         self._validate_experiment_id(experiment_id)
         if not isinstance(comparison_variant, str) or not comparison_variant.strip():
             raise ValueError("comparison_variant must be a non-empty string.")
+        if quality_source not in {"deterministic", "latest-human"}:
+            raise ValueError("quality_source must be deterministic or latest-human.")
         from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy
         if not isinstance(decision, EvaluationDecision) or not isinstance(policy, EvaluationDecisionPolicy):
             raise TypeError("Validated EvaluationDecision and EvaluationDecisionPolicy values are required.")
@@ -486,7 +491,8 @@ class PostgresEvaluationStore:
                          paired_sample_count, policy, reasons, created_at)
                         VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)""",
                     (decision_id, experiment_id, comparison_variant, decision.status,
-                     decision.paired_sample_count, _json_text(asdict(policy)),
+                     decision.paired_sample_count,
+                     _json_text({**asdict(policy), "quality_source": quality_source}),
                      json.dumps(list(decision.reasons), ensure_ascii=False, separators=(",", ":"), allow_nan=False),
                      datetime.now(timezone.utc)),
                 )
