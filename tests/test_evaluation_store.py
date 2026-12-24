@@ -436,7 +436,7 @@ def test_store_reconciles_abandoned_run_and_marks_native_attempt_interrupted():
     ])
     assert store.reconcile_interrupted_run("store-experiment", "run-1") is True
     calls = factory.cursors[0].calls
-    assert len(calls) == 3
+    assert len(calls) == 4
     assert "SET status = 'interrupted'" in calls[1][0]
     assert "operator_reconciled" in calls[1][0]
     assert "SET state = 'failed'" in calls[2][0]
