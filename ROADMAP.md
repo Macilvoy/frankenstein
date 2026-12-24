@@ -2559,3 +2559,8 @@ Implemented `is_sensitive_field_name` in the authorization policy module and reu
 ### M33.53 — scope-consistent CLI-first architecture
 
 Updated the Control Plane architecture to make the CLI the only current operator interface and explicitly defer HTTP transport and the dashboard. Future interfaces must reuse the shared Control API. No network listener or browser work is in scope.
+
+
+### M33.54 — common session-token and process-environment aliases
+
+Expanded namespaced credential detection to cover session/id/bearer/JWT tokens and process environment aliases, with regression coverage. Operational metrics remain excluded from redaction. Tests remain pending consolidated verification.
