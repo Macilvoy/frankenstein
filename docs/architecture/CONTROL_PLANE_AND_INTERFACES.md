@@ -547,3 +547,13 @@ Reconciliation evidence observations now normalize valid timezone-aware timestam
 ### M33.50 — Explicit queued-operation cancellation (implementation added; verification pending, 2026-12-24)
 
 Added an authorized `operations.cancel` command and a store-level cancellation boundary for queued operations. Cancellation takes the same per-operation exclusive lock used by tracked execution and recovery, re-reads the operation under that lock, and persists the `cancelled` state with its lifecycle event and an operator-requested audit marker. Running operations are intentionally not marked cancelled: the generic Control store has no signal to interrupt the owning service safely, so such requests return an operation conflict and leave the operation running for its domain owner/reconciler. Added store and API regressions for successful queued cancellation, authorization denial, and fail-closed running cancellation. Tests remain unrun pending consolidated verification.
+
+
+## Current implementation boundary (2026-12-24)
+
+The current Control Plane milestone is intentionally CLI-first. The transport-neutral Control API, durable operation lifecycle, event replay/reconnect, authorization adapter, reconciliation, and queued-operation cancellation are shared foundations. The following interface work is explicitly deferred and is not a completion dependency for this milestone:
+
+- HTTP/network transport, including loopback server lifecycle, request authentication, transport schemas, and streaming delivery.
+- Optional web dashboard and browser-specific interaction/state management.
+
+The active milestone scope is to finish the shared Control API contract and its CLI integration, provide explicit production composition for authenticated identity and command policy, and ensure the CLI exposes the essential operation inspection, reconnect, cancellation, and recovery workflows without duplicating domain logic. The CLI must remain independently usable; no dashboard process or network listener is required. Deferred interfaces must consume the same Control API later rather than introduce parallel business logic.
