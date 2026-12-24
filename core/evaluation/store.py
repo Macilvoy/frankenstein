@@ -705,16 +705,30 @@ class PostgresEvaluationStore:
             ):
                 raise ValueError("routing_profile is missing sufficient persisted decision/sample provenance.")
             quality_source = metadata["quality_source"]
-            profile_samples = self.list_samples(
-                experiment_id, variant=variant, limit=100000,
-                quality_source=quality_source,
+            all_profile_samples = self.list_samples(
+                experiment_id, limit=100000, quality_source=quality_source,
             )
-            summary = summarize_workflow_evaluations(profile_samples, variant=variant)
+            baseline_samples = [
+                item for item in all_profile_samples
+                if item.variant == experiment.baseline_variant
+            ]
+            candidate_samples = [
+                item for item in all_profile_samples if item.variant == variant
+            ]
+            sample_key = lambda item: (item.workload_id, item.dataset_version, item.task_id)
+            baseline_by_key = {sample_key(item): item for item in baseline_samples}
+            candidate_by_key = {sample_key(item): item for item in candidate_samples}
+            paired_keys = sorted(set(baseline_by_key) & set(candidate_by_key))
+            paired_profile_samples = tuple(candidate_by_key[key] for key in paired_keys)
+            summary = summarize_workflow_evaluations(paired_profile_samples, variant=variant)
             expected_digest = sha256(
-                "\n".join(sorted(item.run_id for item in profile_samples)).encode("utf-8")
+                "\n".join(sorted(item.run_id for item in paired_profile_samples)).encode("utf-8")
             ).hexdigest()
             if (
-                summary.sample_count != sample_count
+                len(baseline_by_key) != len(baseline_samples)
+                or len(candidate_by_key) != len(candidate_samples)
+                or summary.sample_count != sample_count
+                or summary.sample_count != paired_count
                 or summary.quality_measurement_sample_count != sample_count
                 or summary.duration_measurement_sample_count != sample_count
                 or summary.cost_measurement_sample_count != sample_count
