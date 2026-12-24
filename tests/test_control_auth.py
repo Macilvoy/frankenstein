@@ -101,5 +101,16 @@ def test_sensitive_field_name_detects_namespaced_and_compound_credentials():
     ):
         assert is_sensitive_field_name(key) is True
 
-    for key in ("service_name", "service_state", "token_countdown_label"):
+    for key in ("service_name", "service_state", "token_countdown_label", "token_count", "environment_status_code"):
         assert is_sensitive_field_name(key) is False
+
+
+def test_sensitive_field_name_redacts_token_namespaces_without_matching_token_metrics():
+    from core.policies.authorization import is_sensitive_field_name
+
+    assert is_sensitive_field_name("oauth_token") is True
+    assert is_sensitive_field_name("provider_api_token") is True
+    assert is_sensitive_field_name("token_value") is True
+    assert is_sensitive_field_name("token_count") is False
+    assert is_sensitive_field_name("token_countdown_label") is False
+    assert is_sensitive_field_name("environment_status_code") is False
