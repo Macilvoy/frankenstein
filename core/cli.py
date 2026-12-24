@@ -401,7 +401,10 @@ def _dispatch_control_operation(args: argparse.Namespace, application: Applicati
 
     try:
         principal = provider.resolve_current_principal()
-    except OSError:
+    except Exception:
+        # Identity acquisition is a fail-closed security boundary. Native API
+        # failures, malformed provider output, and adapter errors all produce
+        # the same concise denial instead of leaking a traceback to the CLI.
         raise RuntimeError(
             "Windows process-token identity could not be established; Control command denied.",
         ) from None
