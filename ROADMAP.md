@@ -2682,3 +2682,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Reject ASCII DEL (0x7F) in reconciliation evidence references to keep audit metadata free of terminal/log control characters.
 - Add a focused invalid-reference regression. Verification pending.
+
+
+### M33.71 — Make the authenticated Control authorizer immutable
+
+- Freeze the trusted principal provider, authorization policy callback, and maximum authentication-age configuration after initialization.
+- Add mutation-rejection regression coverage. Verification pending.
