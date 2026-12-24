@@ -1290,3 +1290,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Returns in-memory task metrics and a paired baseline comparison when both variants have usable samples.
 - Added tests for paired scheduling, budget stops, pinned workload validation, max-run enforcement, and executor identity mismatches. Tests remain unrun pending the consolidated verification pass.
 - Durable experiment/result persistence, isolated executable benchmark fixtures, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding.
+
+
+## M34.8 — Durable experiment and task-metric persistence (implementation added; verification pending, 2026-12-24)
+
+- Added migration 017 with PostgreSQL tables for immutable experiment definitions and structured task metric records, including ownership constraints, outcome validation, JSON object checks, and retrieval indexes.
+- Added non-owning `PostgresEvaluationStore` with create/get/list experiment operations, pinned-variant/workload validation, per-experiment unique run IDs, max_runs enforcement under a row lock, sample retrieval, and paired comparison reconstruction.
+- Reused the existing local orchestration database authorization purpose; no new credential allowlist entries or raw secrets were introduced.
+- Added persistence boundary tests. Tests remain unrun pending the consolidated verification pass.
+- Executable benchmark fixtures, actual measured baselines, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding.
