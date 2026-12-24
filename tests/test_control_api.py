@@ -1425,3 +1425,160 @@ def test_control_api_requires_trusted_authorization_for_approval_queue():
     assert result.success is False
     assert result.error.code == "forbidden"
     assert calls == []
+
+
+def test_control_api_lists_and_filters_tasks_through_authorized_orchestration():
+    from core.orchestrator.models import TaskStatus
+
+    calls = []
+    class Orchestration:
+        def list_tasks(self, *, limit, status):
+            calls.append((limit, status))
+            return ({"id": "task-1", "status": "created"},)
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    result = api.dispatch(_command(
+        "tasks.list", {"limit": 25, "status": "created"},
+        actor="trusted-operator",
+    ))
+    assert result.success is True
+    assert result.data["tasks"][0]["id"] == "task-1"
+    assert calls == [(25, TaskStatus.CREATED)]
+
+
+def test_control_api_task_list_rejects_untrusted_and_invalid_filters():
+    calls = []
+    class Orchestration:
+        def list_tasks(self, **kwargs):
+            calls.append(kwargs)
+            return ()
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    denied = api.dispatch(_command("tasks.list", {"limit": 10}, actor="attacker"))
+    invalid = api.dispatch(_command("tasks.list", {"status": "made_up"}, actor="trusted-operator"))
+    oversized = api.dispatch(_command("tasks.list", {"limit": 501}, actor="trusted-operator"))
+    assert denied.error.code == "forbidden"
+    assert invalid.error.code == "invalid_command"
+    assert oversized.error.code == "invalid_command"
+    assert calls == []
+
+
+def test_control_api_task_submission_uses_shared_service_and_requires_confirmation():
+    from core.orchestrator.models import TaskRequest
+
+    calls = []
+    task = SimpleNamespace(id="task-created", status=SimpleNamespace(value="created"))
+    class Orchestration:
+        def create_task(self, request):
+            calls.append(request)
+            return task
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    payload = {
+        "request": "Implement an operator workflow",
+        "intended_outcome": "A verified local task",
+        "explicit_requirements": ["No external services"],
+        "acceptance_criteria": ["Durable task record"],
+        "user_constraints": ["Do not dispatch automatically"],
+        "authorization_requirements": ["code.modify"],
+    }
+    denied = api.dispatch(_command(
+        "tasks.submit", payload, actor="trusted-operator", confirmed=False,
+    ))
+    assert denied.error.code == "confirmation_required"
+    assert calls == []
+    result = api.dispatch(_command(
+        "tasks.submit", payload, actor="trusted-operator", confirmed=True,
+    ))
+    assert result.success is True
+    assert result.data["task"]["id"] == "task-created"
+    assert result.data["dispatched"] is False
+    assert len(calls) == 1
+    assert isinstance(calls[0], TaskRequest)
+    assert calls[0].request == payload["request"]
+    assert calls[0].authorization_requirements == ("code.modify",)
+
+
+def test_control_api_task_cancel_uses_expected_version_and_authenticated_actor():
+    from core.orchestrator.models import TaskStatus
+
+    calls = []
+    class Orchestration:
+        def transition_task(self, task_id, target, **kwargs):
+            calls.append((task_id, target, kwargs))
+            return {"id": task_id, "status": "cancelled"}
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    result = api.dispatch(_command(
+        "tasks.cancel",
+        {"task_id": "task-1", "expected_version": 9, "reason": "Operator cancelled"},
+        actor="trusted-operator", confirmed=True,
+    ))
+    assert result.success is True
+    assert calls == [(
+        "task-1", TaskStatus.CANCELLED,
+        {"expected_version": 9, "reason": "Operator cancelled", "actor": "trusted-operator"},
+    )]
+    stale = api.dispatch(_command(
+        "tasks.cancel",
+        {"task_id": "task-1", "expected_version": -1, "reason": "stale"},
+        actor="trusted-operator", confirmed=True,
+    ))
+    assert stale.success is False
+    assert calls.__len__() == 1
+
+
+def test_control_api_task_preparation_reuses_shared_preparation_coordinator(monkeypatch):
+    from core.control import api as api_module
+    from core.orchestrator.models import TaskStatus
+
+    task = SimpleNamespace(id="task-1", status=TaskStatus.CREATED, version=4)
+    calls = []
+    class Coordinator:
+        def analyze(self, task_id, *, expected_version, actor):
+            calls.append(("analyze", task_id, expected_version, actor))
+            return SimpleNamespace(task=SimpleNamespace(version=5), analysis="analysis")
+        def approve(self, task_id, analysis, **kwargs):
+            calls.append(("approve", task_id, analysis, kwargs))
+            return SimpleNamespace(task=SimpleNamespace(version=6), approval="approval")
+        def prepare(self, task_id, analysis, approval, **kwargs):
+            calls.append(("prepare", task_id, analysis, approval, kwargs))
+            return SimpleNamespace(task={"id": task_id, "status": "ready"}, plan={"route": "verified"})
+    class Orchestration:
+        def get_task(self, task_id):
+            return task
+    class Application:
+        orchestration = Orchestration()
+        def create_task_preparation_coordinator(self, **kwargs):
+            calls.append(("coordinator", kwargs))
+            return Coordinator()
+
+    monkeypatch.setattr(api_module, "load_planning_configuration", lambda path: (("role",), ("profile",), 0))
+    api = ControlApi(
+        Application(),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    result = api.dispatch(_command(
+        "tasks.prepare",
+        {"task_id": "task-1", "expected_version": 4, "task_type": "implementation",
+         "required_capabilities": ["code.modify"], "acceptance_criteria": ["Tests pass"]},
+        actor="trusted-operator", confirmed=True,
+    ))
+    assert result.success is True
+    assert result.data["dispatched"] is False
+    assert result.data["task"]["status"] == "ready"
+    assert [item[0] for item in calls] == ["coordinator", "analyze", "approve", "prepare"]
+    assert calls[1] == ("analyze", "task-1", 4, "trusted-operator")
+    assert calls[2][3]["approved_by"] == "trusted-operator"
