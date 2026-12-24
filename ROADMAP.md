@@ -2797,3 +2797,12 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Include failed-run resource consumption in variant summaries and comparisons; do not imply quality improvement from an unpaired sample.
 - Add regressions for paired deltas, missing metrics, duplicate workload/task identities, unmatched samples, and identical variant rejection.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.4 — Pin workload and variant configuration provenance
+
+- Record exact workload ID plus dataset version pairs in experiment definitions and per-run metrics so comparisons cannot silently pair different dataset revisions.
+- Require one lowercase SHA-256 configuration fingerprint for the baseline and every comparison variant; reject missing, extra, duplicate, or malformed fingerprints.
+- Pair comparison samples by workload ID, dataset version, and task ID; version mismatches remain unmatched.
+- Add regressions for dataset-version mismatches and exact variant fingerprint coverage.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
