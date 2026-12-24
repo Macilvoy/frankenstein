@@ -376,9 +376,9 @@ class DetachedSupervisorAdapterBridge:
             "native_dispatch_mode": "detached_windows_supervisor",
         }
         for source, target in (
-            ("root_id", "supervisor_root_id"),
-            ("endpoint_id", "supervisor_endpoint_id"),
-            ("supervisor_pid", "supervisor_pid"),
+            ("root_id", "native_root_id"),
+            ("endpoint_id", "native_endpoint_id"),
+            ("supervisor_pid", "native_process_id"),
         ):
             value = values.get(source)
             if isinstance(value, str) and value.strip():
