@@ -128,3 +128,26 @@ def test_http_rejects_oversized_request_before_dispatch():
         server.shutdown()
         server.close()
         thread.join(timeout=2)
+
+
+def test_dashboard_is_served_without_external_assets_and_without_auth():
+    api = _FakeControlApi()
+    server, thread = _start(
+        api, BearerTokenAuthenticator("d" * 40, actor="local-user"),
+    )
+    try:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=2)
+        connection.request("GET", "/", headers={"Host": f"{host}:{port}"})
+        response = connection.getresponse()
+        page = response.read().decode("utf-8")
+        assert response.status == 200
+        assert "Frankenstein Control" in page
+        assert "localStorage" not in page
+        assert "textContent" in page
+        assert response.getheader("Content-Security-Policy") is not None
+        connection.close()
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
