@@ -950,3 +950,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added regression coverage for nested credentials, authorization headers, mixed key spelling, arrays, and safe-field preservation.
 - No tests run; verification remains reserved for the consolidated pass.
 - HTTP transport and dashboard are explicitly deferred. CLI integration and trusted production identity/policy composition remain active milestone work.
+
+
+### M33.52 — centralized namespaced sensitive-field detection (implemented; unverified)
+
+- Centralized sensitive field-name detection in `core/policies/authorization.py`.
+- Authorization input validation and Control API result redaction share the same detector.
+- Detects namespaced credential components across dotted, hyphenated, and underscored names, including API keys, passwords, tokens, client/private secrets, connection strings, and authorization values.
+- Added tests for both rejection and output redaction while preserving ordinary service metadata.
+- Tests not run; consolidated verification remains pending.
