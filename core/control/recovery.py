@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 from uuid import uuid4
@@ -133,8 +134,8 @@ class ManagedServiceOutcomeResolver:
             raise ValueError("Managed service resolver received an unsupported operation type.")
         identifier = operation.request_context.get("identifier")
         if (
-            not isinstance(identifier, str) or not identifier
-            or identifier.strip() != identifier
+            not isinstance(identifier, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", identifier)
         ):
             raise RuntimeError("The durable operation has no valid managed-service selector.")
 
@@ -205,7 +206,9 @@ class ManagedIntegrationInstallOutcomeResolver:
             raise ValueError("Integration resolver received an unsupported operation type.")
         selected = operation.request_context.get("integrations")
         if isinstance(selected, (tuple, list)) and selected and all(
-            isinstance(item, str) and item and item.strip() == item for item in selected
+            isinstance(item, str)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", item)
+            for item in selected
         ):
             identifiers = tuple(selected)
         else:
