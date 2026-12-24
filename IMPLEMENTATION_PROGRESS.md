@@ -867,3 +867,7 @@ Transition result mappings are now normalized and serialized before the PostgreS
 ## M33.33 — Returned event payload normalization (implementation added; verification pending, 2026-12-24)
 
 Fixed a store-boundary mismatch where append_event normalized aware datetimes for PostgreSQL but constructed its returned ControlEvent from the original payload. The store now normalizes once and uses that exact snapshot for serialization and return, preserving UTC-normalized values across nested payloads. Added regression coverage asserting the returned immutable event matches persisted JSON. Tests remain unrun pending the consolidated verification pass.
+
+## M33.34 — Database-enforced operation result invariant (implementation added; verification pending, 2026-12-24)
+
+Added migration 015 with a PostgreSQL CHECK constraint that enforces object-shaped result JSON and prevents queued, running, failed, or cancelled operations from storing non-empty success-result data. Updated migration discovery coverage and added a focused assertion for the constraint. Tests remain unrun pending the consolidated verification pass.
