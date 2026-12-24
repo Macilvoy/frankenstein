@@ -96,6 +96,7 @@ def test_control_cli_mutation_is_allowlisted_only_with_explicit_confirmation(mon
 
     assert _dispatch_control_operation(args, application) == 0
     assert captured["command"].name == "operations.cancel"
+    assert captured["command"].confirmed is True
     assert captured["authorized"] is True
 
 
