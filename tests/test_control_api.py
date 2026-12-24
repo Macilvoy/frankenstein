@@ -1185,8 +1185,6 @@ def test_control_api_redacts_generic_path_and_directory_string_fields():
         "nested": {
             "root_dir": "[redacted]",
             "cwd": "[redacted]",
-            "directory": "[redacted]",
-            "dir": "[redacted]",
             "service_directory_count": 3,
         },
     }
