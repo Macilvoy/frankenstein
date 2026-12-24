@@ -557,10 +557,11 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
                 variant: EvaluationRoute(
                     harness_id=item["harness_id"], model_id=item["model_id"],
                     execution_mode=item.get("execution_mode", "local"),
+                    estimated_cost_usd_per_run=item.get("estimated_cost_usd_per_run"),
                 )
                 for variant, item in payload.items()
                 if isinstance(item, dict)
-                and not (set(item) - {"harness_id", "model_id", "execution_mode"})
+                and not (set(item) - {"harness_id", "model_id", "execution_mode", "estimated_cost_usd_per_run"})
                 and {"harness_id", "model_id"} <= set(item)
             }
             if len(routes) != len(payload) or not routes:
@@ -618,7 +619,7 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
                 object_pairs_hook=reject_route_duplicates,
             )
             if not isinstance(route_payload, dict) or any(
-                not isinstance(item, dict) or set(item) - {"harness_id", "model_id", "execution_mode"}
+                not isinstance(item, dict) or set(item) - {"harness_id", "model_id", "execution_mode", "estimated_cost_usd_per_run"}
                 or not {"harness_id", "model_id"} <= set(item)
                 for item in route_payload.values()
             ):
@@ -627,6 +628,7 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
                 variant: EvaluationRoute(
                     harness_id=item["harness_id"], model_id=item["model_id"],
                     execution_mode=item.get("execution_mode", "local"),
+                    estimated_cost_usd_per_run=item.get("estimated_cost_usd_per_run"),
                 )
                 for variant, item in route_payload.items()
             }
@@ -751,10 +753,11 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
                 variant: EvaluationRoute(
                     harness_id=item["harness_id"], model_id=item["model_id"],
                     execution_mode=item.get("execution_mode", "local"),
+                    estimated_cost_usd_per_run=item.get("estimated_cost_usd_per_run"),
                 )
                 for variant, item in route_payload.items()
                 if isinstance(item, dict)
-                and not (set(item) - {"harness_id", "model_id", "execution_mode"})
+                and not (set(item) - {"harness_id", "model_id", "execution_mode", "estimated_cost_usd_per_run"})
                 and {"harness_id", "model_id"} <= set(item)
             }
             if len(routes) != len(route_payload):
