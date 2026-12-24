@@ -53,7 +53,7 @@ class ControlOperationResolution:
                 progress_percent=100,
                 result=self.result,
             )
-        except (TypeError, ValueError):
+        except TypeError:
             raise ValueError("Reconciliation result must contain JSON-safe values.") from None
         object.__setattr__(self, "result", snapshot.result)
         if self.state == "failed" and not isinstance(self.error, ControlError):
