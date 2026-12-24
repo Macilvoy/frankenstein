@@ -86,6 +86,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "fingerprints", help="Compute fixture fingerprints for experiment pinning.",
     )
     fixture_fingerprints.add_argument("--directory", type=Path, required=True)
+    route_commands = evaluation.add_parser(
+        "routes", help="Inspect and fingerprint explicit native evaluation routes.",
+    ).add_subparsers(dest="route_action", required=True)
+    route_fingerprints = route_commands.add_parser(
+        "fingerprints", help="Compute route fingerprints for experiment variant pinning.",
+    )
+    route_fingerprints.add_argument("--routes", type=Path, required=True)
     experiments.add_parser("list", help="List persisted evaluation experiments.").add_argument(
         "--limit", type=int, default=100,
     )
@@ -489,6 +496,48 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             "workload_versions": registry.workload_versions,
             "fixture_fingerprints": registry.fingerprints,
         }
+        print(json.dumps(rendered, indent=2, sort_keys=True))
+        return 0
+    if args.evaluation_group == "routes":
+        from core.evaluation import EvaluationRoute
+        if (
+            args.routes.is_symlink()
+            or (callable(getattr(args.routes, "is_junction", None)) and args.routes.is_junction())
+            or not args.routes.is_file()
+            or args.routes.stat().st_size > 1024 * 1024
+        ):
+            raise ValueError("The routes file must be a regular file no larger than 1 MiB.")
+        def reject_route_duplicates(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("Duplicate route JSON keys are not permitted.")
+                value[key] = item
+            return value
+        try:
+            payload = json.loads(
+                args.routes.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_route_duplicates,
+            )
+            if not isinstance(payload, dict):
+                raise ValueError("Routes must be a JSON object.")
+            routes = {
+                variant: EvaluationRoute(
+                    harness_id=item["harness_id"], model_id=item["model_id"],
+                    execution_mode=item.get("execution_mode", "local"),
+                )
+                for variant, item in payload.items()
+                if isinstance(item, dict)
+                and not (set(item) - {"harness_id", "model_id", "execution_mode"})
+                and {"harness_id", "model_id"} <= set(item)
+            }
+            if len(routes) != len(payload) or not routes:
+                raise ValueError("Each route must define harness_id, model_id, and optional execution_mode.")
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+            raise ValueError("The routes file is unreadable or invalid.") from None
+        rendered = {"variant_fingerprints": {
+            variant: route.fingerprint for variant, route in sorted(routes.items())
+        }}
         print(json.dumps(rendered, indent=2, sort_keys=True))
         return 0
     if application is None or application.database_runtime is None:
