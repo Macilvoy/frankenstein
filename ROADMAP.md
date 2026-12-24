@@ -138,8 +138,14 @@ elsewhere in the roadmap.
    - Implement Environment/Runtime Manager lifecycle capabilities.
    - Stabilize the shared Control API and make the CLI use shared
      application-service boundaries for essential operations.
-   - Build the optional dashboard against that same API only after service
-     and execution lifecycles are interface-independent.
+   - The initial authenticated IPv4-loopback HTTP transport and dependency-free
+     operator dashboard are now implemented as explicit opt-in interfaces.
+     They reuse the shared Control API and Windows process-token authorization;
+     they do not introduce separate business logic or start automatically.
+   - Complete bounded event streaming/reconnect delivery, dashboard coverage
+     for task/project/worker/approval workflows, explicit consequential-action
+     confirmation, token rotation, lifecycle hardening, and target-Windows
+     acceptance. Keep the CLI fully usable without the listener or browser.
 
 5. **Run real-world validation and release hardening.**
    - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. Next: define and capture representative TrendScope baseline workloads before changing routing or optimization defaults.
@@ -2765,9 +2771,19 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 ### M33.83 — Close shared Control API and CLI implementation scope
 
 - Completed the transport-neutral Control API, PostgreSQL-backed operation/event lifecycle, tracked mutation execution, authenticated Windows process identity and explicit policy, evidence-gated reconciliation, reconnect/cancellation, and standalone CLI integration.
-- Confirmed the current delivery boundary: Windows CLI only; no HTTP listener, network transport, or dashboard. Future interfaces must reuse the shared Control API.
-- Aligned architecture and operator documentation with the implemented scope and removed stale statements that CLI integration remained outstanding.
-- Implementation scope is complete. Consolidated regression verification remains intentionally pending; do not treat the milestone as verified until that pass is run.
+- Closed the shared API and CLI implementation boundary. HTTP and dashboard were postponed to the interface stage rather than cancelled.
+- Consolidated regression verification remains pending.
+
+
+### M33.84 — Initial authenticated local HTTP transport and dashboard
+
+- Added an explicitly started HTTP server that binds only to IPv4 loopback (127.0.0.1); wildcard and LAN binds are rejected.
+- Added deployment-provided bearer-token authentication with immutable configuration. Request actors are derived from the authenticated listener configuration and independently checked by the shared Windows process-token authorizer and command allowlist.
+- Added a bounded JSON command endpoint with strict content type, duplicate-key rejection, a 1 MiB body ceiling, and generic non-sensitive error responses.
+- Added a self-contained local dashboard for operation list/detail/event inspection, queued cancellation, managed-service listing, and environment inspection. The token is held in page memory and is not persisted in browser storage.
+- Added `frank control serve` with explicit environment-token configuration and no automatic listener startup. The current CLI identity composition remains Windows-only.
+- Updated README, Control Plane architecture, and operator documentation. Tests were added but not run; consolidated verification remains pending.
+- Remaining interface work: bounded event streaming, broader task/project/worker/approval workflows, explicit confirmation UX for consequential actions, token rotation, lifecycle hardening, and Windows acceptance.
 
 
 ### M34.1 — Workflow evaluation workload and metric foundation
