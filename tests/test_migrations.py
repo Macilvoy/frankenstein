@@ -39,6 +39,8 @@ def test_control_operation_event_migration_is_discovered_in_order() -> None:
     assert migrations[-3][1] == "evaluation_run_lifecycle"
     assert migrations[-2][0] == 19
     assert migrations[-2][1] == "evaluation_quality_reviews"
+    assert migrations[-1][0] == 20
+    assert migrations[-1][1] == "evaluation_native_attempts"
 
 
 def test_control_operation_result_migration_enforces_success_only_object_results() -> None:
