@@ -150,6 +150,8 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "metric-operations" in page
         assert "Task creation and preparation are not yet exposed" in page
         assert "Harness/model inventory is not yet exposed" in page
+        assert "Evaluation and optimization" in page
+        assert "does not yet expose a dashboard read surface" in page
         assert "localStorage" not in page
         assert "textContent" in page
         assert "Stream live events" in page
