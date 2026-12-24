@@ -70,3 +70,13 @@ def test_evaluation_experiment_json_rejects_duplicate_keys(tmp_path):
     path.write_text('{"experiment_id":"first","experiment_id":"second"}', encoding="utf-8")
     with pytest.raises(ValueError, match="Duplicate JSON key"):
         _evaluation_experiment_from_file(path)
+
+
+
+def test_evaluation_cli_parser_exposes_paired_decision_report():
+    evaluate = _build_parser().parse_args([
+        "evaluation", "experiments", "evaluate", "exp-1", "--variant", "candidate",
+    ])
+    assert evaluate.evaluation_action == "evaluate"
+    assert evaluate.experiment_id == "exp-1"
+    assert evaluate.comparison_variant == "candidate"
