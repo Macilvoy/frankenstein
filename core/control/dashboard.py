@@ -7,24 +7,41 @@ DASHBOARD_HTML = r"""<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Frankenstein Control</title>
 <style>
-:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#10151d;color:#e8edf5}
-body{margin:0 auto;max-width:1120px;padding:24px}
-header,.toolbar,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-header{justify-content:space-between}h1{font-size:1.5rem;margin:0}h2{font-size:1.1rem}
-section{background:#192230;border:1px solid #344255;border-radius:10px;padding:16px;margin:16px 0}
-input,select,button{font:inherit;border-radius:6px;border:1px solid #52647b;padding:8px;background:#111a26;color:inherit}
-input[type=password]{min-width:min(420px,80vw)}button{cursor:pointer;background:#263b54}
-button:disabled{opacity:.5;cursor:wait}.muted{color:#aab7c8}.error{color:#ff9a9a}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c121a;padding:12px;border-radius:6px;max-height:420px;overflow:auto}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #344255;vertical-align:top}
-td button{padding:4px 8px}.status{font-weight:600}
-@media(max-width:650px){body{padding:12px}table{font-size:13px}th:nth-child(3),td:nth-child(3){display:none}}
+:root{color-scheme:dark;--bg:#0b1018;--panel:#131d2a;--panel2:#182536;--line:#2a3b50;--text:#edf3fb;--muted:#9eafc4;--accent:#8ab4f8;--good:#74d6a0;--warn:#f2c879;--bad:#ff9292;font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+*{box-sizing:border-box}body{margin:0;max-width:1500px;padding:26px clamp(14px,3vw,42px) 64px;margin-inline:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}h1{font-size:1.65rem;letter-spacing:-.035em;margin:0}h2{font-size:1.05rem;letter-spacing:-.015em;margin:0;font-weight:650}h3{font-size:.9rem;margin:0 0 8px}p{margin:8px 0}.muted,small{color:var(--muted)}header .muted{font-size:.82rem}
+nav{display:flex;gap:7px;overflow-x:auto;padding:8px 0 16px;margin-bottom:8px;border-bottom:1px solid var(--line);scrollbar-width:thin}
+nav button{white-space:nowrap;border-color:transparent;background:transparent;color:var(--muted);padding:8px 12px}nav button:hover,nav button[aria-current=page]{color:var(--text);background:var(--panel2);border-color:var(--line)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;margin:14px 0;min-width:0;box-shadow:0 8px 24px #00000012}
+.toolbar,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.toolbar{margin-bottom:12px}.toolbar h2{margin-right:auto}
+input,select,button{font:inherit;border-radius:7px;border:1px solid #3c5069;padding:9px 11px;background:#0e1722;color:inherit;max-width:100%}
+input[type=password]{min-width:min(340px,80vw)}input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{cursor:pointer;background:#203650;transition:background .15s,border-color .15s}button:hover:not(:disabled){background:#294866;border-color:#6c91bb}button:disabled{opacity:.45;cursor:not-allowed}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b131e;border:1px solid #24364b;padding:13px;border-radius:8px;max-height:460px;overflow:auto;color:#dce8f6;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:650}td{overflow-wrap:anywhere}td button{padding:5px 9px}.status{font-weight:650}
+#overview{border-color:#354c68;background:linear-gradient(135deg,#17283b,#131d2a 65%)}
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:14px}
+.metric{border:1px solid var(--line);border-radius:10px;padding:13px;background:#0d1723}.metric span{display:block;color:var(--muted);font-size:.76rem}.metric strong{display:block;font-size:1.55rem;line-height:1.3;margin-top:3px;font-weight:650;letter-spacing:-.03em}.metric em{display:block;color:var(--muted);font-style:normal;font-size:.72rem;margin-top:2px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.split section{margin:0}.notice{padding:12px 14px;border:1px dashed #40536b;border-radius:8px;color:var(--muted);background:#0e1722}
+#connection{font-weight:600}.error{color:var(--bad)}.good{color:var(--good)}.warning{color:var(--warn)}
+@media(max-width:900px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.split{grid-template-columns:1fr}}
+@media(max-width:560px){body{padding:14px 10px 40px}header{align-items:flex-start;flex-direction:column}section{padding:13px;margin:10px 0}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:.8rem}th,td{padding:7px 5px}input,select{width:100%}.toolbar label{width:100%}.toolbar button{flex:1}nav{margin-inline:-4px}}
 </style>
 </head>
 <body>
-<header><h1>Frankenstein Control</h1><span class="muted">Local-only operator dashboard</span></header>
-<section>
-<h2>Connection</h2>
+<header><div><h1>Frankenstein</h1><span class="muted">Local orchestration control center</span></div><span class="muted">Private to this machine · Authenticated</span></header>
+<nav aria-label="Dashboard sections">
+<button type="button" data-target="overview" aria-current="page">Overview</button>
+<button type="button" data-target="operations">Operations</button>
+<button type="button" data-target="task-workspace">Tasks</button>
+<button type="button" data-target="approvals">Approvals</button>
+<button type="button" data-target="projects">Projects</button>
+<button type="button" data-target="execution">Execution</button>
+<button type="button" data-target="environment">Environment</button>
+<button type="button" data-target="settings">Settings</button>
+</nav>
+<section id="settings">
+<h2>Connection and security</h2>
 <div class="toolbar">
 <label for="token">Control bearer token</label>
 <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste local Control token">
@@ -35,34 +52,47 @@ td button{padding:4px 8px}.status{font-weight:600}
 </div>
 <p class="muted">The token is kept only in this page's memory and is not saved to browser storage.</p>
 </section>
-<section>
+<section id="overview">
+<div class="toolbar"><h2>System overview</h2><button id="overview-refresh">Refresh overview</button><span id="overview-updated" class="muted" role="status">Not refreshed</span></div>
+<div class="metrics" aria-live="polite">
+<div class="metric"><span>Operations</span><strong id="metric-operations">—</strong><em id="metric-operation-detail">Connect to load</em></div>
+<div class="metric"><span>Pending approvals</span><strong id="metric-approvals">—</strong><em>Authorization queue</em></div>
+<div class="metric"><span>Projects</span><strong id="metric-projects">—</strong><em>Registered projects</em></div>
+<div class="metric"><span>Managed services</span><strong id="metric-services">—</strong><em id="metric-service-detail">Status not loaded</em></div>
+<div class="metric"><span>Worker</span><strong id="metric-worker">Unknown</strong><em>Enter worker ID below</em></div>
+</div>
+<p class="muted">Counts and health are shown only when the Control API returns them. A dash or Unknown means the information has not been loaded or is unavailable; it does not mean zero or healthy.</p>
+</section>
+<section id="operations">
 <div class="toolbar"><h2>Operations</h2><select id="state"><option value="">All states</option><option>queued</option><option>running</option><option>succeeded</option><option>failed</option><option>cancelled</option></select><button id="refresh">Refresh</button></div>
 <div id="operations" class="muted">Connect to load operations.</div>
 </section>
-<section>
-<h2>Task inspection</h2>
+<section id="task-workspace">
+<h2>Task workspace</h2>
+<p class="muted">Inspect durable task state, progress, and event history. Task creation and preparation are not yet exposed by the Control API.</p>
 <div class="toolbar">
 <label for="task-id">Task ID</label><input id="task-id" type="text" spellcheck="false" placeholder="Paste task identifier">
 <button id="task-get">Inspect task</button><button id="task-progress">Progress</button><button id="task-events">Events</button>
 </div>
 <pre id="task-output" class="muted">Enter a task ID to inspect its authorized task record and history.</pre>
 </section>
-<section>
+<section id="approvals">
 <div class="toolbar"><h2>Pending approvals</h2><button id="approvals-refresh">Refresh approval queue</button></div>
 <div id="approvals-output" class="muted">Approval queue has not been loaded.</div>
 <p class="muted">Approval decisions require trusted Windows process identity, current task version, policy reference, and policy-context fingerprint. The browser cannot choose the approver identity.</p>
 </section>
-<section>
+<section id="projects">
 <div class="toolbar"><h2>Projects</h2><button id="projects-refresh">Refresh projects</button></div>
 <pre id="projects-output" class="muted">Project registry has not been loaded.</pre>
 </section>
-<section>
-<h2>Worker status</h2>
+<section id="execution">
+<h2>Execution and worker status</h2>
+<p class="muted">Worker health is queried from the configured provider. Harness/model inventory is not yet exposed by the Control API.</p>
 <div class="toolbar"><label for="worker-id">Worker ID</label><input id="worker-id" type="text" spellcheck="false" placeholder="Worker identifier"><button id="worker-refresh">Refresh worker status</button></div>
 <pre id="worker-output" class="muted">Worker status has not been loaded.</pre>
 </section>
-<section>
-<div class="toolbar"><h2>Managed services</h2><button id="services">Refresh services</button><button id="environment">Environment</button></div>
+<section id="environment">
+<div class="toolbar"><h2>Environment and managed services</h2><button id="services">Refresh services</button><button id="environment">Environment</button></div>
 <pre id="service-output" class="muted">No service data loaded.</pre>
 </section>
 <section>
@@ -137,6 +167,7 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   show("connection", "Connected");
   await refreshOperations();
   await refreshApprovals();
+  await refreshOverview();
 }));
 byId("rotate-token").addEventListener("click", () => guarded(async () => {
   const nextToken = byId("new-token").value;
@@ -157,6 +188,44 @@ byId("rotate-token").addEventListener("click", () => guarded(async () => {
   show("connection", "Connected — token rotated in memory");
 }));
 byId("refresh").addEventListener("click", () => guarded(refreshOperations));
+const setMetric = (id, value) => { byId(id).textContent = value === null || value === undefined ? "—" : String(value); };
+const refreshOverview = async () => {
+  const names = ["operations.list", "tasks.approvals.list", "projects.list", "services.list"];
+  const results = await Promise.allSettled(names.map(name => command(name, name === "operations.list" ? {limit: 200} : {limit: 200})));
+  const [operations, approvals, projects, services] = results;
+  if (operations.status === "fulfilled") {
+    const rows = operations.value.operations || [];
+    const counts = rows.reduce((acc, item) => { const key = String(item.state || "unknown"); acc[key] = (acc[key] || 0) + 1; return acc; }, {});
+    setMetric("metric-operations", rows.length);
+    byId("metric-operation-detail").textContent = Object.entries(counts).map(([key, value]) => key + ": " + value).join(" · ") || "No operations";
+  } else { setMetric("metric-operations", null); byId("metric-operation-detail").textContent = "Unavailable"; }
+  if (approvals.status === "fulfilled") setMetric("metric-approvals", (approvals.value.approvals || []).length);
+  else setMetric("metric-approvals", null);
+  if (projects.status === "fulfilled") setMetric("metric-projects", (projects.value.projects || []).length);
+  else setMetric("metric-projects", null);
+  if (services.status === "fulfilled") {
+    const rows = services.value.services || [];
+    setMetric("metric-services", rows.length);
+    byId("metric-service-detail").textContent = rows.map(item => item.identifier + ": " + (item.state || "unknown")).join(" · ") || "No services reported";
+  } else { setMetric("metric-services", null); byId("metric-service-detail").textContent = "Unavailable"; }
+  const workerId = byId("worker-id").value.trim();
+  if (workerId) {
+    try {
+      const result = await command("workers.status", {worker_id: workerId});
+      const worker = result.worker || {};
+      setMetric("metric-worker", worker.state || worker.status || "Unknown");
+    } catch (_) { setMetric("metric-worker", "Unavailable"); }
+  } else setMetric("metric-worker", "Unknown");
+  const failed = results.filter(item => item.status === "rejected").length;
+  byId("overview-updated").textContent = "Updated " + new Date().toLocaleTimeString() + (failed ? " · " + failed + " source(s) unavailable" : "");
+};
+byId("overview-refresh").addEventListener("click", () => guarded(refreshOverview));
+document.querySelectorAll("nav [data-target]").forEach(button => button.addEventListener("click", () => {
+  const target = document.getElementById(button.dataset.target);
+  if (target) target.scrollIntoView({behavior: "smooth", block: "start"});
+  document.querySelectorAll("nav [data-target]").forEach(item => item.removeAttribute("aria-current"));
+  button.setAttribute("aria-current", "page");
+}));
 byId("state").addEventListener("change", () => guarded(refreshOperations));
 const taskId = () => {
   const value = byId("task-id").value.trim();
@@ -227,7 +296,7 @@ byId("worker-refresh").addEventListener("click", () => guarded(async () => {
   if (!workerId) throw new Error("Enter a worker ID first.");
   show("worker-output", (await command("workers.status", {worker_id: workerId})).worker);
 }));
-byId("services").addEventListener("click", () => guarded(async () => show("service-output", (await command("services.list")).services)));
+byId("services").addEventListener("click", () => guarded(async () => { show("service-output", (await command("services.list")).services); await refreshOverview(); }));
 byId("environment").addEventListener("click", () => guarded(async () => show("service-output", await command("environment.inspect"))));
 byId("events").addEventListener("click", () => guarded(async () => {
   if (selectedOperation) show("detail", await command("operations.events", {operation_id: selectedOperation, after_sequence: 0, limit: 500}));
