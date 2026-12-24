@@ -148,7 +148,7 @@ elsewhere in the roadmap.
      acceptance. Keep the CLI fully usable without the listener or browser.
 
 5. **Run real-world validation and release hardening.**
-   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. M34.7 adds a bounded paired experiment runner with exact workload-version pinning and fail-closed cost/duration measurement gates. M34.8 adds PostgreSQL persistence for immutable experiment definitions and validated task metrics. M34.9 composes the runner and store into a programmatic EvaluationService that persists each completed sample. Next: isolated executable fixtures and measured baselines before changing routing or optimization defaults.
+   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. M34.7 adds a bounded paired experiment runner with exact workload-version pinning and fail-closed cost/duration measurement gates. M34.8 adds PostgreSQL persistence for immutable experiment definitions and validated task metrics. M34.9 composes the runner and store into a programmatic EvaluationService that persists each completed sample. M34.10 adds CLI experiment definition, inspection, sample retrieval, and paired comparison. Next: isolated executable fixtures, production task-executor integration, and measured baselines before changing routing or optimization defaults.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
@@ -2869,4 +2869,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Check the remaining experiment run budget before launching a balanced schedule; the store independently enforces max_runs under a database row lock.
 - Expose programmatic create/get/list, run, and persisted comparison operations. No automatic retries, routing feedback, or quality judgments are introduced.
 - Added service composition tests for successful persistence, remaining-budget rejection, and mismatched executor results.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.10 — Evaluation experiment CLI
+
+- Added `frank evaluation experiments create|list|get|samples|compare` over the PostgreSQL evaluation store.
+- Added strict JSON definition loading: reject duplicate keys, unknown fields, malformed collection shapes, invalid timestamps, and contract violations.
+- Kept CLI inspection and comparison read-only; creating an experiment persists metadata only and does not execute tasks.
+- Added parser and definition-loading regression tests and documented migration 017 prerequisites.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
