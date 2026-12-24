@@ -391,12 +391,14 @@ class PostgresControlStore:
             raise ValueError("Invalid target operation state.")
         if result is not None and not isinstance(result, Mapping):
             raise TypeError("Operation result must be a mapping.")
+        normalized_event_payload: dict[str, Any] = {}
         if event_payload is not None and not isinstance(event_payload, Mapping):
             raise TypeError("Operation event payload must be a mapping.")
         if event_payload is not None:
             if {"from_state", "to_state", "progress_percent"} & set(event_payload):
                 raise ValueError("Operation event payload cannot override lifecycle fields.")
-            json.dumps(_json_value(event_payload), allow_nan=False)
+            normalized_event_payload = _json_value(event_payload)
+            json.dumps(normalized_event_payload, allow_nan=False)
         if expected_version is not None and (
             isinstance(expected_version, bool)
             or not isinstance(expected_version, int)
@@ -468,8 +470,8 @@ class PostgresControlStore:
                     payload = {"from_state": current.state, "to_state": target_state}
                     if progress_percent is not None:
                         payload["progress_percent"] = progress_percent
-                    if event_payload:
-                        payload.update(_json_value(event_payload))
+                    if normalized_event_payload:
+                        payload.update(normalized_event_payload)
                     event_type = (
                         "operation.progress"
                         if target_state == current.state
