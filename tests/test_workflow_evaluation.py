@@ -92,6 +92,8 @@ def test_workload_rejects_invalid_metadata(kwargs):
         {"acceptance_criteria_total": 1, "acceptance_criteria_passed": 2},
         {"measured_at": datetime(2026, 1, 1)},
         {"task_id": "spoof\u202e-id"},
+        {"outcome": []},
+        {"execution_mode": []},
     ],
 )
 def test_metrics_reject_invalid_measurements_and_identity(kwargs):
