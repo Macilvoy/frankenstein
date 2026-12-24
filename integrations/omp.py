@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from .contracts import HarnessExecution, HarnessExecutionError, HarnessExecutionRequest, HarnessExecutionResult, HarnessExecutionProvider
 from .process_adapter import ProcessHarnessAdapter
+from .windows_supervisor_adapter import DetachedSupervisorAdapterBridge
 
 
 class OmpAdapter(ProcessHarnessAdapter):
@@ -20,6 +21,8 @@ class OmpAdapter(ProcessHarnessAdapter):
         data_dir=None,
         max_output_chars: int = 1_000_000,
         execution_provider: HarnessExecutionProvider | None = None,
+        detached_launch=None,
+        detached_persistence_factory=None,
     ) -> None:
         super().__init__(executable, data_dir=data_dir, max_output_chars=max_output_chars)
         if execution_provider is not None:
@@ -27,6 +30,17 @@ class OmpAdapter(ProcessHarnessAdapter):
                 if not callable(getattr(execution_provider, method, None)):
                     raise TypeError(f"execution_provider must provide {method}()")
         self._execution_provider = execution_provider
+        if (detached_launch is None) != (detached_persistence_factory is None):
+            raise ValueError("Detached launch and persistence providers must be configured together.")
+        self._detached_bridge = (
+            DetachedSupervisorAdapterBridge(
+                harness_id=self.identifier,
+                launch=detached_launch,
+                command_builder=lambda request: tuple(self._build_command(request)),
+                persistence_factory=detached_persistence_factory,
+            )
+            if detached_launch is not None else None
+        )
 
     @property
     def supports_adapter_restoration(self) -> bool:
@@ -80,11 +94,13 @@ class OmpAdapter(ProcessHarnessAdapter):
         return command
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
-        if self._execution_provider is None:
+        if self._execution_provider is None and self._detached_bridge is None:
             return super().start(request)
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
         prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
+        if self._detached_bridge is not None:
+            return self._detached_bridge.start(prepared)
         return self._execution_provider.start(prepared)
 
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
@@ -99,22 +115,32 @@ class OmpAdapter(ProcessHarnessAdapter):
         return restore(prepared)
 
     def get_result(self, execution_id: str) -> HarnessExecutionResult:
+        if self._detached_bridge is not None:
+            return self._detached_bridge.get_result(execution_id)
         if self._execution_provider is not None:
             return self._execution_provider.get_result(execution_id)
         return super().get_result(execution_id)
 
     def persisted_execution_metadata(self, execution: HarnessExecution) -> dict[str, str] | None:
         """Let an optional provider translate only its own durable identity fields."""
+        if self._detached_bridge is not None:
+            return self._detached_bridge.persisted_execution_metadata(execution)
         serializer = getattr(self._execution_provider, "persisted_execution_metadata", None)
         return serializer(execution) if callable(serializer) else None
 
     def acknowledge_terminal(self, execution_id: str) -> None:
+        if self._detached_bridge is not None:
+            self._detached_bridge.acknowledge_terminal(execution_id)
+            return
         if self._execution_provider is not None:
             acknowledge = getattr(self._execution_provider, "acknowledge_terminal", None)
             if callable(acknowledge):
                 acknowledge(execution_id)
 
     def cancel(self, execution_id: str) -> None:
+        if self._detached_bridge is not None:
+            self._detached_bridge.cancel(execution_id)
+            return
         if self._execution_provider is not None:
             self._execution_provider.cancel(execution_id)
             return
