@@ -108,32 +108,45 @@ class EvaluationService:
             task_id: str,
             run_id: str,
         ) -> TaskEvaluationMetrics:
-            execution = self._executor(workload, variant, task_id, run_id)
-            if isinstance(execution, EvaluationExecutionOutput):
-                sample = execution.metrics
-                if self._quality_evaluator is not None:
-                    assessment = self._quality_evaluator.evaluate(
-                        workload, sample, execution.execution_result,
-                    )
-                    sample = apply_quality_assessment(sample, workload, assessment)
-            else:
-                sample = execution
-                if self._quality_evaluator is not None:
+            self._store.begin_run(
+                experiment_id,
+                run_id=run_id,
+                task_id=task_id,
+                workload_id=workload.workload_id,
+                dataset_version=workload.dataset_version,
+                variant=variant,
+            )
+            try:
+                execution = self._executor(workload, variant, task_id, run_id)
+                if isinstance(execution, EvaluationExecutionOutput):
+                    sample = execution.metrics
+                    if self._quality_evaluator is not None:
+                        assessment = self._quality_evaluator.evaluate(
+                            workload, sample, execution.execution_result,
+                        )
+                        sample = apply_quality_assessment(sample, workload, assessment)
+                else:
+                    sample = execution
+                    if self._quality_evaluator is not None:
+                        raise ValueError(
+                            "A configured quality evaluator requires ephemeral execution output."
+                        )
+                if not isinstance(sample, TaskEvaluationMetrics) or (
+                    sample.task_id != task_id
+                    or sample.run_id != run_id
+                    or sample.workload_id != workload.workload_id
+                    or sample.dataset_version != workload.dataset_version
+                    or sample.variant != variant
+                ):
                     raise ValueError(
-                        "A configured quality evaluator requires ephemeral execution output."
+                        "The executor returned metrics for a different scheduled run."
                     )
-            if not isinstance(sample, TaskEvaluationMetrics) or (
-                sample.task_id != task_id
-                or sample.run_id != run_id
-                or sample.workload_id != workload.workload_id
-                or sample.dataset_version != workload.dataset_version
-                or sample.variant != variant
-            ):
-                raise ValueError(
-                    "The executor returned metrics for a different scheduled run."
+                return self._store.complete_run(experiment_id, sample)
+            except Exception:
+                self._store.fail_run(
+                    experiment_id, run_id, failure_category="executor_or_evaluation_error",
                 )
-            self._store.record_sample(experiment_id, sample)
-            return sample
+                raise
 
         return EvaluationExperimentRunner(execute_and_persist).run(
             experiment, workload_snapshot, runs_per_workload=runs_per_workload,
