@@ -196,6 +196,22 @@ class ControlApi:
                 state="queued", submitted_at=command.submitted_at,
                 request_context=request_context,
             )
+            dispatch_command = command
+            if command.name == "integrations.install":
+                # Execute the exact target set persisted for recovery. Resolving
+                # defaults again inside the Environment Manager could otherwise
+                # make the durable request context disagree with the side effect.
+                dispatch_payload = dict(command.payload)
+                dispatch_payload["integrations"] = tuple(
+                    operation.request_context["integrations"]
+                )
+                dispatch_command = ControlCommand(
+                    command_id=command.command_id,
+                    name=command.name,
+                    actor=command.actor,
+                    payload=dispatch_payload,
+                    submitted_at=command.submitted_at,
+                )
         except (TypeError, ValueError):
             return self._failure(command, "invalid_request", "The operation identifier or request is invalid.")
         try:
@@ -215,7 +231,7 @@ class ControlApi:
                     queued_event_id=f"evt-{uuid4().hex}",
                     running_event_id=f"evt-{uuid4().hex}",
                 )
-                result = self._dispatch(command, authorization_checked=True)
+                result = self._dispatch(dispatch_command, authorization_checked=True)
                 if result.success:
                     terminal = store.transition_operation(
                         operation_id, target_state="succeeded",
