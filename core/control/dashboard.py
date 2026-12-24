@@ -43,7 +43,7 @@ td button{padding:4px 8px}.status{font-weight:600}
 </section>
 <section>
 <h2>Operation details</h2>
-<div class="actions"><button id="events" disabled>Load events</button><button id="cancel" disabled>Cancel queued operation</button><button id="reconcile" disabled>Reconcile with evidence</button></div>
+<div class="actions"><button id="events" disabled>Load events</button><button id="cancel" disabled>Cancel queued operation</button></div>
 <pre id="detail" class="muted">Select an operation to inspect it.</pre>
 </section>
 <script>
@@ -100,7 +100,6 @@ const selectOperation = async (id, state) => {
   selectedOperation = id;
   byId("events").disabled = false;
   byId("cancel").disabled = state !== "queued";
-  byId("reconcile").disabled = state !== "running";
   const data = await command("operations.get", {operation_id: id});
   show("detail", data.operation);
 };
@@ -123,11 +122,4 @@ byId("cancel").addEventListener("click", () => guarded(async () => {
   show("detail", await command("operations.cancel", {operation_id: selectedOperation}));
   await refreshOperations();
 }));
-byId("reconcile").addEventListener("click", () => guarded(async () => {
-  if (!selectedOperation) return;
-  show("detail", "Reconciliation is evidence-gated. Use the CLI operator workflow to supply and verify authoritative evidence; the dashboard does not fabricate recovery evidence.");
-}));
-</script>
-</body>
-</html>
-"""
+
