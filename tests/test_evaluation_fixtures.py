@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 import pytest
 
-from core.evaluation.contracts import EvaluationWorkload
+from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload
 from core.evaluation.fixtures import (
     EvaluationFixture,
     EvaluationFixtureRegistry,
@@ -98,3 +99,37 @@ def test_fixture_executor_binds_fixture_to_injected_harness_callback():
     assert calls == [("fixture-a", "candidate", "task-1", "run-1")]
     with pytest.raises(AttributeError):
         executor._executor = None
+
+
+
+def test_fixture_executor_requires_exact_experiment_fixture_fingerprints():
+    workload = _workload()
+    fixture = EvaluationFixture("fixture-a", workload.workload_id, "v1", "Prompt")
+    registry = EvaluationFixtureRegistry((workload,), (fixture,))
+    executor = FixtureEvaluationExecutor(registry, lambda *args: None)
+    experiment = EvaluationExperiment(
+        experiment_id="fixture-experiment",
+        objective="Compare fixture variants",
+        hypothesis="Candidate is better",
+        baseline_variant="baseline",
+        comparison_variants=("candidate",),
+        variant_fingerprints=(("baseline", "a" * 64), ("candidate", "b" * 64)),
+        variable_under_test="model",
+        control_conditions=("same fixture",),
+        workload_versions=((workload.workload_id, workload.dataset_version),),
+        metric_names=("quality_score",),
+        success_criteria=("quality improves",),
+        regression_criteria=("success does not regress",),
+        max_runs=2,
+        rollback_strategy="restore baseline",
+        created_at=datetime.now(timezone.utc),
+        fixture_fingerprints=(("fixture-a", fixture.fingerprint),),
+    )
+    executor.validate_experiment(experiment)
+    with pytest.raises(ValueError, match="pin every executable fixture"):
+        executor.validate_experiment(
+            __import__("dataclasses").replace(
+                experiment,
+                fixture_fingerprints=(("fixture-a", "c" * 64),),
+            )
+        )
