@@ -3076,3 +3076,16 @@ Verification remains pending; no local model baseline or route activation is cla
 - Add migration, store, and CLI regression coverage; update operator documentation.
 
 Verification remains pending. A process that is still active or whose state is uncertain must not be reconciled.
+
+
+### M34.28 — Explicit production routing activation and rollback
+
+- Extend promotion records with an optional validated routing profile (migration 021).
+- Require exact canonical route fingerprint equality, accepted persisted decision, sample evidence provenance, and complete quality/latency/cost metrics before activation.
+- Prevent multiple active promoted profiles for the same native harness/model target.
+- Apply active profiles only when task preparation explicitly opts in with `--use-promoted-routes`; retain capability discovery and task authorization checks.
+- Make rollback remove the profile from subsequent opted-in task preparations.
+- Keep audit-only promotions available when no routing profile is supplied; never auto-activate on evaluation completion.
+- Add CLI/store/migration coverage and operator documentation.
+
+Verification remains pending; activation and rollback have not been exercised on the local Windows runtime.
