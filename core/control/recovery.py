@@ -34,7 +34,7 @@ class ControlOperationResolution:
             or not self.evidence_reference.strip()
             or self.evidence_reference != self.evidence_reference.strip()
             or len(self.evidence_reference) > 512
-            or any(ord(character) < 32 for character in self.evidence_reference)
+            or any(ord(character) < 32 or ord(character) == 127 for character in self.evidence_reference)
         ):
             raise ValueError("A valid evidence reference of at most 512 characters is required.")
         if not isinstance(self.result, Mapping):
