@@ -66,7 +66,7 @@ class EvaluationService:
             run_id: str,
         ) -> TaskEvaluationMetrics:
             sample = self._executor(workload, variant, task_id, run_id)
-            self._store.record_sample(experiment_id, sample)
+            if not isinstance(sample, TaskEvaluationMetrics) or (\n                sample.task_id != task_id\n                or sample.run_id != run_id\n                or sample.workload_id != workload.workload_id\n                or sample.dataset_version != workload.dataset_version\n                or sample.variant != variant\n            ):\n                raise ValueError("The executor returned metrics for a different scheduled run.")\n            self._store.record_sample(experiment_id, sample)
             return sample
 
         return EvaluationExperimentRunner(execute_and_persist).run(
