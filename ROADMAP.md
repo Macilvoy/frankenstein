@@ -2588,3 +2588,6 @@ Expanded namespaced credential detection to cover session/id/bearer/JWT tokens a
 - Wired the Windows process-token principal provider, explicit trusted issuer/provider policy, PostgreSQL operation store, and environment-backed evidence resolver registry.
 - Cancellation and reconciliation require explicit --confirm and are allowlisted only for that invocation. The store/reconciler retain their queued-only cancellation and evidence-only recovery boundaries.
 - Added parser and explicit-confirmation regression coverage. Verification pending.
+
+
+M33.57 follow-up: added dispatch-level CLI tests verifying the trusted actor is bound to reconnect requests and cancellation is accepted through the explicit confirmed-command policy. Corrected the native Windows API module bindings for process-token acquisition and TokenUser inspection (Advapi32).
