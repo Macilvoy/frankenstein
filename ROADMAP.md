@@ -3064,3 +3064,15 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Keep routing activation separate: generating feedback never changes production routing.
 
 Verification remains pending; no local model baseline or route activation is claimed.
+
+
+### M34.27 — Durable native evaluation attempt lifecycle
+
+- Add migration 020 with an output-free native-attempt table tied to durable evaluation run reservations.
+- Persist harness/model assignment, native execution ID, lifecycle state, and adapter-approved recovery metadata.
+- Do not persist prompt, fixture context, or raw output in the native-attempt table.
+- Block new evaluation dispatch while any prior run remains unresolved.
+- Add native-attempt inspection and explicit operator-confirmed reconciliation; reconciliation never retries or terminates a native process.
+- Add migration, store, and CLI regression coverage; update operator documentation.
+
+Verification remains pending. A process that is still active or whose state is uncertain must not be reconciled.
