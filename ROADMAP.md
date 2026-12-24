@@ -2658,3 +2658,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Recursively redact values attached to generic path, cwd, working-directory, *_path, *_directory, and *_dir field names after separator normalization.
 - Preserve unrelated descriptive metadata and existing explicit path-field protections. Verification pending.
+
+
+### M33.67 — Reject authority-only TokenUser SID values
+
+- Require at least one SID subauthority before accepting a value as the current process user identity.
+- Add regression coverage for authority-only values while preserving valid account SIDs. Verification pending.
