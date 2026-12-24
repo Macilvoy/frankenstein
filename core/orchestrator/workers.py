@@ -599,7 +599,8 @@ class WorkerCoordinator:
                                   AND (
                                   (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
                                   OR (
-                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      a.harness_id = 'codex'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
@@ -809,7 +810,8 @@ class WorkerCoordinator:
                     if is_terminal else "live_process_reattachment"
                 )
                 legacy_process_identity = (
-                    "execution_recovery_capabilities" not in metadata
+                    harness_id == "codex"
+                    and "execution_recovery_capabilities" not in metadata
                     and all(
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                         for key in (
