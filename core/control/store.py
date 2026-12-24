@@ -491,6 +491,28 @@ class PostgresControlStore:
                     updated = _operation(cursor.fetchone())
         return updated
 
+    def cancel_queued_operation(self, operation_id: str) -> ControlOperation:
+        """Cancel a queued operation without interrupting active domain work.
+
+        The per-operation lock serializes cancellation against tracked dispatch
+        and reconciliation. Running operations are deliberately not cancellable
+        through this generic state API because it cannot signal their owner.
+        """
+        self._validate_token(operation_id, "operation identifier")
+        with self.operation_exclusive_lock(operation_id):
+            current = self.get_operation(operation_id)
+            if current.state != "queued":
+                raise ControlOperationConflict(
+                    "Only queued operations can be cancelled by the generic Control store."
+                )
+            return self.transition_operation(
+                operation_id,
+                target_state="cancelled",
+                event_id=f"evt-{uuid4().hex}",
+                expected_version=current.version,
+                event_payload={"cancellation": "operator_requested"},
+            )
+
     def append_event(
         self, operation_id: str, *, event_id: str, event_type: str,
         payload: Mapping[str, Any] | None = None,
