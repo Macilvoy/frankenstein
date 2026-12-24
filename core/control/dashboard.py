@@ -597,7 +597,7 @@ const renderEvaluationDetail = data => {
     intervalRows.push([entry.variant, interval.metric, interval.paired_count, interval.mean_delta, interval.lower_bound, interval.upper_bound, interval.probability_improved, interval.improvement_direction]);
   }
   renderEvaluationTable(root, "Paired bootstrap uncertainty (descriptive, not causal proof)", ["Variant", "Metric", "Paired", "Mean Δ", "Lower", "Upper", "P(improved)", "Direction"], intervalRows);
-  renderEvaluationTable(root, "Human quality reviews", ["Review", "Run", "Reviewer", "Score", "Assessed"], (data.quality_reviews || []).map(item => [item.review_id, item.run_id, item.reviewer_id, item.quality_score, item.assessed_at]));
+  renderEvaluationTable(root, "Human quality reviews", ["Review", "Run", "Reviewer", "Score", "Criteria", "Evidence references", "Assessed"], (data.quality_reviews || []).map(item => [item.review_id, item.run_id, item.reviewer_id, item.quality_score, JSON.stringify(item.criteria || []), JSON.stringify(item.evidence_references || []), item.assessed_at]));
   renderEvaluationTable(root, "Evidence-gated decisions", ["Decision", "Variant", "Status", "Paired", "Reasons"], (data.decisions || []).map(item => [item.decision_id, item.comparison_variant, item.status, item.paired_sample_count, (item.reasons || []).join("; ")]));
   renderEvaluationTable(root, "Promotion and rollback audit", ["Promotion", "Variant", "State", "Target fingerprint", "Previous fingerprint", "Rollback reason"], (data.promotions || []).map(item => [item.promotion_id, item.variant, item.state, item.target_fingerprint, item.previous_fingerprint, item.rollback_reason]));
   const details = document.createElement("details"), summary = document.createElement("summary"), raw = document.createElement("pre");
