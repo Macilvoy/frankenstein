@@ -90,6 +90,9 @@ class EvaluationService:
         runs_per_workload: int = 1,
     ) -> EvaluationExperimentResult:
         experiment = self._store.get_experiment(experiment_id)
+        validate_executor = getattr(self._executor, "validate_experiment", None)
+        if callable(validate_executor):
+            validate_executor(experiment)
         workload_snapshot = tuple(workloads)
         if (
             not isinstance(runs_per_workload, int)
