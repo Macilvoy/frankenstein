@@ -6,8 +6,7 @@ import json
 import re
 from typing import Any, Mapping
 
-from core.evaluation.contracts import EvaluationExperiment, TaskEvaluationMetrics
-from core.orchestrator.database import DatabaseRuntime
+from core.evaluation.contracts import (\n    EvaluationExperiment,\n    TaskEvaluationMetrics,\n    WorkflowEvaluationComparison,\n    compare_workflow_evaluation_variants,\n)\nfrom core.orchestrator.database import DatabaseRuntime
 
 
 class EvaluationStoreError(RuntimeError):
@@ -219,3 +218,22 @@ class PostgresEvaluationStore:
     def _validate_experiment_id(value: str) -> None:
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value):
             raise ValueError("Invalid evaluation experiment identifier.")
+
+
+    def compare_variants(
+        self,
+        experiment_id: str,
+        *,
+        comparison_variant: str | None = None,
+        limit: int = 10000,
+    ) -> WorkflowEvaluationComparison:
+        experiment = self.get_experiment(experiment_id)
+        selected = comparison_variant or experiment.comparison_variants[0]
+        if selected not in experiment.comparison_variants:
+            raise ValueError("comparison_variant is not part of the experiment.")
+        samples = self.list_samples(experiment_id, limit=limit)
+        return compare_workflow_evaluation_variants(
+            samples,
+            baseline_variant=experiment.baseline_variant,
+            comparison_variant=selected,
+        )
