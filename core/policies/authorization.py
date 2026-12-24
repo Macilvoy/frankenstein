@@ -160,6 +160,15 @@ def validate_no_sensitive_data(
     """Reject credentials, secrets, tokens, or unrestricted env data."""
     if isinstance(value, Mapping):
         for key, child in value.items():
+            # The claim event deliberately records a small, non-secret
+            # authorization decision summary. Permit only its closed outcome
+            # vocabulary; never exempt arbitrary authorization-prefixed keys.
+            if context_label == "claim event" and str(key) == "authorization_outcome":
+                if child not in {"approved", "denied", "not_required"}:
+                    raise SensitiveDataError(
+                        "Invalid authorization outcome in claim event."
+                    )
+                continue
             if is_sensitive_field_name(key):
                 raise SensitiveDataError(
                     f"Sensitive key '{key}' is not permitted in {context_label}."
