@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+from core.policies.authorization import AuthenticatedPrincipal
+from core.cli import _build_parser, _dispatch_control_operation
+
+
+def _install_control_fakes(monkeypatch, captured):
+    import os
+    import core.cli as cli
+    import core.control as control
+    import core.control.recovery as recovery
+    import integrations.windows_control_identity as identity
+
+    monkeypatch.setattr(cli.os, "name", "nt")
+
+    class Provider:
+        issuer = "windows-local-process-token"
+        provider_id = "windows-process-token"
+
+        def resolve_current_principal(self):
+            now = datetime.now(timezone.utc)
+            return AuthenticatedPrincipal(
+                issuer=self.issuer, subject="sid:S-1-5-21-100",
+                provider_id=self.provider_id,
+                authenticated_at=now - timedelta(seconds=1),
+                expires_at=now + timedelta(seconds=30),
+                authentication_method="windows-process-access-token",
+                assurance_level="local-process-token",
+            )
+
+    class Store:
+        def __init__(self, database):
+            captured["database"] = database
+
+    class Reconciler:
+        def __init__(self, store, *, outcome_resolver):
+            captured["reconciler_store"] = store
+            captured["resolver"] = outcome_resolver
+
+    class Api:
+        def __init__(self, application, *, authorizer, operation_store, operation_reconciler):
+            captured["api_application"] = application
+            captured["authorizer"] = authorizer
+            captured["store"] = operation_store
+            captured["reconciler"] = operation_reconciler
+
+        @staticmethod
+        def _plain(value):
+            return value
+
+        def dispatch(self, command):
+            captured["command"] = command
+            captured["authorized"] = self.authorizer(command)
+            return SimpleNamespace(success=captured["authorized"], data={"accepted": True}, error=None)
+
+    resolver = object()
+    monkeypatch.setattr(control, "ControlApi", Api)
+    monkeypatch.setattr(control, "PostgresControlStore", Store)
+    monkeypatch.setattr(control, "ControlOperationReconciler", Reconciler)
+    monkeypatch.setattr(identity, "WindowsProcessTokenPrincipalProvider", Provider)
+    monkeypatch.setattr(recovery, "create_environment_operation_resolver_registry", lambda env: resolver)
+    return resolver
+
+
+def test_control_cli_dispatches_reconnect_through_authorized_shared_api(monkeypatch, capsys):
+    captured = {}
+    resolver = _install_control_fakes(monkeypatch, captured)
+    application = SimpleNamespace(database_runtime=object(), environment=object())
+    args = _build_parser().parse_args([
+        "control", "operations", "reconnect", "op-123",
+        "--after-sequence", "7", "--limit", "20",
+    ])
+
+    assert _dispatch_control_operation(args, application) == 0
+    command = captured["command"]
+    assert command.name == "operations.reconnect"
+    assert command.actor == "sid:S-1-5-21-100"
+    assert dict(command.payload) == {
+        "operation_id": "op-123", "after_sequence": 7, "limit": 20,
+    }
+    assert captured["authorized"] is True
+    assert captured["resolver"] is resolver
+    assert '"accepted": true' in capsys.readouterr().out
+
+
+def test_control_cli_mutation_is_allowlisted_only_with_explicit_confirmation(monkeypatch):
+    captured = {}
+    _install_control_fakes(monkeypatch, captured)
+    application = SimpleNamespace(database_runtime=object(), environment=object())
+    args = _build_parser().parse_args([
+        "control", "operations", "cancel", "op-123", "--confirm",
+    ])
+
+    assert _dispatch_control_operation(args, application) == 0
+    assert captured["command"].name == "operations.cancel"
+    assert captured["authorized"] is True
