@@ -928,3 +928,10 @@ The promote and rollback commands record evidence and lifecycle state; they do n
 Human review can be captured against a completed, persisted evaluation run through EvaluationService.record_human_review. The reviewer identity, assessment timestamp, exact workload criteria, pass/fail/unknown decisions, evidence references, and derived score are stored in a separate append-only table by migration 019. The review must match the experiment's pinned workload ID/version and the persisted sample's task/run identity. Passed criteria require evidence references; unknown criteria cannot claim evidence. Raw task output is not copied into the review record.
 
 Human reviews are retained as auditable evidence separate from the original immutable execution metric sample. They do not silently rewrite the metric sample or affect paired comparisons yet; a future explicit aggregation policy must define precedence between deterministic evaluators and human review before quality scores are used for promotion or routing.
+
+
+## 32. Isolated executable fixture registry
+
+Evaluation fixtures are loaded from an explicitly selected local directory. Each bounded JSON fixture pins a fixture ID to a workload ID/dataset version and contains the prompt plus relative context-file references. The loader rejects duplicate JSON keys, unknown workload versions, path traversal, symlinks, non-UTF-8 context, oversized files, and duplicate fixture identifiers. It snapshots context text in memory and computes a SHA-256 fixture fingerprint over the exact prompt/context contents.
+
+Fixture prompts and context remain local fixture material; they are not written to experiment definitions, run ledgers, metric samples, or review records. FixtureEvaluationExecutor deterministically selects the same fixture for a paired task identity across variants and passes it to an injected executor. The injected callback remains responsible for native harness launch, safe timeouts/cancellation, output redaction, and structured metric capture. This creates the executable fixture boundary without pretending that a real Hermes/OMP run or baseline has been captured.
