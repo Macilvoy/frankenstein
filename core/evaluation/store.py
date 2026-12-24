@@ -644,8 +644,9 @@ class PostgresEvaluationStore:
         profile_target = None
         if routing_profile is not None:
             required_profile_keys = {
-                "harness_id", "model_id", "execution_mode", "route_fingerprint",
-                "quality_score", "latency_seconds", "estimated_cost", "local", "metadata",
+                "harness_id", "model_id", "execution_mode", "estimated_cost_usd_per_run",
+                "route_fingerprint", "quality_score", "latency_seconds",
+                "estimated_cost", "local", "metadata",
             }
             if not isinstance(routing_profile, Mapping) or set(routing_profile) != required_profile_keys:
                 raise ValueError("routing_profile must contain exactly the supported evidence-backed profile fields.")
@@ -664,10 +665,21 @@ class PostgresEvaluationStore:
                 raise ValueError("routing_profile execution mode/locality is invalid.")
             if routing_profile["local"] is not (execution_mode == "local"):
                 raise ValueError("routing_profile locality must match its execution mode.")
+            route_cost = routing_profile["estimated_cost_usd_per_run"]
+            if route_cost is not None:
+                if isinstance(route_cost, bool) or not isinstance(route_cost, (int, float)):
+                    raise ValueError("routing_profile per-run cost estimate must be finite and non-negative.")
+                try:
+                    route_cost_finite = isfinite(route_cost)
+                except OverflowError:
+                    route_cost_finite = False
+                if not route_cost_finite or route_cost < 0:
+                    raise ValueError("routing_profile per-run cost estimate must be finite and non-negative.")
             route_payload = {
                 "harness_id": harness_id,
                 "model_id": model_id,
                 "execution_mode": execution_mode,
+                "estimated_cost_usd_per_run": route_cost,
             }
             computed_route_fingerprint = sha256(json.dumps(
                 route_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
