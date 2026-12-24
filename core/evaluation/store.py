@@ -195,8 +195,8 @@ class PostgresEvaluationStore:
             not isinstance(variant, str) or not variant.strip() or variant != variant.strip()
         ):
             raise ValueError("variant must be a non-empty trimmed string or None.")
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
-            raise ValueError("limit must be between 1 and 10000.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100000:
+            raise ValueError("limit must be between 1 and 100000.")
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
                 if variant is None:
@@ -227,7 +227,7 @@ class PostgresEvaluationStore:
         experiment_id: str,
         *,
         comparison_variant: str | None = None,
-        limit: int = 10000,
+        limit: int = 100000,
     ) -> WorkflowEvaluationComparison:
         experiment = self.get_experiment(experiment_id)
         selected = comparison_variant or experiment.comparison_variants[0]
