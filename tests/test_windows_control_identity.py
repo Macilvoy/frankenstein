@@ -94,3 +94,55 @@ def test_native_sid_resolver_uses_correct_windows_api_libraries_and_releases_han
 
     assert identity._resolve_current_process_user_sid() == "S-1-5-21-100"
     assert calls == {"close": 1, "free": 1, "open": 1, "query": 2}
+
+
+def test_native_sid_resolver_fails_closed_outside_windows(monkeypatch):
+    import integrations.windows_control_identity as identity
+
+    monkeypatch.setattr(identity, "os", type("OS", (), {"name": "posix"})())
+    with pytest.raises(OSError, match="available only on Windows"):
+        identity._resolve_current_process_user_sid()
+
+
+def test_native_sid_resolver_closes_process_token_when_token_query_fails(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    import integrations.windows_control_identity as identity
+
+    calls = {"close": 0}
+
+    class Function:
+        def __init__(self, callback):
+            self.callback = callback
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    def open_token(process, access, output):
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p))[0] = ctypes.c_void_p(789)
+        return 1
+
+    def token_info(token, info_class, buffer, length, required):
+        ctypes.cast(required, ctypes.POINTER(ctypes.c_uint32))[0] = 16
+        return 0
+
+    kernel32 = SimpleNamespace(
+        GetCurrentProcess=Function(lambda: 123),
+        CloseHandle=Function(lambda token: calls.__setitem__("close", calls["close"] + 1) or 1),
+        LocalFree=Function(lambda pointer: None),
+    )
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=Function(open_token),
+        GetTokenInformation=Function(token_info),
+        ConvertSidToStringSidW=Function(lambda sid, output: 0),
+    )
+    monkeypatch.setattr(identity, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kwargs: {
+        "kernel32": kernel32, "advapi32": advapi32,
+    }[name], raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 122, raising=False)
+
+    with pytest.raises(OSError, match="Could not read"):
+        identity._resolve_current_process_user_sid()
+    assert calls["close"] == 1
