@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from core.evaluation.contracts import TaskEvaluationMetrics
 from core.evaluation.statistics import paired_bootstrap_uncertainty
 
@@ -40,7 +42,7 @@ def test_paired_bootstrap_is_deterministic_and_reports_directional_uncertainty()
     assert first == second
     assert first.paired_task_count == 8
     by_metric = {item.metric: item for item in first.intervals}
-    assert by_metric["quality_score"].mean_delta == 0.2
+    assert by_metric["quality_score"].mean_delta == pytest.approx(0.2)
     assert by_metric["quality_score"].probability_improved == 1.0
     assert by_metric["cost_usd"].mean_delta < 0
     assert by_metric["cost_usd"].probability_improved == 1.0
