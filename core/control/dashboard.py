@@ -587,7 +587,7 @@ const renderEvaluationDetail = data => {
   meta.textContent = "Baseline: " + experiment.baseline_variant + " · variants: " + (experiment.comparison_variants || []).join(", ") + " · metric definitions: " + (experiment.metric_names || []).join(", ");
   root.appendChild(meta);
   renderEvaluationTable(root, "Run ledger", ["Run", "Task", "Variant", "State", "Started", "Finished"], (data.runs || []).map(run => [run.run_id, run.task_id, run.variant, run.state, run.started_at, run.finished_at]));
-  renderEvaluationTable(root, "Measured samples", ["Run", "Workload", "Dataset", "Variant", "Outcome", "Quality", "Tokens", "Duration ms", "Cost USD"], (data.samples || []).map(sample => [sample.run_id, sample.workload_id, sample.dataset_version, sample.variant, sample.outcome, sample.quality_score, sample.total_tokens, sample.duration_ms, sample.estimated_cost_usd]));
+  renderEvaluationTable(root, "Measured samples", ["Run", "Workload", "Dataset", "Variant", "Outcome", "Quality", "Input tokens", "Output tokens", "Duration ms", "Cost USD"], (data.samples || []).map(sample => [sample.run_id, sample.workload_id, sample.dataset_version, sample.variant, sample.outcome, sample.quality_score, sample.input_tokens, sample.output_tokens, sample.duration_ms, sample.estimated_cost_usd]));
   renderEvaluationTable(root, "Paired comparisons", ["Variant", "Paired", "All paired", "Success Δ", "Quality Δ", "Tokens Δ", "Duration Δ", "Cost Δ"], (data.comparisons || []).map(entry => {
     const value = entry.comparison || {};
     return [entry.variant, value.paired_sample_count, value.all_samples_paired, value.task_success_rate_delta, value.quality_score_delta, value.average_tokens_per_run_delta, value.average_duration_per_run_delta, value.average_cost_per_run_delta];
