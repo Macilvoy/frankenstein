@@ -125,3 +125,27 @@ def test_runner_rejects_executor_metrics_for_another_run():
     )
     with pytest.raises(ValueError, match="different scheduled run"):
         runner.run(_experiment(), _workloads())
+
+
+
+def test_runner_returns_a_comparison_for_each_declared_variant():
+    experiment = _experiment(
+        comparison_variants=("candidate", "alternate"),
+        variant_fingerprints=(
+            ("baseline", "a" * 64),
+            ("candidate", "b" * 64),
+            ("alternate", "c" * 64),
+        ),
+        max_runs=12,
+    )
+    runner = EvaluationExperimentRunner(
+        lambda workload, variant, task_id, run_id: _metrics(
+            workload, variant, task_id, run_id,
+        )
+    )
+    result = runner.run(experiment, _workloads())
+    assert len(result.comparisons) == 2
+    assert result.comparison is result.comparisons[0]
+    assert {item.comparison.variant for item in result.comparisons} == {
+        "candidate", "alternate",
+    }
