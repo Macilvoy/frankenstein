@@ -436,8 +436,16 @@ class HarnessExecutionCoordinator:
         metadata["dispatch_confirmed_at"] = (
             datetime.now(timezone.utc).isoformat()
         )
+        declared_recovery = getattr(adapter, "recovery_capabilities", frozenset())
+        if not isinstance(declared_recovery, (set, frozenset, tuple)) or any(
+            not isinstance(item, ExecutionRecoveryCapability)
+            for item in declared_recovery
+        ):
+            raise HarnessExecutionCoordinatorError(
+                "Adapter declared invalid execution recovery capabilities."
+            )
         metadata["execution_recovery_capabilities"] = sorted(
-            capability.value for capability in self.recovery_capabilities(harness_id)
+            capability.value for capability in declared_recovery
         )
 
         native_session_id = getattr(execution, "native_session_id", None)
