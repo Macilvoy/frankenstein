@@ -186,6 +186,8 @@ state and never replays the original side effect. The process-token identity
 represents the current Windows process account, not interactive
 re-authentication.
 
+The local browser dashboard is a first-class product surface and has a dedicated completion track (M35) in [ROADMAP.md](ROADMAP.md). The current interface is an initial operator surface, not the finished dashboard: the roadmap covers a complete overview, task workspace, projects/workers/harnesses/services, evaluation evidence, responsive interaction design, and end-to-end acceptance. All development and validation scope remains within Frankenstein.
+
 An optional local HTTP interface and browser dashboard are also available.
 Start them explicitly from PowerShell with a locally generated URL-safe
 bearer token:
