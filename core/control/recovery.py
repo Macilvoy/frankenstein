@@ -18,6 +18,17 @@ from core.control.store import (
 )
 
 
+def _validate_string_result_keys(value: Any) -> None:
+    if isinstance(value, Mapping):
+        for key, child in value.items():
+            if not isinstance(key, str):
+                raise TypeError("Reconciliation result keys must be strings.")
+            _validate_string_result_keys(child)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            _validate_string_result_keys(child)
+
+
 @dataclass(frozen=True)
 class ControlOperationResolution:
     """Authoritative observation of an interrupted operation's external outcome."""
@@ -41,9 +52,9 @@ class ControlOperationResolution:
             raise ValueError("A valid evidence reference of at most 512 characters is required.")
         if not isinstance(self.result, Mapping):
             raise TypeError("Reconciliation result must be a mapping.")
-        # Reuse the public operation contract's recursive JSON validation and
-        # immutable snapshot semantics rather than relying on json.dumps(), which
-        # silently coerces non-string mapping keys.
+        # Reject non-string keys distinctly before using the public operation
+        # contract's recursive JSON validation and immutable snapshot semantics.
+        _validate_string_result_keys(self.result)
         try:
             snapshot = ControlOperation(
                 operation_id="resolution-validation",
