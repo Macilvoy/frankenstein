@@ -596,21 +596,41 @@ class WorkerCoordinator:
                           AND (
                               (
                                   a.status = 'running'
-                                  AND ((a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment') OR (
+                                  AND (
+                                  (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
+                                  OR (
                                       NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
-                                  ))
+                                  )
+                                  OR (
+                                      a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor'
+                                      AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'supervisor_endpoint_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'supervisor_pid', '') IS NOT NULL
+                                      AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
+                                  )
+                              )
                               )
                               OR (
                                   a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
-                                  AND ((a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation') OR (
+                                  AND (
+                                  (a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation')
+                                  OR (
                                       NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
-                                  ))
+                                  )
+                                  OR (
+                                      a.metadata->>'native_dispatch_mode' = 'detached_windows_supervisor'
+                                      AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'supervisor_endpoint_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'supervisor_pid', '') IS NOT NULL
+                                      AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
+                                  )
+                              )
                               )
                           )
                           AND (%s::uuid IS NULL OR t.id=%s)
@@ -755,7 +775,7 @@ class WorkerCoordinator:
                 attempt_id = UUID(str(current_attempt_id))
                 cursor.execute(
                     f"""
-                    SELECT id, status, metadata
+                    SELECT id, status, metadata, harness_id
                     FROM {attempts}
                     WHERE id = %s AND task_id = %s
                     FOR UPDATE
@@ -780,6 +800,7 @@ class WorkerCoordinator:
 
                 terminal_statuses = {"succeeded", "failed", "cancelled", "interrupted"}
                 is_terminal = attempt_status in terminal_statuses
+                harness_id = str(attempt_row[3]) if len(attempt_row) > 3 else ""
                 capabilities = metadata.get("execution_recovery_capabilities", ())
                 if not isinstance(capabilities, (list, tuple, set, frozenset)):
                     return None
@@ -796,10 +817,22 @@ class WorkerCoordinator:
                         )
                     )
                 )
+                detached_supervisor_identity = (
+                    metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+                    and all(
+                        isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                        for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
+                    )
+                    and (harness_id != "omp" or bool(metadata.get("native_session_id")))
+                )
                 execution_identity_complete = (
                     isinstance(metadata.get("harness_execution_id"), str)
                     and bool(metadata["harness_execution_id"].strip())
-                    and (required_capability in capabilities or legacy_process_identity)
+                    and (
+                        required_capability in capabilities
+                        or legacy_process_identity
+                        or detached_supervisor_identity
+                    )
                 )
                 if (
                     metadata.get("dispatch_state") != "started"
