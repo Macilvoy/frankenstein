@@ -6,6 +6,7 @@ import pytest
 
 from core.evaluation.contracts import EvaluationExperiment, TaskEvaluationMetrics
 from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy
+from core.evaluation.live_executor import EvaluationRoute
 from core.evaluation.quality import (
     AcceptanceCriterionResult,
     create_human_quality_assessment,
@@ -442,3 +443,92 @@ def test_store_does_not_reconcile_a_terminal_run_again():
     factory.responses.append([("failed",)])
     assert store.reconcile_interrupted_run("store-experiment", "run-1") is False
     assert len(factory.cursors[0].calls) == 1
+
+
+
+def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
+    store, factory = _store()
+    route = EvaluationRoute("hermes", "local/model")
+    experiment = replace(
+        _experiment(),
+        variant_fingerprints=(("baseline", "a" * 64), ("candidate", route.fingerprint)),
+    )
+    decision_id = "decision-" + "d" * 32
+    profile = {
+        "harness_id": route.harness_id,
+        "model_id": route.model_id,
+        "execution_mode": route.execution_mode,
+        "route_fingerprint": route.fingerprint,
+        "quality_score": 0.9,
+        "latency_seconds": 0.1,
+        "estimated_cost": 0.01,
+        "local": True,
+        "metadata": {
+            "evaluation_decision_id": decision_id,
+            "paired_sample_count": "5",
+            "sample_count": "5",
+            "evidence_run_ids_sha256": "e" * 64,
+        },
+    }
+    factory.responses.append([
+        (_experiment_json(experiment),),
+        ("accepted", datetime.now(timezone.utc)),
+        (0,),
+        (0,),
+        (0,),
+        None,
+        (0,),
+    ])
+    promotion_id = store.promote_variant(
+        experiment.experiment_id,
+        decision_id=decision_id,
+        variant="candidate",
+        target_fingerprint=route.fingerprint,
+        previous_fingerprint="a" * 64,
+        routing_profile=profile,
+    )
+    assert promotion_id.startswith("promotion-")
+    insert_sql, params = factory.cursors[0].calls[-1]
+    assert "routing_profile" in insert_sql
+    assert json.loads(params[6]) == profile
+
+
+def test_store_rejects_routing_activation_when_profile_fingerprint_drifts():
+    store, factory = _store()
+    route = EvaluationRoute("hermes", "local/model")
+    experiment = replace(
+        _experiment(),
+        variant_fingerprints=(("baseline", "a" * 64), ("candidate", route.fingerprint)),
+    )
+    profile = {
+        "harness_id": route.harness_id, "model_id": route.model_id,
+        "execution_mode": "local", "route_fingerprint": "f" * 64,
+        "quality_score": 0.9, "latency_seconds": 0.1, "estimated_cost": 0.01,
+        "local": True,
+        "metadata": {
+            "evaluation_decision_id": "decision-" + "d" * 32,
+            "paired_sample_count": "5", "sample_count": "5",
+            "evidence_run_ids_sha256": "e" * 64,
+        },
+    }
+    with pytest.raises(ValueError, match="route fingerprint"):
+        store.promote_variant(
+            experiment.experiment_id,
+            decision_id="decision-" + "d" * 32,
+            variant="candidate",
+            target_fingerprint=route.fingerprint,
+            routing_profile=profile,
+        )
+    assert factory.calls == []
+
+
+def test_store_lists_only_active_routing_profiles():
+    store, factory = _store()
+    profile = {
+        "harness_id": "hermes", "model_id": "local/model",
+        "execution_mode": "local", "route_fingerprint": "a" * 64,
+        "quality_score": 0.9, "latency_seconds": 0.1, "estimated_cost": 0.01,
+        "local": True, "metadata": {},
+    }
+    factory.responses.append([(json.dumps(profile),)])
+    assert store.list_active_routing_profiles() == (profile,)
