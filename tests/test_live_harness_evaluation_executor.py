@@ -203,3 +203,41 @@ def test_live_harness_executor_rejects_route_configuration_drift():
         assert "route fingerprints" in str(exc)
     else:
         raise AssertionError("A route that differs from the experiment pin must be rejected.")
+
+
+
+def test_live_harness_executor_preserves_ambiguous_native_dispatch_for_operator_reconciliation():
+    from core.evaluation.service import NativeEvaluationUnresolvedError
+
+    class AmbiguousAdapter(_Adapter):
+        def start(self, request):
+            raise RuntimeError("Native launch acknowledgement was lost.")
+
+    class AmbiguousRegistry:
+        def __init__(self):
+            self.adapter = AmbiguousAdapter()
+
+        def get_adapter(self, harness_id):
+            return self.adapter
+
+    workload = EvaluationWorkload(
+        workload_id="ambiguous-smoke", dataset_version="v1",
+        category="implementation", expected_outcome="A native adapter returns a result.",
+        acceptance_criteria=("Produces a result",),
+        evaluation_method="deterministic", privacy_classification="synthetic",
+    )
+    fixtures = EvaluationFixtureRegistry(
+        (workload,),
+        (EvaluationFixture("fixture-ambiguous", "ambiguous-smoke", "v1", "Prompt"),),
+    )
+    executor = LiveHarnessEvaluationExecutor(
+        fixtures=fixtures,
+        harness_registry=AmbiguousRegistry(),
+        routes={"baseline": EvaluationRoute("hermes", "local/model")},
+    )
+    try:
+        executor(workload, "baseline", "task-ambiguous", "run-ambiguous")
+    except NativeEvaluationUnresolvedError as exc:
+        assert "outcome is uncertain" in str(exc)
+    else:
+        raise AssertionError("Ambiguous native dispatch must remain unresolved, not be marked safely failed.")
