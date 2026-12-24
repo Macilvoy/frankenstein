@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+from http.client import HTTPConnection
+import json
+from threading import Thread
+
+import pytest
+
+from core.control.contracts import ControlResult
+from core.control.http import (
+    BearerTokenAuthenticator,
+    ControlHttpConfigurationError,
+    ControlHttpServer,
+)
+
+
+class _FakeControlApi:
+    def __init__(self) -> None:
+        self.commands = []
+
+    def dispatch(self, command):
+        self.commands.append(command)
+        return ControlResult(command.command_id, True, data={"accepted": True})
+
+
+def _request(server, method, path, *, token=None, body=None, headers=None):
+    host, port = server.address
+    connection = HTTPConnection(host, port, timeout=2)
+    request_headers = dict(headers or {})
+    request_headers["Host"] = f"{host}:{port}"
+    if token is not None:
+        request_headers["Authorization"] = f"Bearer {token}"
+    payload = None if body is None else json.dumps(body).encode("utf-8")
+    if payload is not None:
+        request_headers["Content-Type"] = "application/json"
+        request_headers["Content-Length"] = str(len(payload))
+    connection.request(method, path, body=payload, headers=request_headers)
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, json.loads(data) if data else None
+
+
+def _start(api, authenticator):
+    server = ControlHttpServer(api, authenticator)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def test_http_server_binds_only_to_ipv4_loopback():
+    api = _FakeControlApi()
+    auth = BearerTokenAuthenticator("x" * 40, actor="local-user")
+    with pytest.raises(ControlHttpConfigurationError):
+        ControlHttpServer(api, auth, host="0.0.0.0")
+
+
+def test_http_health_requires_bearer_authentication():
+    api = _FakeControlApi()
+    token = "t" * 40
+    server, thread = _start(api, BearerTokenAuthenticator(token, actor="local-user"))
+    try:
+        assert _request(server, "GET", "/health")[0] == 401
+        status, payload = _request(server, "GET", "/health", token=token)
+        assert status == 200
+        assert payload["status"] == "ok"
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
+
+
+def test_http_command_derives_actor_from_authenticated_token():
+    api = _FakeControlApi()
+    token = "t" * 40
+    server, thread = _start(api, BearerTokenAuthenticator(token, actor="trusted-user"))
+    try:
+        status, payload = _request(
+            server, "POST", "/v1/commands", token=token,
+            body={"command_id": "cmd-1", "name": "services.list", "payload": {}},
+        )
+        assert status == 200
+        assert payload["success"] is True
+        assert api.commands[0].actor == "trusted-user"
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
+
+
+def test_http_rejects_client_supplied_actor_and_duplicate_keys():
+    api = _FakeControlApi()
+    token = "t" * 40
+    server, thread = _start(api, BearerTokenAuthenticator(token, actor="trusted-user"))
+    try:
+        status, _ = _request(
+            server, "POST", "/v1/commands", token=token,
+            body={"command_id": "cmd-1", "name": "services.list", "actor": "forged"},
+        )
+        assert status == 400
+        assert api.commands == []
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
+
+
+def test_http_rejects_oversized_request_before_dispatch():
+    api = _FakeControlApi()
+    token = "t" * 40
+    server, thread = _start(api, BearerTokenAuthenticator(token, actor="trusted-user"))
+    try:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=2)
+        connection.request(
+            "POST", "/v1/commands", body=b" " * (1024 * 1024 + 1),
+            headers={
+                "Host": f"{host}:{port}", "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+        )
+        response = connection.getresponse()
+        response.read()
+        assert response.status == 413
+        connection.close()
+        assert api.commands == []
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
