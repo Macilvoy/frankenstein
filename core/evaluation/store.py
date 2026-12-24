@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import re
 from typing import Any, Mapping
@@ -100,6 +100,10 @@ class PostgresEvaluationStore:
     def _samples(self) -> str:
         return f"{self._schema}.frank_evaluation_samples"
 
+    @property
+    def _runs(self) -> str:
+        return f"{self._schema}.frank_evaluation_runs"
+
     def create_experiment(self, experiment: EvaluationExperiment) -> EvaluationExperiment:
         if not isinstance(experiment, EvaluationExperiment):
             raise TypeError("An EvaluationExperiment is required.")
@@ -185,12 +189,20 @@ class PostgresEvaluationStore:
                 if (sample.workload_id, sample.dataset_version) not in set(experiment.workload_versions):
                     raise ValueError("The sample workload version is not pinned by the experiment.")
                 cursor.execute(
-                    f"SELECT COUNT(*) FROM {self._samples} WHERE experiment_id = %s",
+                    f"SELECT COUNT(*) FROM {self._runs} WHERE experiment_id = %s",
                     (experiment_id,),
                 )
                 count = cursor.fetchone()[0]
                 if count >= experiment.max_runs:
                     raise EvaluationRecordConflict("The experiment max_runs budget is exhausted.")
+                cursor.execute(
+                    f"""INSERT INTO {self._runs}
+                        (experiment_id, run_id, task_id, workload_id, dataset_version,
+                         variant, state, started_at, finished_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, 'completed', %s, %s)""",
+                    (experiment_id, sample.run_id, sample.task_id, sample.workload_id,
+                     sample.dataset_version, sample.variant, sample.measured_at, sample.measured_at),
+                )
                 cursor.execute(
                     f"""INSERT INTO {self._samples}
                         (experiment_id, run_id, task_id, workload_id, dataset_version,
@@ -241,6 +253,140 @@ class PostgresEvaluationStore:
                     )
                 rows = cursor.fetchall()
         return tuple(_sample_from_payload(row[0]) for row in rows)
+
+    def begin_run(
+        self,
+        experiment_id: str,
+        *,
+        run_id: str,
+        task_id: str,
+        workload_id: str,
+        dataset_version: str,
+        variant: str,
+    ) -> None:
+        """Reserve a run before execution so crashes remain visible and budgeted."""
+        self._validate_experiment_id(experiment_id)
+        fields = {
+            "run_id": (run_id, 128), "task_id": (task_id, 512),
+            "workload_id": (workload_id, 256), "dataset_version": (dataset_version, 128),
+            "variant": (variant, 128),
+        }
+        for name, (value, maximum) in fields.items():
+            if not isinstance(value, str) or not value or value != value.strip() or len(value) > maximum:
+                raise ValueError(f"Invalid evaluation {name}.")
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s FOR UPDATE",
+                    (experiment_id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
+                experiment = _experiment_from_payload(row[0])
+                if experiment.experiment_id != experiment_id:
+                    raise EvaluationStoreError("Persisted experiment identity does not match its database key.")
+                if variant not in {experiment.baseline_variant, *experiment.comparison_variants}:
+                    raise ValueError("The run variant is not part of the experiment.")
+                if (workload_id, dataset_version) not in set(experiment.workload_versions):
+                    raise ValueError("The run workload version is not pinned by the experiment.")
+                cursor.execute(
+                    f"SELECT COUNT(*) FROM {self._runs} WHERE experiment_id = %s",
+                    (experiment_id,),
+                )
+                if cursor.fetchone()[0] >= experiment.max_runs:
+                    raise EvaluationRecordConflict("The experiment max_runs budget is exhausted.")
+                cursor.execute(
+                    f"""INSERT INTO {self._runs}
+                        (experiment_id, run_id, task_id, workload_id, dataset_version,
+                         variant, state, started_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, 'running', %s)""",
+                    (experiment_id, run_id, task_id, workload_id, dataset_version,
+                     variant, datetime.now(timezone.utc)),
+                )
+
+    def complete_run(
+        self,
+        experiment_id: str,
+        sample: TaskEvaluationMetrics,
+    ) -> TaskEvaluationMetrics:
+        """Atomically persist terminal metrics and close a reserved run."""
+        self._validate_experiment_id(experiment_id)
+        if not isinstance(sample, TaskEvaluationMetrics):
+            raise TypeError("A TaskEvaluationMetrics record is required.")
+        payload = _json_text(_sample_payload(sample))
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT task_id, workload_id, dataset_version, variant, state
+                        FROM {self._runs}
+                        WHERE experiment_id = %s AND run_id = %s FOR UPDATE""",
+                    (experiment_id, sample.run_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise EvaluationRecordConflict("The evaluation run was not reserved.")
+                if tuple(row[:4]) != (
+                    sample.task_id, sample.workload_id, sample.dataset_version, sample.variant,
+                ):
+                    raise EvaluationStoreError("Completed metrics do not match the reserved run identity.")
+                if row[4] != "running":
+                    raise EvaluationRecordConflict("The evaluation run is already terminal.")
+                cursor.execute(
+                    f"""INSERT INTO {self._samples}
+                        (experiment_id, run_id, task_id, workload_id, dataset_version,
+                         variant, outcome, measured_at, metrics)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)""",
+                    (experiment_id, sample.run_id, sample.task_id, sample.workload_id,
+                     sample.dataset_version, sample.variant, sample.outcome,
+                     sample.measured_at, payload),
+                )
+                cursor.execute(
+                    f"""UPDATE {self._runs}
+                        SET state = 'completed', finished_at = %s
+                        WHERE experiment_id = %s AND run_id = %s AND state = 'running'""",
+                    (datetime.now(timezone.utc), experiment_id, sample.run_id),
+                )
+                if cursor.rowcount != 1:
+                    raise EvaluationRecordConflict("The evaluation run changed state before completion.")
+        return sample
+
+    def fail_run(self, experiment_id: str, run_id: str, *, failure_category: str) -> bool:
+        """Mark an interrupted executor invocation failed without storing exception text."""
+        self._validate_experiment_id(experiment_id)
+        if (
+            not isinstance(run_id, str) or not run_id or len(run_id) > 128
+            or not isinstance(failure_category, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_category)
+        ):
+            raise ValueError("Invalid evaluation run failure metadata.")
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""UPDATE {self._runs}
+                        SET state = 'failed', finished_at = %s, failure_category = %s
+                        WHERE experiment_id = %s AND run_id = %s AND state = 'running'""",
+                    (datetime.now(timezone.utc), failure_category, experiment_id, run_id),
+                )
+                return cursor.rowcount == 1
+
+    def list_runs(self, experiment_id: str, *, limit: int = 1000) -> tuple[dict[str, Any], ...]:
+        self._validate_experiment_id(experiment_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100000:
+            raise ValueError("limit must be between 1 and 100000.")
+        self.get_experiment(experiment_id)
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT run_id, task_id, workload_id, dataset_version, variant,
+                               state, started_at, finished_at, failure_category
+                        FROM {self._runs} WHERE experiment_id = %s
+                        ORDER BY started_at, run_id LIMIT %s""",
+                    (experiment_id, limit),
+                )
+                rows = cursor.fetchall()
+        names = ("run_id", "task_id", "workload_id", "dataset_version", "variant",
+                 "state", "started_at", "finished_at", "failure_category")
+        return tuple(dict(zip(names, row)) for row in rows)
 
     @staticmethod
     def _validate_experiment_id(value: str) -> None:
