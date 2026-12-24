@@ -52,12 +52,12 @@ let bearerToken = "";
 let selectedOperation = "";
 const byId = id => document.getElementById(id);
 const show = (id, value) => { byId(id).textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2); };
-const command = async (name, payload = {}) => {
+const command = async (name, payload = {}, confirmed = false) => {
   if (!bearerToken) throw new Error("Connect with a bearer token first.");
   const response = await fetch("/v1/commands", {
     method: "POST",
     headers: {"Authorization": "Bearer " + bearerToken, "Content-Type": "application/json"},
-    body: JSON.stringify({command_id: crypto.randomUUID(), name, payload})
+    body: JSON.stringify({command_id: crypto.randomUUID(), name, payload, confirmed})
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || ("HTTP " + response.status));
@@ -139,7 +139,7 @@ byId("stream").addEventListener("click", () => guarded(async () => {
 }));
 byId("cancel").addEventListener("click", () => guarded(async () => {
   if (!selectedOperation || !confirm("Cancel this queued operation?")) return;
-  show("detail", await command("operations.cancel", {operation_id: selectedOperation}));
+  show("detail", await command("operations.cancel", {operation_id: selectedOperation}, true));
   await refreshOperations();
 }));
 
