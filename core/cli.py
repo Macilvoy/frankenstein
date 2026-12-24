@@ -145,6 +145,20 @@ def _build_parser() -> argparse.ArgumentParser:
     experiments.add_parser("runs", help="Inspect durable evaluation run reservations and terminal states.").add_argument(
         "experiment_id",
     )
+    native_attempt = experiments.add_parser(
+        "native-attempt", help="Inspect persisted native execution identity for one evaluation run.",
+    )
+    native_attempt.add_argument("experiment_id")
+    native_attempt.add_argument("run_id")
+    reconcile_run = experiments.add_parser(
+        "reconcile-run", help="Close an abandoned run after confirming its native process is no longer active.",
+    )
+    reconcile_run.add_argument("experiment_id")
+    reconcile_run.add_argument("run_id")
+    reconcile_run.add_argument(
+        "--confirm", action="store_true", required=True,
+        help="Confirm that the native harness execution is no longer running.",
+    )
     uncertainty = experiments.add_parser("uncertainty", help="Report deterministic paired-bootstrap uncertainty intervals.")
     uncertainty.add_argument("experiment_id")
     uncertainty.add_argument("--variant", dest="comparison_variant")
@@ -784,6 +798,20 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         rendered = asdict(replace(decision, decision_id=decision_id))
     elif action == "runs":
         rendered = list(store.list_runs(args.experiment_id))
+    elif action == "native-attempt":
+        from core.evaluation.live_executor import PostgresEvaluationAttemptRepository
+        rendered = PostgresEvaluationAttemptRepository.inspect(
+            application.database_runtime,
+            experiment_id=args.experiment_id,
+            run_id=args.run_id,
+        )
+    elif action == "reconcile-run":
+        rendered = {
+            "reconciled": store.reconcile_interrupted_run(
+                args.experiment_id, args.run_id,
+            ),
+            "warning": "Only use after confirming the native process is no longer active.",
+        }
     elif action == "uncertainty":
         from core.evaluation import paired_bootstrap_uncertainty
         experiment = store.get_experiment(args.experiment_id)
