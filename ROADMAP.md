@@ -2888,3 +2888,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Bind CLI `--confirm` into the command and carry the explicit confirmation field through HTTP envelopes; the dashboard sends it only after its user confirmation prompt.
 - Preserve the separation between confirmation and authorization: confirmation grants no permission.
 - Added Control API regression coverage for unconfirmed cancellation and CLI coverage for confirmation propagation. Tests remain unrun pending the consolidated verification pass.
+
+
+### M34.11 — Evidence-backed quality assessment contract
+
+- Added immutable per-criterion pass/fail/unknown results with evidence-reference requirements for passing claims.
+- Added a deterministic checker registry adapter that evaluates declared workload criteria against ephemeral execution results without persisting raw outputs.
+- Added identity- and criterion-order-checked enrichment of task metrics; quality scores and acceptance counts remain unknown whenever any criterion is inconclusive.
+- Rejected duplicate workload acceptance criteria and added quality-evaluator regression tests.
+- TrendScope-specific checkers, human-review capture, executable fixtures, and measured baseline runs remain outstanding.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
