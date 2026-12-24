@@ -46,6 +46,7 @@ class ControlOperationResolution:
             operation_type="control.reconcile",
             state="succeeded",
             submitted_at=datetime.now(timezone.utc),
+            progress_percent=100,
             result=self.result,
         )
         object.__setattr__(self, "result", snapshot.result)
