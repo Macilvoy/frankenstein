@@ -240,6 +240,7 @@ def test_native_sid_resolver_rejects_successful_token_open_without_handle(monkey
     monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kwargs: {
         "kernel32": kernel32, "advapi32": advapi32,
     }[name], raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 6, raising=False)
 
     with pytest.raises(OSError, match="Could not open the current process token"):
         identity._resolve_current_process_user_sid()
