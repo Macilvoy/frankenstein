@@ -883,3 +883,7 @@ Moved request_context normalization and JSON serialization out of both operation
 ## M33.37 — Successful-operation completion invariant (implementation added; verification pending, 2026-12-24)
 
 Aligned the immutable ControlOperation contract and durable schema: succeeded snapshots must report exactly 100 percent progress. Migration 016 enforces non-NULL progress equal to 100 for succeeded rows. Added coverage for absent, partial, and complete progress plus migration SQL. Tests remain unrun pending consolidated verification.
+
+## M33.38 — Cross-platform pure-path redaction (implementation added; verification pending, 2026-12-24)
+
+Expanded Control API path redaction from pathlib.Path to pathlib.PurePath, covering concrete paths plus PurePosixPath and PureWindowsPath values regardless of host OS. Added regression coverage for all three forms. Tests remain unrun pending consolidated verification.
