@@ -31,6 +31,35 @@ def _command(name: str, payload=None, *, actor="operator") -> ControlCommand:
     )
 
 
+def test_control_command_validates_and_snapshots_nested_mappings_in_one_pass():
+    from collections.abc import Mapping
+
+    class ChangingMapping(Mapping):
+        def __init__(self):
+            self.reads = 0
+
+        def __iter__(self):
+            return iter(("value",))
+
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, key):
+            if key != "value":
+                raise KeyError(key)
+            return "safe"
+
+        def items(self):
+            self.reads += 1
+            value = "safe" if self.reads == 1 else object()
+            return (("value", value),)
+
+    nested = ChangingMapping()
+    with pytest.raises(TypeError, match="non-JSON"):
+        _command("environment.inspect", {"nested": nested})
+    assert nested.reads == 1
+
+
 def test_control_command_freezes_and_validates_json_payload() -> None:
     payload = {"integrations": ["hindsight"]}
     command = _command("environment.plan_installation", payload)
