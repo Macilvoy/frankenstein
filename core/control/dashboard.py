@@ -192,7 +192,7 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   if (!response.ok) throw new Error("Authentication failed.");
   show("connection", "Connected");
   const initialLoads = await Promise.allSettled([
-    refreshOperations(), refreshApprovals(), refreshOverview()
+    refreshTasks(), refreshOperations(), refreshApprovals(), refreshOverview()
   ]);
   if (initialLoads.every(item => item.status === "rejected")) {
     show("connection", "Authenticated, but dashboard data sources are unavailable");
@@ -275,7 +275,7 @@ const taskId = () => {
   if (!value) throw new Error("Select a task or enter its identifier first.");
   return value;
 };
-const lines = id => byId(id).value.split("\\n").map(value => value.trim()).filter(Boolean);
+const lines = id => byId(id).value.split("\n").map(value => value.trim()).filter(Boolean);
 const renderRecentTasks = tasks => {
   const root = byId("recent-tasks"); root.replaceChildren();
   const heading = document.createElement("h3"); heading.textContent = "Recent task activity"; root.appendChild(heading);
