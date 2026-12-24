@@ -267,3 +267,7 @@ byId("cancel").addEventListener("click", () => guarded(async () => {
   await refreshOperations();
 }));
 
+</script>
+</body>
+</html>
+"""
