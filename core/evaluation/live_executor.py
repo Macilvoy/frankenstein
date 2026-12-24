@@ -45,13 +45,17 @@ class EvaluationRoute:
             raise ValueError("model_id must be a trimmed, control-free identifier of at most 256 characters.")
         if not isinstance(self.execution_mode, str) or self.execution_mode not in {"local", "cloud", "mixed"}:
             raise ValueError("execution_mode must be local, cloud, or mixed.")
-        if self.estimated_cost_usd_per_run is not None and (
-            isinstance(self.estimated_cost_usd_per_run, bool)
-            or not isinstance(self.estimated_cost_usd_per_run, (int, float))
-            or not isfinite(self.estimated_cost_usd_per_run)
-            or self.estimated_cost_usd_per_run < 0
-        ):
-            raise ValueError("estimated_cost_usd_per_run must be finite and non-negative when supplied.")
+        if self.estimated_cost_usd_per_run is not None:
+            if isinstance(self.estimated_cost_usd_per_run, bool) or not isinstance(
+                self.estimated_cost_usd_per_run, (int, float)
+            ):
+                raise ValueError("estimated_cost_usd_per_run must be finite and non-negative when supplied.")
+            try:
+                finite_cost = isfinite(self.estimated_cost_usd_per_run)
+            except OverflowError:
+                finite_cost = False
+            if not finite_cost or self.estimated_cost_usd_per_run < 0:
+                raise ValueError("estimated_cost_usd_per_run must be finite and non-negative when supplied.")
 
 
     @property
