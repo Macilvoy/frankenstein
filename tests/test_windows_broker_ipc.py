@@ -10,6 +10,7 @@ from core.credentials.broker_protocol import (
     BrokerRequest,
     BrokerResponse,
     encode_request,
+    encode_response,
     decode_response,
 )
 from integrations.windows_broker_ipc import (
