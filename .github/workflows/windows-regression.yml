@@ -1,9 +1,6 @@
 name: Windows regression suite
 
 on:
-  push:
-    branches:
-      - integration/foundation-reconciliation
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
