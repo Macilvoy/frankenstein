@@ -18,6 +18,7 @@ class _Cursor:
     def __init__(self, responses=()):
         self.responses = list(responses)
         self.calls = []
+        self.rowcount = 1
 
     def execute(self, sql, params=None):
         self.calls.append((" ".join(sql.split()), params))
@@ -267,3 +268,38 @@ def test_store_promotion_requires_persisted_accepted_decision_and_pinned_fingerp
             variant="candidate",
             target_fingerprint="b" * 64,
         )
+
+
+
+def test_store_reserves_and_completes_a_run_as_one_durable_lifecycle():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample(variant="candidate", run_id="run-lifecycle")
+    factory.responses.extend([
+        [(_experiment_json(experiment),), (0,)],
+        [(
+            sample.task_id, sample.workload_id, sample.dataset_version,
+            sample.variant, "running",
+        )],
+    ])
+
+    store.begin_run(
+        experiment.experiment_id,
+        run_id=sample.run_id,
+        task_id=sample.task_id,
+        workload_id=sample.workload_id,
+        dataset_version=sample.dataset_version,
+        variant=sample.variant,
+    )
+    assert store.complete_run(experiment.experiment_id, sample) == sample
+    assert len(factory.calls) == 2
+    assert all(purpose == "orchestration" for purpose in factory.calls)
+
+
+def test_store_marks_only_running_runs_failed():
+    store, factory = _store()
+    factory.responses.append([])
+    assert store.fail_run(
+        "store-experiment", "run-1", failure_category="executor_error",
+    ) is True
+    assert "state = 'running'" in factory.cursors[-1].calls[0][0]
