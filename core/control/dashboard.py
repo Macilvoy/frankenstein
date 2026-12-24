@@ -170,9 +170,12 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   const response = await fetch("/health", {headers: {"Authorization": "Bearer " + bearerToken}});
   if (!response.ok) throw new Error("Authentication failed.");
   show("connection", "Connected");
-  await refreshOperations();
-  await refreshApprovals();
-  await refreshOverview();
+  const initialLoads = await Promise.allSettled([
+    refreshOperations(), refreshApprovals(), refreshOverview()
+  ]);
+  if (initialLoads.every(item => item.status === "rejected")) {
+    show("connection", "Authenticated, but dashboard data sources are unavailable");
+  }
 }));
 byId("rotate-token").addEventListener("click", () => guarded(async () => {
   const nextToken = byId("new-token").value;
@@ -299,12 +302,14 @@ const refreshApprovals = async () => {
   }
   table.appendChild(body); root.appendChild(table);
 };
-byId("approvals-refresh").addEventListener("click", () => guarded(refreshApprovals));
-byId("projects-refresh").addEventListener("click", () => guarded(async () => show("projects-output", (await command("projects.list")).projects)));
+byId("approvals-refresh").addEventListener("click", () => guarded(async () => { await refreshApprovals(); await refreshOverview(); }));
+byId("projects-refresh").addEventListener("click", () => guarded(async () => { show("projects-output", (await command("projects.list")).projects); await refreshOverview(); }));
 byId("worker-refresh").addEventListener("click", () => guarded(async () => {
   const workerId = byId("worker-id").value.trim();
   if (!workerId) throw new Error("Enter a worker ID first.");
-  show("worker-output", (await command("workers.status", {worker_id: workerId})).worker);
+  const worker = (await command("workers.status", {worker_id: workerId})).worker;
+  show("worker-output", worker);
+  setMetric("metric-worker", worker.state || worker.status || "Unknown");
 }));
 byId("services").addEventListener("click", () => guarded(async () => { show("service-output", (await command("services.list")).services); await refreshOverview(); }));
 byId("environment").addEventListener("click", () => guarded(async () => show("service-output", await command("environment.inspect"))));
