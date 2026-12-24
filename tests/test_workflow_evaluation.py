@@ -1,0 +1,150 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from core.evaluation import (
+    EvaluationWorkload,
+    TaskEvaluationMetrics,
+    summarize_workflow_evaluations,
+)
+
+
+def _sample(
+    *,
+    run_id: str = "run-1",
+    outcome: str = "succeeded",
+    variant: str = "baseline",
+    input_tokens: int | None = 100,
+    output_tokens: int | None = 50,
+    cost: float | None = 0.01,
+    failure_category: str | None = None,
+    **overrides,
+) -> TaskEvaluationMetrics:
+    values = {
+        "task_id": "task-1",
+        "run_id": run_id,
+        "workload_id": "repo-change-01",
+        "variant": variant,
+        "outcome": outcome,
+        "measured_at": datetime.now(timezone.utc),
+        "execution_mode": "local",
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "estimated_cost_usd": cost,
+        "duration_ms": 1200,
+        "retries": 0,
+        "rework_count": 0,
+        "user_interventions": 0,
+        "failure_category": failure_category,
+    }
+    values.update(overrides)
+    return TaskEvaluationMetrics(**values)
+
+
+def test_workload_requires_stable_metadata_and_acceptance_criteria():
+    workload = EvaluationWorkload(
+        workload_id="repo-change-01",
+        category="coding",
+        expected_outcome="A reviewed implementation",
+        acceptance_criteria=("Focused tests pass", "No unrelated changes"),
+        evaluation_method="automated-and-human-review",
+        privacy_classification="private-project",
+        dataset_version="trendscope-v1",
+        difficulty="complex",
+    )
+    assert workload.workload_id == "repo-change-01"
+    assert len(workload.acceptance_criteria) == 2
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"difficulty": "impossible"},
+        {"acceptance_criteria": ()},
+        {"acceptance_criteria": ("valid", "bad\ncriterion")},
+        {"environment_constraints": ["windows"]},
+    ],
+)
+def test_workload_rejects_invalid_metadata(kwargs):
+    values = {
+        "workload_id": "repo-change-01",
+        "category": "coding",
+        "expected_outcome": "A reviewed implementation",
+        "acceptance_criteria": ("Focused tests pass",),
+        "evaluation_method": "automated",
+        "privacy_classification": "private",
+        "dataset_version": "v1",
+    }
+    values.update(kwargs)
+    with pytest.raises(ValueError):
+        EvaluationWorkload(**values)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"outcome": "unknown"},
+        {"execution_mode": "unspecified"},
+        {"duration_ms": float("nan")},
+        {"estimated_cost_usd": -0.1},
+        {"input_tokens": True},
+        {"quality_score": 1.1},
+        {"acceptance_criteria_total": 1, "acceptance_criteria_passed": 2},
+        {"measured_at": datetime(2026, 1, 1)},
+        {"task_id": "spoof\u202e-id"},
+    ],
+)
+def test_metrics_reject_invalid_measurements_and_identity(kwargs):
+    with pytest.raises(ValueError):
+        _sample(**kwargs)
+
+
+def test_failed_outcome_requires_classification_and_other_outcomes_reject_it():
+    with pytest.raises(ValueError):
+        _sample(outcome="failed")
+    with pytest.raises(ValueError):
+        _sample(failure_category="timeout")
+
+
+def test_total_tokens_is_unknown_when_either_counter_is_missing():
+    assert _sample(input_tokens=100, output_tokens=None).total_tokens is None
+    assert _sample().total_tokens == 150
+
+
+def test_summary_includes_failed_and_partial_resource_consumption():
+    samples = [
+        _sample(run_id="success", outcome="succeeded", input_tokens=100, output_tokens=50, cost=0.01),
+        _sample(run_id="failure", outcome="failed", input_tokens=200, output_tokens=25, cost=0.02, failure_category="timeout"),
+        _sample(run_id="partial", outcome="partial", input_tokens=50, output_tokens=25, cost=0.005),
+    ]
+    summary = summarize_workflow_evaluations(samples, variant="baseline")
+    assert summary.sample_count == 3
+    assert summary.succeeded_count == 1
+    assert summary.failed_count == 1
+    assert summary.partial_count == 1
+    assert summary.task_success_rate == pytest.approx(1 / 3)
+    assert summary.total_measured_tokens == 450
+    assert summary.tokens_per_successful_task == 450
+    assert summary.total_measured_cost_usd == pytest.approx(0.035)
+    assert summary.cost_per_successful_task_usd == pytest.approx(0.035)
+
+
+def test_summary_does_not_invent_missing_metrics_or_hide_zero_success():
+    samples = [
+        _sample(run_id="failure", outcome="failed", input_tokens=None, output_tokens=10, cost=None, failure_category="provider"),
+        _sample(run_id="cancelled", outcome="cancelled", input_tokens=None, output_tokens=None, cost=None),
+    ]
+    summary = summarize_workflow_evaluations(samples, variant="baseline")
+    assert summary.task_success_rate == 0
+    assert summary.tokens_per_successful_task is None
+    assert summary.cost_per_successful_task_usd is None
+    assert summary.average_duration_ms == 1200
+    assert summary.token_measurement_sample_count == 0
+    assert summary.cost_measurement_sample_count == 0
+
+
+def test_summary_rejects_empty_and_mixed_input():
+    with pytest.raises(ValueError):
+        summarize_workflow_evaluations([], variant="baseline")
+    with pytest.raises(TypeError):
+        summarize_workflow_evaluations([object()], variant="baseline")
