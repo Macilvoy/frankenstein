@@ -2664,3 +2664,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Require at least one SID subauthority before accepting a value as the current process user identity.
 - Add regression coverage for authority-only values while preserving valid account SIDs. Verification pending.
+
+
+### M33.68 — Redact exact directory aliases
+
+- Treat exact `directory` and `dir` result keys as path-bearing fields and redact their string values recursively.
+- Cover both aliases in tests while preserving count/metadata fields. Verification pending.
