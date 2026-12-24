@@ -759,21 +759,29 @@ def test_control_api_event_replay_reports_unknown_operation_as_not_found():
 
 
 def test_tracked_default_integration_targets_are_snapshotted_before_dispatch():
-    specs = [
+    initial_specs = [
         SimpleNamespace(identifier="hermes", default_install=True),
         SimpleNamespace(identifier="omp", default_install=True),
         SimpleNamespace(identifier="optional", default_install=False),
     ]
+    changed_specs = [SimpleNamespace(identifier="different", default_install=True)]
+    catalog_reads = []
     dispatched = []
 
     class Environment:
         def list_integrations(self):
-            return tuple(specs)
+            catalog_reads.append("read")
+            return tuple(initial_specs if len(catalog_reads) == 1 else changed_specs)
 
     class Application:
         environment = Environment()
 
         def ensure_integrations(self, identifiers, *, wheelhouse=None, offline=False):
+            if identifiers is None:
+                identifiers = tuple(
+                    spec.identifier for spec in self.environment.list_integrations()
+                    if spec.default_install
+                )
             dispatched.append(tuple(identifiers))
             return tuple(
                 {"integration": identifier, "success": True}
@@ -790,6 +798,7 @@ def test_tracked_default_integration_targets_are_snapshotted_before_dispatch():
     )
 
     assert result.success is True
+    assert catalog_reads == ["read"]
     assert dispatched == [("hermes", "omp")]
     assert store.get_operation("op-default-integrations").request_context == {
         "integrations": ("hermes", "omp"),
