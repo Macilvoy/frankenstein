@@ -64,6 +64,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <div class="metric"><span>Worker</span><strong id="metric-worker">Unknown</strong><em>Enter worker ID below</em></div>
 </div>
 <div id="recent-tasks" class="muted">Recent task activity has not been loaded.</div>
+<div id="overview-alerts" class="muted" role="status">System warnings have not been evaluated.</div>
 <p class="muted">Counts and health are shown only when the Control API returns them. A dash or Unknown means the information has not been loaded or is unavailable; it does not mean zero or healthy.</p>
 </section>
 <section id="operation-workspace">
@@ -105,13 +106,15 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 </section>
 <section id="projects">
 <div class="toolbar"><h2>Projects</h2><button id="projects-refresh">Refresh projects</button></div>
-<pre id="projects-output" class="muted">Project registry has not been loaded.</pre>
+<div id="projects-list" class="muted">Project registry has not been loaded.</div>
+<pre id="projects-output" class="muted">Select a project to inspect its redacted metadata and configuration.</pre>
 </section>
 <section id="execution">
 <h2>Execution and worker status</h2>
-<p class="muted">Worker health is queried from the configured provider. Harness/model inventory is not yet exposed by the Control API.</p>
-<div class="toolbar"><label for="worker-id">Worker ID</label><input id="worker-id" type="text" spellcheck="false" placeholder="Worker identifier"><button id="worker-refresh">Refresh worker status</button></div>
+<p class="muted">Capability discovery runs only when requested. Only verified available harness/model combinations and verified capability evidence are presented as executable targets.</p>
+<div class="toolbar"><label for="worker-id">Worker ID</label><input id="worker-id" type="text" spellcheck="false" placeholder="Worker identifier"><button id="worker-refresh">Refresh worker status</button><button id="capabilities-refresh">Discover verified targets</button></div>
 <pre id="worker-output" class="muted">Worker status has not been loaded.</pre>
+<div id="capabilities-output" class="muted">Capability inventory has not been discovered.</div>
 </section>
 <section id="environment-workspace">
 <div class="toolbar"><h2>Environment and managed services</h2><button id="services">Refresh services</button><button id="environment">Environment</button></div>
@@ -123,8 +126,10 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <pre id="detail" class="muted">Select an operation to inspect it.</pre>
 </section>
 <section id="evaluation">
-<div class="toolbar"><h2>Evaluation and optimization</h2></div>
-<div class="notice">Evaluation definitions, paired samples, quality reviews, uncertainty, decisions, and promotion history are durable Frankenstein capabilities, but the Control API does not yet expose a dashboard read surface for them. This view is intentionally read-only and reports the current limitation rather than displaying fabricated or incomplete evidence.</div>
+<div class="toolbar"><h2>Evaluation and optimization</h2><button id="evaluation-refresh">Refresh experiments</button></div>
+<p class="muted">Read-only view of persisted experiments, measured samples, paired comparisons, bootstrap uncertainty, human quality reviews, evidence-gated decisions, and promotion/rollback audit. Unknown measurements remain unknown.</p>
+<div id="evaluation-list" class="muted">Evaluation experiments have not been loaded.</div>
+<div id="evaluation-detail" class="muted">Select an experiment to inspect its evidence.</div>
 </section>
 <script>
 "use strict";
