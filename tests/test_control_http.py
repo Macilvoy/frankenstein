@@ -151,3 +151,55 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         server.shutdown()
         server.close()
         thread.join(timeout=2)
+
+
+
+class _StreamingControlApi:
+    def dispatch(self, command):
+        assert command.name == "operations.reconnect"
+        assert command.actor == "stream-user"
+        return ControlResult(
+            command.command_id,
+            True,
+            data={
+                "operation": {
+                    "operation_id": "op-1", "state": "succeeded", "version": 2,
+                },
+                "events": [{
+                    "event_id": "evt-1", "sequence": 1,
+                    "event_type": "operation.succeeded",
+                    "payload": {"safe": True},
+                }],
+                "next_sequence": 1,
+                "has_more": False,
+            },
+        )
+
+
+def test_http_streams_authorized_operation_events_and_closes_on_terminal_state():
+    token = "s" * 40
+    server, thread = _start(
+        _StreamingControlApi(),
+        BearerTokenAuthenticator(token, actor="stream-user"),
+    )
+    try:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=3)
+        connection.request(
+            "GET", "/v1/operations/op-1/events/stream?after_sequence=0",
+            headers={
+                "Host": f"{host}:{port}",
+                "Authorization": f"Bearer {token}",
+            },
+        )
+        response = connection.getresponse()
+        body = response.read().decode("utf-8")
+        assert response.status == 200
+        assert "event: snapshot" in body
+        assert "event: operation" in body
+        assert "operation.succeeded" in body
+        connection.close()
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
