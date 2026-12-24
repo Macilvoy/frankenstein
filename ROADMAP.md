@@ -3091,3 +3091,12 @@ Verification remains pending. A process that is still active or whose state is u
 Verification remains pending; activation and rollback have not been exercised on the local Windows runtime.
 
 - Native route fingerprints include an optional operator-supplied per-run USD cost estimate; no zero-cost default is assumed. Feedback/promotion requires complete cost coverage from adapter telemetry or explicit route estimates.
+
+
+### M34.29 — Repeated-batch pairing isolation
+
+- Give every evaluation invocation a unique pairing namespace while keeping baseline/comparison task IDs identical within that invocation.
+- Prevent subsequent runs of the same experiment from creating duplicate paired task identities and ambiguous regression comparisons.
+- Add regression coverage for multiple invocations and document the pairing contract.
+
+Verification remains pending; tests have been added but not executed.
