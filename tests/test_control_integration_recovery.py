@@ -60,6 +60,13 @@ def test_install_resolver_leaves_unobservable_external_installation_unresolved()
         ManagedIntegrationInstallOutcomeResolver(environment)(_operation(("rtk",)))
 
 
+def test_install_resolver_rejects_path_like_persisted_selector_before_inspection():
+    environment = Environment({})
+    with pytest.raises(RuntimeError, match="no persisted integration selectors"):
+        ManagedIntegrationInstallOutcomeResolver(environment)(_operation(("../private",)))
+    assert environment.calls == []
+
+
 def test_install_resolver_rejects_mismatched_observation_identity():
     environment = Environment({
         "llmlingua": IntegrationStatus("other", True, installed=True),
