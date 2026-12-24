@@ -1,0 +1,115 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload, TaskEvaluationMetrics
+from core.evaluation.service import EvaluationService
+from core.evaluation.store import EvaluationRecordConflict, PostgresEvaluationStore
+
+
+class _MemoryStore(PostgresEvaluationStore):
+    def __init__(self, experiment, samples=()):
+        self.experiment = experiment
+        self.samples = list(samples)
+
+    def get_experiment(self, experiment_id):
+        assert experiment_id == self.experiment.experiment_id
+        return self.experiment
+
+    def list_samples(self, experiment_id, *, variant=None, limit=100000):
+        return tuple(
+            sample for sample in self.samples
+            if variant is None or sample.variant == variant
+        )
+
+    def record_sample(self, experiment_id, sample):
+        self.samples.append(sample)
+        return sample
+
+    def create_experiment(self, experiment):
+        self.experiment = experiment
+        return experiment
+
+
+def _workload():
+    return EvaluationWorkload(
+        workload_id="workload-a",
+        category="coding",
+        expected_outcome="Reviewed result",
+        acceptance_criteria=("Acceptance checks pass",),
+        evaluation_method="automated_and_human_review",
+        privacy_classification="local_metadata",
+        dataset_version="v1",
+    )
+
+
+def _experiment(max_runs=2):
+    return EvaluationExperiment(
+        experiment_id="service-experiment",
+        objective="Compare variants",
+        hypothesis="Candidate is better",
+        baseline_variant="baseline",
+        comparison_variants=("candidate",),
+        variant_fingerprints=(("baseline", "a" * 64), ("candidate", "b" * 64)),
+        variable_under_test="context_strategy",
+        control_conditions=("same workload",),
+        workload_versions=(("workload-a", "v1"),),
+        metric_names=("quality_score",),
+        success_criteria=("quality improves",),
+        regression_criteria=("success rate does not regress",),
+        max_runs=max_runs,
+        rollback_strategy="restore baseline",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def _sample(workload, variant, task_id, run_id):
+    return TaskEvaluationMetrics(
+        task_id=task_id, run_id=run_id,
+        workload_id=workload.workload_id,
+        dataset_version=workload.dataset_version,
+        variant=variant, outcome="succeeded",
+        measured_at=datetime.now(timezone.utc),
+        execution_mode="local", quality_score=0.9,
+    )
+
+
+def test_evaluation_service_persists_each_completed_variant_run():
+    store = _MemoryStore(_experiment())
+    service = EvaluationService(
+        store,
+        lambda workload, variant, task_id, run_id: _sample(
+            workload, variant, task_id, run_id,
+        ),
+    )
+    result = service.run_experiment("service-experiment", (_workload(),))
+    assert result.complete is True
+    assert len(store.samples) == 2
+    assert {sample.variant for sample in store.samples} == {"baseline", "candidate"}
+
+
+def test_evaluation_service_checks_remaining_run_budget_before_execution():
+    existing = _sample(_workload(), "baseline", "old-task", "old-run")
+    store = _MemoryStore(_experiment(max_runs=2), (existing,))
+    service = EvaluationService(
+        store,
+        lambda workload, variant, task_id, run_id: _sample(
+            workload, variant, task_id, run_id,
+        ),
+    )
+    with pytest.raises(EvaluationRecordConflict, match="remaining"):
+        service.run_experiment("service-experiment", (_workload(),))
+    assert len(store.samples) == 1
+
+
+def test_evaluation_service_does_not_persist_mismatched_executor_identity():
+    store = _MemoryStore(_experiment())
+    service = EvaluationService(
+        store,
+        lambda workload, variant, task_id, run_id: _sample(
+            workload, variant, "spoofed-task", run_id,
+        ),
+    )
+    with pytest.raises(ValueError, match="different scheduled run"):
+        service.run_experiment("service-experiment", (_workload(),))
+    assert store.samples == []
