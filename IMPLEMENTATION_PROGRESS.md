@@ -1416,3 +1416,5 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Verification remains pending; no Windows acceptance or test execution has been performed.
 
 - Activation revalidates exported profile metrics against the immutable stored samples, the exact persisted decision policy/quality source, the paired sample count, and a digest of evidence run IDs. Manually editing a profile cannot substitute invented metrics.
+
+- Remaining quality limitation: TrendScope acceptance criteria still require human semantic review. The new routing feedback checks completeness/provenance of paired quality, duration, and cost estimates, but does not claim automated semantic correctness.
