@@ -1333,3 +1333,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added identity- and criterion-order-checked metric enrichment. Quality scores and acceptance counts remain unknown when any criterion is inconclusive.
 - Rejected duplicate workload acceptance criteria and added evaluator tests. Tests remain unrun pending the consolidated verification pass.
 - TrendScope-specific checker implementations, human-review capture, executable fixtures, and actual benchmark baselines remain outstanding.
+
+
+## M34.12 — Paired regression and improvement decision gates (implementation added; verification pending, 2026-12-24)
+
+- Added immutable `EvaluationDecisionPolicy` thresholds for minimum paired samples, tolerated task-success/quality regression, relative cost/duration increase, and required measurable improvement.
+- Added deterministic paired comparison decisions: insufficient data, rejected regression, no improvement, or accepted evidence.
+- Require complete resource measurement coverage for cost/duration gates. Decision results do not promote configurations, trigger rollback, or modify routing.
+- Added tests for accepted improvements, quality regression, incomplete cost data, and no-improvement cases. Tests remain unrun pending the consolidated verification pass.
+- Statistical uncertainty analysis, durable promotion/rollback records, and routing feedback remain outstanding.
