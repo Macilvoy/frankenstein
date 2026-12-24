@@ -52,7 +52,7 @@ def test_control_command_validates_and_snapshots_nested_mappings_in_one_pass():
 
         def items(self):
             self.reads += 1
-            value = "safe" if self.reads == 1 else object()
+            value = object() if self.reads == 1 else "safe"
             return (("value", value),)
 
     nested = ChangingMapping()
