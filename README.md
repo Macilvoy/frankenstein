@@ -229,7 +229,10 @@ uncertainty reports are deterministic and descriptive, not proof of causality.
 Promotion records require an accepted decision and the exact pinned variant
 fingerprint, but they do not mutate live routing. Append-only human quality
 reviews can be recorded against completed runs and their pinned workload
-criteria without copying raw execution output. The programmatic
+criteria without copying raw execution output. An isolated local fixture
+registry loads prompt/context material with strict path and size checks, keeps
+it out of PostgreSQL, and supplies paired fixture selection to injected
+executors. The programmatic
 `EvaluationService` accepts injected executors; the production Hermes/OMP
 executor, isolated fixtures, human-review capture, and measured baselines are
 still outstanding.
