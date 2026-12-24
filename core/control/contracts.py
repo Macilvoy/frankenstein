@@ -20,26 +20,6 @@ def _is_aware_datetime(value: Any) -> bool:
     )
 
 
-def _validate_json_value(value: Any, *, path: str = "payload") -> None:
-    if value is None or isinstance(value, (str, bool, int)):
-        return
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError(f"{path} contains a non-finite number.")
-        return
-    if isinstance(value, list):
-        for index, item in enumerate(value):
-            _validate_json_value(item, path=f"{path}[{index}]")
-        return
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise TypeError(f"{path} object keys must be strings.")
-            _validate_json_value(item, path=f"{path}.{key}")
-        return
-    raise TypeError(f"{path} contains a non-JSON value.")
-
-
 def _snapshot_json_value(value: Any, *, path: str) -> Any:
     """Validate and detach JSON data in one traversal before exposing it."""
     if value is None or isinstance(value, (str, bool, int)):
