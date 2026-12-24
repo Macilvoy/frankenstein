@@ -556,7 +556,7 @@ def test_control_store_normalizes_aware_event_datetimes_to_utc():
 
 
 
-@pytest.mark.parametrize("progress", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("progress", [float("nan"), float("inf"), float("-inf"), 10 ** 5000])
 def test_control_store_rejects_nonfinite_progress_before_database_access(progress):
     store, cursor = make_store()
     with pytest.raises(ValueError, match="progress"):
