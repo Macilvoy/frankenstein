@@ -6,7 +6,7 @@ from core.control.recovery import (
     ManagedIntegrationInstallOutcomeResolver,
     create_environment_operation_resolver_registry,
 )
-from core.control.auth import AuthenticatedControlAuthorizer
+from core.control.auth import AuthenticatedControlAuthorizer, ControlCommandPolicy
 from core.control.api import ControlApi
 from core.control.store import (
     ControlOperationConflict,
@@ -30,6 +30,7 @@ __all__ = [
     "ManagedIntegrationInstallOutcomeResolver",
     "create_environment_operation_resolver_registry",
     "AuthenticatedControlAuthorizer",
+    "ControlCommandPolicy",
     "ControlApi",
     "ControlOperationConflict",
     "ControlOperationNotFound",
