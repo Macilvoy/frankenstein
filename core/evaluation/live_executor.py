@@ -77,6 +77,7 @@ class LiveHarnessEvaluationExecutor:
         routes: Mapping[str, EvaluationRoute],
         poll_interval_seconds: float = 1.0,
         timeout_seconds: float = 1800.0,
+        cancellation_grace_seconds: float = 30.0,
     ) -> None:
         if not isinstance(fixtures, EvaluationFixtureRegistry):
             raise TypeError("fixtures must be an EvaluationFixtureRegistry.")
@@ -101,11 +102,18 @@ class LiveHarnessEvaluationExecutor:
             or not isfinite(timeout_seconds) or timeout_seconds <= 0
         ):
             raise ValueError("timeout_seconds must be finite and positive.")
+        if (
+            isinstance(cancellation_grace_seconds, bool)
+            or not isinstance(cancellation_grace_seconds, (int, float))
+            or not isfinite(cancellation_grace_seconds) or cancellation_grace_seconds <= 0
+        ):
+            raise ValueError("cancellation_grace_seconds must be finite and positive.")
         self._fixtures = fixtures
         self._registry = harness_registry
         self._routes = MappingProxyType(dict(routes))
         self._poll_interval = float(poll_interval_seconds)
         self._timeout = float(timeout_seconds)
+        self._cancellation_grace = float(cancellation_grace_seconds)
 
     def validate_experiment(self, experiment: EvaluationExperiment) -> None:
         expected = {experiment.baseline_variant, *experiment.comparison_variants}
@@ -169,9 +177,25 @@ class LiveHarnessEvaluationExecutor:
         else:
             try:
                 coordinator.cancel(task_id, attempt_id)
-            except Exception:
-                pass
-            raise TimeoutError("Native evaluation execution exceeded its wall-clock budget.")
+            except Exception as exc:
+                raise RuntimeError("Native evaluation timed out and cancellation could not be confirmed.") from exc
+            cancellation_deadline = time.monotonic() + self._cancellation_grace
+            cancelled = False
+            while time.monotonic() < cancellation_deadline:
+                result = coordinator.poll(task_id, attempt_id, actor="evaluation")
+                cancellation_status = str(getattr(result, "status", "")).lower()
+                if cancellation_status in {
+                    "succeeded", "success", "completed", "failed", "error",
+                    "cancelled", "canceled", "interrupted",
+                }:
+                    cancelled = True
+                    break
+                time.sleep(min(self._poll_interval, max(0.0, cancellation_deadline - time.monotonic())))
+            if not cancelled:
+                raise RuntimeError(
+                    "Native evaluation timed out; cancellation was requested but the execution remains unresolved. Inspect the native harness before retrying."
+                )
+            raise TimeoutError("Native evaluation exceeded its wall-clock budget and was cancelled.")
         elapsed_ms = (time.monotonic() - started) * 1000.0
         output = getattr(result, "output", "")
         if not isinstance(output, str) or len(output) > 1_000_000:
