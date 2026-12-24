@@ -598,3 +598,6 @@ M33.58 tightened the Windows SID trust boundary: both native and injected SID va
 
 
 M33.59 makes the reusable command policy a frozen, slotted dataclass. All configured command, issuer, provider, and optional subject collections are copied into frozensets at construction, preventing later caller mutation or accidental runtime reassignment from silently changing authorization decisions.
+
+
+M33.60 adds a dedicated operator guide at `docs/CONTROL_CLI_OPERATIONS.md`, linked from the README. It documents prerequisites, exact CLI syntax, reconnect cursors, queued-only cancellation, evidence-only reconciliation, supported resolver types, identity semantics, output redaction, and deferred HTTP/dashboard scope.
