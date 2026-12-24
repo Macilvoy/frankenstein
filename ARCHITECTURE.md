@@ -24,16 +24,11 @@ Optimize total task efficiency, not prompt size in isolation. Useful measurement
 
     User
       |
-      +-------------------+
-      |                   |
-      v                   v
-     CLI             Web Dashboard
-                         Optional
-      |                   |
-      +---------+---------+
-                |
-                v
-         Shared Control API
+      v
+     CLI
+      |
+      v
+ Shared Control API
                 |
                 v
         Application Services
@@ -48,11 +43,12 @@ Optimize total task efficiency, not prompt size in isolation. Useful measurement
        v
     Execution and managed resources
 
-The CLI and dashboard are clients of shared application services.
-Neither interface owns orchestration logic or authoritative task state.
-
-The dashboard is optional. Frankenstein must operate fully through
-the CLI without requiring a browser or dashboard process.
+The CLI is the only supported operator interface in the current scope.
+HTTP transport and the optional web dashboard are deferred. Future
+interfaces must reuse the shared Control API and application services;
+they must not duplicate orchestration logic or authoritative state.
+Frankenstein operates fully through the CLI without a browser, web
+server, or network listener.
 
 The Environment Manager prepares dependencies and manages supporting
 services. It reuses compatible installations and activates services
@@ -68,12 +64,15 @@ See:
 
 ### 3.1 User interfaces and Control API
 
-Frankenstein provides a standalone CLI and an optional full-featured
-web dashboard. Both use shared application services and the same
-authoritative state.
+Frankenstein currently provides a standalone CLI over shared application
+services and the transport-neutral Control API. HTTP transport and the
+optional web dashboard are deferred; neither is part of the current
+acceptance scope. Future interfaces must use the same contracts,
+authorization boundary, and authoritative state.
 
-The dashboard is not required for startup or operation. Closing either
-interface must not implicitly interrupt background work.
+The CLI is not a dashboard launcher and requires no browser, web server,
+or network listener. Closing the CLI must not implicitly interrupt
+durable operations or background work.
 
 ### 3.2 Environment and Runtime Management
 
@@ -328,7 +327,7 @@ Phase 4 Context Engine implementation is complete. Phase 5 has durable task pers
 
 Phase 6 has Codex, Hermes, and OMP adapters. Codex has live end-to-end validation; Hermes and OMP have live coordinator validation. Model discovery is evidence-aware; current discovery does not imply every provider capability or execution mode is verified. Managed credential delivery remains disabled until a trusted, model-isolated broker and real output-sink protections are implemented and verified.
 
-Project/resource and credential subsystems are substantially implemented, but remaining lifecycle, retention, deployment-specific authorization, managed credential delivery, and real-harness output security requirements remain tracked. The Environment/Runtime Manager and shared Control API/interface architecture are specified. The application runtime can start and verify configured required services for worker operation, but the complete environment-management lifecycle and shared Control API/CLI integration are not yet established. The optional dashboard remains later.
+Project/resource and credential subsystems are substantially implemented, but remaining lifecycle, retention, deployment-specific authorization, managed credential delivery, and real-harness output security requirements remain tracked. The Environment/Runtime Manager and shared Control API/interface architecture are specified. The application runtime and Environment Manager provide the managed service lifecycle. The shared transport-neutral Control API, durable operation/event store, authenticated Windows CLI identity boundary, operation inspection/reconnect/cancel/reconciliation commands, and operator documentation are implemented. HTTP transport and the optional dashboard remain explicitly deferred.
 
 Latest user-reported local regression verification (2026-12-20): **1,349 passed, 18 skipped, 2 expected project-registry recovery warnings**. This does not establish that opt-in live integrations were enabled or that production readiness has been achieved.
 
