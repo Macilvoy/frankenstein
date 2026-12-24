@@ -32,8 +32,13 @@ class EvaluationRoute:
     def __post_init__(self) -> None:
         if not isinstance(self.harness_id, str) or self.harness_id not in {"hermes", "omp"}:
             raise ValueError("Evaluation routes support only configured Hermes or OMP adapters.")
-        if not isinstance(self.model_id, str) or not self.model_id.strip():
-            raise ValueError("An explicit model_id is required.")
+        if (
+            not isinstance(self.model_id, str) or not self.model_id.strip()
+            or self.model_id != self.model_id.strip()
+            or len(self.model_id) > 256
+            or any(ord(char) < 32 or ord(char) == 127 for char in self.model_id)
+        ):
+            raise ValueError("model_id must be a trimmed, control-free identifier of at most 256 characters.")
         if not isinstance(self.execution_mode, str) or self.execution_mode not in {"local", "cloud", "mixed"}:
             raise ValueError("execution_mode must be local, cloud, or mixed.")
 
@@ -101,11 +106,13 @@ class LiveHarnessEvaluationExecutor:
             raise TypeError("harness_registry must provide get_adapter().")
         if not isinstance(routes, Mapping) or not routes:
             raise ValueError("Explicit routes are required for every experiment variant.")
-        if any(not isinstance(key, str) or not key.strip() or not isinstance(value, EvaluationRoute)
-               for key, value in routes.items()):
+        if any(
+            not isinstance(key, str) or not key.strip() or key != key.strip()
+            or len(key) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in key)
+            or not isinstance(value, EvaluationRoute)
+            for key, value in routes.items()
+        ):
             raise ValueError("routes must map variant names to EvaluationRoute values.")
-        if set(routes) != set(routes.keys()):
-            raise ValueError("Route variants must be unique.")
         if (
             isinstance(poll_interval_seconds, bool)
             or not isinstance(poll_interval_seconds, (int, float))
