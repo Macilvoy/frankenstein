@@ -289,6 +289,32 @@ def test_control_store_transitions_atomically_and_replays_ordered_events() -> No
     assert replayed[-1].event_type == "operation.progress"
 
 
+def test_control_store_cancels_queued_operation_with_audited_terminal_event():
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-created")
+
+    cancelled = store.cancel_queued_operation("operation-1")
+
+    assert cancelled.state == "cancelled"
+    assert cancelled.version == 2
+    assert cursor.operations["operation-1"]["state"] == "cancelled"
+    assert cursor.events[-1][2] == "operation.cancelled"
+    assert __import__("json").loads(cursor.events[-1][4])["cancellation"] == "operator_requested"
+
+
+def test_control_store_does_not_cancel_running_operation_without_owner_signal():
+    store, cursor = make_store()
+    store.create_running_operation(
+        operation(), queued_event_id="event-queued", running_event_id="event-running",
+    )
+
+    with pytest.raises(ControlOperationConflict, match="Only queued operations"):
+        store.cancel_queued_operation("operation-1")
+
+    assert store.get_operation("operation-1").state == "running"
+    assert [event[2] for event in cursor.events] == ["operation.queued", "operation.running"]
+
+
 def test_control_store_rejects_stale_and_terminal_transitions() -> None:
     store, _ = make_store()
     store.create_operation(operation(), event_id="event-1")
