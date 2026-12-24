@@ -2622,3 +2622,10 @@ M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration 
 
 - Added `docs/CONTROL_CLI_OPERATIONS.md` with prerequisites, exact command syntax, pagination/reconnect semantics, cancellation and reconciliation boundaries, supported resolver types, identity semantics, and redaction behavior.
 - Linked the guide from README. Documentation-only; verification remains pending with the consolidated pass.
+
+
+### M33.61 — Fail-closed native identity cleanup
+
+- Treat LocalFree and CloseHandle failures as identity-resolution failures rather than returning a principal after incomplete cleanup.
+- Preserve the original failure while attempting token-handle cleanup.
+- Added mocked regressions for SID allocation and process-token close failures. Verification pending.
