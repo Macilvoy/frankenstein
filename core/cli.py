@@ -7,6 +7,7 @@ not implement task lifecycle, planning, or execution independently.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 from dataclasses import asdict
 import json
 import os
@@ -71,6 +72,27 @@ def _build_parser() -> argparse.ArgumentParser:
             "--confirm", action="store_true", required=True,
             help="Explicitly authorize this state-changing local operation.",
         )
+
+    evaluation = commands.add_parser(
+        "evaluation", help="Manage durable workflow evaluation experiments.",
+    ).add_subparsers(dest="evaluation_group", required=True)
+    experiments = evaluation.add_parser(
+        "experiments", help="Create and inspect persisted evaluation experiments.",
+    ).add_subparsers(dest="evaluation_action", required=True)
+    experiments.add_parser("list", help="List persisted evaluation experiments.").add_argument(
+        "--limit", type=int, default=100,
+    )
+    create_experiment = experiments.add_parser("create", help="Persist an experiment from a JSON definition.")
+    create_experiment.add_argument("definition", type=Path)
+    get_experiment = experiments.add_parser("get", help="Show one experiment definition.")
+    get_experiment.add_argument("experiment_id")
+    samples = experiments.add_parser("samples", help="List persisted task metric samples.")
+    samples.add_argument("experiment_id")
+    samples.add_argument("--variant")
+    samples.add_argument("--limit", type=int, default=1000)
+    compare = experiments.add_parser("compare", help="Compare persisted baseline and comparison samples.")
+    compare.add_argument("experiment_id")
+    compare.add_argument("--variant", dest="comparison_variant")
 
     environment_commands = commands.add_parser(
         "environment", help="Inspect and prepare managed runtime dependencies."
