@@ -418,3 +418,8 @@ The shared authenticated-principal validator rejects Unicode Cc control and Cf f
 ## Immutable Reconciliation Resolver Composition
 
 Managed service and integration outcome resolvers freeze their domain-manager references after construction. A ControlOperationResolverRegistry remains explicitly registerable while it is being composed, but the ControlOperationReconciler freezes the registry when it is installed as an authority. The frozen registry uses an immutable resolver mapping, preventing runtime registration or replacement of the operation-specific recovery authority after composition.
+
+
+## Sealed Recovery Resolver Registry
+
+The recovery resolver registry accepts only canonical lowercase operation identifiers matching the shared Control command naming grammar. Once frozen by a reconciler, attribute replacement is also blocked (not merely the public registration method), and the resolver mapping is immutable. This prevents accidental or direct reassignment of registry state after it becomes a recovery authority.
