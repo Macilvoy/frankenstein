@@ -456,7 +456,7 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
     )
     decision_id = "decision-" + "d" * 32
     samples = tuple(
-        replace(_sample(variant="candidate", run_id=f"candidate-{index}"), estimated_cost_usd=0.01)
+        replace(_sample(variant="candidate", run_id=f"candidate-{index}"), task_id=f"task-{index}", estimated_cost_usd=0.01)
         for index in range(5)
     )
     evidence_digest = sha256("\n".join(sorted(item.run_id for item in samples)).encode("utf-8")).hexdigest()
