@@ -62,7 +62,7 @@ def test_control_command_validates_and_snapshots_nested_mappings_in_one_pass():
 
 
 def test_control_command_freezes_and_validates_json_payload() -> None:
-    payload = {"integrations": ("hindsight",)}
+    payload = {"integrations": ["hindsight"]}
     command = _command("environment.plan_installation", payload)
 
     payload["integrations"].append("unexpected")
@@ -477,7 +477,7 @@ def test_control_api_tracked_integration_context_excludes_local_paths_and_flags(
     )
     assert result.success is True
     assert store.get_operation("op-install-context").request_context == {
-        "integrations": ["hindsight"],
+        "integrations": ("hindsight",),
     }
     assert "wheelhouse" not in str(store.get_operation("op-install-context").request_context)
 
