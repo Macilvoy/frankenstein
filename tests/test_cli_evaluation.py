@@ -198,3 +198,17 @@ def test_evaluation_cli_parser_exposes_offline_route_fingerprinting():
     assert args.evaluation_group == "routes"
     assert args.route_action == "fingerprints"
     assert str(args.routes) == "routes.json"
+
+
+
+def test_evaluation_cli_parser_exposes_evidence_gated_routing_feedback():
+    args = _build_parser().parse_args([
+        "evaluation", "experiments", "feedback", "exp-1",
+        "--variant", "candidate", "--routes", "routes.json",
+        "--quality-source", "latest-human", "--minimum-samples", "8",
+    ])
+    assert args.evaluation_action == "feedback"
+    assert args.variant == "candidate"
+    assert str(args.routes) == "routes.json"
+    assert args.quality_source == "latest-human"
+    assert args.minimum_samples == 8
