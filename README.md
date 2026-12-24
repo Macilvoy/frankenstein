@@ -197,9 +197,12 @@ frank control serve --port 8765
 
 Open `http://127.0.0.1:8765/`. The listener binds only to IPv4 loopback,
 does not start automatically, and reuses the shared Control API and Windows
-process-token authorization. The initial dashboard supports durable operation
-inspection, event history/live streaming, queued cancellation, service listing,
-and environment inspection. See
+process-token authorization. The dashboard supports durable operation inspection, event history/live
+streaming, queued cancellation, task lookup/progress/events, project registry
+inspection, worker health snapshots, service listing, environment inspection,
+and in-memory bearer-token rotation. Update the launching environment secret
+before restarting after a rotation. Human approval actions are not exposed in
+the dashboard yet. See
 [`CONTROL_CLI_OPERATIONS.md`](docs/CONTROL_CLI_OPERATIONS.md).
 
 Persisted workflow evaluation experiments can be inspected and compared through the CLI:
