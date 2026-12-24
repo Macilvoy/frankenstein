@@ -403,3 +403,8 @@ The Windows process-token principal provider is immutable after construction. It
 ## Immutable Reconciliation Authority
 
 A configured `ControlOperationReconciler` is immutable after construction. Its operation store and authoritative outcome resolver cannot be replaced on the reconciler instance, preventing accidental runtime substitution of the persistence boundary or the domain observer used to settle uncertain operations. Resolver registration remains an explicit composition-time responsibility of the resolver registry.
+
+
+## Unicode-Safe Control Policy and Reconciliation Metadata
+
+Control command policy identifiers and reconciliation evidence references reject Unicode control (Cc) and format (Cf) characters, not only ASCII C0/DEL bytes. This includes C1 controls and invisible bidi/format controls that can make operator-visible identities or audit references misleading. The values remain otherwise opaque and retain their existing length and trimming constraints.
