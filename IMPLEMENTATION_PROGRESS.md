@@ -848,3 +848,8 @@ Aligned transition-time progress validation with the ControlOperation contract: 
 ## M33.29 — Operation snapshot timestamp predicate alignment (implementation added; verification pending, 2026-12-24)
 
 Source review found that `ControlOperation.submitted_at` still checked only for a non-null `tzinfo`, while the other Control timestamp contracts required a non-null `utcoffset()`. This contradicted both the shared validation helper and the existing regression case. Updated the operation contract to use `_is_aware_datetime`, aligning command, result, event, and operation timestamp validation. Tests remain unrun pending consolidated verification.
+
+
+## M33.30 — Control operation result/state invariant (implementation added; verification pending, 2026-12-24)
+
+Aligned the immutable operation contract with durable lifecycle semantics: non-empty result data is valid only for succeeded operations. Queued, running, failed, and cancelled snapshots now reject contradictory result payloads, while empty result mappings remain valid for those states. Added regression cases; tests remain unrun pending consolidated verification.
