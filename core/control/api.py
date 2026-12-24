@@ -95,7 +95,12 @@ class ControlApi:
         return self._dispatch(command, authorization_checked=False)
 
     def _authorize(self, command: ControlCommand) -> ControlResult | None:
-        if command.name not in self._MUTATING and not command.name.startswith("operations."):
+        requires_authorization = (
+            command.name in self._MUTATING
+            or command.name.startswith("operations.")
+            or self.authorizer is not None
+        )
+        if not requires_authorization:
             return None
         if command.name in self._CONFIRMATION_REQUIRED and command.confirmed is not True:
             return self._failure(command, "confirmation_required", "Explicit confirmation is required for this state-changing command.")
