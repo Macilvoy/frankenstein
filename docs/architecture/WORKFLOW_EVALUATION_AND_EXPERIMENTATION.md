@@ -1049,3 +1049,8 @@ Each invocation receives a fresh pairing namespace in its task IDs. Baseline and
 ### Human reviewer identity
 
 The Windows CLI review command derives the reviewer identifier from the current process-token SID; it no longer accepts a caller-supplied `--reviewer-id`. This establishes which Windows account launched the review command, not proof of interactive human presence or re-authentication. The explicit `--confirm` flag remains required. Programmatic review integrations must supply reviewer identity from their own trusted authentication boundary.
+
+
+### Partial token telemetry accounting
+
+Aggregate measured token consumption includes every independently reported input/output token component, including a partial measurement from a run whose counterpart is unavailable. The token-measurement sample count and per-successful-task token rate remain stricter: a run contributes to complete coverage only when both input and output token counts are known. Missing telemetry is never converted into a zero-valued measurement.
