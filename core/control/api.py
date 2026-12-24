@@ -423,8 +423,12 @@ class ControlApi:
             raise ValueError("expected_version must be a non-negative integer.")
         if not isinstance(payload.get("policy_reference"), str) or not payload["policy_reference"].strip():
             raise ValueError("policy_reference is required.")
-        if not isinstance(payload.get("policy_context_fingerprint"), str) or not payload["policy_context_fingerprint"].strip():
-            raise ValueError("policy_context_fingerprint is required.")
+        fingerprint = payload.get("policy_context_fingerprint")
+        if not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None:
+            raise ValueError("policy_context_fingerprint must be a lowercase SHA-256 digest.")
+        expected_fingerprint = payload.get("expected_policy_context_fingerprint")
+        if expected_fingerprint is not None and expected_fingerprint != fingerprint:
+            raise ValueError("expected_policy_context_fingerprint must match the submitted policy context.")
         if "reason" in payload and not isinstance(payload["reason"], str):
             raise ValueError("reason must be a string.")
         return {"task": self._plain(self._task_service().approve_task(
@@ -451,8 +455,9 @@ class ControlApi:
             raise ValueError("expected_version must be a non-negative integer.")
         if not isinstance(payload.get("policy_reference"), str) or not payload["policy_reference"].strip():
             raise ValueError("policy_reference is required.")
-        if not isinstance(payload.get("policy_context_fingerprint"), str) or not payload["policy_context_fingerprint"].strip():
-            raise ValueError("policy_context_fingerprint is required.")
+        fingerprint = payload.get("policy_context_fingerprint")
+        if not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None:
+            raise ValueError("policy_context_fingerprint must be a lowercase SHA-256 digest.")
         if "reason" in payload and not isinstance(payload["reason"], str):
             raise ValueError("reason must be a string.")
         return {"task": self._plain(self._task_service().reject_task(
