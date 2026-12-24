@@ -80,7 +80,7 @@ def build_evaluation_routing_feedback(
     if summary.duration_measurement_sample_count != summary.sample_count or summary.average_duration_ms is None:
         reasons.append("Complete duration measurements are required.")
     if summary.cost_measurement_sample_count != summary.sample_count or summary.cost_per_successful_task_usd is None:
-        reasons.append("Complete cost-per-successful-task measurements are required.")
+        reasons.append("Complete cost-per-successful-task estimates are required.")
     if summary.sample_count < minimum_samples:
         reasons.append("The candidate variant has too few measured runs.")
     profile = None
@@ -89,6 +89,7 @@ def build_evaluation_routing_feedback(
             "harness_id": route.harness_id,
             "model_id": route.model_id,
             "execution_mode": route.execution_mode,
+            "estimated_cost_usd_per_run": route.estimated_cost_usd_per_run,
             "route_fingerprint": route.fingerprint,
             "quality_score": summary.average_quality_score,
             "latency_seconds": summary.average_duration_ms / 1000.0,
