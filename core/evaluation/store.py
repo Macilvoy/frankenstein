@@ -652,9 +652,9 @@ class PostgresEvaluationStore:
             model_id = routing_profile["model_id"]
             execution_mode = routing_profile["execution_mode"]
             route_fingerprint = routing_profile["route_fingerprint"]
-            if harness_id not in {"hermes", "omp"} or not isinstance(model_id, str) or not model_id.strip() or model_id != model_id.strip():
+            if not isinstance(harness_id, str) or harness_id not in {"hermes", "omp"} or not isinstance(model_id, str) or not model_id.strip() or model_id != model_id.strip():
                 raise ValueError("routing_profile must identify a valid Hermes/OMP model.")
-            if execution_mode not in {"local", "cloud", "mixed"} or type(routing_profile["local"]) is not bool:
+            if not isinstance(execution_mode, str) or execution_mode not in {"local", "cloud", "mixed"} or type(routing_profile["local"]) is not bool:
                 raise ValueError("routing_profile execution mode/locality is invalid.")
             if routing_profile["local"] is not (execution_mode == "local"):
                 raise ValueError("routing_profile locality must match its execution mode.")
@@ -777,6 +777,18 @@ class PostgresEvaluationStore:
                      previous_fingerprint, profile_json, now, now),
                 )
         return promotion_id
+
+    def list_active_routing_profiles(self) -> tuple[dict[str, Any], ...]:
+        """Return explicitly activated promotion profiles for opt-in route selection."""
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT routing_profile FROM {self._promotions}
+                        WHERE state = 'promoted' AND routing_profile IS NOT NULL
+                        ORDER BY created_at DESC, promotion_id DESC"""
+                )
+                rows = cursor.fetchall()
+        return tuple(dict(_json_object(row[0])) for row in rows)
 
     def rollback_promotion(self, experiment_id: str, promotion_id: str, *, reason: str) -> bool:
         """Close an active promotion with an audited rollback reason."""
