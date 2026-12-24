@@ -33,7 +33,9 @@ class _Cursor:
         return self.responses.pop(0)
 
     def fetchall(self):
-        return self.responses.pop(0)
+        rows = self.responses
+        self.responses = []
+        return rows
 
 
 class _CursorContext:
@@ -85,8 +87,8 @@ def _store():
     return PostgresEvaluationStore(database), factory
 
 
-def _experiment():
-    return EvaluationExperiment(
+def _experiment(**overrides):
+    values = dict(
         experiment_id="store-experiment",
         objective="Compare controlled variants",
         hypothesis="Candidate improves quality",
@@ -103,6 +105,8 @@ def _experiment():
         rollback_strategy="restore baseline",
         created_at=datetime.now(timezone.utc),
     )
+    values.update(overrides)
+    return EvaluationExperiment(**values)
 
 
 def _sample(variant="baseline", run_id="run-1"):
