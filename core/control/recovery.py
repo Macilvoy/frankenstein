@@ -273,6 +273,7 @@ def create_environment_operation_resolver_registry(environment_manager) -> Contr
     })
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class ControlOperationReconciler:
     """Resolve interrupted running operations from domain-authoritative evidence.
 
@@ -281,6 +282,9 @@ class ControlOperationReconciler:
     conclusive succeeded/failed observation, or raise if the outcome is unknown.
     """
 
+    store: PostgresControlStore
+    outcome_resolver: OutcomeResolver
+
     def __init__(
         self, store: PostgresControlStore, *, outcome_resolver: OutcomeResolver,
     ) -> None:
@@ -288,8 +292,8 @@ class ControlOperationReconciler:
             raise TypeError("A PostgresControlStore is required.")
         if not callable(outcome_resolver):
             raise TypeError("An authoritative outcome resolver is required.")
-        self.store = store
-        self.outcome_resolver = outcome_resolver
+        object.__setattr__(self, "store", store)
+        object.__setattr__(self, "outcome_resolver", outcome_resolver)
 
     def reconcile(self, operation_id: str) -> ControlOperation:
         lock = getattr(self.store, "operation_exclusive_lock", None)
