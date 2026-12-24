@@ -87,6 +87,7 @@ class OmpAdapter(ProcessHarnessAdapter):
             raise HarnessExecutionError("OMP native session ID must be a lowercase UUID.")
         metadata = dict(request.metadata)
         metadata["native_session_id"] = session_id
+        metadata["native_session_id_required"] = True
         return replace(request, metadata=metadata)
 
     def _build_command(self, request: HarnessExecutionRequest) -> list[str]:
