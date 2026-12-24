@@ -48,6 +48,11 @@ td button{padding:4px 8px}.status{font-weight:600}
 <pre id="task-output" class="muted">Enter a task ID to inspect its authorized task record and history.</pre>
 </section>
 <section>
+<div class="toolbar"><h2>Pending approvals</h2><button id="approvals-refresh">Refresh approval queue</button></div>
+<div id="approvals-output" class="muted">Approval queue has not been loaded.</div>
+<p class="muted">Approval decisions require trusted Windows process identity, current task version, policy reference, and policy-context fingerprint. The browser cannot choose the approver identity.</p>
+</section>
+<section>
 <div class="toolbar"><h2>Projects</h2><button id="projects-refresh">Refresh projects</button></div>
 <pre id="projects-output" class="muted">Project registry has not been loaded.</pre>
 </section>
@@ -160,6 +165,61 @@ const taskId = () => {
 byId("task-get").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.get", {task_id: taskId()}))));
 byId("task-progress").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.progress", {task_id: taskId(), event_limit: 50}))));
 byId("task-events").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}))));
+const refreshApprovals = async () => {
+  const data = await command("tasks.approvals.list", {limit: 200});
+  const root = byId("approvals-output");
+  root.replaceChildren();
+  const approvals = data.approvals || [];
+  if (!approvals.length) { root.textContent = "No tasks are waiting for approval."; return; }
+  const table = document.createElement("table");
+  const head = document.createElement("tr");
+  for (const label of ["Task", "Version", "Requirements", "Decision"]) {
+    const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell);
+  }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const task of approvals) {
+    const row = document.createElement("tr");
+    const request = task.request || {};
+    const requirements = Array.isArray(request.authorization_requirements) ? request.authorization_requirements : [];
+    for (const value of [task.id, task.version, requirements.join(", ")]) {
+      const cell = document.createElement("td"); cell.textContent = String(value ?? ""); row.appendChild(cell);
+    }
+    const actions = document.createElement("td");
+    const decide = async approved => {
+      const policyReference = prompt("Policy reference for this decision:");
+      if (!policyReference) return;
+      const fingerprint = prompt("Current policy-context SHA-256 fingerprint:");
+      if (!fingerprint || !/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error("A lowercase 64-character SHA-256 fingerprint is required.");
+      const requirementText = prompt("Requirements covered/rejected (comma-separated):", requirements.join(", "));
+      if (requirementText === null) return;
+      const selected = requirementText.split(",").map(value => value.trim()).filter(Boolean);
+      const reason = prompt("Decision reason:", "") ?? "";
+      if (!confirm((approved ? "Approve" : "Reject") + " task " + task.id + " at version " + task.version + "?")) return;
+      const payload = {
+        task_id: task.id, expected_version: task.version,
+        policy_reference: policyReference,
+        policy_context_fingerprint: fingerprint,
+        reason
+      };
+      if (approved) {
+        payload.requirements_covered = selected;
+        payload.expected_policy_context_fingerprint = fingerprint;
+      } else payload.requirements_rejected = selected;
+      await command(approved ? "tasks.approve" : "tasks.reject", payload, true);
+      await refreshApprovals();
+    };
+    for (const [label, approved] of [["Approve", true], ["Reject", false]]) {
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.addEventListener("click", () => guarded(() => decide(approved)));
+      actions.appendChild(button);
+    }
+    row.appendChild(actions); body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+byId("approvals-refresh").addEventListener("click", () => guarded(refreshApprovals));
 byId("projects-refresh").addEventListener("click", () => guarded(async () => show("projects-output", (await command("projects.list")).projects)));
 byId("worker-refresh").addEventListener("click", () => guarded(async () => {
   const workerId = byId("worker-id").value.trim();
