@@ -503,3 +503,7 @@ Control API serialization now redacts pathlib.PurePath values rather than only c
 ### M33.39 — Overflow-safe progress validation (implementation added; verification pending, 2026-12-24)
 
 ControlOperation and PostgreSQL transition validation now check the progress range before applying floating-point finiteness checks, and apply `math.isfinite` only to float values. Arbitrarily large Python integers are mathematically finite but cannot be converted to float by `math.isfinite`; previously that edge case leaked an OverflowError instead of the contract's normal ValueError. Added oversized-integer regression coverage alongside NaN and infinity cases. Tests remain unrun.
+
+### M33.40 — Immutable event append input snapshot (implementation added; verification pending, 2026-12-24)
+
+`append_event` now recursively snapshots and normalizes caller payload data before opening a database connection, then passes only that detached snapshot into the transaction. This closes a mutation race in which a caller-owned mapping could change after pre-validation but before the store serialized it, potentially causing an invalid value to be encountered only after database access or persisting content different from the validated input. Added regression coverage that mutates the original mapping during connection acquisition and verifies the persisted/returned event retains the pre-connection snapshot. Tests remain unrun.
