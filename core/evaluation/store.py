@@ -63,12 +63,16 @@ def _experiment_from_payload(value: Any) -> EvaluationExperiment:
 def _sample_payload(sample: TaskEvaluationMetrics) -> dict[str, Any]:
     value = asdict(sample)
     value["measured_at"] = sample.measured_at.isoformat()
+    if sample.quality_assessed_at is not None:
+        value["quality_assessed_at"] = sample.quality_assessed_at.isoformat()
     return value
 
 
 def _sample_from_payload(value: Any) -> TaskEvaluationMetrics:
     payload = dict(_json_object(value))
     payload["measured_at"] = datetime.fromisoformat(payload["measured_at"])
+    if payload.get("quality_assessed_at") is not None:
+        payload["quality_assessed_at"] = datetime.fromisoformat(payload["quality_assessed_at"])
     if "quality_evidence_references" in payload:
         payload["quality_evidence_references"] = tuple(payload["quality_evidence_references"])
     return TaskEvaluationMetrics(**payload)
