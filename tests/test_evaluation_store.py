@@ -468,6 +468,7 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
         "harness_id": route.harness_id,
         "model_id": route.model_id,
         "execution_mode": route.execution_mode,
+        "estimated_cost_usd_per_run": route.estimated_cost_usd_per_run,
         "route_fingerprint": route.fingerprint,
         "quality_score": 0.9,
         "latency_seconds": 0.1,
@@ -513,7 +514,8 @@ def test_store_rejects_routing_activation_when_profile_fingerprint_drifts():
     )
     profile = {
         "harness_id": route.harness_id, "model_id": route.model_id,
-        "execution_mode": "local", "route_fingerprint": "f" * 64,
+        "execution_mode": "local", "estimated_cost_usd_per_run": None,
+        "route_fingerprint": "f" * 64,
         "quality_score": 0.9, "latency_seconds": 0.1, "estimated_cost": 0.01,
         "local": True,
         "metadata": {
@@ -537,7 +539,8 @@ def test_store_lists_only_active_routing_profiles():
     store, factory = _store()
     profile = {
         "harness_id": "hermes", "model_id": "local/model",
-        "execution_mode": "local", "route_fingerprint": "a" * 64,
+        "execution_mode": "local", "estimated_cost_usd_per_run": None,
+        "route_fingerprint": "a" * 64,
         "quality_score": 0.9, "latency_seconds": 0.1, "estimated_cost": 0.01,
         "local": True, "metadata": {},
     }
