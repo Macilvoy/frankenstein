@@ -64,6 +64,7 @@ def test_workload_requires_stable_metadata_and_acceptance_criteria():
     [
         {"difficulty": "impossible"},
         {"acceptance_criteria": ()},
+        {"acceptance_criteria": ("duplicate", "duplicate")},
         {"acceptance_criteria": ("valid", "bad\ncriterion")},
         {"environment_constraints": ["windows"]},
     ],
