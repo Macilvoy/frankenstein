@@ -314,6 +314,8 @@ class ControlApi:
                 "data_path",
                 "wheelhouse",
                 "path",
+                "dir",
+                "directory",
                 "cwd",
                 "working_directory",
             }
