@@ -125,3 +125,26 @@ def test_control_cli_rejects_missing_database_runtime_before_identity_setup():
     args = _build_parser().parse_args(["control", "operations", "list"])
     with pytest.raises(RuntimeError, match="require configured PostgreSQL"):
         _dispatch_control_operation(args, SimpleNamespace(database_runtime=None))
+
+
+@pytest.mark.parametrize("failure", [OSError("native token unavailable"), ValueError("invalid SID")])
+def test_control_cli_fails_closed_for_all_identity_provider_failures(monkeypatch, failure):
+    import integrations.windows_control_identity as identity
+
+    captured = {}
+    _install_control_fakes(monkeypatch, captured)
+
+    class FailingProvider:
+        issuer = "windows-local-process-token"
+        provider_id = "windows-process-token"
+
+        def resolve_current_principal(self):
+            raise failure
+
+    monkeypatch.setattr(identity, "WindowsProcessTokenPrincipalProvider", FailingProvider)
+    application = SimpleNamespace(database_runtime=object(), environment=object())
+    args = _build_parser().parse_args(["control", "operations", "list"])
+
+    with pytest.raises(RuntimeError, match="identity could not be established") as error:
+        _dispatch_control_operation(args, application)
+    assert str(failure) not in str(error.value)
