@@ -566,7 +566,12 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             workloads = tuple(workloads_by_key[key] for key in experiment.workload_versions)
         except KeyError:
             raise ValueError("The experiment references a workload version not available in this TrendScope build.") from None
-        if args.routes.is_symlink() or not args.routes.is_file() or args.routes.stat().st_size > 1024 * 1024:
+        if (
+            args.routes.is_symlink()
+            or (callable(getattr(args.routes, "is_junction", None)) and args.routes.is_junction())
+            or not args.routes.is_file()
+            or args.routes.stat().st_size > 1024 * 1024
+        ):
             raise ValueError("The routes file must be a regular file no larger than 1 MiB.")
         def reject_route_duplicates(pairs):
             value = {}
