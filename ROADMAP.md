@@ -2753,3 +2753,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Always snapshot resolver registrations into an immutable mapping during freeze, regardless of the current internal flag value.
 - Add regression for premature flag mutation; verification remains pending.
+
+
+### M33.82 — Align Control tests with immutable composition
+
+- Construct ControlApi with its final application dependency in concurrency tests instead of mutating configuration afterward.
+- Keep parameterized CLI identity regressions correctly imported; verification remains pending.
