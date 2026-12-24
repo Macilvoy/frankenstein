@@ -2600,3 +2600,6 @@ M33.57 follow-up: added the Control command family to interactive help and conve
 
 
 M33.56 follow-up: identity-provider regressions now cover non-Windows rejection and process-token handle cleanup when TokenUser retrieval fails.
+
+
+M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration and native process-token acquisition failure, both rejected before any Control operation is dispatched.
