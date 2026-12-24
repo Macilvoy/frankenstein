@@ -114,10 +114,11 @@ def test_http_rejects_oversized_request_before_dispatch():
         host, port = server.address
         connection = HTTPConnection(host, port, timeout=2)
         connection.request(
-            "POST", "/v1/commands", body=b" " * (1024 * 1024 + 1),
+            "POST", "/v1/commands",
             headers={
                 "Host": f"{host}:{port}", "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
+                "Content-Length": str(1024 * 1024 + 1),
             },
         )
         response = connection.getresponse()
