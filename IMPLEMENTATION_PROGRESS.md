@@ -1154,3 +1154,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Applied the same rule to reconciliation evidence references so persisted audit metadata cannot contain terminal controls or visually deceptive formatting.
 - Added regressions for C1 controls, bidi override, and directional isolates in policy identifiers and evidence references.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.76 — Apply Unicode-safe identity validation to shared principal and command contracts (implementation added; verification pending, 2026-12-24)
+
+- Extended the shared authenticated-principal and approver identity validator to reject Unicode Cc/Cf characters across issuer, provider, authentication method, assurance level, and subject.
+- Extended the transport-neutral ControlCommand actor contract to reject the same controls before authorization or dispatch.
+- Added regressions for C1 controls, bidi override, directional isolates, and actor spoofing characters.
+- Tests remain unrun pending the consolidated verification pass.
