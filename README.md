@@ -219,24 +219,27 @@ frank evaluation experiments reviews EXPERIMENT_ID --run-id RUN_ID
 frank evaluation experiments review EXPERIMENT_ID RUN_ID --reviewer-id reviewer-1 --criteria-file review.json --confirm
 frank evaluation experiments compare EXPERIMENT_ID --variant candidate --quality-source latest-human
 frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate --quality-source latest-human
-frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes .\\evaluation-routes.json --quality-source latest-human
+frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes .\\evaluation-routes.json --quality-source latest-human --write-profile .\\candidate-profile.json
+frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --variant candidate --activate-routing --profile-file .\\candidate-profile.json --confirm
+frank task prepare TASK_ID --approved-by operator --use-promoted-routes
 frank evaluation experiments runs EXPERIMENT_ID
 frank evaluation experiments native-attempt EXPERIMENT_ID RUN_ID
 frank evaluation experiments reconcile-run EXPERIMENT_ID RUN_ID --confirm
 frank evaluation experiments uncertainty EXPERIMENT_ID --variant candidate
-frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --variant candidate
-frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regression observed"
+frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regression observed" --confirm
 ```
 
 Experiment definitions, run reservations, terminal run states, decision records,
 promotion/rollback audit, and structured metric samples are stored in PostgreSQL
-after migrations 017–020 are applied. Runs are reserved before execution;
+after migrations 017–021 are applied. Runs are reserved before execution;
 interrupted runs remain visible and consume the run budget. Paired-bootstrap
 uncertainty reports are deterministic and descriptive, not proof of causality.
 Promotion records require an accepted decision and the exact pinned variant
-fingerprint, but they do not mutate live routing. The feedback command emits an
-operator-review candidate only when paired decisions, quality, duration, and
-cost measurements are complete; it never activates a route. Append-only human quality
+fingerprint, unless an operator supplies an eligible profile with --activate-routing and
+--confirm. Active profiles are applied only when task preparation explicitly
+uses --use-promoted-routes. Rollback removes the active profile from subsequent
+opted-in preparations. The feedback command emits a candidate only when paired
+decisions, quality, duration, and cost measurements are complete. Append-only human quality
 reviews can be recorded against completed runs and their pinned workload
 criteria without copying raw execution output. An isolated local fixture
 registry loads prompt/context material with strict path and size checks, keeps
