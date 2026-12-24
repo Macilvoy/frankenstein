@@ -65,6 +65,11 @@ class ControlApi:
         self.operation_reconciler = operation_reconciler
         self._handlers = MappingProxyType({
             "environment.inspect": self._environment_inspect,
+            "tasks.get": self._tasks_get,
+            "tasks.progress": self._tasks_progress,
+            "tasks.events": self._tasks_events,
+            "projects.list": self._projects_list,
+            "projects.get": self._projects_get,
             "environment.plan_installation": self._environment_plan,
             "services.list": self._services_list,
             "services.inspect": self._services_inspect,
@@ -357,6 +362,70 @@ class ControlApi:
         if isinstance(value, datetime):
             return value.isoformat()
         return value
+
+    def _task_service(self):
+        service = getattr(self.application, "orchestration", None)
+        if service is None:
+            raise RuntimeError("Task orchestration is not configured.")
+        return service
+
+    @staticmethod
+    def _task_id(payload: Mapping[str, Any]) -> str:
+        value = payload.get("task_id")
+        if (
+            not isinstance(value, str) or not value.strip()
+            or value != value.strip() or len(value) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)
+        ):
+            raise ValueError("A valid task_id is required.")
+        return value
+
+    def _tasks_get(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"task_id"})
+        return {"task": self._plain(self._task_service().get_task(self._task_id(payload)))}
+
+    def _tasks_progress(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"task_id", "event_limit"})
+        limit = payload.get("event_limit", 50)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("event_limit must be between 1 and 100.")
+        return {"progress": self._plain(
+            self._task_service().get_task_progress(self._task_id(payload), event_limit=limit)
+        )}
+
+    def _tasks_events(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"task_id", "after_sequence", "limit"})
+        after = payload.get("after_sequence", 0)
+        limit = payload.get("limit", 100)
+        if isinstance(after, bool) or not isinstance(after, int) or after < 0:
+            raise ValueError("after_sequence must be a non-negative integer.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        return {"events": self._plain(
+            self._task_service().list_task_events(
+                self._task_id(payload), after_sequence=after, limit=limit,
+            )
+        )}
+
+    def _project_registry(self):
+        registry = getattr(self.application, "location_registry", None)
+        if registry is None:
+            raise RuntimeError("Project registry is not configured.")
+        return registry
+
+    def _projects_list(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, set())
+        return {"projects": self._plain(self._project_registry().list_projects())}
+
+    def _projects_get(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"project_id"})
+        project_id = payload.get("project_id")
+        if (
+            not isinstance(project_id, str) or not project_id.strip()
+            or project_id != project_id.strip() or len(project_id) > 64
+        ):
+            raise ValueError("A valid project_id is required.")
+        return {"project": self._plain(self._project_registry().get(project_id))}
 
     def _environment_inspect(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, set())
