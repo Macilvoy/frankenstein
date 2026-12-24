@@ -216,6 +216,17 @@ def test_reconciliation_resolution_rejects_non_string_result_keys():
         )
 
 
+def test_reconciliation_success_resolution_satisfies_completed_operation_contract():
+    resolution = ControlOperationResolution(
+        state="succeeded",
+        evidence_reference="inspection:authoritative",
+        result={"service": {"ready": True}},
+    )
+
+    assert resolution.state == "succeeded"
+    assert resolution.result["service"]["ready"] is True
+
+
 def test_reconciliation_resolution_freezes_nested_result_data():
     source = {"service": {"ready": True}}
     resolution = ControlOperationResolution(
