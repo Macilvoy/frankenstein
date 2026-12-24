@@ -241,3 +241,16 @@ def test_authenticated_control_authorizer_freezes_trust_configuration():
         authorizer.max_authentication_age = timedelta(minutes=1)
 
     assert authorizer(_command()) is True
+
+
+def test_control_command_policy_rejects_unicode_control_and_format_characters():
+    import pytest
+    from core.control.auth import ControlCommandPolicy
+
+    for value in ("issuer\\x85alias", "provider\\u202e-id", "subject\\x9f"):
+        with pytest.raises(ValueError, match="invalid value"):
+            ControlCommandPolicy(
+                allowed_commands={"operations.get"},
+                trusted_issuers={value},
+                trusted_provider_ids={"provider"},
+            )
