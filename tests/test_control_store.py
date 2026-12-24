@@ -238,6 +238,31 @@ def test_control_store_append_event_uses_immutable_preconnection_payload_snapsho
     assert json.loads(cursor.events[-1][4]) == {"status": "validated"}
 
 
+def test_control_store_transition_uses_immutable_preconnection_event_payload_snapshot():
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-created")
+    payload = {"audit": {"status": "validated"}}
+    database = store.database
+
+    class MutatingDatabase:
+        settings = database.settings
+
+        def connect(self, *, purpose):
+            payload["audit"]["status"] = object()
+            return database.connect(purpose=purpose)
+
+    store.database = MutatingDatabase()
+    running = store.transition_operation(
+        "operation-1", target_state="running", event_id="event-transition-snapshot",
+        event_payload=payload,
+    )
+
+    assert running.state == "running"
+    import json
+    persisted = json.loads(cursor.events[-1][4])
+    assert persisted["audit"] == {"status": "validated"}
+
+
 def test_control_store_transitions_atomically_and_replays_ordered_events() -> None:
     store, cursor = make_store()
     store.create_operation(operation(), event_id="event-1")
