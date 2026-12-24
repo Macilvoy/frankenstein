@@ -10,6 +10,7 @@ from urllib.parse import parse_qs
 from collections.abc import Mapping
 from uuid import uuid4
 from dataclasses import dataclass
+from threading import RLock
 from urllib.parse import urlsplit
 
 from core.control.api import ControlApi
@@ -119,9 +120,10 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             return False
 
     def _actor(self) -> str | None:
-        return self.control_server.authenticator.authenticate(
-            self.headers.get("Authorization")
-        )
+        with self.control_server.auth_lock:
+            return self.control_server.authenticator.authenticate(
+                self.headers.get("Authorization")
+            )
 
     def do_GET(self) -> None:
         if not self._is_loopback_request():
@@ -175,7 +177,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True) if parsed.query else {}
             if set(query) - {"after_sequence"} or any(len(values) != 1 for values in query.values()):
                 raise ValueError
-            raw_cursor = query.get("after_sequence", ["0"])[0]
+            raw_cursor = query.get(
+                "after_sequence", [self.headers.get("Last-Event-ID", "0")]
+            )[0]
             if not re.fullmatch(r"0|[1-9][0-9]{0,15}", raw_cursor):
                 raise ValueError
             cursor = int(raw_cursor)
@@ -259,7 +263,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         if not self._is_loopback_request():
             self._send_json(403, {"error": "loopback_only"})
             return
-        if self.path != _COMMAND_PATH:
+        if self.path not in {_COMMAND_PATH, "/v1/auth/rotate"}:
             self._send_json(404, {"error": "not_found"})
             return
         actor = self._actor()
@@ -284,6 +288,12 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError("Incomplete request body.")
             decoded = raw.decode("utf-8")
             body = json.loads(decoded, object_pairs_hook=_reject_duplicate_keys)
+            if self.path == "/v1/auth/rotate":
+                if not isinstance(body, dict) or set(body) != {"new_token"}:
+                    raise ValueError("A new_token field is required.")
+                self.control_server.rotate_token(actor, body["new_token"])
+                self._send_json(200, {"success": True, "token_rotated": True})
+                return
             if not isinstance(body, dict) or set(body) - {"command_id", "name", "payload", "confirmed"}:
                 raise ValueError("Unexpected command envelope fields.")
             command_id = body.get("command_id")
@@ -328,13 +338,21 @@ class _ControlHttpServer(ThreadingHTTPServer):
     ) -> None:
         self.control_api = control_api
         self.authenticator = authenticator
+        self.auth_lock = RLock()
         super().__init__(server_address, _ControlRequestHandler)
+
+    def rotate_token(self, actor: str, new_token: object) -> None:
+        with self.auth_lock:
+            if actor != self.authenticator.actor:
+                raise PermissionError("The authenticated actor changed.")
+            replacement = BearerTokenAuthenticator(new_token, actor=actor)
+            self.authenticator = replacement
 
 
 class ControlHttpServer:
     """Explicitly started IPv4-loopback HTTP transport for the shared Control API."""
 
-    __slots__ = ("_server",)
+    __slots__ = ("_server", "_serving")
 
     def __init__(
         self,
@@ -355,6 +373,7 @@ class ControlHttpServer:
         if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
             raise ControlHttpConfigurationError("port must be an integer from 0 to 65535.")
         self._server = _ControlHttpServer((host, port), control_api, authenticator)
+        self._serving = False
 
     @property
     def address(self) -> tuple[str, int]:
@@ -362,10 +381,21 @@ class ControlHttpServer:
         return str(host), int(port)
 
     def serve_forever(self, *, poll_interval: float = 0.25) -> None:
-        self._server.serve_forever(poll_interval=poll_interval)
+        self._serving = True
+        try:
+            self._server.serve_forever(poll_interval=poll_interval)
+        finally:
+            self._serving = False
+
+    def rotate_token(self, current_token: str, new_token: str) -> None:
+        actor = self._server.authenticator.authenticate(f"Bearer {current_token}")
+        if actor is None:
+            raise PermissionError("The current bearer token is invalid.")
+        self._server.rotate_token(actor, new_token)
 
     def shutdown(self) -> None:
-        self._server.shutdown()
+        if self._serving:
+            self._server.shutdown()
 
     def close(self) -> None:
         self._server.server_close()
