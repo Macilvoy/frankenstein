@@ -46,8 +46,8 @@ def build_evaluation_routing_feedback(
         raise TypeError("route must be an EvaluationRoute.")
     if not isinstance(decision, EvaluationDecision):
         raise TypeError("decision must be an EvaluationDecision.")
-    if isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int) or not 2 <= minimum_samples <= 100000:
-        raise ValueError("minimum_samples must be between 2 and 100000.")
+    if isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int) or not 5 <= minimum_samples <= 100000:
+        raise ValueError("minimum_samples must be between 5 and 100000.")
     if quality_source not in {"deterministic", "latest-human"}:
         raise ValueError("quality_source must be deterministic or latest-human.")
     baseline_samples = [item for item in samples if item.variant == baseline_variant]
