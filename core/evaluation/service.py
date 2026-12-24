@@ -1,17 +1,46 @@
 from __future__ import annotations
 
-from typing import Iterable
+from dataclasses import dataclass
+from typing import Callable, Iterable
 
-from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload, TaskEvaluationMetrics
-from core.evaluation.runner import EvaluationExperimentResult, EvaluationExperimentRunner, EvaluationExecutor
+from core.evaluation.contracts import (
+    EvaluationExperiment,
+    EvaluationWorkload,
+    TaskEvaluationMetrics,
+    WorkflowEvaluationComparison,
+)
+from core.evaluation.decision import (
+    EvaluationDecision,
+    EvaluationDecisionPolicy,
+    evaluate_workflow_comparison,
+)
+from core.evaluation.quality import RuleBasedQualityEvaluator, apply_quality_assessment
+from core.evaluation.runner import EvaluationExperimentResult, EvaluationExperimentRunner
 from core.evaluation.store import EvaluationRecordConflict, PostgresEvaluationStore
-from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy, evaluate_workflow_comparison
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationExecutionOutput:
+    """Ephemeral executor output paired with its structured metric record."""
+
+    metrics: TaskEvaluationMetrics
+    execution_result: object
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.metrics, TaskEvaluationMetrics):
+            raise TypeError("metrics must be TaskEvaluationMetrics.")
+
+
+EvaluationServiceExecutor = Callable[
+    [EvaluationWorkload, str, str, str],
+    TaskEvaluationMetrics | EvaluationExecutionOutput,
+]
 
 
 class EvaluationService:
-    """Application boundary joining bounded experiment execution to durable records."""
+    """Application boundary joining bounded execution, quality checks, and storage."""
 
-    __slots__ = ("_store", "_executor", "_sealed")
+    __slots__ = ("_store", "_executor", "_quality_evaluator", "_sealed")
 
     def __setattr__(self, name: str, value) -> None:
         if getattr(self, "_sealed", False):
@@ -21,14 +50,21 @@ class EvaluationService:
     def __init__(
         self,
         store: PostgresEvaluationStore,
-        executor: EvaluationExecutor,
+        executor: EvaluationServiceExecutor,
+        *,
+        quality_evaluator: RuleBasedQualityEvaluator | None = None,
     ) -> None:
         if not isinstance(store, PostgresEvaluationStore):
             raise TypeError("A PostgresEvaluationStore is required.")
         if not callable(executor):
             raise TypeError("An evaluation executor callback is required.")
+        if quality_evaluator is not None and not isinstance(
+            quality_evaluator, RuleBasedQualityEvaluator
+        ):
+            raise TypeError("quality_evaluator must be a RuleBasedQualityEvaluator or None.")
         self._store = store
         self._executor = executor
+        self._quality_evaluator = quality_evaluator
         self._sealed = True
 
     def create_experiment(self, experiment: EvaluationExperiment) -> EvaluationExperiment:
@@ -49,7 +85,11 @@ class EvaluationService:
     ) -> EvaluationExperimentResult:
         experiment = self._store.get_experiment(experiment_id)
         workload_snapshot = tuple(workloads)
-        if not isinstance(runs_per_workload, int) or isinstance(runs_per_workload, bool) or not 1 <= runs_per_workload <= 100:
+        if (
+            not isinstance(runs_per_workload, int)
+            or isinstance(runs_per_workload, bool)
+            or not 1 <= runs_per_workload <= 100
+        ):
             raise ValueError("runs_per_workload must be an integer from 1 to 100.")
         planned = (
             len(workload_snapshot)
@@ -58,7 +98,9 @@ class EvaluationService:
         )
         existing = self._store.list_samples(experiment_id, limit=100000)
         if len(existing) + planned > experiment.max_runs:
-            raise EvaluationRecordConflict("The remaining experiment max_runs budget is insufficient.")
+            raise EvaluationRecordConflict(
+                "The remaining experiment max_runs budget is insufficient."
+            )
 
         def execute_and_persist(
             workload: EvaluationWorkload,
@@ -66,8 +108,31 @@ class EvaluationService:
             task_id: str,
             run_id: str,
         ) -> TaskEvaluationMetrics:
-            sample = self._executor(workload, variant, task_id, run_id)
-            if not isinstance(sample, TaskEvaluationMetrics) or (\n                sample.task_id != task_id\n                or sample.run_id != run_id\n                or sample.workload_id != workload.workload_id\n                or sample.dataset_version != workload.dataset_version\n                or sample.variant != variant\n            ):\n                raise ValueError("The executor returned metrics for a different scheduled run.")\n            self._store.record_sample(experiment_id, sample)
+            execution = self._executor(workload, variant, task_id, run_id)
+            if isinstance(execution, EvaluationExecutionOutput):
+                sample = execution.metrics
+                if self._quality_evaluator is not None:
+                    assessment = self._quality_evaluator.evaluate(
+                        workload, sample, execution.execution_result,
+                    )
+                    sample = apply_quality_assessment(sample, workload, assessment)
+            else:
+                sample = execution
+                if self._quality_evaluator is not None:
+                    raise ValueError(
+                        "A configured quality evaluator requires ephemeral execution output."
+                    )
+            if not isinstance(sample, TaskEvaluationMetrics) or (
+                sample.task_id != task_id
+                or sample.run_id != run_id
+                or sample.workload_id != workload.workload_id
+                or sample.dataset_version != workload.dataset_version
+                or sample.variant != variant
+            ):
+                raise ValueError(
+                    "The executor returned metrics for a different scheduled run."
+                )
+            self._store.record_sample(experiment_id, sample)
             return sample
 
         return EvaluationExperimentRunner(execute_and_persist).run(
@@ -79,11 +144,10 @@ class EvaluationService:
         experiment_id: str,
         *,
         comparison_variant: str | None = None,
-    ):
+    ) -> WorkflowEvaluationComparison:
         return self._store.compare_variants(
             experiment_id, comparison_variant=comparison_variant,
         )
-
 
     def evaluate(
         self,
