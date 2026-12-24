@@ -1072,7 +1072,15 @@ def _dispatch(
                 if application is not None
                 else environment.diagnose_environment()
             )
-            print(json.dumps(asdict(snapshot), indent=2, sort_keys=True, default=str))
+            if hasattr(snapshot, "__dataclass_fields__"):
+                rendered_snapshot = asdict(snapshot)
+            elif isinstance(snapshot, dict):
+                rendered_snapshot = snapshot
+            elif hasattr(snapshot, "__dict__"):
+                rendered_snapshot = vars(snapshot)
+            else:
+                rendered_snapshot = snapshot
+            print(json.dumps(rendered_snapshot, indent=2, sort_keys=True, default=str))
             return 0
         if action == "plan":
             plan = (
@@ -1123,11 +1131,20 @@ def _dispatch(
             return _print_services(environment, application)
         if action == "start":
             if application is not None:
-                result, inspection = application.start_managed_service(args.identifier)
+                starter = getattr(application, "start_managed_service", None)
+                if not callable(starter):
+                    print("Managed service application boundary is unavailable.", file=sys.stderr)
+                    return 1
+                result, inspection = starter(args.identifier)
             else:
                 result = environment.services.start(args.identifier)
                 inspection = environment.services.health_check(args.identifier)
-            print(f"{result.identifier}: {inspection.state}")
+            health = (
+                "healthy" if inspection.healthy is True
+                else "unhealthy" if inspection.healthy is False
+                else "health=unknown"
+            )
+            print(f"{result.identifier}: {inspection.state} ({health})")
             if result.diagnostic:
                 print(result.diagnostic)
             return 0 if result.success else 1
