@@ -47,6 +47,7 @@ def test_native_sid_resolver_uses_correct_windows_api_libraries_and_releases_han
 
     calls = {"close": 0, "free": 0, "open": 0, "query": 0}
     sid_storage = ctypes.create_string_buffer(16)
+    sid_text_storage = ctypes.create_unicode_buffer("S-1-5-21-100")
 
     class Function:
         def __init__(self, callback):
@@ -70,7 +71,9 @@ def test_native_sid_resolver_uses_correct_windows_api_libraries_and_releases_han
         return 1
 
     def convert_sid(sid, output):
-        ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p))[0] = "S-1-5-21-100"
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p))[0] = ctypes.cast(
+            sid_text_storage, ctypes.c_wchar_p,
+        )
         return 1
 
     kernel32 = SimpleNamespace(
