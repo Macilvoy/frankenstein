@@ -257,6 +257,10 @@ def summarize_workflow_evaluations(
     cancelled = sum(item.outcome == "cancelled" for item in selected)
 
     token_samples = [item.total_tokens for item in selected if item.total_tokens is not None]
+    measured_token_components = sum(
+        (item.input_tokens or 0) + (item.output_tokens or 0)
+        for item in selected
+    )
     cost_samples = [
         item.estimated_cost_usd for item in selected
         if item.estimated_cost_usd is not None
@@ -268,7 +272,7 @@ def summarize_workflow_evaluations(
         item.quality_score for item in selected if item.quality_score is not None
     ]
 
-    total_tokens = sum(token_samples)
+    total_tokens = measured_token_components
     try:
         total_cost = fsum(cost_samples)
     except OverflowError as exc:
