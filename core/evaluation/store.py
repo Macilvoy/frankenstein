@@ -200,10 +200,14 @@ class PostgresEvaluationStore:
                     f"""INSERT INTO {self._runs}
                         (experiment_id, run_id, task_id, workload_id, dataset_version,
                          variant, state, started_at, finished_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, 'completed', %s, %s)""",
+                        VALUES (%s, %s, %s, %s, %s, %s, 'completed', %s, %s)
+                        ON CONFLICT (experiment_id, run_id) DO NOTHING
+                        RETURNING run_id""",
                     (experiment_id, sample.run_id, sample.task_id, sample.workload_id,
                      sample.dataset_version, sample.variant, sample.measured_at, sample.measured_at),
                 )
+                if cursor.fetchone() is None:
+                    raise EvaluationRecordConflict("The run identifier already exists in this experiment.")
                 cursor.execute(
                     f"""INSERT INTO {self._samples}
                         (experiment_id, run_id, task_id, workload_id, dataset_version,
