@@ -142,7 +142,7 @@ elsewhere in the roadmap.
      and execution lifecycles are interface-independent.
 
 5. **Run real-world validation and release hardening.**
-   - M34.1 establishes privacy-classified workload metadata, per-run task outcome/resource measurements, and variant aggregation. Next: define and capture representative TrendScope baseline workloads before changing routing or optimization defaults.
+   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. Next: define and capture representative TrendScope baseline workloads before changing routing or optimization defaults.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
