@@ -52,6 +52,11 @@ td button{padding:4px 8px}.status{font-weight:600}
 <pre id="projects-output" class="muted">Project registry has not been loaded.</pre>
 </section>
 <section>
+<h2>Worker status</h2>
+<div class="toolbar"><label for="worker-id">Worker ID</label><input id="worker-id" type="text" spellcheck="false" placeholder="Worker identifier"><button id="worker-refresh">Refresh worker status</button></div>
+<pre id="worker-output" class="muted">Worker status has not been loaded.</pre>
+</section>
+<section>
 <div class="toolbar"><h2>Managed services</h2><button id="services">Refresh services</button><button id="environment">Environment</button></div>
 <pre id="service-output" class="muted">No service data loaded.</pre>
 </section>
@@ -154,6 +159,11 @@ byId("task-get").addEventListener("click", () => guarded(async () => show("task-
 byId("task-progress").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.progress", {task_id: taskId(), event_limit: 50}))));
 byId("task-events").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}))));
 byId("projects-refresh").addEventListener("click", () => guarded(async () => show("projects-output", (await command("projects.list")).projects)));
+byId("worker-refresh").addEventListener("click", () => guarded(async () => {
+  const workerId = byId("worker-id").value.trim();
+  if (!workerId) throw new Error("Enter a worker ID first.");
+  show("worker-output", (await command("workers.status", {worker_id: workerId})).worker);
+}));
 byId("services").addEventListener("click", () => guarded(async () => show("service-output", (await command("services.list")).services)));
 byId("environment").addEventListener("click", () => guarded(async () => show("service-output", await command("environment.inspect"))));
 byId("events").addEventListener("click", () => guarded(async () => {
