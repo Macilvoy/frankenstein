@@ -197,3 +197,17 @@ def test_service_rejects_fixture_pins_without_fixture_aware_executor():
     service = EvaluationService(store, lambda *args: None)
     with pytest.raises(ValueError, match="cannot validate"):
         service.run_experiment(experiment.experiment_id, (_workload(),))
+
+
+
+def test_service_blocks_new_native_dispatch_while_prior_run_is_unresolved():
+    experiment = _experiment(max_runs=20)
+    store = _MemoryStore(experiment)
+    store.runs["orphaned-run"] = {
+        "state": "running", "task_id": "orphaned-task", "variant": "baseline",
+    }
+    calls = []
+    service = EvaluationService(store, lambda *args: calls.append(args))
+    with pytest.raises(EvaluationRecordConflict, match="still marked running"):
+        service.run_experiment(experiment.experiment_id, (_workload(),))
+    assert calls == []
