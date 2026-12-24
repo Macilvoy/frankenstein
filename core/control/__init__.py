@@ -8,6 +8,11 @@ from core.control.recovery import (
 )
 from core.control.auth import AuthenticatedControlAuthorizer, ControlCommandPolicy
 from core.control.api import ControlApi
+from core.control.http import (
+    BearerTokenAuthenticator,
+    ControlHttpConfigurationError,
+    ControlHttpServer,
+)
 from core.control.store import (
     ControlOperationConflict,
     ControlOperationNotFound,
@@ -32,6 +37,9 @@ __all__ = [
     "AuthenticatedControlAuthorizer",
     "ControlCommandPolicy",
     "ControlApi",
+    "BearerTokenAuthenticator",
+    "ControlHttpConfigurationError",
+    "ControlHttpServer",
     "ControlOperationConflict",
     "ControlOperationNotFound",
     "ControlStoreError",
