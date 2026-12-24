@@ -18,7 +18,7 @@ from core.policies.authorization import AuthenticatedPrincipal
 _TOKEN_QUERY = 0x0008
 _TOKEN_USER = 1
 _ERROR_INSUFFICIENT_BUFFER = 122
-_SID_PATTERN = re.compile(r"S-1-(?:\\d+-)*\\d+\\Z")
+_SID_PATTERN = re.compile(r"S-1-(?:\d+-)*\d+\Z")
 
 
 class _SidAndAttributes(ctypes.Structure):
