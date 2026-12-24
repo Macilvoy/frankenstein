@@ -2652,3 +2652,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Normalize dotted and hyphenated key separators before checking Control API path redaction fields.
 - Preserve original key names while redacting the values, including nested path-bearing fields.
 - Add regression coverage for environment, data, interpreter, executable, and wheelhouse path aliases. Verification pending.
+
+
+### M33.66 — Broaden local filesystem path redaction
+
+- Recursively redact values attached to generic path, cwd, working-directory, *_path, *_directory, and *_dir field names after separator normalization.
+- Preserve unrelated descriptive metadata and existing explicit path-field protections. Verification pending.
