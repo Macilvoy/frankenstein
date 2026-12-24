@@ -222,3 +222,22 @@ def test_authenticated_control_authorizer_rejects_authentication_age_over_five_m
             policy,
             max_authentication_age=timedelta(minutes=6),
         )
+
+
+
+def test_authenticated_control_authorizer_freezes_trust_configuration():
+    from dataclasses import FrozenInstanceError
+    import pytest
+
+    provider = PrincipalProvider(_principal())
+    policy = lambda command, principal: True
+    authorizer = AuthenticatedControlAuthorizer(provider, policy)
+
+    with pytest.raises(FrozenInstanceError):
+        authorizer.principal_provider = PrincipalProvider(_principal(subject="attacker"))
+    with pytest.raises(FrozenInstanceError):
+        authorizer.policy = lambda command, principal: True
+    with pytest.raises(FrozenInstanceError):
+        authorizer.max_authentication_age = timedelta(minutes=1)
+
+    assert authorizer(_command()) is True
