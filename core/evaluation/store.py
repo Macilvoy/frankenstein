@@ -808,15 +808,22 @@ class PostgresEvaluationStore:
                     if cursor.fetchone()[0] != 0:
                         raise EvaluationRecordConflict("This native target already has an active promoted routing profile.")
                 now = datetime.now(timezone.utc)
-                cursor.execute(
-                    f"""INSERT INTO {self._promotions}
-                        (promotion_id, experiment_id, decision_id, variant, state,
-                         target_fingerprint, previous_fingerprint, rollback_reason,
-                         routing_profile, created_at, updated_at)
-                        VALUES (%s, %s, %s, %s, 'promoted', %s, %s, NULL, %s::jsonb, %s, %s)""",
-                    (promotion_id, experiment_id, decision_id, variant, target_fingerprint,
-                     previous_fingerprint, profile_json, now, now),
-                )
+                try:
+                    cursor.execute(
+                        f"""INSERT INTO {self._promotions}
+                            (promotion_id, experiment_id, decision_id, variant, state,
+                             target_fingerprint, previous_fingerprint, rollback_reason,
+                             routing_profile, created_at, updated_at)
+                            VALUES (%s, %s, %s, %s, 'promoted', %s, %s, NULL, %s::jsonb, %s, %s)""",
+                        (promotion_id, experiment_id, decision_id, variant, target_fingerprint,
+                         previous_fingerprint, profile_json, now, now),
+                    )
+                except Exception as exc:
+                    if getattr(exc, "sqlstate", None) == "23505":
+                        raise EvaluationRecordConflict(
+                            "Another active promotion already owns this native routing target."
+                        ) from exc
+                    raise
         return promotion_id
 
     def list_active_routing_profiles(self) -> tuple[dict[str, Any], ...]:
