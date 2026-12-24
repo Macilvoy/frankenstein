@@ -2564,3 +2564,11 @@ Updated the Control Plane architecture to make the CLI the only current operator
 ### M33.54 — common session-token and process-environment aliases
 
 Expanded namespaced credential detection to cover session/id/bearer/JWT tokens and process environment aliases, with regression coverage. Operational metrics remain excluded from redaction. Tests remain pending consolidated verification.
+
+
+### M33.55 — Explicit Control policy and principal freshness
+
+- Added a reusable explicit command allowlist constrained by trusted principal issuer/provider provenance and optional exact subject restrictions.
+- Added a five-minute default maximum authentication age; stale assertions fail closed.
+- No commands are implicitly granted. A production composition root must still provide a trusted principal provider and explicitly configured policy.
+- Tests added; consolidated verification pending.
