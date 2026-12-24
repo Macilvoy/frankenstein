@@ -17,6 +17,7 @@ from core.evaluation.decision import (
 from core.evaluation.quality import RuleBasedQualityEvaluator, apply_quality_assessment
 from core.evaluation.runner import EvaluationExperimentResult, EvaluationExperimentRunner
 from core.evaluation.store import EvaluationRecordConflict, PostgresEvaluationStore
+from core.evaluation.statistics import EvaluationUncertaintyReport, paired_bootstrap_uncertainty
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +161,26 @@ class EvaluationService:
     ) -> WorkflowEvaluationComparison:
         return self._store.compare_variants(
             experiment_id, comparison_variant=comparison_variant,
+        )
+
+    def uncertainty(
+        self,
+        experiment_id: str,
+        *,
+        comparison_variant: str | None = None,
+        iterations: int = 5000,
+        confidence_level: float = 0.95,
+    ) -> EvaluationUncertaintyReport:
+        experiment = self._store.get_experiment(experiment_id)
+        selected_variant = comparison_variant or experiment.comparison_variants[0]
+        samples = self._store.list_samples(experiment_id, limit=100000)
+        return paired_bootstrap_uncertainty(
+            samples,
+            baseline_variant=experiment.baseline_variant,
+            comparison_variant=selected_variant,
+            experiment_id=experiment_id,
+            iterations=iterations,
+            confidence_level=confidence_level,
         )
 
     def evaluate(
