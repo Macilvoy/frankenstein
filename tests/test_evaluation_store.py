@@ -238,7 +238,7 @@ def test_store_persists_decision_policy_and_reason_array():
     )
     assert decision_id.startswith("decision-")
     _, params = factory.cursors[-1].calls[-1]
-    assert json.loads(params[5]) == asdict(policy)
+    assert json.loads(params[5]) == {**asdict(policy), "quality_source": "deterministic"}
     assert json.loads(params[6]) == ["quality improved"]
     assert factory.calls == ["orchestration"]
 
