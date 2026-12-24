@@ -1030,7 +1030,7 @@ frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --v
 frank task prepare TASK_ID --approved-by operator --use-promoted-routes
 ```
 
-Migration 021 stores the activated profile in the promotion record. The store verifies the profile's canonical native route fingerprint against the experiment's pinned variant, its decision provenance, minimum paired sample provenance, and measured quality/latency/cost values. A native target cannot have multiple active promoted profiles. Task preparation does not consume promoted profiles by default; `--use-promoted-routes` is an explicit per-invocation opt-in. The normal capability discovery bridge still requires the harness/model to be currently discovered and verified before it becomes a routing candidate.
+Migration 021 stores the activated profile in the promotion record. The store verifies the profile's canonical native route fingerprint against the experiment's pinned variant, its persisted decision and quality-source provenance, minimum paired sample count, evidence-run digest, and quality/latency/cost values recomputed from immutable stored samples. Editing the exported profile cannot change its measured values without rejection. A native target cannot have multiple active promoted profiles. Task preparation does not consume promoted profiles by default; `--use-promoted-routes` is an explicit per-invocation opt-in. The normal capability discovery bridge still requires the harness/model to be currently discovered and verified before it becomes a routing candidate.
 
 Rollback is explicit and audited:
 
