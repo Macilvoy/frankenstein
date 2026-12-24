@@ -37,7 +37,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <button type="button" data-target="approvals">Approvals</button>
 <button type="button" data-target="projects">Projects</button>
 <button type="button" data-target="execution">Execution</button>
-<button type="button" data-target="environment">Environment</button>
+<button type="button" data-target="environment-workspace">Environment</button>
 <button type="button" data-target="evaluation">Evaluation</button>
 <button type="button" data-target="settings">Settings</button>
 </nav>
@@ -92,7 +92,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <div class="toolbar"><label for="worker-id">Worker ID</label><input id="worker-id" type="text" spellcheck="false" placeholder="Worker identifier"><button id="worker-refresh">Refresh worker status</button></div>
 <pre id="worker-output" class="muted">Worker status has not been loaded.</pre>
 </section>
-<section id="environment">
+<section id="environment-workspace">
 <div class="toolbar"><h2>Environment and managed services</h2><button id="services">Refresh services</button><button id="environment">Environment</button></div>
 <pre id="service-output" class="muted">No service data loaded.</pre>
 </section>
