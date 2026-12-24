@@ -88,7 +88,7 @@ def build_evaluation_routing_feedback(
                 "sample_count": str(summary.sample_count),
                 "quality_source": quality_source,
                 "evidence_run_ids_sha256": sha256(
-                    "\\n".join(sorted(item.run_id for item in samples if item.variant == variant)).encode("utf-8")
+                    "\n".join(sorted(item.run_id for item in samples if item.variant == variant)).encode("utf-8")
                 ).hexdigest(),
             },
         }
