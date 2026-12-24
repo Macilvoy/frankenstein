@@ -53,7 +53,7 @@ def _experiment_from_payload(value: Any) -> EvaluationExperiment:
         "success_criteria", "regression_criteria",
     ):
         payload[name] = tuple(payload[name])
-    for name in ("variant_fingerprints", "workload_versions"):
+    for name in ("variant_fingerprints", "workload_versions", "fixture_fingerprints"):
         payload[name] = tuple(tuple(item) for item in payload[name])
     payload["created_at"] = datetime.fromisoformat(payload["created_at"])
     return EvaluationExperiment(**payload)
