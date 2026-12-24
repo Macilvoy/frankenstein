@@ -204,7 +204,7 @@ class PostgresEvaluationStore:
                         ON CONFLICT (experiment_id, run_id) DO NOTHING
                         RETURNING run_id""",
                     (experiment_id, sample.run_id, sample.task_id, sample.workload_id,
-                     sample.dataset_version, sample.variant, sample.measured_at, sample.measured_at),
+                     sample.dataset_version, sample.variant, datetime.now(timezone.utc), datetime.now(timezone.utc)),
                 )
                 if cursor.fetchone() is None:
                     raise EvaluationRecordConflict("The run identifier already exists in this experiment.")
@@ -467,7 +467,7 @@ class PostgresEvaluationStore:
                 elif previous_fingerprint != baseline_fingerprint:
                     raise ValueError("The rollback fingerprint must match the experiment's pinned baseline.")
                 cursor.execute(
-                    f"""SELECT status FROM {self._decisions}
+                    f"""SELECT status, created_at FROM {self._decisions}
                         WHERE decision_id = %s AND experiment_id = %s AND comparison_variant = %s
                         FOR UPDATE""",
                     (decision_id, experiment_id, variant),
@@ -475,6 +475,23 @@ class PostgresEvaluationStore:
                 decision_row = cursor.fetchone()
                 if decision_row is None or decision_row[0] != "accepted":
                     raise EvaluationRecordConflict("Promotion requires a persisted accepted decision for this variant.")
+                decision_created_at = decision_row[1]
+                cursor.execute(
+                    f"""SELECT COUNT(*) FROM {self._runs}
+                        WHERE experiment_id = %s
+                          AND (state = 'running' OR finished_at > %s)""",
+                    (experiment_id, decision_created_at),
+                )
+                if cursor.fetchone()[0] != 0:
+                    raise EvaluationRecordConflict("New or in-flight runs invalidate this promotion decision.")
+                cursor.execute(
+                    f"""SELECT COUNT(*) FROM {self._decisions}
+                        WHERE experiment_id = %s AND comparison_variant = %s
+                          AND created_at > %s""",
+                    (experiment_id, variant, decision_created_at),
+                )
+                if cursor.fetchone()[0] != 0:
+                    raise EvaluationRecordConflict("A newer decision supersedes this promotion decision.")
                 cursor.execute(
                     f"""SELECT promotion_id FROM {self._promotions}
                         WHERE experiment_id = %s AND state = 'promoted' FOR UPDATE""",
