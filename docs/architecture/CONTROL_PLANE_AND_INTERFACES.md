@@ -572,3 +572,8 @@ Added a reusable explicit command allowlist constrained by trusted principal iss
 ### M33.56 — Windows process-token principal provider
 
 Added an isolated Windows identity adapter that reads the current process access token's TokenUser SID through Win32 APIs and mints a short-lived authenticated-principal assertion. Native handles and LocalAlloc SID strings are released on all paths; malformed or unavailable token data fails closed. The provider is explicitly described as process-token identity, not interactive re-authentication, and must be combined with the explicit command policy. Added platform-independent injected-resolver tests for principal provenance, bounded assertion lifetime, and malformed SID rejection. Windows-native API execution remains part of the later Windows verification pass.
+
+
+### M33.57 — CLI durable Control operation workflows
+
+Added a CLI command family backed exclusively by the shared Control API: operation list/get, event history, reconnect snapshot plus event replay, queued cancellation, and evidence-gated recovery reconciliation. The Windows CLI composition uses the current process-token SID provider, explicit issuer/provider policy, the durable PostgreSQL Control store, and the Environment Manager's authoritative resolver registry. State-changing commands require an explicit --confirm flag and are added to the command allowlist only for that invocation; cancellation still applies only to queued operations, while reconciliation never replays side effects. No HTTP listener or dashboard is introduced. Added parser coverage for all operation actions and confirmation requirements. Tests remain unrun; native Windows identity execution is pending the consolidated Windows verification pass.
