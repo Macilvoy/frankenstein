@@ -794,9 +794,9 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
                 or not target.parent.is_dir()
             ):
                 raise ValueError("The profile output must be a new file in an existing directory.")
-            with target.open("x", encoding="utf-8", newline="\\n") as stream:
+            with target.open("x", encoding="utf-8", newline="\n") as stream:
                 json.dump(report.candidate_profile, stream, ensure_ascii=False, indent=2, sort_keys=True)
-                stream.write("\\n")
+                stream.write("\n")
             rendered["profile_file"] = str(target)
     elif action == "evaluate":
         from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
