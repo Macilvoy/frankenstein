@@ -1,13 +1,13 @@
 ﻿# Control Plane and User Interfaces
 
-**Status:** Shared application/runtime foundations, transport-neutral Control API, PostgreSQL-backed operation/event persistence, authenticated Windows process identity and explicit command policy, durable operation inspection/reconnect/cancellation/reconciliation, and standalone CLI integration are implemented; consolidated regression verification remains pending; HTTP transport and dashboard are explicitly deferred
+**Status:** Shared application/runtime foundations, transport-neutral Control API, PostgreSQL-backed operation/event persistence, authenticated Windows process identity and explicit command policy, durable operation inspection/reconnect/cancellation/reconciliation, standalone CLI, authenticated loopback HTTP transport, and initial local dashboard are implemented; consolidated regression verification remains pending; streaming, broader dashboard workflows, and production hardening remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
 
 The Control Plane provides a consistent way to interact with Frankenstein and its application services.
 
-The current supported operator interface is a standalone command-line interface (CLI). An optional web dashboard is a future interface and is explicitly deferred. The CLI operates against shared application services and remains fully usable without a browser, web server, or network listener.
+The standalone CLI remains the primary operator interface. An explicitly started HTTP transport and local dashboard are also being delivered as optional interfaces. They reuse the same Control API and remain off unless the operator starts the listener. The CLI remains fully usable without a browser, web server, or network listener.
 
 ## 2. Architectural principles
 
@@ -47,7 +47,7 @@ The current supported operator interface is a standalone command-line interface 
 
 The diagram represents logical responsibilities, not a requirement that every component run in a separate process.
 
-The CLI is the only current client. HTTP transport and the dashboard are deferred. Future clients must reuse the same Control API contracts. Application services own business logic and state transitions.
+The CLI, authenticated loopback HTTP transport, and initial local dashboard are clients of the same Control API. The HTTP listener binds only to 127.0.0.1, requires an operator-provided bearer token, and is started explicitly. Application services own business logic and state transitions.
 
 ## 4. Control API responsibilities
 
@@ -616,3 +616,27 @@ CLI help text now distinguishes the two state transitions accurately: cancellati
 The shared Control API and standalone Windows CLI implementation scope is complete. Durable operation/event persistence, tracked mutation execution, authenticated process identity, explicit command policy, operation discovery and reconnect, queued cancellation, and authoritative evidence-based reconciliation are implemented. The CLI is the only current interface.
 
 HTTP transport, loopback/network listeners, streaming delivery, and the optional dashboard remain deferred and are not blockers for this milestone. Consolidated regression verification has not yet been run; implementation completion must not be interpreted as verified test status.
+
+
+## 20. Current HTTP and dashboard implementation boundary
+
+The initial local interface implementation provides:
+
+- An explicitly started IPv4 loopback listener bound only to `127.0.0.1`.
+- A deployment-provided bearer token; no token is generated, persisted, printed, or placed in browser storage by the interface.
+- Actor identity derived from the authenticated listener configuration rather than accepted from request JSON. The shared Control authorizer independently verifies that actor against the trusted Windows process-token principal and command policy.
+- A bounded JSON command envelope at `POST /v1/commands`, duplicate-key rejection, a 1 MiB request limit, strict content type, and generic error responses.
+- A self-contained dashboard at `/` for operation inspection, event history, queued cancellation, service listing, and environment inspection.
+- No CORS exposure, external scripts, third-party assets, or wildcard/LAN bind option.
+
+Start it explicitly with `FRANKENSTEIN_CONTROL_HTTP_TOKEN` configured and `frank control serve`. The token must be a locally generated URL-safe secret of at least 32 characters. The current CLI identity composition is Windows-only. The HTTP listener is not a remote administration service.
+
+Still required before treating the interface as complete:
+
+- Streaming operation-event delivery with bounded connection lifetime and reconnect cursors.
+- Complete dashboard coverage for the approved task, project, worker, approval, and execution workflows exposed by the shared API.
+- Explicit confirmation and audit presentation for every consequential action.
+- Startup/shutdown, port-conflict, token rotation, browser-session, and Windows acceptance coverage.
+- Consolidated verification and security review.
+
+The dashboard intentionally does not fabricate reconciliation evidence or expose recovery as a one-click action. Evidence-based reconciliation remains in the trusted CLI workflow until an equally explicit evidence input and confirmation flow is implemented.
