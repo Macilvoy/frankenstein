@@ -25,14 +25,14 @@ def test_control_operation_event_migration_is_discovered_in_order() -> None:
     directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
     migrations = _migration_files(directory)
 
-    assert migrations[-5][0] == 13
-    assert migrations[-5][1] == "control_operations_events"
-    assert migrations[-4][0] == 14
-    assert migrations[-4][1] == "control_operation_request_context"
-    assert migrations[-3][0] == 15
-    assert migrations[-3][1] == "control_operation_result_invariant"
-    assert migrations[-2][0] == 16
-    assert migrations[-2][1] == "control_operation_success_progress"
+    assert migrations[-6][0] == 13
+    assert migrations[-6][1] == "control_operations_events"
+    assert migrations[-5][0] == 14
+    assert migrations[-5][1] == "control_operation_request_context"
+    assert migrations[-4][0] == 15
+    assert migrations[-4][1] == "control_operation_result_invariant"
+    assert migrations[-3][0] == 16
+    assert migrations[-3][1] == "control_operation_success_progress"
     assert migrations[-2][0] == 17
     assert migrations[-2][1] == "evaluation_experiments"
     assert migrations[-1][0] == 18
