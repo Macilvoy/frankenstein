@@ -116,6 +116,10 @@ class OmpAdapter(ProcessHarnessAdapter):
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
         if self._execution_provider is None and self._detached_bridge is None:
             raise HarnessExecutionError("Execution restoration is not configured.")
+        if self._detached_bridge is not None and not request.metadata.get("native_session_id"):
+            raise HarnessExecutionError(
+                "OMP detached recovery requires the persisted native session ID."
+            )
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
         prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
