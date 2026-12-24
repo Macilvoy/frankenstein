@@ -688,17 +688,6 @@ def test_tracked_execution_excludes_concurrent_reconciliation_until_command_fini
     entered = Event()
     release = Event()
     store = MemoryControlStore()
-    api = ControlApi(
-        SimpleNamespace(), authorizer=lambda command: True, operation_store=store,
-    )
-    reconciler = ControlOperationReconciler(
-        store,
-        outcome_resolver=lambda operation: ControlOperationResolution(
-            state="succeeded",
-            evidence_reference="service-inspection:postgresql:healthy",
-            result={"healthy": True},
-        ),
-    )
 
     class Application:
         def start_managed_service(self, identifier):
@@ -709,7 +698,17 @@ def test_tracked_execution_excludes_concurrent_reconciliation_until_command_fini
                 ServiceInspection(identifier, "ready", healthy=True),
             )
 
-    api.application = Application()
+    api = ControlApi(
+        Application(), authorizer=lambda command: True, operation_store=store,
+    )
+    reconciler = ControlOperationReconciler(
+        store,
+        outcome_resolver=lambda operation: ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="service-inspection:postgresql:healthy",
+            result={"healthy": True},
+        ),
+    )
     results = []
     worker = Thread(target=lambda: results.append(api.dispatch_tracked(
         _command("services.start", {"identifier": "postgresql"}),
