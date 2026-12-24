@@ -595,3 +595,6 @@ Additional CLI regression coverage verifies that missing PostgreSQL configuratio
 
 
 M33.58 tightened the Windows SID trust boundary: both native and injected SID values now pass canonical structure checks, a 48-bit identifier-authority bound, the Windows 32-bit subauthority bound, and the maximum subauthority count before becoming principal subjects.
+
+
+M33.59 makes the reusable command policy a frozen, slotted dataclass. All configured command, issuer, provider, and optional subject collections are copied into frozensets at construction, preventing later caller mutation or accidental runtime reassignment from silently changing authorization decisions.
