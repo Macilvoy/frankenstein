@@ -8,7 +8,7 @@ import re
 from types import MappingProxyType
 from typing import Callable, Iterable
 
-from core.evaluation.contracts import EvaluationWorkload
+from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload
 
 
 _MAX_FIXTURE_JSON_BYTES = 1024 * 1024
@@ -132,6 +132,17 @@ class EvaluationFixtureRegistry:
             for key, items in grouped.items()
         }))
 
+    @property
+    def fingerprints(self) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            (fixture.fixture_id, fixture.fingerprint)
+            for fixture in sorted(self._fixtures.values(), key=lambda item: item.fixture_id)
+        )
+
+    @property
+    def workload_versions(self) -> tuple[tuple[str, str], ...]:
+        return tuple(sorted(self._workloads))
+
     def get(self, fixture_id: str) -> EvaluationFixture:
         try:
             return self._fixtures[fixture_id]
@@ -250,6 +261,14 @@ class FixtureEvaluationExecutor:
             raise TypeError("executor must be callable.")
         object.__setattr__(self, "_registry", registry)
         object.__setattr__(self, "_executor", executor)
+
+    def validate_experiment(self, experiment: EvaluationExperiment) -> None:
+        if not isinstance(experiment, EvaluationExperiment):
+            raise TypeError("experiment must be an EvaluationExperiment.")
+        if tuple(sorted(experiment.workload_versions)) != self._registry.workload_versions:
+            raise ValueError("The fixture registry workload versions must exactly match the experiment.")
+        if tuple(sorted(experiment.fixture_fingerprints)) != self._registry.fingerprints:
+            raise ValueError("The experiment must pin every executable fixture fingerprint exactly.")
 
     def __call__(
         self,
