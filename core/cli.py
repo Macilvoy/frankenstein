@@ -710,6 +710,7 @@ def _dispatch_control_server(args: argparse.Namespace, application: ApplicationR
             "operations.reconnect", "operations.cancel", "services.list",
             "environment.inspect", "tasks.get", "tasks.progress", "tasks.events",
             "projects.list", "projects.get", "workers.status",
+            "tasks.approvals.list", "tasks.approve", "tasks.reject",
         },
         trusted_issuers={provider.issuer},
         trusted_provider_ids={provider.provider_id},
