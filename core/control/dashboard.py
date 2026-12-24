@@ -187,7 +187,7 @@ byId("stream").addEventListener("click", () => guarded(async () => {
     const decoded = decoder.decode(chunk.value, {stream: true});
     output += decoded;
     pending += decoded;
-    const lines = pending.split("\\n");
+    const lines = pending.split("\n");
     pending = lines.pop() || "";
     for (const line of lines) {
       if (line.startsWith("id: ") && /^[0-9]+$/.test(line.slice(4))) {
