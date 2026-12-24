@@ -50,13 +50,25 @@ def build_evaluation_routing_feedback(
         raise ValueError("minimum_samples must be between 2 and 100000.")
     if quality_source not in {"deterministic", "latest-human"}:
         raise ValueError("quality_source must be deterministic or latest-human.")
-    if not any(item.variant == baseline_variant for item in samples):
+    baseline_samples = [item for item in samples if item.variant == baseline_variant]
+    candidate_samples = [item for item in samples if item.variant == variant]
+    if not baseline_samples:
         raise ValueError("The baseline variant has no evaluation samples.")
-    if not any(item.variant == variant for item in samples):
+    if not candidate_samples:
         raise ValueError("The candidate variant has no evaluation samples.")
-    summary = summarize_workflow_evaluations(samples, variant=variant)
+    key = lambda item: (item.workload_id, item.dataset_version, item.task_id)
+    baseline_by_key = {key(item): item for item in baseline_samples}
+    candidate_by_key = {key(item): item for item in candidate_samples}
+    paired_keys = sorted(set(baseline_by_key) & set(candidate_by_key))
+    paired_candidate_samples = tuple(candidate_by_key[item] for item in paired_keys)
+    summary_samples = paired_candidate_samples or tuple(candidate_samples)
+    summary = summarize_workflow_evaluations(summary_samples, variant=variant)
     paired_count = decision.paired_sample_count
     reasons = []
+    if len(baseline_by_key) != len(baseline_samples) or len(candidate_by_key) != len(candidate_samples):
+        reasons.append("Duplicate workload/task samples prevent an unambiguous paired routing profile.")
+    if summary.sample_count != paired_count:
+        reasons.append("Candidate profile samples do not exactly match the persisted paired decision count.")
     if decision.status != "accepted":
         reasons.append("The paired regression decision is not accepted.")
     if decision.decision_id is None:
@@ -88,7 +100,7 @@ def build_evaluation_routing_feedback(
                 "sample_count": str(summary.sample_count),
                 "quality_source": quality_source,
                 "evidence_run_ids_sha256": sha256(
-                    "\n".join(sorted(item.run_id for item in samples if item.variant == variant)).encode("utf-8")
+                    "\n".join(sorted(item.run_id for item in summary_samples)).encode("utf-8")
                 ).hexdigest(),
             },
         }
@@ -104,6 +116,6 @@ def build_evaluation_routing_feedback(
         quality_score=summary.average_quality_score,
         average_duration_ms=summary.average_duration_ms,
         cost_per_successful_task_usd=summary.cost_per_successful_task_usd,
-        evidence_run_ids=tuple(sorted(item.run_id for item in samples if item.variant == variant)),
+        evidence_run_ids=tuple(sorted(item.run_id for item in summary_samples)),
         candidate_profile=profile,
     )
