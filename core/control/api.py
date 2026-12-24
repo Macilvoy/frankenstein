@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import fields, is_dataclass
 from datetime import datetime
 from pathlib import PurePath
+from types import MappingProxyType
 import re
 from uuid import uuid4
 from typing import Any, Callable, Mapping
@@ -23,6 +24,13 @@ class ControlApi:
     This class owns command validation and result normalization only. Domain
     state transitions remain in the application and subsystem services.
     """
+
+    __slots__ = ("application", "authorizer", "operation_store", "operation_reconciler", "_handlers", "_sealed")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if getattr(self, "_sealed", False):
+            raise AttributeError("ControlApi configuration is immutable after construction.")
+        object.__setattr__(self, name, value)
 
     _MUTATING = frozenset({
         "services.start",
@@ -51,7 +59,7 @@ class ControlApi:
         if operation_reconciler is not None and operation_store is not operation_reconciler.store:
             raise ValueError("The operation reconciler must use the configured operation store.")
         self.operation_reconciler = operation_reconciler
-        self._handlers = {
+        self._handlers = MappingProxyType({
             "environment.inspect": self._environment_inspect,
             "environment.plan_installation": self._environment_plan,
             "services.list": self._services_list,
@@ -66,7 +74,8 @@ class ControlApi:
             "operations.reconnect": self._operations_reconnect,
             "operations.reconcile": self._operations_reconcile,
             "operations.cancel": self._operations_cancel,
-        }
+        })
+        self._sealed = True
 
     def dispatch(self, command: ControlCommand) -> ControlResult:
         return self._dispatch(command, authorization_checked=False)
