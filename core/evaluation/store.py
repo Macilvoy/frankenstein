@@ -89,6 +89,8 @@ class PostgresEvaluationStore:
     def create_experiment(self, experiment: EvaluationExperiment) -> EvaluationExperiment:
         if not isinstance(experiment, EvaluationExperiment):
             raise TypeError("An EvaluationExperiment is required.")
+        if len(experiment.experiment_id) > 128:
+            raise ValueError("experiment_id exceeds the durable storage limit.")
         payload = _json_text(_experiment_payload(experiment))
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
@@ -138,7 +140,7 @@ class PostgresEvaluationStore:
         self._validate_experiment_id(experiment_id)
         if not isinstance(sample, TaskEvaluationMetrics):
             raise TypeError("A TaskEvaluationMetrics record is required.")
-        payload = _json_text(_sample_payload(sample))
+        storage_limits = {\n            "run_id": 128, "task_id": 512, "workload_id": 256,\n            "dataset_version": 128, "variant": 128,\n        }\n        for field_name, maximum in storage_limits.items():\n            if len(getattr(sample, field_name)) > maximum:\n                raise ValueError(f"{field_name} exceeds the durable storage limit.")\n        payload = _json_text(_sample_payload(sample))
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
                 # Serialize writes per experiment so max_runs and pinned variant
