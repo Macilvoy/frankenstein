@@ -121,6 +121,7 @@ def build(status="succeeded", *, harness_id="codex", metadata=None):
         "last_native_status": status,
         "recovery_blocked": True,
         "native_exit_confirmed": False,
+        "native_recovery_enabled": True,
     })
     candidate = (UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", status, metadata, 1, harness_id)
     cursor = FakeCursor(candidate)
@@ -157,6 +158,7 @@ def test_claims_only_running_detached_supervisor_identity(harness_id):
     }
     if harness_id == "omp":
         metadata["native_session_id"] = "22222222-2222-4222-8222-222222222222"
+        metadata["native_session_id_required"] = True
     coordinator, cursor, _ = build(
         "running", harness_id=harness_id, metadata=metadata,
     )
