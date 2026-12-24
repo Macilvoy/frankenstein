@@ -2503,3 +2503,7 @@ Event append now snapshots and normalizes caller-owned payload data before conne
 ### M33.41 — Reconciliation success contract alignment (implementation added; verification pending, 2026-12-24)
 
 Source review found that M33.37's requirement for succeeded ControlOperation snapshots to carry 100 percent progress also applied to the temporary snapshot used to validate reconciliation evidence. The reconciliation validator now supplies completed progress when constructing that validation snapshot, so conclusive success resolutions remain valid while retaining the shared recursive JSON and immutability checks. Added a focused regression test; tests remain unrun pending consolidated verification.
+
+### M33.42 — Immutable lifecycle transition metadata snapshot (implementation added; verification pending, 2026-12-24)
+
+Closed the remaining validation-to-persistence mutation window in transition_operation. Reconciliation/lifecycle event metadata is now recursively normalized and detached before database connection acquisition, and the exact snapshot validated at the boundary is merged into the persisted lifecycle event. This mirrors the immutable pre-connection snapshot already used by generic event append. Added a regression that mutates nested caller-owned metadata as the connection is acquired and verifies the persisted event retains the validated snapshot. Tests remain unrun pending consolidated verification.
