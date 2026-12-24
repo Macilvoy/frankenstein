@@ -505,3 +505,17 @@ def test_control_store_rejects_nonfinite_progress_before_database_access(progres
             progress_percent=progress,
         )
     assert cursor.commits == 0
+
+
+def test_control_store_rejects_failed_result_before_database_access():
+    store, cursor = make_store()
+    with pytest.raises(ValueError, match="Only succeeded operations"):
+        store.transition_operation(
+            "operation-1",
+            target_state="failed",
+            event_id="event-failed-result",
+            result={"partial_success": True},
+            error=ControlError("operation_failed", "Operation failed."),
+        )
+    assert cursor.commits == 0
+    assert cursor.operations == {}
