@@ -295,7 +295,8 @@ def test_variant_comparison_uses_paired_workloads_and_includes_failed_run_cost()
         comparison_variant="optimized",
     )
     assert result.paired_sample_count == 2
-    assert result.quality_comparable is True
+    assert result.all_samples_paired is True
+    assert result.quality_comparable is False
     assert result.task_success_rate_delta == 0
     assert result.quality_score_delta == pytest.approx(0.05)
     assert result.average_tokens_per_run_delta == -57.5
@@ -320,6 +321,7 @@ def test_variant_comparison_marks_duplicate_and_unmatched_workloads_non_comparab
     assert result.paired_sample_count == 0
     assert result.unmatched_baseline_sample_count == 2
     assert result.unmatched_comparison_sample_count == 2
+    assert result.all_samples_paired is False
     assert result.quality_comparable is False
     assert result.average_tokens_per_run_delta is None
 
