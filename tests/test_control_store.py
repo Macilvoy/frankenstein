@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -291,6 +292,9 @@ def test_control_store_transitions_atomically_and_replays_ordered_events() -> No
 
 def test_control_store_cancels_queued_operation_with_audited_terminal_event():
     store, cursor = make_store()
+    # The fake database uses one shared cursor, unlike real independent lock
+    # and read/write sessions. Lock acquisition/release has separate coverage.
+    store.operation_exclusive_lock = lambda operation_id: nullcontext()
     store.create_operation(operation(), event_id="event-created")
 
     cancelled = store.cancel_queued_operation("operation-1")
