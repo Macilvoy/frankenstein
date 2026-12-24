@@ -102,7 +102,9 @@ Open `http://127.0.0.1:8765/`. The server refuses non-loopback bind addresses
 and rejects requests whose peer or Host header is not loopback. It exposes
 `GET /health` and `POST /v1/commands`; the command envelope contains
 `command_id`, `name`, and `payload`. Actor identity is derived from the
-authenticated listener configuration, never from client JSON. The shared
+authenticated listener configuration, never from client JSON. The command envelope
+may include `confirmed: true` for a consequential action; the shared Control
+API rejects unconfirmed mutations before authorization. The shared
 Control authorizer independently checks the actor against the current
 Windows process-token principal and its explicit allowlist.
 
