@@ -187,3 +187,20 @@ def test_authenticated_control_authorizer_rejects_stale_principal_and_invalid_ag
         AuthenticatedControlAuthorizer(
             PrincipalProvider(_principal()), policy, max_authentication_age=timedelta(0),
         )
+
+
+def test_control_command_policy_snapshots_and_freezes_allowlists():
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from core.control.auth import ControlCommandPolicy
+
+    commands = {"operations.get"}
+    policy = ControlCommandPolicy(
+        allowed_commands=commands,
+        trusted_issuers={"issuer"},
+        trusted_provider_ids={"provider"},
+    )
+    commands.add("operations.cancel")
+    assert policy.allowed_commands == frozenset({"operations.get"})
+    with pytest.raises(FrozenInstanceError):
+        policy.allowed_commands = frozenset({"operations.cancel"})
