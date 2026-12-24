@@ -1097,3 +1097,24 @@ def test_control_api_redacts_namespaced_credentials_from_nested_results():
         "service_name": "postgresql",
         "service_state": "ready",
     }
+
+
+def test_control_api_preserves_token_metrics_and_environment_status_metadata():
+    class Application:
+        def inspect_environment(self):
+            return {
+                "token_count": 42,
+                "token_countdown_label": "refresh window",
+                "environment_status_code": "ready",
+            }
+
+    result = ControlApi(
+        Application(), authorizer=lambda command: True,
+    ).dispatch(_command("environment.inspect", {}))
+
+    assert result.success is True
+    assert result.data == {
+        "token_count": 42,
+        "token_countdown_label": "refresh window",
+        "environment_status_code": "ready",
+    }
