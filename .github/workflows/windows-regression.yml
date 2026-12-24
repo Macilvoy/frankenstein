@@ -1,9 +1,6 @@
 name: Windows regression
 
 on:
-  push:
-    branches:
-      - "**"
   pull_request:
     branches:
       - "**"
