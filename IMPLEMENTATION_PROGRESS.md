@@ -887,3 +887,7 @@ Aligned the immutable ControlOperation contract and durable schema: succeeded sn
 ## M33.38 — Cross-platform pure-path redaction (implementation added; verification pending, 2026-12-24)
 
 Expanded Control API path redaction from pathlib.Path to pathlib.PurePath, covering concrete paths plus PurePosixPath and PureWindowsPath values regardless of host OS. Added regression coverage for all three forms. Tests remain unrun pending consolidated verification.
+
+## M33.39 — Overflow-safe progress validation (implementation added; verification pending, 2026-12-24)
+
+Fixed an overflow edge case in progress validation: `math.isfinite` raises OverflowError for sufficiently large Python integers, despite integers being finite. Range validation now rejects out-of-range values first, and finiteness is checked only for floats. Added oversized-integer cases to the ControlOperation and store regression suites. Tests remain unrun pending consolidated verification.
