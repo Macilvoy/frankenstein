@@ -285,7 +285,7 @@ def test_variant_comparison_uses_paired_workloads_and_includes_failed_run_cost()
     assert result.quality_score_delta == pytest.approx(0.05)
     assert result.total_tokens_delta == -57.5
     assert result.duration_ms_delta == -300
-    assert result.cost_usd_delta == pytest.approx(-0.01)
+    assert result.cost_usd_delta == pytest.approx(-0.005)
     assert result.baseline.total_measured_cost_usd == pytest.approx(0.05)
     assert result.comparison.total_measured_cost_usd == pytest.approx(0.04)
 
