@@ -204,6 +204,9 @@ class WindowsSupervisionRootAttestationStore:
 
     @staticmethod
     def _read_fd(fd: int) -> bytes:
+        # The handle adapter may expose a descriptor sharing the underlying
+        # file position with its native handle. Always verify from byte zero.
+        os.lseek(fd, 0, os.SEEK_SET)
         chunks: list[bytes] = []
         remaining = WindowsSupervisionRootAttestationStore._MAX_BYTES + 1
         while remaining:
