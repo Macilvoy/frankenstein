@@ -262,3 +262,12 @@ def test_reconciliation_resolution_rejects_timezone_without_offset():
             evidence_reference="inspection:authoritative",
             observed_at=datetime(2026, 12, 24, 1, 0, tzinfo=_NoOffsetResolutionTimezone()),
         )
+
+
+
+def test_reconciliation_resolution_rejects_delete_control_in_evidence_reference():
+    with pytest.raises(ValueError, match="evidence reference"):
+        ControlOperationResolution(
+            state="succeeded",
+            evidence_reference="inspection:authoritative\x7f",
+        )
