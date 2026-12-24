@@ -222,7 +222,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         page = first
         try:
             while True:
-                data = page.data
+                data = ControlApi._plain(page.data)
                 operation = data.get("operation", {})
                 version = operation.get("version") if isinstance(operation, Mapping) else None
                 if version != last_version:
