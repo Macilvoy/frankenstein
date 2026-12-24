@@ -151,3 +151,14 @@ def test_control_cli_fails_closed_for_all_identity_provider_failures(monkeypatch
         _dispatch_control_operation(args, application)
     assert str(failure) not in str(error.value)
     assert "command" not in captured
+
+
+
+def test_control_http_serve_parser_is_explicit_and_defaults_to_loopback_port():
+    args = _build_parser().parse_args(["control", "serve"])
+    assert args.command == "control"
+    assert args.control_action == "serve"
+    assert args.port == 8765
+
+    custom = _build_parser().parse_args(["control", "serve", "--port", "9123"])
+    assert custom.port == 9123
