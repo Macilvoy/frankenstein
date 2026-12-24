@@ -103,7 +103,7 @@ Phase 4 Context Engine implementation is complete. Phase 5 has a substantial ope
 
 Phase 6 has three implemented adapters: Codex, Hermes, and Oh My Pi (OMP). Codex model/provider discovery and local context-window enrichment are implemented; live adapter validation levels and limitations are documented in the roadmap. Managed credential delivery is deliberately disabled pending a trusted, model-isolated broker.
 
-Project/resource and credential foundations are substantially implemented, but some lifecycle, retention, deployment integration, and real harness output-security verification remain open. Phase 7 now has foundational workflow-evaluation contracts for versioned workloads, per-run outcome/resource measurements, bounded reproducible experiments, paired variant comparisons, and explicit success/regression gates. Experiment execution, durable evaluation storage, and real-world baselines remain outstanding. The latest user-reported focused architecture/recovery regression run on this branch passed **140 tests, with 3 skipped (2026-12-23)**. It covered capability-driven recovery, terminal acknowledgement, worker composition, and live PostgreSQL integration; it was not a full repository suite or a production-readiness claim.
+Project/resource and credential foundations are substantially implemented, but some lifecycle, retention, deployment integration, and real harness output-security verification remain open. Phase 7 now has versioned workload/metric contracts, a bounded paired runner, PostgreSQL experiment/sample storage, a durable run reservation ledger, evidence-backed quality assessment, paired-bootstrap uncertainty reports, persisted regression decisions, and fingerprint-pinned promotion/rollback audit records. Real Hermes/OMP executor composition, executable benchmark fixtures, human-review capture, measured baselines, and production routing activation remain outstanding. The latest user-reported focused architecture/recovery regression run on this branch passed **140 tests, with 3 skipped (2026-12-23)**. It covered capability-driven recovery, terminal acknowledgement, worker composition, and live PostgreSQL integration; it was not a full repository suite or a production-readiness claim.
 
 Deterministic integration coverage is complemented by opt-in live PostgreSQL worker-dispatch tests and target-Windows native harness verification. Both Hermes and OMP have completed real worker-dispatched tasks with persisted results. The focused capability-based recovery regression suite passed 140 tests with 3 skipped on 2026-12-23. The optional Windows detached-supervisor restart path has been verified with Hermes; OMP restart remains unverified. See [Independent Worker Service](docs/architecture/INDEPENDENT_WORKER_SERVICE.md) for the exact scope of each check. External identity attestation and broader production-readiness validation remain outstanding.
 
@@ -211,12 +211,21 @@ frank evaluation experiments get EXPERIMENT_ID
 frank evaluation experiments samples EXPERIMENT_ID --variant candidate
 frank evaluation experiments compare EXPERIMENT_ID --variant candidate
 frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate
+frank evaluation experiments runs EXPERIMENT_ID
+frank evaluation experiments uncertainty EXPERIMENT_ID --variant candidate
+frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --variant candidate
+frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regression observed"
 ```
 
-Experiment definitions and structured metric samples are stored in PostgreSQL
-after migration 017 is applied. The bounded runner and programmatic
-`EvaluationService` are available for injected executors; an end-to-end
-production task executor, automated quality evaluator, and routing feedback
-are not yet enabled.
+Experiment definitions, run reservations, terminal run states, decision records,
+promotion/rollback audit, and structured metric samples are stored in PostgreSQL
+after migrations 017 and 018 are applied. Runs are reserved before execution;
+interrupted runs remain visible and consume the run budget. Paired-bootstrap
+uncertainty reports are deterministic and descriptive, not proof of causality.
+Promotion records require an accepted decision and the exact pinned variant
+fingerprint, but they do not mutate live routing. The programmatic
+`EvaluationService` accepts injected executors; the production Hermes/OMP
+executor, isolated fixtures, human-review capture, and measured baselines are
+still outstanding.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
