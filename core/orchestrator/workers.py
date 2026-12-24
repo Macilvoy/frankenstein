@@ -811,7 +811,7 @@ class WorkerCoordinator:
                     if is_terminal else "live_process_reattachment"
                 )
                 legacy_process_identity = (
-                    metadata.get("native_recovery_enabled") is True
+                    str(metadata.get("native_recovery_enabled", "false")).lower() == "true"
                     and "execution_recovery_capabilities" not in metadata
                     and all(
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
@@ -827,7 +827,7 @@ class WorkerCoordinator:
                         for key in ("native_root_id", "native_endpoint_id", "native_process_id")
                     )
                     and (
-                        metadata.get("native_session_id_required") is not True
+                        str(metadata.get("native_session_id_required", "false")).lower() != "true"
                         or bool(metadata.get("native_session_id"))
                     )
                 )
@@ -1123,7 +1123,7 @@ class WorkerCoordinator:
                         if not isinstance(capabilities, (list, tuple, set, frozenset)):
                             capabilities = ()
                         legacy_process_identity = (
-                            metadata.get("native_recovery_enabled") is True
+                            str(metadata.get("native_recovery_enabled", "false")).lower() == "true"
                             and "execution_recovery_capabilities" not in metadata
                             and all(
                                 isinstance(metadata.get(key), str)
@@ -1151,7 +1151,7 @@ class WorkerCoordinator:
                                         for key in ("native_root_id", "native_endpoint_id", "native_process_id")
                                     )
                                     and (
-                                        metadata.get("native_session_id_required") is not True
+                                        str(metadata.get("native_session_id_required", "false")).lower() != "true"
                                         or bool(metadata.get("native_session_id"))
                                     )
                                 )
