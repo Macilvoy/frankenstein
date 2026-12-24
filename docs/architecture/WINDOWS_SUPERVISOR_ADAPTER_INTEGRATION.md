@@ -16,3 +16,10 @@ The launch provider must return a DetachedSupervisorLaunch only after the restri
 - The native supervisor process handle remains retained until terminal output acknowledgement; startup failures terminate and close an uncommitted launch.
 - No automatic approval or bypass flags are added to Hermes or OMP commands.
 - Windows-specific launch and ACL behavior stays isolated from harness orchestration and adapter command construction.
+
+
+## Native harness adapter opt-in
+
+HermesAdapter and OmpAdapter accept `detached_launch` and `detached_persistence_factory` together. Supplying only one is rejected. With neither configured, both adapters retain their existing process-local execution path. With both configured, command construction remains harness-native while start, polling, cancellation, output persistence, and terminal acknowledgement are delegated to `DetachedSupervisorAdapterBridge`.
+
+The bridge continues to require an authenticated `DetachedSupervisorLaunch`; it does not accept supervisor capabilities from task metadata. Persisted recovery identity consists of the supervisor root, endpoint, and process ID. OMP recovery additionally requires its native session ID. Recovery capability claims are advertised only when an explicit authenticated reconnect provider is configured; a launch-only configuration does not imply restart reattachment.
