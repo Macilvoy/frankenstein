@@ -148,7 +148,7 @@ elsewhere in the roadmap.
      acceptance. Keep the CLI fully usable without the listener or browser.
 
 5. **Run real-world validation and release hardening.**
-   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. M34.7 adds a bounded paired experiment runner with exact workload-version pinning and fail-closed cost/duration measurement gates. M34.8 adds PostgreSQL persistence for immutable experiment definitions and validated task metrics. Next: isolated executable fixtures and measured baselines before changing routing or optimization defaults.
+   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. M34.7 adds a bounded paired experiment runner with exact workload-version pinning and fail-closed cost/duration measurement gates. M34.8 adds PostgreSQL persistence for immutable experiment definitions and validated task metrics. M34.9 composes the runner and store into a programmatic EvaluationService that persists each completed sample. Next: isolated executable fixtures and measured baselines before changing routing or optimization defaults.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
@@ -2860,3 +2860,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Persist only structured experiment metadata and metrics; raw prompts, private project context, credentials, and generated output are excluded.
 - Added store boundary regression tests. Tests remain unrun pending the consolidated verification pass.
 - Executable benchmark fixtures, actual baseline capture, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding.
+
+
+### M34.9 — Durable evaluation service composition
+
+- Added `EvaluationService` to compose experiment definitions, the bounded runner, and PostgreSQL persistence behind an application boundary.
+- Persist each completed sample immediately after validating that executor-returned task/run/workload/version/variant identity matches the scheduled run.
+- Check the remaining experiment run budget before launching a balanced schedule; the store independently enforces max_runs under a database row lock.
+- Expose programmatic create/get/list, run, and persisted comparison operations. No automatic retries, routing feedback, or quality judgments are introduced.
+- Added service composition tests for successful persistence, remaining-budget rejection, and mismatched executor results.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
