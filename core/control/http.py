@@ -291,7 +291,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             if self.path == "/v1/auth/rotate":
                 if not isinstance(body, dict) or set(body) != {"new_token"}:
                     raise ValueError("A new_token field is required.")
-                self.control_server.rotate_token(actor, body["new_token"])
+                self.control_server.rotate_token(
+                    self.headers.get("Authorization"), body["new_token"],
+                )
                 self._send_json(200, {"success": True, "token_rotated": True})
                 return
             if not isinstance(body, dict) or set(body) - {"command_id", "name", "payload", "confirmed"}:
@@ -341,10 +343,11 @@ class _ControlHttpServer(ThreadingHTTPServer):
         self.auth_lock = RLock()
         super().__init__(server_address, _ControlRequestHandler)
 
-    def rotate_token(self, actor: str, new_token: object) -> None:
+    def rotate_token(self, authorization: str | None, new_token: object) -> None:
         with self.auth_lock:
-            if actor != self.authenticator.actor:
-                raise PermissionError("The authenticated actor changed.")
+            actor = self.authenticator.authenticate(authorization)
+            if actor is None:
+                raise PermissionError("The current bearer token is invalid.")
             replacement = BearerTokenAuthenticator(new_token, actor=actor)
             self.authenticator = replacement
 
@@ -388,10 +391,7 @@ class ControlHttpServer:
             self._serving = False
 
     def rotate_token(self, current_token: str, new_token: str) -> None:
-        actor = self._server.authenticator.authenticate(f"Bearer {current_token}")
-        if actor is None:
-            raise PermissionError("The current bearer token is invalid.")
-        self._server.rotate_token(actor, new_token)
+        self._server.rotate_token(f"Bearer {current_token}", new_token)
 
     def shutdown(self) -> None:
         if self._serving:
