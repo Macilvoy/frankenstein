@@ -183,5 +183,8 @@ class ControlOperation:
             not isinstance(self.error, ControlError) or self.state != "failed"
         ):
             raise ValueError("Only failed operations may contain a structured error.")
-        object.__setattr__(self, "result", _frozen_mapping(self.result, label="result"))
+        result = _frozen_mapping(self.result, label="result")
+        if self.state != "succeeded" and result:
+            raise ValueError("Only succeeded operations may contain result data.")
+        object.__setattr__(self, "result", result)
         object.__setattr__(self, "request_context", _frozen_mapping(self.request_context, label="request_context"))
