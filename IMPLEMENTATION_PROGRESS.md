@@ -1195,3 +1195,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Preserved fail-closed behavior and the same concise user-facing denial; underlying exception details are suppressed and dispatch is not reached.
 - Added regressions for native OSError and malformed-identity ValueError paths.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.81 — Make resolver registry freeze unconditional (implementation added; verification pending, 2026-12-24)
+
+- Removed reliance on the mutable composition flag to decide whether to seal the resolver mapping.
+- Every freeze call now snapshots the current registrations into a fresh immutable mapping and sets the frozen state, preventing an early flag change from skipping the actual seal.
+- Added a regression that pre-sets the flag and proves freeze still seals the mapping.
+- Tests remain unrun pending the consolidated verification pass.
