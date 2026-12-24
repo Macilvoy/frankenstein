@@ -309,9 +309,27 @@ class PostgresEvaluationStore:
                 evidence = json.loads(evidence)
             if not isinstance(criteria, list) or not isinstance(evidence, list):
                 raise EvaluationStoreError("Persisted human quality review JSON is invalid.")
-            if any(not isinstance(item, dict) or not isinstance(item.get("passed"), (bool, type(None))) for item in criteria):
-                raise EvaluationStoreError("Persisted human quality review criteria are invalid.")
-            passed_values = [item["passed"] for item in criteria]
+            from core.evaluation.quality import AcceptanceCriterionResult
+            try:
+                criterion_results = tuple(
+                    AcceptanceCriterionResult(
+                        item["criterion"], item["passed"], item["evidence_reference"],
+                    )
+                    for item in criteria
+                    if isinstance(item, dict)
+                    and set(item) == {"criterion", "passed", "evidence_reference"}
+                )
+                if len(criterion_results) != len(criteria):
+                    raise ValueError("Malformed criterion result.")
+            except (KeyError, TypeError, ValueError):
+                raise EvaluationStoreError("Persisted human quality review criteria are invalid.") from None
+            expected_evidence = tuple(dict.fromkeys(
+                item.evidence_reference for item in criterion_results
+                if item.evidence_reference is not None
+            ))
+            if any(not isinstance(item, str) for item in evidence) or tuple(dict.fromkeys(evidence)) != expected_evidence:
+                raise EvaluationStoreError("Persisted human quality evidence references are inconsistent.")
+            passed_values = [item.passed for item in criterion_results]
             complete = all(item is not None for item in passed_values)
             expected_score = (
                 sum(item is True for item in passed_values) / len(passed_values)
