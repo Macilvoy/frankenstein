@@ -2991,7 +2991,7 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Add migration 019 for append-only quality review records linked to completed evaluation samples.
 - Enforce the experiment's pinned workload ID/version and persisted sample identity before accepting a review.
 - Persist reviewer ID, criteria decisions, evidence references, and derived score without copying raw execution output.
-- Expose programmatic capture through EvaluationService and add contract/store/migration regressions. Verification remains pending; human review is retained separately and does not yet override deterministic metric scores.
+- Expose programmatic capture through EvaluationService plus a confirmed TrendScope CLI review command and review retrieval; add contract/store/migration regressions. Verification remains pending; human review is retained separately and does not yet override deterministic metric scores.
 
 
 ### M34.21 — Isolated executable evaluation fixtures
