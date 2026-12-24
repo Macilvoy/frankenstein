@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from .contracts import HarnessExecution, HarnessExecutionError, HarnessExecutionRequest, HarnessExecutionResult, HarnessExecutionProvider
 from .process_adapter import ProcessHarnessAdapter
-from .windows_supervisor_adapter import DetachedSupervisorAdapterBridge
+from .detached_supervisor_bridge import DetachedSupervisorAdapterBridge
 
 
 class HermesAdapter(ProcessHarnessAdapter):
