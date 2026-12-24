@@ -128,3 +128,28 @@ def test_live_harness_executor_requires_exact_variant_routes():
         assert "exactly" in str(exc)
     else:
         raise AssertionError("An incomplete variant route map must be rejected.")
+
+
+
+def test_live_harness_executor_blocks_private_trendscope_fixtures_on_cloud_routes():
+    workload = EvaluationWorkload(
+        workload_id="private-smoke", dataset_version="v1",
+        category="implementation", expected_outcome="A native adapter returns a result.",
+        acceptance_criteria=("Produces a result",),
+        evaluation_method="human_review", privacy_classification="local_repository_metadata",
+    )
+    fixtures = EvaluationFixtureRegistry(
+        (workload,),
+        (EvaluationFixture("fixture-private", "private-smoke", "v1", "Private prompt"),),
+    )
+    executor = LiveHarnessEvaluationExecutor(
+        fixtures=fixtures,
+        harness_registry=_Registry(),
+        routes={"baseline": EvaluationRoute("hermes", "local/model", "cloud")},
+    )
+    try:
+        executor(workload, "baseline", "task-private", "run-private")
+    except ValueError as exc:
+        assert "only be sent to a local" in str(exc)
+    else:
+        raise AssertionError("Private local repository fixtures must not be sent to cloud routes.")
