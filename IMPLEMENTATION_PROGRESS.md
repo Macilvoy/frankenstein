@@ -975,3 +975,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added process-environment aliases.
 - Kept token-count metrics and environment status fields visible.
 - Added regression coverage. No tests run.
+
+
+## M33.55 — Explicit Control policy and principal freshness (implementation added; verification pending, 2026-12-24)
+
+- Added ControlCommandPolicy, an explicit allowlist binding command names to trusted principal issuers and provider IDs, with optional exact subject restrictions. No command category or mutation is implicitly enabled.
+- AuthenticatedControlAuthorizer now enforces a configurable maximum authentication age (five minutes by default), rejecting stale assertions as well as future and expired identities.
+- This is policy composition, not an OS authentication implementation. Production composition must still supply a genuinely trusted principal provider and explicitly choose permitted commands; no username/environment-derived identity shortcut was introduced.
+- Added regressions for command allowlisting, issuer/provider/subject mismatch, stale identity, and invalid freshness settings.
+- Tests remain unrun pending the consolidated verification pass.
