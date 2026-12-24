@@ -1017,3 +1017,5 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - CLI hardening: interactive help now advertises Control operations, and native process-token acquisition errors are converted to a concise denial message at the CLI boundary.
 
 - Additional identity coverage: non-Windows calls fail closed, and the process token handle is verified to close when TokenUser retrieval fails.
+
+- Additional CLI tests cover missing PostgreSQL configuration and process-token acquisition failure; both fail closed before operation dispatch.
