@@ -148,7 +148,7 @@ elsewhere in the roadmap.
      acceptance. Keep the CLI fully usable without the listener or browser.
 
 5. **Run real-world validation and release hardening.**
-   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. Next: define and capture representative TrendScope baseline workloads before changing routing or optimization defaults.
+   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. Next: turn these workload classes into isolated executable fixtures and capture measured baselines before changing routing or optimization defaults.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
@@ -2829,4 +2829,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Require each experiment to define non-empty success criteria and regression criteria alongside its hypothesis, controls, budget, and rollback strategy.
 - Keep criteria human-readable metadata at this stage; do not imply automated promotion or regression detection before an evaluator exists.
 - Add regressions rejecting missing success or regression gates.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.6 — Versioned TrendScope baseline workload metadata
+
+- Added dataset version `2026-12-24.v1` with metadata-only workloads for architecture review, regression triage, targeted implementation, test analysis, documentation synchronization, and Control operator workflows.
+- Each workload defines expected outcomes, acceptance criteria, evaluation method, privacy classification, difficulty, and environment constraints.
+- The dataset intentionally contains no raw prompts, repository context, reference answers, or fabricated benchmark measurements.
+- Added dataset contract regression coverage and documented the boundary between workload metadata and executable benchmark fixtures.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
