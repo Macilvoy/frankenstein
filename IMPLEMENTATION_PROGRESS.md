@@ -1219,3 +1219,13 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Reaffirmed that HTTP transport, network listeners, and the optional dashboard are deferred. The current interface requires no browser or network service; future interfaces must reuse the shared API contracts and lifecycle.
 - Updated architecture and Control Plane documentation to remove stale statements that CLI integration remained outstanding and to make the current scope unambiguous.
 - No tests were run. Consolidated regression verification remains pending by design for the later requested verification pass.
+
+
+## M34.1 — Workflow evaluation workload and metric foundation (implementation added; verification pending, 2026-12-24)
+
+- Added `core.evaluation` with immutable, privacy-classified `EvaluationWorkload` metadata and per-run `TaskEvaluationMetrics` contracts.
+- Captured task outcome, execution mode, model/harness identity, token counts, latency, estimated cost, CPU/memory/GPU measurements, tool calls, retries, rework, approvals, user interventions, acceptance-criteria results, quality score, and failure classification. Missing measurements remain `None`; zero remains a measured value.
+- Added variant aggregation that retains resource consumption for failed, partial, and cancelled runs. Per-success token/cost ratios are emitted only when every included run has complete measurements for that resource, preventing unknown failed-run cost from being silently omitted.
+- Added regression coverage for workload validation, Unicode control/format rejection, enum and measurement validation, failure classification, missing measurements, and failed/partial resource accounting.
+- Updated the evaluation architecture specification, Phase 7 roadmap status, README, and architecture implementation status. The experiment runner, durable evaluation persistence, representative benchmark datasets, automated quality evaluator, regression detector, and routing feedback remain outstanding.
+- Tests were not run, preserving the planned consolidated verification pass.
