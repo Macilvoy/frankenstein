@@ -656,3 +656,10 @@ dashboard sends it only after its confirmation prompt. Authorization remains
 independent: confirmation does not grant permission and an authorized identity
 does not bypass confirmation. Cancellation remains queued-only, and
 reconciliation remains evidence-gated.
+
+
+### Regression hardening: command snapshots, authorization, and diagnostics
+
+Control commands recursively snapshot JSON payloads before dispatch. Sequence values are immutable tuples inside the command contract; handlers that accept JSON arrays must therefore accept the immutable tuple representation as well. Approval-queue reads require the configured trusted authorizer, just like approval decisions and other task-control operations. Event replay validates operation existence before returning a page, so an unknown operation is reported as not found rather than an empty stream.
+
+The public result projection recursively converts dataclass fields through the same redaction boundary as mappings. Local filesystem paths and diagnostic strings are withheld even when they originate in typed environment/service result objects. Transport-neutral API results remain immutable snapshots; callers must not rely on mutable list/dict identity.
