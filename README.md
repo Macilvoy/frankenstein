@@ -219,6 +219,7 @@ frank evaluation experiments reviews EXPERIMENT_ID --run-id RUN_ID
 frank evaluation experiments review EXPERIMENT_ID RUN_ID --reviewer-id reviewer-1 --criteria-file review.json --confirm
 frank evaluation experiments compare EXPERIMENT_ID --variant candidate --quality-source latest-human
 frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate --quality-source latest-human
+frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes .\\evaluation-routes.json --quality-source latest-human
 frank evaluation experiments runs EXPERIMENT_ID
 frank evaluation experiments uncertainty EXPERIMENT_ID --variant candidate
 frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --variant candidate
@@ -231,7 +232,9 @@ after migrations 017–019 are applied. Runs are reserved before execution;
 interrupted runs remain visible and consume the run budget. Paired-bootstrap
 uncertainty reports are deterministic and descriptive, not proof of causality.
 Promotion records require an accepted decision and the exact pinned variant
-fingerprint, but they do not mutate live routing. Append-only human quality
+fingerprint, but they do not mutate live routing. The feedback command emits an
+operator-review candidate only when paired decisions, quality, duration, and
+cost measurements are complete; it never activates a route. Append-only human quality
 reviews can be recorded against completed runs and their pinned workload
 criteria without copying raw execution output. An isolated local fixture
 registry loads prompt/context material with strict path and size checks, keeps
