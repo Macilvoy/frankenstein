@@ -345,3 +345,30 @@ def test_managed_recovery_resolvers_freeze_their_domain_manager_reference():
         services.service_manager = ServiceManager()
     with pytest.raises(FrozenInstanceError):
         integrations.environment_manager = EnvironmentManager()
+
+
+@pytest.mark.parametrize(
+    "operation_type",
+    ["", " services.start", "services.start ", "Services.start", "services.start\\u202e", "x" * 129],
+)
+def test_resolver_registry_rejects_noncanonical_operation_types(operation_type):
+    from core.control.recovery import ControlOperationResolverRegistry
+
+    with pytest.raises(ValueError, match="operation type"):
+        ControlOperationResolverRegistry({operation_type: lambda operation: None})
+
+
+def test_frozen_resolver_registry_rejects_direct_internal_replacement():
+    from core.control.recovery import ControlOperationResolverRegistry
+
+    resolver = lambda operation: None
+    registry = ControlOperationResolverRegistry({"services.start": resolver}).freeze()
+
+    with pytest.raises(AttributeError, match="registry is frozen"):
+        registry._frozen = False
+    with pytest.raises(AttributeError, match="registry is frozen"):
+        registry._resolvers = {}
+    with pytest.raises(AttributeError, match="registry is frozen"):
+        registry.extra = "mutable"
+    with pytest.raises(RuntimeError, match="registry is frozen"):
+        registry.register("services.stop", resolver)
