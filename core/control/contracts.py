@@ -40,22 +40,36 @@ def _validate_json_value(value: Any, *, path: str = "payload") -> None:
     raise TypeError(f"{path} contains a non-JSON value.")
 
 
-def _freeze_json_value(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return MappingProxyType({
-            key: _freeze_json_value(item) for key, item in value.items()
-        })
+def _snapshot_json_value(value: Any, *, path: str) -> Any:
+    """Validate and detach JSON data in one traversal before exposing it."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{path} contains a non-finite number.")
+        return value
     if isinstance(value, list):
-        return tuple(_freeze_json_value(item) for item in value)
-    return value
+        return tuple(
+            _snapshot_json_value(item, path=f"{path}[{index}]")
+            for index, item in enumerate(value)
+        )
+    if isinstance(value, Mapping):
+        snapshot: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"{path} object keys must be strings.")
+            snapshot[key] = _snapshot_json_value(item, path=f"{path}.{key}")
+        return MappingProxyType(snapshot)
+    raise TypeError(f"{path} contains a non-JSON value.")
 
 
 def _frozen_mapping(value: Mapping[str, Any], *, label: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise TypeError(f"{label} must be a mapping.")
-    copied = dict(value)
-    _validate_json_value(copied, path=label)
-    return _freeze_json_value(copied)
+    snapshot = _snapshot_json_value(value, path=label)
+    if not isinstance(snapshot, Mapping):
+        raise TypeError(f"{label} must be a mapping.")
+    return snapshot
 
 
 @dataclass(frozen=True)
