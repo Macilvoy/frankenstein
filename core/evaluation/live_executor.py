@@ -7,23 +7,22 @@ changing production routing, or persisting prompts and raw output.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
-from datetime import datetime, timezone
-import time
 from math import isfinite
-import json
 import re
+import time
 from types import MappingProxyType
 from typing import Mapping
 
 from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload, TaskEvaluationMetrics
 from core.evaluation.fixtures import EvaluationFixtureRegistry
 from core.evaluation.service import EvaluationExecutionOutput, NativeEvaluationUnresolvedError
+from core.orchestrator.database import DatabaseRuntime
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt
 from integrations.contracts import HarnessExecutionRequest
 from integrations.execution import HarnessExecutionCoordinator
-from core.orchestrator.database import DatabaseRuntime
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +217,8 @@ class LiveHarnessEvaluationExecutor:
 
     Routes are supplied explicitly per experiment variant. No routing policy is
     mutated and no automatic retry is attempted. Every run has a fresh ephemeral
-    attempt identity and is bounded by a hard wall-clock timeout.
+    durable native attempt identity when a database runtime is supplied and is
+    bounded by a hard wall-clock timeout.
     """
 
     def __init__(
