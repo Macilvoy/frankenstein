@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from hashlib import sha256
+from math import isfinite
 from datetime import datetime, timezone
 from uuid import uuid4
 import json
@@ -624,8 +626,9 @@ class PostgresEvaluationStore:
         variant: str,
         target_fingerprint: str,
         previous_fingerprint: str | None = None,
+        routing_profile: Mapping[str, Any] | None = None,
     ) -> str:
-        """Record an evidence-gated promotion; does not mutate routing configuration."""
+        """Record an evidence-gated promotion, optionally activating its pinned route profile."""
         self._validate_experiment_id(experiment_id)
         if not isinstance(decision_id, str) or not re.fullmatch(r"decision-[0-9a-f]{32}", decision_id):
             raise ValueError("Invalid evaluation decision identifier.")
@@ -636,6 +639,64 @@ class PostgresEvaluationStore:
             or not re.fullmatch(r"[0-9a-f]{64}", previous_fingerprint)
         ):
             raise ValueError("Invalid previous configuration fingerprint.")
+        profile_json = None
+        profile_target = None
+        if routing_profile is not None:
+            required_profile_keys = {
+                "harness_id", "model_id", "execution_mode", "route_fingerprint",
+                "quality_score", "latency_seconds", "estimated_cost", "local", "metadata",
+            }
+            if not isinstance(routing_profile, Mapping) or set(routing_profile) != required_profile_keys:
+                raise ValueError("routing_profile must contain exactly the supported evidence-backed profile fields.")
+            harness_id = routing_profile["harness_id"]
+            model_id = routing_profile["model_id"]
+            execution_mode = routing_profile["execution_mode"]
+            route_fingerprint = routing_profile["route_fingerprint"]
+            if harness_id not in {"hermes", "omp"} or not isinstance(model_id, str) or not model_id.strip() or model_id != model_id.strip():
+                raise ValueError("routing_profile must identify a valid Hermes/OMP model.")
+            if execution_mode not in {"local", "cloud", "mixed"} or type(routing_profile["local"]) is not bool:
+                raise ValueError("routing_profile execution mode/locality is invalid.")
+            if routing_profile["local"] is not (execution_mode == "local"):
+                raise ValueError("routing_profile locality must match its execution mode.")
+            route_payload = {
+                "harness_id": harness_id,
+                "model_id": model_id,
+                "execution_mode": execution_mode,
+            }
+            computed_route_fingerprint = sha256(json.dumps(
+                route_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            ).encode("utf-8")).hexdigest()
+            if route_fingerprint != target_fingerprint or computed_route_fingerprint != target_fingerprint:
+                raise ValueError("routing_profile route fingerprint does not match the pinned promotion target.")
+            for name in ("quality_score", "latency_seconds", "estimated_cost"):
+                value = routing_profile[name]
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError(f"routing_profile {name} must be a finite number.")
+                try:
+                    finite = isfinite(value)
+                except OverflowError:
+                    finite = False
+                if not finite or value < 0 or (name == "quality_score" and value > 1):
+                    raise ValueError(f"routing_profile {name} is outside its supported range.")
+            metadata = routing_profile["metadata"]
+            if not isinstance(metadata, Mapping) or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in metadata.items()
+            ):
+                raise ValueError("routing_profile metadata must contain string values.")
+            try:
+                paired_count = int(metadata.get("paired_sample_count", "0"))
+                sample_count = int(metadata.get("sample_count", "0"))
+            except (TypeError, ValueError):
+                raise ValueError("routing_profile sample provenance is invalid.") from None
+            if (
+                metadata.get("evaluation_decision_id") != decision_id
+                or paired_count < 5 or sample_count < paired_count
+                or re.fullmatch(r"[0-9a-f]{64}", metadata.get("evidence_run_ids_sha256", "")) is None
+            ):
+                raise ValueError("routing_profile is missing sufficient persisted decision/sample provenance.")
+            profile_json = _json_text(routing_profile)
+            profile_target = (harness_id, model_id)
         promotion_id = f"promotion-{uuid4().hex}"
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
@@ -695,14 +756,25 @@ class PostgresEvaluationStore:
                 )
                 if cursor.fetchone() is not None:
                     raise EvaluationRecordConflict("An active promotion must be rolled back before another promotion.")
+                if profile_target is not None:
+                    cursor.execute(
+                        f"""SELECT COUNT(*) FROM {self._promotions}
+                            WHERE state = 'promoted'
+                              AND routing_profile->>'harness_id' = %s
+                              AND routing_profile->>'model_id' = %s""",
+                        profile_target,
+                    )
+                    if cursor.fetchone()[0] != 0:
+                        raise EvaluationRecordConflict("This native target already has an active promoted routing profile.")
                 now = datetime.now(timezone.utc)
                 cursor.execute(
                     f"""INSERT INTO {self._promotions}
                         (promotion_id, experiment_id, decision_id, variant, state,
-                         target_fingerprint, previous_fingerprint, rollback_reason, created_at, updated_at)
-                        VALUES (%s, %s, %s, %s, 'promoted', %s, %s, NULL, %s, %s)""",
+                         target_fingerprint, previous_fingerprint, rollback_reason,
+                         routing_profile, created_at, updated_at)
+                        VALUES (%s, %s, %s, %s, 'promoted', %s, %s, NULL, %s::jsonb, %s, %s)""",
                     (promotion_id, experiment_id, decision_id, variant, target_fingerprint,
-                     previous_fingerprint, now, now),
+                     previous_fingerprint, profile_json, now, now),
                 )
         return promotion_id
 
