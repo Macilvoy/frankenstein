@@ -1420,3 +1420,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Remaining quality limitation: TrendScope acceptance criteria still require human semantic review. The new routing feedback checks completeness/provenance of paired quality, duration, and cost estimates, but does not claim automated semantic correctness.
 
 - Native route fingerprints also pin an optional operator-supplied per-run USD cost estimate. The executor records it as an estimate (never invents a default), and routing feedback/promotion remains ineligible without complete cost coverage from adapter telemetry or explicit route estimates.
+
+
+### M34.29 — Repeated-batch pairing isolation
+
+- Evaluation task IDs now include a fresh per-invocation pairing namespace. Baseline and comparison variants share a task identity only within the same invocation/repetition.
+- Repeated experiment runs can therefore be compared without duplicate task-key collisions.
+- Added a regression test proving within-batch pairing and cross-batch disjointness.
+- Verification remains pending; tests have not been executed.
