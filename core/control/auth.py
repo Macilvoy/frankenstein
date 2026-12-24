@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
+import unicodedata
 
 from core.control.contracts import ControlCommand
 from core.policies.authorization import (
@@ -58,7 +59,7 @@ class ControlCommandPolicy:
             raise TypeError(f"{label} must be a collection of strings.") from exc
         if any(
             not isinstance(item, str) or not item.strip() or item != item.strip()
-            or len(item) > 256 or any(ord(char) < 32 or ord(char) == 127 for char in item)
+            or len(item) > 256 or any(unicodedata.category(char) in {"Cc", "Cf"} for char in item)
             for item in items
         ):
             raise ValueError(f"{label} contains an invalid value.")
