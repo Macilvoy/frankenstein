@@ -863,3 +863,7 @@ Aligned PostgreSQL transition validation with the immutable operation contract: 
 ## M33.32 — Pre-connection result JSON validation (implementation added; verification pending, 2026-12-24)
 
 Transition result mappings are now normalized and serialized before the PostgreSQL connection is opened. Invalid JSON object keys and NaN/infinite values fail at the API boundary rather than during a transaction. Added regression coverage; tests remain unrun pending consolidated verification.
+
+## M33.33 — Returned event payload normalization (implementation added; verification pending, 2026-12-24)
+
+Fixed a store-boundary mismatch where append_event normalized aware datetimes for PostgreSQL but constructed its returned ControlEvent from the original payload. The store now normalizes once and uses that exact snapshot for serialization and return, preserving UTC-normalized values across nested payloads. Added regression coverage asserting the returned immutable event matches persisted JSON. Tests remain unrun pending the consolidated verification pass.
