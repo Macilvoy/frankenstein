@@ -1316,3 +1316,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added strict JSON definition loading with duplicate-key and unknown-field rejection, explicit array/pair shape checks, timezone-aware timestamp parsing, and full `EvaluationExperiment` contract validation.
 - Experiment creation persists metadata only; CLI does not execute tasks or mutate routing.
 - Added parser and definition-loading tests; updated README and evaluation specification. Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.85 — Transport-neutral confirmation for consequential Control commands (implementation added; verification pending, 2026-12-24)
+
+- Added immutable boolean confirmation metadata to the shared `ControlCommand` contract.
+- ControlApi now requires explicit confirmation before authorization for service lifecycle mutations, integration installation, queued cancellation, and evidence-based reconciliation.
+- CLI binds required `--confirm`; HTTP clients must send `confirmed: true`; dashboard cancellation sends it only after the browser confirmation prompt.
+- Added regression coverage for unconfirmed cancellation and CLI confirmation propagation. Tests remain unrun pending the consolidated verification pass.
