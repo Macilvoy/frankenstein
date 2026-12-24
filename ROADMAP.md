@@ -2523,3 +2523,7 @@ Adjusted the reconstructed tracked-install command to use a JSON-compatible list
 ### M33.46 — Revalidate persisted recovery selectors at the domain boundary (implementation added; verification pending, 2026-12-24)
 
 Managed-service and integration outcome resolvers now independently enforce the same bounded identifier syntax used by tracked submission before calling subsystem inspection methods. This protects recovery from malformed or manually altered durable request-context values instead of relying solely on the original Control API validation path. Added regression coverage proving path-like persisted selectors are rejected without invoking service or integration inspection. Tests remain unrun pending consolidated verification.
+
+### M33.47 — Single-pass immutable Control contract snapshots (implementation added; verification pending, 2026-12-24)
+
+Replaced the previous validate-then-freeze traversal in Control contract mapping snapshots with one recursive operation that validates each value as it copies it into immutable mappings/tuples. This closes a time-of-check/time-of-use gap for nested custom Mapping implementations whose contents change between traversals. Non-string keys, non-finite floats, and non-JSON values are still rejected, while caller-owned nested structures remain detached. Added a regression mapping that changes its value on a second read and verified the contract boundary reads it only once. Tests remain unrun pending consolidated verification.
