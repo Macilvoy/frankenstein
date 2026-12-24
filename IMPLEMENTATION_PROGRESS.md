@@ -871,3 +871,7 @@ Fixed a store-boundary mismatch where append_event normalized aware datetimes fo
 ## M33.34 — Database-enforced operation result invariant (implementation added; verification pending, 2026-12-24)
 
 Added migration 015 with a PostgreSQL CHECK constraint that enforces object-shaped result JSON and prevents queued, running, failed, or cancelled operations from storing non-empty success-result data. Updated migration discovery coverage and added a focused assertion for the constraint. Tests remain unrun pending the consolidated verification pass.
+
+## M33.35 — Generic filesystem path redaction (implementation added; verification pending, 2026-12-24)
+
+Changed Control API serialization so any pathlib Path value is emitted as [redacted], including nested paths and fields outside the explicit sensitive-name list. Previously unknown path-bearing fields were converted to their full local filesystem strings. Added regression coverage. Tests remain unrun pending consolidated verification.
