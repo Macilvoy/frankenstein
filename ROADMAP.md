@@ -2759,3 +2759,11 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Construct ControlApi with its final application dependency in concurrency tests instead of mutating configuration afterward.
 - Keep parameterized CLI identity regressions correctly imported; verification remains pending.
+
+
+### M33.83 — Close shared Control API and CLI implementation scope
+
+- Completed the transport-neutral Control API, PostgreSQL-backed operation/event lifecycle, tracked mutation execution, authenticated Windows process identity and explicit policy, evidence-gated reconciliation, reconnect/cancellation, and standalone CLI integration.
+- Confirmed the current delivery boundary: Windows CLI only; no HTTP listener, network transport, or dashboard. Future interfaces must reuse the shared Control API.
+- Aligned architecture and operator documentation with the implemented scope and removed stale statements that CLI integration remained outstanding.
+- Implementation scope is complete. Consolidated regression verification remains intentionally pending; do not treat the milestone as verified until that pass is run.
