@@ -360,3 +360,8 @@ The Windows process-token identity adapter treats native handle acquisition as a
 ## Control Output Path Redaction Normalization
 
 Control API output redaction canonicalizes field-name separators before matching local-path fields. Hyphens and dots are normalized to underscores, so namespaced forms such as `environment.path`, `interpreter.path`, and `wheelhouse.path` receive the same path redaction as their underscore forms. The original output key is retained; only its non-null value is replaced. This normalization is in addition to recursive credential-name detection and PurePath value redaction.
+
+
+## Generic Filesystem-Path Output Redaction
+
+Control API serialization redacts string values under generic path-bearing field names as well as known environment-specific fields. After separator normalization, exact `path`, `cwd`, and `working_directory` names and names ending in `_path`, `_directory`, or `_dir` are treated as local filesystem paths. This rule is recursive and leaves unrelated metadata (for example, `service_directory_count`) visible.
