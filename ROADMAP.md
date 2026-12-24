@@ -2879,3 +2879,12 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Kept CLI inspection and comparison read-only; creating an experiment persists metadata only and does not execute tasks.
 - Added parser and definition-loading regression tests and documented migration 017 prerequisites.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M33.85 — Transport-neutral confirmation for consequential Control commands
+
+- Added an explicit `confirmed` flag to the shared ControlCommand contract.
+- Enforce confirmation in ControlApi before authorization for managed service mutations, integration installation, queued operation cancellation, and evidence-gated reconciliation.
+- Bind CLI `--confirm` into the command and carry the explicit confirmation field through HTTP envelopes; the dashboard sends it only after its user confirmation prompt.
+- Preserve the separation between confirmation and authorization: confirmation grants no permission.
+- Added Control API regression coverage for unconfirmed cancellation and CLI coverage for confirmation propagation. Tests remain unrun pending the consolidated verification pass.
