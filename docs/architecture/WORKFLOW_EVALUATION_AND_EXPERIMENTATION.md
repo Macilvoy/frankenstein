@@ -887,3 +887,11 @@ The `evaluate` command applies the conservative default paired decision
 policy and reports whether evidence is insufficient, regressive, non-improving,
 or accepted by the configured thresholds. It does not promote the variant or
 modify production routing.
+
+
+The service can optionally compose a `RuleBasedQualityEvaluator`. In that mode,
+the executor returns an `EvaluationExecutionOutput` containing structured
+metrics plus an ephemeral execution result. The quality checker sees that
+result in memory, the resulting assessment enriches the metric record, and only
+the structured metric record is persisted. The raw execution result is never
+serialized by the evaluation store.
