@@ -69,6 +69,7 @@ td button{padding:4px 8px}.status{font-weight:600}
 "use strict";
 let bearerToken = "";
 let selectedOperation = "";
+let streamCursor = 0;
 const byId = id => document.getElementById(id);
 const show = (id, value) => { byId(id).textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2); };
 const command = async (name, payload = {}, confirmed = false) => {
@@ -171,18 +172,28 @@ byId("events").addEventListener("click", () => guarded(async () => {
 }));
 byId("stream").addEventListener("click", () => guarded(async () => {
   if (!selectedOperation) return;
-  const response = await fetch("/v1/operations/" + encodeURIComponent(selectedOperation) + "/events/stream?after_sequence=0", {
-    headers: {"Authorization": "Bearer " + bearerToken}
+  const response = await fetch("/v1/operations/" + encodeURIComponent(selectedOperation) + "/events/stream?after_sequence=" + streamCursor, {
+    headers: {"Authorization": "Bearer " + bearerToken, "Last-Event-ID": String(streamCursor)}
   });
   if (!response.ok || !response.body) throw new Error("Event stream request failed: HTTP " + response.status);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let output = "";
-  show("detail", "Streaming operation events...");
+  let pending = "";
+  show("detail", "Streaming operation events from sequence " + streamCursor + "...");
   while (true) {
     const chunk = await reader.read();
     if (chunk.done) break;
-    output += decoder.decode(chunk.value, {stream: true});
+    const decoded = decoder.decode(chunk.value, {stream: true});
+    output += decoded;
+    pending += decoded;
+    const lines = pending.split("\\n");
+    pending = lines.pop() || "";
+    for (const line of lines) {
+      if (line.startsWith("id: ") && /^[0-9]+$/.test(line.slice(4))) {
+        streamCursor = Math.max(streamCursor, Number(line.slice(4)));
+      }
+    }
     show("detail", output.slice(-120000));
   }
   output += decoder.decode();
