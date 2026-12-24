@@ -230,7 +230,7 @@ def test_expired_executing_lease_is_retained_and_audited():
     assert len(cursor.insert_params) == 1
 
     payload = json.loads(cursor.insert_params[0][7])
-    assert payload["classification"] == "existing_codex_execution"
+    assert payload["classification"] == "existing_recoverable_execution"
     assert payload["lease_retained"] is True
     assert payload["new_dispatch"] is False
     assert payload["native_process_stopped"] is False
