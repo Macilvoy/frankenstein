@@ -37,10 +37,14 @@ class ControlApi:
         "services.stop",
         "services.recover",
         "integrations.install",
+        "tasks.approve",
+        "tasks.reject",
     })
     _CONFIRMATION_REQUIRED = _MUTATING | frozenset({
         "operations.cancel",
         "operations.reconcile",
+        "tasks.approve",
+        "tasks.reject",
     })
 
     def __init__(
@@ -70,6 +74,9 @@ class ControlApi:
         self._handlers = MappingProxyType({
             "environment.inspect": self._environment_inspect,
             "tasks.get": self._tasks_get,
+            "tasks.approvals.list": self._tasks_approvals_list,
+            "tasks.approve": self._tasks_approve,
+            "tasks.reject": self._tasks_reject,
             "tasks.progress": self._tasks_progress,
             "tasks.events": self._tasks_events,
             "projects.list": self._projects_list,
@@ -129,7 +136,10 @@ class ControlApi:
                 return denied
 
         try:
-            data = handler(command.payload)
+            if command.name in {"tasks.approve", "tasks.reject"}:
+                data = handler(command.payload, actor=command.actor)
+            else:
+                data = handler(command.payload)
             failed_operation = data.get("operation")
             if isinstance(failed_operation, Mapping) and failed_operation.get("success") is False:
                 return ControlResult(
@@ -389,6 +399,53 @@ class ControlApi:
         ):
             raise ValueError("A valid task_id is required.")
         return value
+
+    def _tasks_approvals_list(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"limit"})
+        limit = payload.get("limit", 100)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        return {"approvals": self._plain(
+            self._task_service().list_pending_approvals(limit=limit)
+        )}
+
+    def _tasks_approve(self, payload: Mapping[str, Any], *, actor: str) -> dict:
+        self._only(payload, {
+            "task_id", "expected_version", "requirements_covered",
+            "policy_reference", "policy_context_fingerprint", "reason",
+            "expected_policy_context_fingerprint",
+        })
+        requirements = payload.get("requirements_covered")
+        if not isinstance(requirements, list) or any(not isinstance(item, str) for item in requirements):
+            raise ValueError("requirements_covered must be an array of strings.")
+        return {"task": self._plain(self._task_service().approve_task(
+            self._task_id(payload),
+            expected_version=payload.get("expected_version"),
+            approver_id=actor,
+            requirements_covered=tuple(requirements),
+            policy_reference=payload.get("policy_reference"),
+            policy_context_fingerprint=payload.get("policy_context_fingerprint"),
+            reason=payload.get("reason", ""),
+            expected_policy_context_fingerprint=payload.get("expected_policy_context_fingerprint"),
+        ))}
+
+    def _tasks_reject(self, payload: Mapping[str, Any], *, actor: str) -> dict:
+        self._only(payload, {
+            "task_id", "expected_version", "requirements_rejected",
+            "policy_reference", "policy_context_fingerprint", "reason",
+        })
+        requirements = payload.get("requirements_rejected")
+        if not isinstance(requirements, list) or any(not isinstance(item, str) for item in requirements):
+            raise ValueError("requirements_rejected must be an array of strings.")
+        return {"task": self._plain(self._task_service().reject_task(
+            self._task_id(payload),
+            expected_version=payload.get("expected_version"),
+            approver_id=actor,
+            requirements_rejected=tuple(requirements),
+            policy_reference=payload.get("policy_reference"),
+            policy_context_fingerprint=payload.get("policy_context_fingerprint"),
+            reason=payload.get("reason", ""),
+        ))}
 
     def _tasks_get(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"task_id"})
