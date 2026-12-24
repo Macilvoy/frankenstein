@@ -3052,3 +3052,15 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Add API regressions and operator documentation.
 
 **Verification status:** implementation and regression tests added; no test suite or Windows native-harness acceptance run has been performed in this batch. Actual model-backed benchmark results, measured resource/token/cost data, and live routing activation remain dependent on local configured harnesses and explicit operator authorization.
+
+
+### M34.26 — Evidence-gated routing feedback
+
+- Derive a candidate routing profile only from an accepted persisted paired decision.
+- Require a minimum paired sample count and complete quality, duration, and cost-per-successful-task coverage.
+- Bind the report to exact experiment-pinned native route fingerprints and a quiescent evidence snapshot.
+- Include decision ID and a digest of candidate evidence run IDs in the candidate profile metadata.
+- Add `frank evaluation experiments feedback` and tests for eligible/ineligible reports.
+- Keep routing activation separate: generating feedback never changes production routing.
+
+Verification remains pending; no local model baseline or route activation is claimed.
