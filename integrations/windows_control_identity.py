@@ -114,7 +114,7 @@ class WindowsProcessTokenPrincipalProvider:
 
     def resolve_current_principal(self) -> AuthenticatedPrincipal:
         sid = self._sid_resolver()
-        if not isinstance(sid, str) or not sid.startswith("S-1-") or len(sid) > 184:
+        if not isinstance(sid, str) or not _SID_PATTERN.fullmatch(sid) or len(sid) > 184:
             raise ValueError("The Windows process-token provider returned an invalid user SID.")
         now = datetime.now(timezone.utc)
         return AuthenticatedPrincipal(
