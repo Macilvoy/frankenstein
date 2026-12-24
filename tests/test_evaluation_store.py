@@ -1,0 +1,177 @@
+from dataclasses import asdict
+from datetime import datetime, timezone
+import json
+
+import pytest
+
+from core.evaluation.contracts import EvaluationExperiment, TaskEvaluationMetrics
+from core.evaluation.store import (
+    EvaluationExperimentNotFound,
+    EvaluationRecordConflict,
+    PostgresEvaluationStore,
+)
+from core.orchestrator.database import DatabaseRuntime, DatabaseSettings
+
+
+class _Cursor:
+    def __init__(self, responses=()):
+        self.responses = list(responses)
+        self.calls = []
+
+    def execute(self, sql, params=None):
+        self.calls.append((" ".join(sql.split()), params))
+
+    def fetchone(self):
+        return self.responses.pop(0)
+
+    def fetchall(self):
+        return self.responses.pop(0)
+
+
+class _CursorContext:
+    def __init__(self, cursor):
+        self.cursor = cursor
+
+    def __enter__(self):
+        return self.cursor
+
+    def __exit__(self, *args):
+        return False
+
+
+class _Connection:
+    def __init__(self, cursor):
+        self.cursor_value = cursor
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def cursor(self):
+        return _CursorContext(self.cursor_value)
+
+
+class _Factory:
+    def __init__(self):
+        self.responses = []
+        self.calls = []
+
+    def __call__(self, settings, *, purpose):
+        self.calls.append(purpose)
+        return _Connection(_Cursor(self.responses.pop(0)))
+
+
+def _store():
+    factory = _Factory()
+    database = DatabaseRuntime(
+        DatabaseSettings(
+            backend="postgresql", schema="public", connection_profile="pg0",
+        ),
+        factory,
+    )
+    return PostgresEvaluationStore(database), factory
+
+
+def _experiment():
+    return EvaluationExperiment(
+        experiment_id="store-experiment",
+        objective="Compare controlled variants",
+        hypothesis="Candidate improves quality",
+        baseline_variant="baseline",
+        comparison_variants=("candidate",),
+        variant_fingerprints=(("baseline", "a" * 64), ("candidate", "b" * 64)),
+        variable_under_test="routing_policy",
+        control_conditions=("same workload",),
+        workload_versions=(("workload-a", "v1"),),
+        metric_names=("quality_score", "duration_ms"),
+        success_criteria=("quality does not regress",),
+        regression_criteria=("duration does not increase materially",),
+        max_runs=4,
+        rollback_strategy="restore baseline",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def _sample(variant="baseline", run_id="run-1"):
+    return TaskEvaluationMetrics(
+        task_id="task-a",
+        run_id=run_id,
+        workload_id="workload-a",
+        dataset_version="v1",
+        variant=variant,
+        outcome="succeeded",
+        measured_at=datetime.now(timezone.utc),
+        execution_mode="local",
+        duration_ms=100,
+        quality_score=0.9,
+    )
+
+
+def _experiment_json(experiment):
+    value = asdict(experiment)
+    value["created_at"] = experiment.created_at.isoformat()
+    return value
+
+
+def _sample_json(sample):
+    value = asdict(sample)
+    value["measured_at"] = sample.measured_at.isoformat()
+    return value
+
+
+def test_store_persists_immutable_experiment_metadata():
+    store, factory = _store()
+    experiment = _experiment()
+    factory.responses.append([(experiment.experiment_id,)])
+
+    assert store.create_experiment(experiment) == experiment
+    assert factory.calls == ["orchestration"]
+
+
+def test_store_rehydrates_experiment_and_metrics():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample()
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [(_experiment_json(experiment),)],
+        [(0,)],
+        [(sample.run_id,)],
+    ])
+
+    assert store.get_experiment(experiment.experiment_id) == experiment
+    assert store.record_sample(experiment.experiment_id, sample) == sample
+    assert factory.calls == ["orchestration"] * 4
+
+
+def test_store_rejects_samples_outside_pinned_workload_or_variant():
+    store, factory = _store()
+    experiment = _experiment()
+    wrong = _sample(variant="unlisted")
+    factory.responses.append([(_experiment_json(experiment),)])
+
+    with pytest.raises(ValueError, match="variant"):
+        store.record_sample(experiment.experiment_id, wrong)
+    assert len(factory.calls) == 1
+
+
+def test_store_enforces_run_budget_and_duplicate_run_ids():
+    store, factory = _store()
+    experiment = _experiment(max_runs=1)
+    sample = _sample()
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [(1,)],
+    ])
+
+    with pytest.raises(EvaluationRecordConflict, match="max_runs"):
+        store.record_sample(experiment.experiment_id, sample)
+
+
+def test_store_reports_missing_experiment():
+    store, factory = _store()
+    factory.responses.append([None])
+    with pytest.raises(EvaluationExperimentNotFound):
+        store.get_experiment("missing")
