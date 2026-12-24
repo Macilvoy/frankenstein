@@ -7,6 +7,8 @@ changing production routing, or persisting prompts and raw output.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 from datetime import datetime, timezone
 import time
 from math import isfinite
@@ -34,6 +36,20 @@ class EvaluationRoute:
             raise ValueError("An explicit model_id is required.")
         if not isinstance(self.execution_mode, str) or self.execution_mode not in {"local", "cloud", "mixed"}:
             raise ValueError("execution_mode must be local, cloud, or mixed.")
+
+
+    @property
+    def fingerprint(self) -> str:
+        payload = {
+            "harness_id": self.harness_id,
+            "model_id": self.model_id,
+            "execution_mode": self.execution_mode,
+        }
+        encoded = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
+        return sha256(encoded).hexdigest()
+
 
 
 class _EvaluationAttemptRepository:
@@ -121,6 +137,10 @@ class LiveHarnessEvaluationExecutor:
             raise ValueError("Configured native routes must cover exactly the experiment variants.")
         if tuple(sorted(self._fixtures.fingerprints)) != tuple(sorted(experiment.fixture_fingerprints)):
             raise ValueError("Local executable fixture fingerprints do not match the pinned experiment.")
+        pinned_routes = dict(experiment.variant_fingerprints)
+        actual_routes = {variant: route.fingerprint for variant, route in self._routes.items()}
+        if pinned_routes != actual_routes:
+            raise ValueError("Native route fingerprints do not match the experiment's pinned variant configurations.")
         if tuple(sorted(self._fixtures.workload_versions)) != tuple(sorted(experiment.workload_versions)):
             raise ValueError("Local fixture workload versions do not match the experiment.")
 
