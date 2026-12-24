@@ -117,6 +117,7 @@ const refreshOperations = async () => {
   renderOperations(data.operations || []);
 };
 const selectOperation = async (id, state) => {
+  if (selectedOperation !== id) streamCursor = 0;
   selectedOperation = id;
   byId("events").disabled = false;
   byId("stream").disabled = false;
