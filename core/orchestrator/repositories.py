@@ -404,6 +404,34 @@ class PostgresTaskRepository:
                     self._authorize_task_id(cursor, row[0])
         return tuple(_task_from_row(row) for row in rows)
 
+    def list_tasks(
+        self, *, limit: int = 100, status: TaskStatus | None = None,
+    ) -> tuple[TaskRecord, ...]:
+        """List a bounded, newest-first task page after project-scope authorization."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        if status is not None and not isinstance(status, TaskStatus):
+            raise TypeError("status must be a TaskStatus or None.")
+        tasks = self._table("frank_tasks")
+        query = f"""SELECT id, request, status, created_at, updated_at,
+                           version, parent_task_id, attempt_count,
+                           current_attempt_id
+                    FROM {tasks}"""
+        parameters: tuple[Any, ...]
+        if status is None:
+            query += " ORDER BY updated_at DESC, id DESC LIMIT %s"
+            parameters = (limit,)
+        else:
+            query += " WHERE status = %s ORDER BY updated_at DESC, id DESC LIMIT %s"
+            parameters = (status.value, limit)
+        with self.database.connect(purpose="task.read") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(query, parameters)
+                rows = cursor.fetchall()
+                for row in rows:
+                    self._authorize_task_id(cursor, row[0])
+        return tuple(_task_from_row(row) for row in rows)
+
     def get_task(self, task_id: UUID | str) -> TaskRecord:
         tasks = self._table("frank_tasks")
         with self.database.connect(purpose="task.read") as connection:
