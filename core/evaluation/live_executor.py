@@ -423,7 +423,7 @@ class LiveHarnessEvaluationExecutor:
             raise
         except NativeEvaluationUnresolvedError:
             raise
-        except Exception as exc:
+        except BaseException as exc:
             raise NativeEvaluationUnresolvedError(
                 "Native evaluation polling failed; the native process may still be active. Inspect before retrying."
             ) from exc
