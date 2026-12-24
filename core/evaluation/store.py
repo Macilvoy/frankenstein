@@ -827,8 +827,8 @@ class PostgresEvaluationStore:
                     cursor.execute(
                         f"""SELECT COUNT(*) FROM {self._promotions}
                             WHERE state = 'promoted'
-                              AND routing_profile->>'harness_id' = %s
-                              AND routing_profile->>'model_id' = %s""",
+                              AND lower(routing_profile->>'harness_id') = lower(%s)
+                              AND lower(routing_profile->>'model_id') = lower(%s)""",
                         profile_target,
                     )
                     if cursor.fetchone()[0] != 0:
