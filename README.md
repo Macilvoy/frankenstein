@@ -247,7 +247,7 @@ criteria without copying raw execution output. An isolated local fixture
 registry loads prompt/context material with strict path and size checks, keeps
 it out of PostgreSQL, and supplies paired fixture selection to the foreground
 Hermes/OMP executor. Native routes and fixture contents are SHA-256 pinned;
-route drift is rejected before dispatch. Local TrendScope repository metadata
+route drift is rejected before dispatch. Local project repository metadata
 can only be sent to local routes. Human reviews are append-only, and comparisons
 can explicitly select the latest review without silently falling back to
 automated scores. The live executor records durable native execution identity, duration, and outcome; token,
