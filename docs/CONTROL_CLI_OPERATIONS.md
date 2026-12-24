@@ -80,3 +80,36 @@ creating parallel operation or lifecycle logic.
 
 
 Identity acquisition is fail-closed: native token errors, malformed SID/provider output, and adapter failures all produce the same concise denial. No command is dispatched when the current process identity cannot be established.
+
+
+## Optional local HTTP interface and dashboard
+
+The CLI remains the primary headless operator interface. An optional local
+HTTP listener and browser dashboard can be started explicitly:
+
+```powershell
+$env:FRANKENSTEIN_CONTROL_HTTP_TOKEN = "<locally-generated-URL-safe-secret>"
+frank control serve --port 8765
+```
+
+Use a cryptographically random URL-safe token of 32–512 characters. Keep it
+in the process environment or an approved local secret store; do not commit it,
+paste it into logs, or share it. The dashboard prompts for the token and keeps
+it only in page memory. It does not write the token to localStorage or
+sessionStorage.
+
+Open `http://127.0.0.1:8765/`. The server refuses non-loopback bind addresses
+and rejects requests whose peer or Host header is not loopback. It exposes
+`GET /health` and `POST /v1/commands`; the command envelope contains
+`command_id`, `name`, and `payload`. Actor identity is derived from the
+authenticated listener configuration, never from client JSON. The shared
+Control authorizer independently checks the actor against the current
+Windows process-token principal and its explicit allowlist.
+
+The initial dashboard supports operation listing/inspection, event history,
+queued cancellation, service listing, and environment inspection. Cancellation
+is still limited to queued operations. Evidence-based reconciliation remains
+in the CLI because the dashboard does not yet collect and present authoritative
+reconciliation evidence. Streaming event delivery and broader task/project/
+worker workflows are still planned. The HTTP interface is not remotely
+accessible and is not started automatically.
