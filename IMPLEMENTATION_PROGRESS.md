@@ -1428,3 +1428,5 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Repeated experiment runs can therefore be compared without duplicate task-key collisions.
 - Added a regression test proving within-batch pairing and cross-batch disjointness.
 - Verification remains pending; tests have not been executed.
+
+- Human review CLI provenance is now derived from the trusted Windows process-token SID rather than a caller-supplied reviewer label. This identifies the Windows account launching the command; it does not claim interactive-user reauthentication.
