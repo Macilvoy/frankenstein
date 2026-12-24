@@ -73,9 +73,20 @@ def _resolve_current_process_user_sid() -> str:
     kernel32.LocalFree.restype = ctypes.c_void_p
 
     token = ctypes.c_void_p()
-    if not advapi32.OpenProcessToken(
+    opened = bool(advapi32.OpenProcessToken(
         kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token),
-    ) or not token.value:
+    ))
+    if not opened:
+        error = ctypes.get_last_error()
+        # A failing native call should not normally return a handle, but do
+        # not leak one if an implementation or test double partially sets it.
+        if token.value:
+            try:
+                kernel32.CloseHandle(token)
+            except Exception:
+                pass
+        raise OSError(error, "Could not open the current process token.")
+    if not token.value:
         raise OSError(ctypes.get_last_error(), "Could not open the current process token.")
 
     try:
