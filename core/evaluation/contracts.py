@@ -131,6 +131,9 @@ class TaskEvaluationMetrics:
     acceptance_criteria_passed: int | None = None
     quality_score: float | None = None
     failure_category: str | None = None
+    quality_evaluator_id: str | None = None
+    quality_evidence_references: tuple[str, ...] = ()
+    quality_assessed_at: datetime | None = None
 
     def __post_init__(self) -> None:
         for name in ("task_id", "run_id", "workload_id", "dataset_version", "variant"):
@@ -138,7 +141,18 @@ class TaskEvaluationMetrics:
         _optional_identifier(self.model_id, "model_id")
         _optional_identifier(self.harness_id, "harness_id")
         _optional_identifier(self.failure_category, "failure_category")
+        _optional_identifier(self.quality_evaluator_id, "quality_evaluator_id")
         _aware_datetime(self.measured_at, "measured_at")
+        if not isinstance(self.quality_evidence_references, tuple):
+            raise TypeError("quality_evidence_references must be a tuple.")
+        for index, reference in enumerate(self.quality_evidence_references):
+            _identifier(reference, f"quality_evidence_references[{index}]")
+        if len(set(self.quality_evidence_references)) != len(self.quality_evidence_references):
+            raise ValueError("quality_evidence_references must not contain duplicates.")
+        if self.quality_assessed_at is not None:
+            _aware_datetime(self.quality_assessed_at, "quality_assessed_at")
+        if (self.quality_evaluator_id is None) != (self.quality_assessed_at is None):
+            raise ValueError("quality evaluator identity and assessment timestamp must be supplied together.")
         if not isinstance(self.outcome, str) or self.outcome not in _OUTCOMES:
             raise ValueError(f"outcome must be one of {sorted(_OUTCOMES)}.")
         if (
