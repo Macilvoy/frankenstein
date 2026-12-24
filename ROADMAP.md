@@ -2706,3 +2706,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Freeze the operation store and authoritative outcome resolver on each configured reconciler instance.
 - Add regression coverage preventing runtime replacement of either dependency. Verification pending.
+
+
+### M33.75 — Reject Unicode control and format characters in Control identifiers
+
+- Reject Unicode Cc/Cf characters in trusted Control policy identifiers and reconciliation evidence references, including C1 and bidi-format characters.
+- Add focused regressions; verification remains pending.
