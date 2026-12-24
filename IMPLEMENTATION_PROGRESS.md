@@ -992,3 +992,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Native token handles and allocated SID strings are released on all paths. Invalid or unavailable token data fails closed.
 - The provider identifies the Windows process security principal; it is not interactive re-authentication and does not itself authorize any command. It must be combined with the explicit ControlCommandPolicy.
 - Added injected-resolver tests for principal provenance, lifetime bounds, and invalid SID rejection. Windows-native API execution and consolidated suite verification remain pending.
+
+
+## M33.57 — CLI durable Control operation workflows (implementation added; verification pending, 2026-12-24)
+
+- Added the standalone CLI command family: operations list/get/events/reconnect/cancel/reconcile.
+- Every action dispatches through ControlApi with a Windows process-token principal, explicit issuer/provider policy, PostgreSQL Control store, and authoritative Environment Manager resolver registry.
+- State-changing cancellation and reconciliation require --confirm; the policy allowlist includes those commands only for the confirmed invocation. Existing domain boundaries remain authoritative: cancellation only cancels queued operations, and recovery resolves from evidence without redispatch.
+- Added parser tests for all operations and for mandatory confirmation. Tests remain unrun; Windows-native identity and complete suite verification are reserved for the consolidated pass.
