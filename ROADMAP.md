@@ -3116,3 +3116,56 @@ Verification remains pending; tests have been added but not executed.
 - Updated Windows SID cleanup, AppContainer SID validation, broker IPC fixtures, and supervisor integration tests.
 
 The complete Windows pytest suite passed in GitHub Actions on both Python 3.12 and 3.13 (run 51677122970). This verifies the non-PostgreSQL repository suite on both supported Windows Python versions. Opt-in live PostgreSQL integration, real model-backed Hermes/OMP evaluation benchmarks, measured token/resource/TTFT baselines, and target-machine security acceptance remain separate checks; they are not implied by the CI result.
+
+## M35 — First-class Frankenstein dashboard
+
+The browser dashboard is a core Frankenstein product surface, not an optional demo or a final cosmetic task. It must make the local orchestration system understandable and operable without requiring the user to memorize CLI commands. The dashboard shares the same application services, Control API, authorization decisions, and durable state as the CLI; it must not introduce parallel business logic or weaken confirmation boundaries.
+
+### M35.1 — Dashboard product definition and acceptance contract
+
+- Define the dashboard's primary operator journeys and information architecture: system overview; tasks and execution history; task details, progress, and events; approvals; projects; workers; harness/model routes; managed services and environment; evaluation evidence; and security/connection status.
+- Define empty, loading, stale, disconnected, unauthorized, partial-failure, and recovery states for each relevant view.
+- Define responsive desktop/tablet/mobile behavior, keyboard navigation, accessible labels/focus, readable status semantics, and safe rendering of untrusted values.
+- Keep the dashboard local-only and dependency-free by default; no external asset/CDN, telemetry, hosted backend, paid service, or browser persistence of bearer credentials.
+- Map every visible action to an existing authorized Control API command or explicitly record the missing backend capability. No mock data or pretend controls.
+- Acceptance: documented user journeys and a traceable UI-to-Control-API capability matrix; no unimplemented controls presented as functional.
+
+### M35.2 — Dashboard information architecture and visual system
+
+- Replace the current long single-page collection of raw JSON panels with a coherent operator workspace: overview/navigation, clear hierarchy, status summaries, structured tables, detail views, and contextual actions.
+- Provide consistent status, timestamp, identifier, empty-state, error, and confirmation patterns; retain raw structured detail as a deliberate expandable diagnostic view.
+- Make layouts responsive and usable at narrow widths without hiding critical fields or actions.
+- Preserve the self-contained local asset model and strict output encoding; do not add third-party frontend dependencies without a demonstrated need.
+- Acceptance: browser-level coverage for navigation, responsive layout contracts, safe text rendering, and all primary view states.
+
+### M35.3 — Operational overview and task workspace
+
+- Provide a useful at-a-glance system overview: task counts/states, recent activity, pending approvals, worker/service health, and actionable warnings, with unknown data shown as unknown rather than fabricated.
+- Provide task discovery/filtering and a structured task detail workspace with request, state, progress, attempt/execution identity where authorized, event timeline, result/artifact references, and explicit safe actions.
+- Support the normal authorized task lifecycle from the dashboard wherever the shared Control API exposes it; otherwise add the missing shared application/Control API capability before exposing the action.
+- Acceptance: end-to-end tests from dashboard interaction through the shared Control API to durable task state, including authorization failures and stale-state conflicts.
+
+### M35.4 — Projects, workers, harnesses, and environment views
+
+- Present registered projects and safe project details; show workers and their current health/ownership; show harness/model availability and route capability evidence; show managed services and environment diagnostics.
+- Clearly distinguish configured, discovered, available, running, degraded, and unknown states. Redact secrets and sensitive filesystem details consistently with the Control API.
+- Add only operator actions backed by explicit authorization and confirmation; preserve local native execution defaults.
+- Acceptance: service/API contract tests plus dashboard integration coverage for unavailable providers, redaction, and partial failures.
+
+### M35.5 — Evaluation and optimization workspace
+
+- Present persisted experiments, pinned workload/route provenance, paired samples, quality reviews, uncertainty, decisions, promotion/rollback history, and missing-measurement warnings.
+- Make the distinction between measured values, operator-supplied estimates, and unknown values unmistakable. Never invent tokens, latency, resource use, or cost.
+- Keep evaluation and routing activation explicit; dashboard review must not silently promote or alter production routes.
+- Acceptance: views reproduce persisted CLI/API evidence and enforce the same eligibility, authorization, confirmation, and quiescence rules.
+
+### M35.6 — Security, usability, and release acceptance
+
+- Review bearer-token lifecycle, in-memory handling, loopback/Host protections, CSP, request limits, authorization, confirmation, redaction, and browser-side injection boundaries.
+- Add automated browser-level or equivalent DOM/HTTP interaction tests for all critical journeys, including disconnect/reconnect, event replay, token rotation, approvals, and operation/task failures.
+- Validate on the target Windows environment with the supported browser and actual local PostgreSQL/application services; document setup, operation, troubleshooting, and security limitations.
+- Acceptance: dashboard is independently usable for routine Frankenstein operation, not merely diagnostic inspection; all visible critical actions have automated coverage and target-Windows acceptance evidence.
+
+**Scope boundary:** all product implementation and validation remains within Frankenstein. Other repositories/products are not separate roadmap targets. Workload fixtures may be used only to validate Frankenstein's own orchestration and dashboard capabilities.
+
+**Status:** planned. The existing local dashboard is an initial operator surface with operation inspection, task lookup, approvals, projects, worker/service/environment inspection, and token rotation. It is not yet considered a complete first-class dashboard; the M35 acceptance criteria above remain open.
