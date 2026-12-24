@@ -1012,6 +1012,12 @@ class HarnessWorker:
         session: HarnessWorkerSession,
     ) -> tuple[HarnessWorkerSession, Any]:
         """Renew the lease, then poll and reconcile native execution."""
+        if not hasattr(self, "_completion_ack_pending"):
+            self._completion_ack_pending = set(
+                getattr(self, "_terminal_ack_pending", set())
+            )
+        if not hasattr(self, "_completion_affinity_finished"):
+            self._completion_affinity_finished = set()
         retried = self._retry_completion_acknowledgement(session)
         if retried is not None:
             return session, retried
@@ -1150,6 +1156,12 @@ class HarnessWorker:
         describing the checkpoint. A None action means no control
         was pending.
         """
+        if not hasattr(self, "_completion_ack_pending"):
+            self._completion_ack_pending = set(
+                getattr(self, "_terminal_ack_pending", set())
+            )
+        if not hasattr(self, "_completion_affinity_finished"):
+            self._completion_affinity_finished = set()
         retried = self._retry_completion_acknowledgement(session)
         if retried is not None:
             return session, {
