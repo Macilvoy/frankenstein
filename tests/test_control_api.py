@@ -1186,3 +1186,21 @@ def test_control_api_redacts_generic_path_and_directory_string_fields():
             "service_directory_count": 3,
         },
     }
+
+
+def test_control_api_freezes_authorization_dependencies_and_handler_routing():
+    application = SimpleNamespace()
+    authorizer = lambda command: False
+    api = ControlApi(application, authorizer=authorizer)
+
+    with pytest.raises(AttributeError, match="configuration is immutable"):
+        api.authorizer = lambda command: True
+    with pytest.raises(AttributeError, match="configuration is immutable"):
+        api.application = SimpleNamespace()
+    with pytest.raises(AttributeError, match="configuration is immutable"):
+        api.operation_store = object()
+    with pytest.raises(TypeError):
+        api._handlers["services.start"] = lambda payload: {"success": True}
+    with pytest.raises(AttributeError, match="configuration is immutable"):
+        api._handlers = {}
+    assert api.authorizer is authorizer
