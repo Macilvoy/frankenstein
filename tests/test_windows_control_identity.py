@@ -24,7 +24,7 @@ def test_windows_process_token_provider_mints_short_lived_sid_principal():
 
 
 @pytest.mark.parametrize("sid", [
-    "", "operator", "S-2-5-18", "S-1-not-a-sid", "S-1-" + "1" * 200,
+    "", "operator", "S-2-5-18", "S-1-5", "S-1-not-a-sid", "S-1-" + "1" * 200,
     "S-1-5-4294967296", "S-1-281474976710656", "S-1-5-01",
     "S-1-5-" + "-".join(["1"] * 16),
 ])
