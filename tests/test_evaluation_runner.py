@@ -149,3 +149,21 @@ def test_runner_returns_a_comparison_for_each_declared_variant():
     assert {item.comparison.variant for item in result.comparisons} == {
         "candidate", "alternate",
     }
+
+
+def test_runner_uses_distinct_pairing_task_ids_across_repeated_invocations():
+    executor = lambda workload, variant, task_id, run_id: _metrics(
+        workload, variant, task_id, run_id,
+    )
+    runner = EvaluationExperimentRunner(executor)
+    first = runner.run(_experiment(), _workloads())
+    second = runner.run(_experiment(), _workloads())
+    first_ids = {item.task_id for item in first.samples}
+    second_ids = {item.task_id for item in second.samples}
+    assert len(first_ids) == len(second_ids) == 2
+    assert first_ids.isdisjoint(second_ids)
+    for result in (first, second):
+        for task_id in {item.task_id for item in result.samples}:
+            assert {
+                item.variant for item in result.samples if item.task_id == task_id
+            } == {"baseline", "candidate"}
