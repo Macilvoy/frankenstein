@@ -196,8 +196,6 @@ class ManagedIntegrationInstallOutcomeResolver:
             raise TypeError("An EnvironmentManager is required.")
         if not callable(getattr(environment_manager, "inspect_integration", None)):
             raise TypeError("EnvironmentManager must expose inspect_integration().")
-        if not callable(getattr(environment_manager, "list_integrations", None)):
-            raise TypeError("EnvironmentManager must expose list_integrations().")
         self.environment_manager = environment_manager
 
     def __call__(self, operation: ControlOperation) -> ControlOperationResolution:
@@ -206,17 +204,14 @@ class ManagedIntegrationInstallOutcomeResolver:
         if operation.operation_type != "integrations.install":
             raise ValueError("Integration resolver received an unsupported operation type.")
         selected = operation.request_context.get("integrations")
-        if selected is None:
-            identifiers = tuple(
-                spec.identifier for spec in self.environment_manager.list_integrations()
-                if spec.default_install
-            )
-        elif isinstance(selected, (tuple, list)) and selected and all(
+        if isinstance(selected, (tuple, list)) and selected and all(
             isinstance(item, str) and item and item.strip() == item for item in selected
         ):
             identifiers = tuple(selected)
         else:
-            raise RuntimeError("The durable operation has no valid integration selectors.")
+            # Never infer recovery targets from today's defaults. The exact set
+            # must have been captured when the original side effect was submitted.
+            raise RuntimeError("The durable operation has no persisted integration selectors.")
         if len({item.casefold() for item in identifiers}) != len(identifiers):
             raise RuntimeError("The durable operation contains duplicate integration selectors.")
         if not identifiers:
