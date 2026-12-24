@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import fields, is_dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import PurePath
 import re
 from uuid import uuid4
 from typing import Any, Callable, Mapping
@@ -305,7 +305,7 @@ class ControlApi:
                 else:
                     normalized[key] = ControlApi._plain(item)
             return normalized
-        if isinstance(value, Path):
+        if isinstance(value, PurePath):
             return "[redacted]"
         if isinstance(value, datetime):
             return value.isoformat()
