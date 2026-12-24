@@ -127,3 +127,63 @@ def test_sensitive_field_name_detects_common_session_and_identity_tokens():
         "worker_process_env",
     ):
         assert is_sensitive_field_name(key) is True
+
+
+def test_control_command_policy_requires_explicit_command_and_trusted_provenance():
+    from core.control.auth import ControlCommandPolicy
+
+    policy = ControlCommandPolicy(
+        allowed_commands={"operations.get", "operations.reconnect"},
+        trusted_issuers={"windows-local-identity"},
+        trusted_provider_ids={"windows-process-token"},
+        allowed_subjects={"sid:S-1-5-21-100"},
+    )
+    trusted = AuthenticatedPrincipal(
+        issuer="windows-local-identity", subject="sid:S-1-5-21-100",
+        provider_id="windows-process-token",
+        authenticated_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+        authentication_method="windows-access-token", assurance_level="local-process",
+    )
+    read = ControlCommand(command_id="read-1", name="operations.get", actor=trusted.subject,
+                          payload={"operation_id": "op-1"})
+    mutation = ControlCommand(command_id="mutate-1", name="operations.cancel", actor=trusted.subject,
+                              payload={"operation_id": "op-1"})
+    wrong_subject = AuthenticatedPrincipal(
+        issuer=trusted.issuer, subject="sid:S-1-5-21-200", provider_id=trusted.provider_id,
+        authenticated_at=trusted.authenticated_at, expires_at=trusted.expires_at,
+        authentication_method=trusted.authentication_method, assurance_level=trusted.assurance_level,
+    )
+    wrong_provider = AuthenticatedPrincipal(
+        issuer=trusted.issuer, subject=trusted.subject, provider_id="untrusted-provider",
+        authenticated_at=trusted.authenticated_at, expires_at=trusted.expires_at,
+        authentication_method=trusted.authentication_method, assurance_level=trusted.assurance_level,
+    )
+    assert policy(read, trusted) is True
+    assert policy(mutation, trusted) is False
+    assert policy(read, wrong_subject) is False
+    assert policy(read, wrong_provider) is False
+
+
+def test_authenticated_control_authorizer_rejects_stale_principal_and_invalid_age():
+    import pytest
+    from core.control.auth import ControlCommandPolicy
+
+    base = _principal()
+    stale = AuthenticatedPrincipal(
+        issuer=base.issuer, subject=base.subject, provider_id=base.provider_id,
+        authenticated_at=datetime.now(timezone.utc) - timedelta(minutes=6),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=1),
+        authentication_method=base.authentication_method, assurance_level=base.assurance_level,
+    )
+    policy = ControlCommandPolicy(
+        allowed_commands={"services.start"}, trusted_issuers={"issuer"},
+        trusted_provider_ids={"provider"},
+    )
+    assert AuthenticatedControlAuthorizer(
+        PrincipalProvider(stale), policy, max_authentication_age=timedelta(minutes=5),
+    )(_command()) is False
+    with pytest.raises(ValueError):
+        AuthenticatedControlAuthorizer(
+            PrincipalProvider(_principal()), policy, max_authentication_age=timedelta(0),
+        )
