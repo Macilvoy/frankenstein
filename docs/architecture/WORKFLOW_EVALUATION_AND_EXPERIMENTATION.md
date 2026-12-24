@@ -1,6 +1,6 @@
 # Workflow Evaluation and Experimentation
 
-- **Status:** Foundational contracts and an initial metadata-only TrendScope workload set implemented; experiment execution, persistence, executable benchmark fixtures, measured baselines, and routing feedback remain outstanding
+- **Status:** Foundational contracts, metadata-only TrendScope workloads, bounded experiment runner, and PostgreSQL experiment/sample persistence implemented; executable benchmark fixtures, measured baselines, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding
 - **Phase:** 7 — Real-World Validation (architecture defined in Phase 1)
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `ORCHESTRATION_ENGINE.md`, `MODEL_AND_HARNESS_ROUTING.md`
 
@@ -773,3 +773,25 @@ variants have usable samples. It does not persist results, generate prompts,
 choose routes, judge output quality, promote configurations, or feed results
 back into production routing. Those capabilities require the durable store,
 isolated fixtures, evaluator, and explicit promotion workflow.
+
+
+## 23. Durable evaluation records
+
+`PostgresEvaluationStore` persists immutable experiment definitions and
+validated task metric records in the caller-managed PostgreSQL schema.
+Migration 017 adds experiment and sample tables with foreign-key ownership,
+bounded identifiers, outcome constraints, JSON-object checks, and indexes for
+variant and workload retrieval.
+
+The store accepts samples only when the experiment exists, the variant is
+declared, the workload ID and dataset version are pinned, and the experiment's
+`max_runs` budget has not been consumed. Writes for one experiment serialize
+on its definition row so concurrent local writers cannot bypass that budget.
+Run IDs are unique within an experiment. Definitions cannot be overwritten;
+create conflicts are reported rather than silently replacing provenance.
+
+Persisted records contain only the workload/experiment metadata and structured
+metrics contracts. They do not store prompts, raw project context, credentials,
+or generated task output. The store is non-owning: callers remain responsible
+for database connectivity and applying migrations. Comparison reports are
+reconstructed from persisted samples and the existing paired comparison logic.
