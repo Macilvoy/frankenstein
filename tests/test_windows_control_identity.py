@@ -214,3 +214,32 @@ def test_native_sid_resolver_fails_closed_when_native_cleanup_fails(
     with pytest.raises(OSError, match=message):
         identity._resolve_current_process_user_sid()
     assert calls["close"] == 1
+
+
+
+def test_native_sid_resolver_rejects_successful_token_open_without_handle(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    import integrations.windows_control_identity as identity
+
+    class Function:
+        def __init__(self, callback):
+            self.callback = callback
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    kernel32 = SimpleNamespace(GetCurrentProcess=Function(lambda: 123))
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=Function(lambda process, access, output: 1),
+        GetTokenInformation=Function(lambda *args: pytest.fail("must not query a null token")),
+        ConvertSidToStringSidW=Function(lambda *args: pytest.fail("must not convert a null token")),
+    )
+    monkeypatch.setattr(identity, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kwargs: {
+        "kernel32": kernel32, "advapi32": advapi32,
+    }[name], raising=False)
+
+    with pytest.raises(OSError, match="Could not open the current process token"):
+        identity._resolve_current_process_user_sid()
