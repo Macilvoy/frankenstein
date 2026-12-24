@@ -485,9 +485,35 @@ class PostgresEvaluationStore:
                  "state", "started_at", "finished_at", "failure_category")
         return tuple(dict(zip(names, row)) for row in rows)
 
+    @staticmethod
+    def _read_snapshot_marker(self, cursor, experiment_id: str) -> tuple[int, int, datetime | None, int, datetime | None]:
+        cursor.execute(
+            f"""SELECT
+                    (SELECT COUNT(*) FROM {self._runs} WHERE experiment_id = %s),
+                    (SELECT COUNT(*) FROM {self._runs} WHERE experiment_id = %s AND state = 'running'),
+                    (SELECT MAX(finished_at) FROM {self._runs} WHERE experiment_id = %s),
+                    (SELECT COUNT(*) FROM {self._quality_reviews} WHERE experiment_id = %s),
+                    (SELECT MAX(assessed_at) FROM {self._quality_reviews} WHERE experiment_id = %s)""",
+            (experiment_id, experiment_id, experiment_id, experiment_id, experiment_id),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise EvaluationStoreError("The evaluation snapshot marker could not be read.")
+        return tuple(row)
+
+    def get_snapshot_marker(
+        self, experiment_id: str,
+    ) -> tuple[int, int, datetime | None, int, datetime | None]:
+        self._validate_experiment_id(experiment_id)
+        self.get_experiment(experiment_id)
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                return self._read_snapshot_marker(cursor, experiment_id)
+
     def record_decision(
         self, experiment_id: str, *, comparison_variant: str, decision, policy,
         quality_source: str = "deterministic",
+        snapshot_marker: tuple[int, int, datetime | None, int, datetime | None],
     ) -> str:
         """Persist the exact advisory gate result and thresholds used to derive it."""
         from dataclasses import asdict
@@ -512,6 +538,14 @@ class PostgresEvaluationStore:
                 experiment = _experiment_from_payload(row[0])
                 if comparison_variant not in experiment.comparison_variants:
                     raise ValueError("comparison_variant is not part of the experiment.")
+                current_marker = self._read_snapshot_marker(cursor, experiment_id)
+                if (
+                    not isinstance(snapshot_marker, tuple)
+                    or len(snapshot_marker) != 5
+                    or snapshot_marker[1] != 0
+                    or current_marker != snapshot_marker
+                ):
+                    raise EvaluationRecordConflict("Evaluation data changed or a run is active; recompute the comparison before recording a decision.")
                 cursor.execute(
                     f"""INSERT INTO {self._decisions}
                         (decision_id, experiment_id, comparison_variant, status,
