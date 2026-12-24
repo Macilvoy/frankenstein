@@ -1114,3 +1114,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Extended evidence-reference validation to reject ASCII DEL (0x7F), alongside the existing C0 control-character rejection.
 - Added a regression for a DEL-suffixed evidence reference.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.71 — Freeze authenticated Control trust configuration (implementation added; verification pending, 2026-12-24)
+
+- Converted `AuthenticatedControlAuthorizer` to a frozen, slotted dataclass with validated constructor assignment.
+- Prevented reassignment of the principal provider, authorization policy callback, and maximum authentication age after construction.
+- Added regression coverage proving all three trust-configuration fields reject mutation while normal authorization remains available.
+- Tests remain unrun pending the consolidated verification pass.
