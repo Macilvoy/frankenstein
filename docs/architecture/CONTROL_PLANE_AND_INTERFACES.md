@@ -483,3 +483,7 @@ Generic event append now creates one recursively normalized JSON snapshot and us
 ### M33.34 — Database-enforced operation result invariant (implementation added; verification pending, 2026-12-24)
 
 Migration 015 adds a PostgreSQL CHECK constraint requiring every operation result to be a JSON object and requiring non-succeeded operations to retain an empty result object. This makes the result/state contract durable at the database boundary as well as in the immutable Python contract and transition method. Migration discovery and SQL-invariant regression coverage were added. Tests remain unrun pending consolidated verification.
+
+### M33.35 — Generic filesystem path redaction (implementation added; verification pending, 2026-12-24)
+
+Control result normalization now redacts every pathlib Path value, including paths nested in collections or exposed under fields not covered by the existing named-field redaction list. This closes a leak where an unrecognized path-bearing field could serialize a local filesystem location. Added regression coverage for top-level and nested Path objects. Tests remain unrun.
