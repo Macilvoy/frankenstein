@@ -343,7 +343,19 @@ byId("task-submit-form").addEventListener("submit", event => guarded(async () =>
 byId("task-get").addEventListener("click", () => guarded(async () => selectTask(taskId())));
 byId("task-progress").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.progress", {task_id: taskId(), event_limit: 50}))));
 byId("task-events").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}))));
-byId("task-results").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.results", {task_id: taskId()}))));
+byId("task-results").addEventListener("click", () => guarded(async () => {
+  const id = taskId();
+  const [results, progress] = await Promise.all([
+    command("tasks.results", {task_id: id}),
+    command("tasks.progress", {task_id: id, event_limit: 100})
+  ]);
+  const attempts = progress.progress?.attempts || [];
+  const artifacts = await Promise.all(attempts.map(async attempt => ({
+    attempt_id: attempt.id,
+    artifacts: (await command("tasks.artifacts.list", {task_id: id, attempt_id: attempt.id})).artifacts || []
+  })));
+  show("task-output", {results: results.results || [], attempts, artifacts});
+}));
 byId("task-prepare").addEventListener("click", () => guarded(async () => {
   const task = selectedTask || (await command("tasks.get", {task_id: taskId()})).task;
   if (task.status !== "created") throw new Error("Only CREATED tasks can be prepared.");
