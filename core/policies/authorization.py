@@ -130,15 +130,16 @@ def is_sensitive_field_name(key: Any) -> bool:
     if normalized in FORBIDDEN_SENSITIVE_KEYS:
         return True
     parts = tuple(part for part in normalized.split("_") if part)
-    sensitive_components = {
-        "password", "secret", "token", "credential", "credentials",
-        "authorization", "bearer", "dsn", "environ", "environment",
-    }
-    if any(part in sensitive_components for part in parts):
+    if any(part in {"password", "secret", "credential", "credentials",
+                    "authorization", "bearer", "dsn"} for part in parts):
         return True
     compound_names = {
         ("api", "key"), ("private", "key"), ("connection", "string"),
-        ("access", "token"), ("refresh", "token"), ("client", "secret"),
+        ("access", "token"), ("refresh", "token"), ("oauth", "token"),
+        ("client", "secret"), ("api", "token"), ("auth", "token"),
+        ("token", "value"), ("token", "secret"),
+        ("process", "environment"), ("environment", "variables"),
+        ("environment", "vars"), ("env", "vars"),
     }
     return any(
         parts[index:index + len(compound)] == compound
