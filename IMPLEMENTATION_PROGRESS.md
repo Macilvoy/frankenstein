@@ -1358,3 +1358,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Extended `EvaluationService` with optional immutable `RuleBasedQualityEvaluator` composition; apply assessment identity/criteria validation before persisting enriched metrics.
 - Persist structured metrics only; do not serialize raw execution output.
 - Added service integration test for criterion evaluation and metric enrichment. Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.15 — Quality assessment provenance in durable metrics (implementation added; verification pending, 2026-12-24)
+
+- Extended task metrics with quality evaluator ID, assessment timestamp, and immutable evidence-reference metadata.
+- Quality enrichment now preserves evaluator provenance even when some criteria remain unknown; unknown assessments still do not produce quality scores or acceptance counts.
+- PostgreSQL JSONB rehydration restores evidence references as tuples.
+- Added service assertions for provenance retention. Tests remain unrun pending the consolidated verification pass.
