@@ -557,3 +557,8 @@ Sensitive-field detection is centralized in the authorization policy module and 
 ### M33.53 — scope-consistent CLI-first architecture
 
 Reconciled the architecture's purpose, logical diagram, principles, and interface/security sections with the explicit scope decision: CLI is the current operator interface; HTTP transport and dashboard are deferred. Future interfaces must reuse the shared Control API rather than introduce parallel business logic. No server or browser implementation is included in this milestone.
+
+
+### M33.54 — common session-token and process-environment aliases
+
+Extended the shared sensitive-field detector to cover session, identity, bearer, and JWT token fields, plus process-scoped environment aliases. The detector continues to distinguish operational token metrics and environment status metadata from credential-bearing values. Added focused regression cases. Verification remains pending.
