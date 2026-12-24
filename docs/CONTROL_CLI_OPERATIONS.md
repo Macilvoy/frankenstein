@@ -130,3 +130,8 @@ The SSE endpoint accepts either the after_sequence query parameter or the
 Last-Event-ID header for reconnect. Streams are bounded to 60 seconds and
 clients should reconnect with the last received sequence. The HTTP interface
 is not remotely accessible and is not started automatically.
+
+
+## Approval queue and decisions
+
+The loopback dashboard exposes a bounded pending-approval queue. It lists only tasks in `waiting_for_approval` and uses the task repository's project-scope checks before returning records. Approve and reject actions require explicit browser confirmation and the shared Control API confirmation flag. The API derives the approver identity from the authenticated Windows process principal; the browser cannot submit an arbitrary approver ID. Each decision is bound to the current task version, policy reference, policy-context SHA-256 fingerprint, requirements covered/rejected, and operator reason. A stale task version or changed policy context is rejected by the orchestration repository. No approval is performed by merely opening or refreshing the dashboard.
