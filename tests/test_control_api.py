@@ -847,6 +847,25 @@ def test_control_contracts_reject_tzinfo_without_utc_offset(factory):
         factory(datetime(2026, 12, 24, 1, 0, tzinfo=_NoOffsetTimezone()))
 
 
+@pytest.mark.parametrize("progress", [None, 0, 99.9])
+def test_succeeded_control_operation_requires_complete_progress(progress):
+    with pytest.raises(ValueError, match="100 percent"):
+        ControlOperation(
+            "operation-succeeded", "environment.install", "succeeded",
+            datetime.now(timezone.utc), progress_percent=progress,
+            result={"installed": True}, version=3,
+        )
+
+
+def test_succeeded_control_operation_accepts_complete_progress():
+    operation = ControlOperation(
+        "operation-succeeded", "environment.install", "succeeded",
+        datetime.now(timezone.utc), progress_percent=100,
+        result={"installed": True}, version=3,
+    )
+    assert operation.progress_percent == 100
+
+
 @pytest.mark.parametrize("progress", [float("nan"), float("inf"), float("-inf")])
 def test_control_operation_rejects_nonfinite_progress(progress):
     with pytest.raises(ValueError, match="progress"):
