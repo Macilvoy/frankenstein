@@ -210,6 +210,7 @@ frank evaluation experiments list
 frank evaluation experiments get EXPERIMENT_ID
 frank evaluation experiments samples EXPERIMENT_ID --variant candidate
 frank evaluation experiments compare EXPERIMENT_ID --variant candidate
+frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate
 ```
 
 Experiment definitions and structured metric samples are stored in PostgreSQL
