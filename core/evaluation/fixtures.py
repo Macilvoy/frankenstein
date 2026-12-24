@@ -60,7 +60,7 @@ class EvaluationFixture:
                 path is None or path.is_absolute() or not path.parts
                 or any(part in {"", ".", ".."} for part in path.parts)
                 or path.as_posix() != relative_path
-                or "\\" in relative_path
+                or "\\" in relative_path or ":" in relative_path
                 or any(ord(char) < 32 or ord(char) == 127 for char in relative_path)
                 or relative_path in seen
             ):
@@ -210,7 +210,7 @@ def load_evaluation_fixtures(
                 pure.is_absolute() or not pure.parts
                 or any(part in {"", ".", ".."} for part in pure.parts)
                 or pure.as_posix() != relative
-                or "\\" in relative
+                or "\\" in relative or ":" in relative
                 or any(ord(char) < 32 or ord(char) == 127 for char in relative)
             ):
                 raise ValueError("Context file references must remain inside the fixture directory.")
@@ -223,10 +223,13 @@ def load_evaluation_fixtures(
             resolved = candidate.resolve(strict=True)
             if not resolved.is_relative_to(root) or not resolved.is_file():
                 raise ValueError("Fixture context file must be a regular file within the fixture directory.")
-            data = resolved.read_bytes()
-            total_bytes += len(data)
-            if total_bytes > _MAX_CONTEXT_BYTES:
+            size = resolved.stat().st_size
+            if size < 0 or size > _MAX_CONTEXT_BYTES - total_bytes:
                 raise ValueError("Total fixture context exceeds the size limit.")
+            data = resolved.read_bytes()
+            if len(data) != size:
+                raise ValueError("Fixture context changed while it was being loaded.")
+            total_bytes += size
             try:
                 text = data.decode("utf-8")
             except UnicodeDecodeError as exc:
