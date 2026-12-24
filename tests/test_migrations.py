@@ -25,20 +25,20 @@ def test_control_operation_event_migration_is_discovered_in_order() -> None:
     directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
     migrations = _migration_files(directory)
 
-    assert migrations[-7][0] == 13
-    assert migrations[-7][1] == "control_operations_events"
-    assert migrations[-6][0] == 14
-    assert migrations[-6][1] == "control_operation_request_context"
-    assert migrations[-5][0] == 15
-    assert migrations[-5][1] == "control_operation_result_invariant"
-    assert migrations[-4][0] == 16
-    assert migrations[-4][1] == "control_operation_success_progress"
-    assert migrations[-3][0] == 17
-    assert migrations[-3][1] == "evaluation_experiments"
-    assert migrations[-2][0] == 18
-    assert migrations[-2][1] == "evaluation_run_lifecycle"
-    assert migrations[-1][0] == 19
-    assert migrations[-1][1] == "evaluation_quality_reviews"
+    assert migrations[-8][0] == 13
+    assert migrations[-8][1] == "control_operations_events"
+    assert migrations[-7][0] == 14
+    assert migrations[-7][1] == "control_operation_request_context"
+    assert migrations[-6][0] == 15
+    assert migrations[-6][1] == "control_operation_result_invariant"
+    assert migrations[-5][0] == 16
+    assert migrations[-5][1] == "control_operation_success_progress"
+    assert migrations[-4][0] == 17
+    assert migrations[-4][1] == "evaluation_experiments"
+    assert migrations[-3][0] == 18
+    assert migrations[-3][1] == "evaluation_run_lifecycle"
+    assert migrations[-2][0] == 19
+    assert migrations[-2][1] == "evaluation_quality_reviews"
 
 
 def test_control_operation_result_migration_enforces_success_only_object_results() -> None:
@@ -112,3 +112,15 @@ def test_evaluation_promotion_migration_pins_decision_variant_and_rollback_targe
     assert "UNIQUE (decision_id, experiment_id, comparison_variant)" in sql
     assert "FOREIGN KEY (decision_id, experiment_id, variant)" in sql
     assert "previous_fingerprint TEXT NOT NULL" in sql
+
+
+
+def test_evaluation_native_attempt_migration_persists_only_native_identity_and_safe_metadata():
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    sql = (directory / "020_evaluation_native_attempts.sql").read_text(encoding="utf-8")
+    assert "frank_evaluation_native_attempts" in sql
+    assert "REFERENCES {{schema}}.frank_evaluation_runs" in sql
+    assert "harness_id IN ('hermes', 'omp')" in sql
+    assert "metadata JSONB NOT NULL" in sql
+    assert "prompt" not in sql
+    assert "output" not in sql
