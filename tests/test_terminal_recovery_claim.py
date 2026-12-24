@@ -151,10 +151,11 @@ def test_claims_only_running_detached_supervisor_identity(harness_id):
     metadata = {
         "dispatch_state": "started",
         "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
-        "native_dispatch_mode": "detached_windows_supervisor",
+        "native_recovery_enabled": True,
         "native_root_id": "trusted-root",
         "native_endpoint_id": "a" * 32,
         "native_process_id": "12345",
+        "native_manifest_path": "C:/execution/manifest.json",
     }
     if harness_id == "omp":
         metadata["native_session_id"] = "22222222-2222-4222-8222-222222222222"
@@ -168,8 +169,8 @@ def test_claims_only_running_detached_supervisor_identity(harness_id):
     assert lease is not None
     assert lease.task_id == UUID(TASK_ID)
     claim_query = cursor.calls[0][0]
-    assert "native_dispatch_mode" in claim_query
-    assert "native_endpoint_id" in claim_query
+    assert "native_recovery_enabled" in claim_query
+    assert "native_manifest_path" in claim_query
     assert "native_process_id" in claim_query
 
 
