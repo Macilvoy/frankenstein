@@ -136,3 +136,5 @@ def test_evaluation_routing_activation_migration_adds_optional_profile_json():
     sql = (directory / "021_evaluation_routing_activation.sql").read_text(encoding="utf-8")
     assert "ADD COLUMN IF NOT EXISTS routing_profile JSONB" in sql
     assert "jsonb_typeof(routing_profile) = 'object'" in sql
+    assert "frank_evaluation_one_active_routing_target_idx" in sql
+    assert "WHERE state = 'promoted' AND routing_profile IS NOT NULL" in sql
