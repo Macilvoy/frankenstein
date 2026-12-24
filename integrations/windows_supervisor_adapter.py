@@ -68,6 +68,9 @@ class DetachedSupervisorLaunch:
             client=client, endpoint_id=ready.endpoint_id,
             execution_id=ready.execution_id, supervisor_pid=ready.supervisor_pid,
             native_launch=process_launch,
+            # Root identity comes from the trusted installer-created launch
+            # object, never from task metadata or the child readiness message.
+            root_id=getattr(process_launch, "root_id", None),
         )
 
     def close(self) -> None:
