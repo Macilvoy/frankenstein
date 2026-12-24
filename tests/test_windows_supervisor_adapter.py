@@ -418,7 +418,10 @@ def test_bridge_restore_existing_uses_authenticated_provider_without_launch(tmp_
     execution = bridge.restore_existing(request)
 
     from integrations.contracts import ExecutionRecoveryCapability
-    assert bridge.recovery_capabilities == frozenset({ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT})
+    assert bridge.recovery_capabilities == frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+    })
     assert provider.calls == [(request.task_id, request.attempt_id)]
     assert execution.execution_id == launch.execution_id
 
