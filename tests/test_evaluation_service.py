@@ -12,7 +12,14 @@ class _MemoryStore(PostgresEvaluationStore):
     def __init__(self, experiment, samples=()):
         self.experiment = experiment
         self.samples = list(samples)
-        self.runs = {}
+        self.runs = {
+            sample.run_id: {"state": "completed", "task_id": sample.task_id, "variant": sample.variant}
+            for sample in self.samples
+        }
+
+    def list_runs(self, experiment_id, *, limit=1000):
+        assert experiment_id == self.experiment.experiment_id
+        return tuple(self.runs.values())[:limit]
 
     def begin_run(self, experiment_id, *, run_id, task_id, workload_id, dataset_version, variant):
         assert experiment_id == self.experiment.experiment_id
