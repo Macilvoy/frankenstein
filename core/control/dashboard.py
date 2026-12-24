@@ -57,13 +57,14 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <div class="toolbar"><h2>System overview</h2><button id="overview-refresh">Refresh overview</button><span id="overview-updated" class="muted" role="status">Not refreshed</span></div>
 <div class="metrics" aria-live="polite">
 <div class="metric"><span>Tasks (latest 200)</span><strong id="metric-tasks">—</strong><em id="metric-task-detail">Connect to load</em></div>
-<div class="metric"><span>Operations</span><strong id="metric-operations">—</strong><em id="metric-operation-detail">Connect to load</em></div>
-<div class="metric"><span>Pending approvals</span><strong id="metric-approvals">—</strong><em>Authorization queue</em></div>
+<div class="metric"><span>Operations (latest 200)</span><strong id="metric-operations">—</strong><em id="metric-operation-detail">Connect to load</em></div>
+<div class="metric"><span>Pending approvals (up to 200)</span><strong id="metric-approvals">—</strong><em>Authorization queue</em></div>
 <div class="metric"><span>Projects</span><strong id="metric-projects">—</strong><em>Registered projects</em></div>
 <div class="metric"><span>Managed services</span><strong id="metric-services">—</strong><em id="metric-service-detail">Status not loaded</em></div>
 <div class="metric"><span>Worker</span><strong id="metric-worker">Unknown</strong><em>Enter worker ID below</em></div>
 </div>
 <div id="recent-tasks" class="muted">Recent task activity has not been loaded.</div>
+<div id="overview-alerts" class="muted" role="status">System warnings have not been evaluated.</div>
 <p class="muted">Counts and health are shown only when the Control API returns them. A dash or Unknown means the information has not been loaded or is unavailable; it does not mean zero or healthy.</p>
 </section>
 <section id="operation-workspace">
@@ -105,13 +106,15 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 </section>
 <section id="projects">
 <div class="toolbar"><h2>Projects</h2><button id="projects-refresh">Refresh projects</button></div>
-<pre id="projects-output" class="muted">Project registry has not been loaded.</pre>
+<div id="projects-list" class="muted">Project registry has not been loaded.</div>
+<pre id="projects-output" class="muted">Select a project to inspect its redacted metadata and configuration.</pre>
 </section>
 <section id="execution">
 <h2>Execution and worker status</h2>
-<p class="muted">Worker health is queried from the configured provider. Harness/model inventory is not yet exposed by the Control API.</p>
-<div class="toolbar"><label for="worker-id">Worker ID</label><input id="worker-id" type="text" spellcheck="false" placeholder="Worker identifier"><button id="worker-refresh">Refresh worker status</button></div>
+<p class="muted">Capability discovery runs only when requested. Only verified available harness/model combinations and verified capability evidence are presented as executable targets.</p>
+<div class="toolbar"><label for="worker-id">Worker ID</label><input id="worker-id" type="text" spellcheck="false" placeholder="Worker identifier"><button id="worker-refresh">Refresh worker status</button><button id="capabilities-refresh">Discover verified targets</button></div>
 <pre id="worker-output" class="muted">Worker status has not been loaded.</pre>
+<div id="capabilities-output" class="muted">Capability inventory has not been discovered.</div>
 </section>
 <section id="environment-workspace">
 <div class="toolbar"><h2>Environment and managed services</h2><button id="services">Refresh services</button><button id="environment">Environment</button></div>
@@ -123,12 +126,15 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <pre id="detail" class="muted">Select an operation to inspect it.</pre>
 </section>
 <section id="evaluation">
-<div class="toolbar"><h2>Evaluation and optimization</h2></div>
-<div class="notice">Evaluation definitions, paired samples, quality reviews, uncertainty, decisions, and promotion history are durable Frankenstein capabilities, but the Control API does not yet expose a dashboard read surface for them. This view is intentionally read-only and reports the current limitation rather than displaying fabricated or incomplete evidence.</div>
+<div class="toolbar"><h2>Evaluation and optimization</h2><button id="evaluation-refresh">Refresh experiments</button></div>
+<p class="muted">Read-only view of persisted experiments, measured samples, paired comparisons, bootstrap uncertainty, human quality reviews, evidence-gated decisions, and promotion/rollback audit. Unknown measurements remain unknown.</p>
+<div id="evaluation-list" class="muted">Evaluation experiments have not been loaded.</div>
+<div id="evaluation-detail" class="muted">Select an experiment to inspect its evidence.</div>
 </section>
 <script>
 "use strict";
 let bearerToken = "";
+let overviewTimer = null;
 let selectedOperation = "";
 let streamCursor = 0;
 const byId = id => document.getElementById(id);
@@ -191,8 +197,14 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   const response = await fetch("/health", {headers: {"Authorization": "Bearer " + bearerToken}});
   if (!response.ok) throw new Error("Authentication failed.");
   show("connection", "Connected");
+  if (overviewTimer === null) {
+    overviewTimer = setInterval(() => {
+      if (bearerToken) refreshOverview().catch(() => {});
+    }, 30000);
+  }
   const initialLoads = await Promise.allSettled([
-    refreshTasks(), refreshOperations(), refreshApprovals(), refreshOverview()
+    refreshTasks(), refreshOperations(), refreshApprovals(),
+    refreshProjects(), refreshEvaluation(), refreshOverview()
   ]);
   if (initialLoads.every(item => item.status === "rejected")) {
     show("connection", "Authenticated, but dashboard data sources are unavailable");
@@ -251,14 +263,35 @@ const refreshOverview = async () => {
     byId("metric-service-detail").textContent = rows.map(item => item.identifier + ": " + (item.state || "unknown")).join(" · ") || "No services reported";
   } else { setMetric("metric-services", null); byId("metric-service-detail").textContent = "Unavailable"; }
   const workerId = byId("worker-id").value.trim();
+  let workerWarning = "";
   if (workerId) {
     try {
       const result = await command("workers.status", {worker_id: workerId});
       const worker = result.worker || {};
       setMetric("metric-worker", worker.state || worker.status || "Unknown");
-    } catch (_) { setMetric("metric-worker", "Unavailable"); }
-  } else setMetric("metric-worker", "Unknown");
+      if (!worker.state && !worker.status) workerWarning = "Worker state is unknown for " + workerId + ".";
+    } catch (_) { setMetric("metric-worker", "Unavailable"); workerWarning = "Worker health is unavailable for " + workerId + "."; }
+  } else { setMetric("metric-worker", "Unknown"); workerWarning = "Worker health has not been checked; enter a worker ID."; }
   const failed = results.filter(item => item.status === "rejected").length;
+  const alerts = [];
+  results.forEach((item, index) => { if (item.status === "rejected") alerts.push(reads[index][0] + " is unavailable."); });
+  if (tasks.status === "fulfilled" && (tasks.value.tasks || []).some(item => item.status === "failed")) alerts.push("One or more of the latest 200 tasks has failed; inspect its events and result.");
+  if (operations.status === "fulfilled" && (operations.value.operations || []).some(item => item.state === "failed")) alerts.push("One or more recent Control operations failed; inspect operation details.");
+  if (approvals.status === "fulfilled" && (approvals.value.approvals || []).length) alerts.push((approvals.value.approvals || []).length + " task(s) are waiting for authorization review.");
+  if (services.status === "fulfilled") {
+    for (const service of services.value.services || []) {
+      if (["degraded", "unhealthy", "failed", "unknown"].includes(String(service.state || "").toLowerCase())) alerts.push("Managed service " + String(service.identifier) + " reports " + String(service.state) + ".");
+    }
+  }
+  if (workerWarning) alerts.push(workerWarning);
+  const alertRoot = byId("overview-alerts"); alertRoot.replaceChildren();
+  const alertHeading = document.createElement("h3"); alertHeading.textContent = "Actionable warnings"; alertRoot.appendChild(alertHeading);
+  if (!alerts.length) alertRoot.append("No warnings were reported by the sources that were successfully checked.");
+  else {
+    const list = document.createElement("ul");
+    for (const alert of alerts) { const item = document.createElement("li"); item.textContent = alert; list.appendChild(item); }
+    alertRoot.appendChild(list);
+  }
   byId("overview-updated").textContent = "Updated " + new Date().toLocaleTimeString() + (failed ? " · " + failed + " source(s) unavailable" : "");
 };
 byId("overview-refresh").addEventListener("click", () => guarded(refreshOverview));
@@ -316,10 +349,43 @@ const refreshTasks = async () => {
   renderTaskList(data.tasks || []); renderRecentTasks((data.tasks || []).slice(0, 8));
   return data.tasks || [];
 };
+const renderTaskDetail = task => {
+  const root = byId("task-output"); root.replaceChildren();
+  const heading = document.createElement("h3"); heading.textContent = "Task " + String(task.id); root.appendChild(heading);
+  const fields = [["State", task.status], ["Version", task.version], ["Created", task.created_at], ["Updated", task.updated_at], ["Attempts", task.attempt_count], ["Current attempt", task.current_attempt_id], ["Project", task.request?.project_id], ["Checkout", task.request?.checkout_id]];
+  const list = document.createElement("dl");
+  for (const [label, value] of fields) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = label; dd.textContent = value === null || value === undefined ? "Unknown / not set" : String(value); list.append(dt, dd); }
+  root.appendChild(list);
+  const requestHeading = document.createElement("h4"); requestHeading.textContent = "Request"; root.appendChild(requestHeading);
+  const request = document.createElement("p"); request.textContent = task.request?.request || "No request text available."; root.appendChild(request);
+  const details = document.createElement("details"), summary = document.createElement("summary"), raw = document.createElement("pre");
+  summary.textContent = "Raw task record"; raw.textContent = JSON.stringify(task, null, 2); details.append(summary, raw); root.appendChild(details);
+};
+const renderTaskProgress = progress => {
+  const root = byId("task-output"); root.replaceChildren();
+  const heading = document.createElement("h3"); heading.textContent = "Execution progress"; root.appendChild(heading);
+  const summary = document.createElement("p"); summary.textContent = "Attempts: " + progress.attempts.length + " · queued: " + progress.queued_attempts + " · running: " + progress.running_attempts + " · succeeded: " + progress.succeeded_attempts + " · failed: " + progress.failed_attempts + " · events: " + progress.event_count; root.appendChild(summary);
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Attempt", "State", "Role", "Harness", "Model", "Started", "Finished"]) { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead); const body = document.createElement("tbody");
+  for (const attempt of progress.attempts) { const row = document.createElement("tr"); for (const value of [attempt.id, attempt.status, attempt.role_id, attempt.harness_id, attempt.model_id, attempt.started_at, attempt.finished_at]) { const td = document.createElement("td"); td.textContent = String(value ?? "Unknown"); row.appendChild(td); } body.appendChild(row); }
+  table.appendChild(body); root.appendChild(table);
+  const details = document.createElement("details"), summaryRaw = document.createElement("summary"), raw = document.createElement("pre"); summaryRaw.textContent = "Full progress snapshot"; raw.textContent = JSON.stringify(progress, null, 2); details.append(summaryRaw, raw); root.appendChild(details);
+};
+const renderTaskEvents = events => {
+  const root = byId("task-output"); root.replaceChildren();
+  const heading = document.createElement("h3"); heading.textContent = "Task event timeline"; root.appendChild(heading);
+  if (!events.length) { root.append("No events recorded."); return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Sequence", "Time", "Event", "Actor", "State change", "Payload"]) { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead); const body = document.createElement("tbody");
+  for (const event of events) { const row = document.createElement("tr"), change = [event.from_status, event.to_status].filter(Boolean).join(" → "); for (const value of [event.sequence, event.occurred_at, event.event_type, event.actor, change, JSON.stringify(event.payload || {})]) { const td = document.createElement("td"); td.textContent = String(value ?? ""); row.appendChild(td); } body.appendChild(row); }
+  table.appendChild(body); root.appendChild(table);
+};
 const selectTask = async id => {
   byId("task-id").value = id;
   const data = await command("tasks.get", {task_id: id}); selectedTask = data.task;
-  show("task-output", data.task);
+  renderTaskDetail(data.task);
   byId("task-prepare").disabled = !["created", "planning"].includes(data.task.status);
   byId("task-cancel").disabled = ["completed", "failed", "cancelled"].includes(data.task.status);
 };
@@ -342,8 +408,8 @@ byId("task-submit-form").addEventListener("submit", event => guarded(async () =>
   byId("task-submit-form").reset(); await refreshTasks(); await refreshOverview(); await selectTask(data.task.id);
 }));
 byId("task-get").addEventListener("click", () => guarded(async () => selectTask(taskId())));
-byId("task-progress").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.progress", {task_id: taskId(), event_limit: 50}))));
-byId("task-events").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}))));
+byId("task-progress").addEventListener("click", () => guarded(async () => { const data = await command("tasks.progress", {task_id: taskId(), event_limit: 100}); renderTaskProgress(data.progress); }));
+byId("task-events").addEventListener("click", () => guarded(async () => { const data = await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}); renderTaskEvents(data.events || []); }));
 byId("task-results").addEventListener("click", () => guarded(async () => {
   const id = taskId();
   const [results, progress] = await Promise.all([
@@ -359,8 +425,8 @@ byId("task-results").addEventListener("click", () => guarded(async () => {
 }));
 byId("task-prepare").addEventListener("click", () => guarded(async () => {
   const task = selectedTask || (await command("tasks.get", {task_id: taskId()})).task;
-  if (task.status !== "created") throw new Error("Only CREATED tasks can be prepared.");
-  if (!confirm("Analyze this task, approve the supplied planning constraints, and queue a verified execution attempt? No harness will be dispatched.")) return;
+  if (!["created", "planning"].includes(task.status)) throw new Error("Only CREATED or resumable PLANNING tasks can be prepared.");
+  if (!confirm("Analyze or resume this task, approve the supplied planning constraints, and queue a verified execution attempt? No harness will be dispatched.")) return;
   const data = await command("tasks.prepare", {
     task_id: task.id, expected_version: task.version,
     task_type: byId("prepare-task-type").value.trim() || null,
@@ -433,7 +499,77 @@ const refreshApprovals = async () => {
   table.appendChild(body); root.appendChild(table);
 };
 byId("approvals-refresh").addEventListener("click", () => guarded(async () => { await refreshApprovals(); await refreshOverview(); }));
-byId("projects-refresh").addEventListener("click", () => guarded(async () => { show("projects-output", (await command("projects.list")).projects); await refreshOverview(); }));
+const renderProjects = projects => {
+  const root = byId("projects-list"); root.replaceChildren();
+  if (!projects.length) { root.textContent = "No registered projects found."; return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Project", "Name", "Inspect"]) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const project of projects) {
+    const id = project.project_id || project.id;
+    const row = document.createElement("tr");
+    for (const value of [id, project.name || project.display_name || "—"]) { const cell = document.createElement("td"); cell.textContent = String(value ?? ""); row.appendChild(cell); }
+    const action = document.createElement("td"), button = document.createElement("button");
+    button.type = "button"; button.textContent = "Inspect";
+    button.addEventListener("click", () => guarded(async () => {
+      const detail = await command("projects.get", {project_id: String(id)});
+      const root = byId("projects-output"); root.replaceChildren();
+      const title = document.createElement("h3"); title.textContent = String(detail.project.name || detail.project.display_name || id); root.appendChild(title);
+      const use = document.createElement("button"); use.type = "button"; use.textContent = "Use project and active checkout for new task";
+      use.addEventListener("click", () => { byId("task-project").value = String(id); byId("task-checkout").value = detail.project.active_location_id || ""; byId("task-workspace").scrollIntoView({behavior: "smooth", block: "start"}); });
+      root.appendChild(use);
+      const raw = document.createElement("pre"); raw.textContent = JSON.stringify(detail.project, null, 2); root.appendChild(raw);
+    }));
+    action.appendChild(button); row.appendChild(action); body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const refreshProjects = async () => {
+  const data = await command("projects.list");
+  renderProjects(data.projects || []);
+  return data.projects || [];
+};
+byId("projects-refresh").addEventListener("click", () => guarded(async () => { await refreshProjects(); await refreshOverview(); }));
+const renderCapabilities = inventory => {
+  const root = byId("capabilities-output"); root.replaceChildren();
+  const targets = inventory.targets || [], inspections = inventory.harness_inspections || [];
+  const heading = document.createElement("h3"); heading.textContent = "Verified execution targets (" + targets.length + ")"; root.appendChild(heading);
+  if (!targets.length) root.append("No harness/model combination is currently verified as available.");
+  else {
+    const table = document.createElement("table"), head = document.createElement("tr");
+    for (const label of ["Harness", "Availability", "Model", "Provider", "Context", "Verified capabilities"]) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+    const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+    const body = document.createElement("tbody");
+    for (const target of targets) {
+      const row = document.createElement("tr");
+      const values = [
+        target.harness?.descriptor?.identifier,
+        target.harness?.availability,
+        target.model?.identifier,
+        target.model?.provider,
+        target.model?.context_window,
+        (target.verified_capabilities || []).join(", ")
+      ];
+      for (const value of values) { const cell = document.createElement("td"); cell.textContent = String(value ?? "Unknown"); row.appendChild(cell); }
+      body.appendChild(row);
+    }
+    table.appendChild(body); root.appendChild(table);
+  }
+  const status = document.createElement("p"); status.textContent = "Harness inspections: " + inspections.length; root.appendChild(status);
+  const diagnostics = inventory.diagnostics || [];
+  if (diagnostics.length) {
+    const list = document.createElement("ul");
+    for (const message of diagnostics) { const item = document.createElement("li"); item.textContent = String(message); list.appendChild(item); }
+    root.appendChild(list);
+  }
+  const raw = document.createElement("details"), summary = document.createElement("summary"), pre = document.createElement("pre");
+  summary.textContent = "Full capability evidence"; pre.textContent = JSON.stringify(inventory, null, 2); raw.append(summary, pre); root.appendChild(raw);
+};
+byId("capabilities-refresh").addEventListener("click", () => guarded(async () => {
+  const data = await command("capabilities.discover");
+  renderCapabilities(data.inventory);
+}));
 byId("worker-refresh").addEventListener("click", () => guarded(async () => {
   const workerId = byId("worker-id").value.trim();
   if (!workerId) throw new Error("Enter a worker ID first.");
@@ -441,6 +577,75 @@ byId("worker-refresh").addEventListener("click", () => guarded(async () => {
   show("worker-output", worker);
   setMetric("metric-worker", worker.state || worker.status || "Unknown");
 }));
+const renderEvaluationTable = (root, title, headers, rows) => {
+  const heading = document.createElement("h4"); heading.textContent = title; root.appendChild(heading);
+  if (!rows.length) { const empty = document.createElement("p"); empty.textContent = "No records."; root.appendChild(empty); return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of headers) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const values of rows) {
+    const row = document.createElement("tr");
+    for (const value of values) { const cell = document.createElement("td"); cell.textContent = String(value ?? "Unknown"); row.appendChild(cell); }
+    body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const renderEvaluationList = experiments => {
+  const root = byId("evaluation-list"); root.replaceChildren();
+  if (!experiments.length) { root.textContent = "No persisted evaluation experiments found."; return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Experiment", "Objective", "Baseline", "Comparisons", "Created", "Inspect"]) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const experiment of experiments) {
+    const row = document.createElement("tr");
+    for (const value of [experiment.experiment_id, experiment.objective, experiment.baseline_variant, (experiment.comparison_variants || []).join(", "), experiment.created_at]) {
+      const cell = document.createElement("td"); cell.textContent = String(value ?? ""); row.appendChild(cell);
+    }
+    const action = document.createElement("td"), button = document.createElement("button");
+    button.type = "button"; button.textContent = "Inspect";
+    button.addEventListener("click", () => guarded(() => selectEvaluationExperiment(experiment.experiment_id)));
+    action.appendChild(button); row.appendChild(action); body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const renderEvaluationDetail = data => {
+  const root = byId("evaluation-detail"); root.replaceChildren();
+  const experiment = data.experiment;
+  const heading = document.createElement("h3"); heading.textContent = "Experiment " + experiment.experiment_id; root.appendChild(heading);
+  const objective = document.createElement("p"); objective.textContent = experiment.objective; root.appendChild(objective);
+  const hypothesis = document.createElement("p"); hypothesis.textContent = "Hypothesis: " + experiment.hypothesis; root.appendChild(hypothesis);
+  const meta = document.createElement("p");
+  meta.textContent = "Baseline: " + experiment.baseline_variant + " · variants: " + (experiment.comparison_variants || []).join(", ") + " · metric definitions: " + (experiment.metric_names || []).join(", ");
+  root.appendChild(meta);
+  renderEvaluationTable(root, "Run ledger", ["Run", "Task", "Variant", "State", "Started", "Finished"], (data.runs || []).map(run => [run.run_id, run.task_id, run.variant, run.state, run.started_at, run.finished_at]));
+  renderEvaluationTable(root, "Measured samples", ["Run", "Workload", "Dataset", "Variant", "Outcome", "Quality", "Input tokens", "Output tokens", "Duration ms", "Cost USD"], (data.samples || []).map(sample => [sample.run_id, sample.workload_id, sample.dataset_version, sample.variant, sample.outcome, sample.quality_score, sample.input_tokens, sample.output_tokens, sample.duration_ms, sample.estimated_cost_usd]));
+  renderEvaluationTable(root, "Paired comparisons", ["Variant", "Paired", "All paired", "Success Δ", "Quality Δ", "Tokens Δ", "Duration Δ", "Cost Δ"], (data.comparisons || []).map(entry => {
+    const value = entry.comparison || {};
+    return [entry.variant, value.paired_sample_count, value.all_samples_paired, value.task_success_rate_delta, value.quality_score_delta, value.average_tokens_per_run_delta, value.average_duration_per_run_delta, value.average_cost_per_run_delta];
+  }));
+  const intervalRows = [];
+  for (const entry of data.uncertainty || []) for (const interval of entry.report?.intervals || []) {
+    intervalRows.push([entry.variant, interval.metric, interval.paired_count, interval.mean_delta, interval.lower_bound, interval.upper_bound, interval.probability_improved, interval.improvement_direction]);
+  }
+  renderEvaluationTable(root, "Paired bootstrap uncertainty (descriptive, not causal proof)", ["Variant", "Metric", "Paired", "Mean Δ", "Lower", "Upper", "P(improved)", "Direction"], intervalRows);
+  renderEvaluationTable(root, "Human quality reviews", ["Review", "Run", "Reviewer", "Score", "Criteria", "Evidence references", "Assessed"], (data.quality_reviews || []).map(item => [item.review_id, item.run_id, item.reviewer_id, item.quality_score, JSON.stringify(item.criteria || []), JSON.stringify(item.evidence_references || []), item.assessed_at]));
+  renderEvaluationTable(root, "Evidence-gated decisions", ["Decision", "Variant", "Status", "Paired", "Reasons"], (data.decisions || []).map(item => [item.decision_id, item.comparison_variant, item.status, item.paired_sample_count, (item.reasons || []).join("; ")]));
+  renderEvaluationTable(root, "Promotion and rollback audit", ["Promotion", "Variant", "State", "Target fingerprint", "Previous fingerprint", "Rollback reason"], (data.promotions || []).map(item => [item.promotion_id, item.variant, item.state, item.target_fingerprint, item.previous_fingerprint, item.rollback_reason]));
+  const details = document.createElement("details"), summary = document.createElement("summary"), raw = document.createElement("pre");
+  summary.textContent = "Full persisted evaluation snapshot"; raw.textContent = JSON.stringify(data, null, 2); details.append(summary, raw); root.appendChild(details);
+};
+const selectEvaluationExperiment = async id => {
+  const data = await command("evaluation.experiments.get", {experiment_id: id, limit: 500});
+  renderEvaluationDetail(data);
+};
+const refreshEvaluation = async () => {
+  const data = await command("evaluation.experiments.list", {limit: 100});
+  renderEvaluationList(data.experiments || []);
+};
+byId("evaluation-refresh").addEventListener("click", () => guarded(refreshEvaluation));
+
 byId("services").addEventListener("click", () => guarded(async () => { show("service-output", (await command("services.list")).services); await refreshOverview(); }));
 byId("environment").addEventListener("click", () => guarded(async () => show("service-output", await command("environment.inspect"))));
 byId("events").addEventListener("click", () => guarded(async () => {

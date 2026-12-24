@@ -36,8 +36,13 @@ introducing parallel business logic.
 The dashboard supports bounded task discovery, task submission, explicit
 analysis/approval/preparation, task inspection, progress and event history,
 persisted results and artifact metadata, and version-checked cancellation.
-Task creation persists intent only; preparation queues a verified attempt but
-does not dispatch a harness. All mutations pass through the authenticated
+It also supports redacted project inspection and project-to-task context selection,
+on-demand verified harness/model discovery, and read-only evaluation evidence
+including paired comparisons, bootstrap uncertainty, human quality reviews,
+decisions, and promotion/rollback history. The overview refreshes automatically
+and surfaces warnings from available task, operation, approval, worker, and service
+sources. Task creation persists intent only; preparation queues a verified
+attempt and does not dispatch a harness. All mutations pass through the authenticated
 Control API and require explicit confirmation.
 
 Background execution is independent of either interface. Closing the

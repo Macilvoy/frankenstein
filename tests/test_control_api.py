@@ -1629,3 +1629,104 @@ def test_control_api_exposes_authorized_results_and_artifact_metadata():
     assert artifacts.success is True
     assert artifacts.data["artifacts"][0]["artifact_id"] == "artifact-1"
     assert calls == [("results", "task-1"), ("artifacts", "task-1", "attempt-1")]
+
+
+def test_control_api_exposes_verified_capability_inventory():
+    calls = []
+    class Application:
+        def discover_capabilities(self):
+            calls.append("discover")
+            return {"targets": [{"harness": "hermes", "model": "verified-model"}], "diagnostics": []}
+
+    api = ControlApi(
+        Application(),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    result = api.dispatch(_command(
+        "capabilities.discover", {}, actor="trusted-operator",
+    ))
+    assert result.success is True
+    assert result.data["inventory"]["targets"][0]["model"] == "verified-model"
+    assert calls == ["discover"]
+
+
+def test_control_api_exposes_read_only_evaluation_evidence(monkeypatch):
+    from datetime import datetime, timezone
+    from core.control import api as api_module
+    from core.evaluation.contracts import EvaluationExperiment
+
+    experiment = EvaluationExperiment(
+        experiment_id="dashboard-experiment",
+        objective="Validate measured quality",
+        hypothesis="Candidate is no worse than baseline",
+        baseline_variant="baseline",
+        comparison_variants=("candidate",),
+        variant_fingerprints=(("baseline", "a" * 64), ("candidate", "b" * 64)),
+        variable_under_test="routing",
+        control_conditions=("same workload",),
+        workload_versions=(("workload-a", "v1"),),
+        metric_names=("quality_score",),
+        success_criteria=("quality improves",),
+        regression_criteria=("success rate does not regress",),
+        max_runs=4,
+        rollback_strategy="restore baseline",
+        created_at=datetime.now(timezone.utc),
+    )
+    calls = []
+    class Store:
+        def __init__(self, database):
+            calls.append(("init", database))
+        def list_experiments(self, *, limit):
+            calls.append(("list", limit))
+            return (experiment,)
+        def get_experiment(self, experiment_id):
+            calls.append(("get", experiment_id))
+            return experiment
+        def list_samples(self, experiment_id, *, limit):
+            calls.append(("samples", experiment_id, limit))
+            return ()
+        def compare_variants(self, experiment_id, *, comparison_variant, limit):
+            return {"paired_sample_count": 0, "comparison_variant": comparison_variant}
+        def list_runs(self, experiment_id, *, limit):
+            return ()
+        def list_quality_reviews(self, experiment_id, *, limit):
+            return ()
+        def list_decisions(self, experiment_id, *, limit):
+            return ({"decision_id": "decision-1", "status": "insufficient_data"},)
+        def list_promotions(self, experiment_id, *, limit):
+            return ()
+
+    monkeypatch.setattr("core.evaluation.store.PostgresEvaluationStore", Store)
+    api = ControlApi(
+        SimpleNamespace(database_runtime="database"),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    listed = api.dispatch(_command(
+        "evaluation.experiments.list", {"limit": 20}, actor="trusted-operator",
+    ))
+    detail = api.dispatch(_command(
+        "evaluation.experiments.get", {"experiment_id": experiment.experiment_id, "limit": 300},
+        actor="trusted-operator",
+    ))
+    assert listed.success is True
+    assert listed.data["experiments"][0]["experiment_id"] == experiment.experiment_id
+    assert detail.success is True
+    assert detail.data["experiment"]["baseline_variant"] == "baseline"
+    assert detail.data["comparisons"][0]["comparison"]["paired_sample_count"] == 0
+    assert detail.data["uncertainty"][0]["report"]["paired_task_count"] == 0
+    assert detail.data["decisions"][0]["status"] == "insufficient_data"
+    assert ("samples", experiment.experiment_id, 300) in calls
+
+
+def test_control_api_plain_normalizes_frozen_capability_sets():
+    assert ControlApi._plain(frozenset({"verified_text", "verified_code"})) == [
+        "verified_code", "verified_text",
+    ]
+
+
+def test_control_api_plain_normalizes_registered_project_location_uuids():
+    from uuid import uuid4
+    identifier = uuid4()
+    assert ControlApi._plain({"active_location_id": identifier}) == {
+        "active_location_id": str(identifier),
+    }

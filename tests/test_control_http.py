@@ -153,9 +153,16 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "tasks.prepare" in page
         assert "tasks.list" in page
         assert "tasks.cancel" in page
-        assert "Harness/model inventory is not yet exposed" in page
+        assert "renderTaskDetail" in page
+        assert "renderTaskProgress" in page
+        assert "renderTaskEvents" in page
+        assert "capabilities.discover" in page
+        assert "Verified execution targets" in page
         assert "Evaluation and optimization" in page
-        assert "does not yet expose a dashboard read surface" in page
+        assert "evaluation.experiments.list" in page
+        assert "evaluation.experiments.get" in page
+        assert "Actionable warnings" in page
+        assert "does not yet expose a dashboard read surface" not in page
         assert page.count('id="operations"') == 1
         assert page.count('id="environment"') == 1
         assert 'data-target="operation-workspace"' in page
@@ -168,6 +175,10 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "Rotate token" in page
         assert "Task workspace" in page
         assert "Projects" in page
+        assert "projects.get" in page
+        assert "Use project and active checkout for new task" in page
+        assert "capabilities.discover" in page
+        assert "evaluation.experiments.get" in page
         assert "Worker status" in page
         assert "streamCursor" in page
         assert "Last-Event-ID" in page
@@ -358,3 +369,15 @@ def test_dashboard_exposes_real_task_lifecycle_controls_and_no_mock_actions():
     assert "Task creation and preparation are not yet exposed" not in page
     assert "localStorage" not in page
     assert "sessionStorage" not in page
+
+
+def test_dashboard_dom_ids_and_navigation_targets_are_unique_and_resolvable():
+    import re
+    from core.control.dashboard import DASHBOARD_HTML
+
+    identifiers = re.findall(r'\bid="([^"]+)"', DASHBOARD_HTML)
+    targets = re.findall(r'data-target="([^"]+)"', DASHBOARD_HTML)
+    assert len(identifiers) == len(set(identifiers))
+    assert set(targets) <= set(identifiers)
+    assert "localStorage" not in DASHBOARD_HTML
+    assert "sessionStorage" not in DASHBOARD_HTML

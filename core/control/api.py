@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path, PurePath
 from types import MappingProxyType
 import re
-from uuid import uuid4
+from uuid import UUID, uuid4
 from typing import Any, Callable, Mapping
 
 from core.application import ApplicationRuntime
@@ -98,6 +98,9 @@ class ControlApi:
             "tasks.reject": self._tasks_reject,
             "tasks.progress": self._tasks_progress,
             "tasks.events": self._tasks_events,
+            "capabilities.discover": self._capabilities_discover,
+            "evaluation.experiments.list": self._evaluation_experiments_list,
+            "evaluation.experiments.get": self._evaluation_experiment_get,
             "projects.list": self._projects_list,
             "projects.get": self._projects_get,
             "workers.status": self._workers_status,
@@ -365,6 +368,8 @@ class ControlApi:
                 item.name: getattr(value, item.name)
                 for item in fields(value)
             })
+        if isinstance(value, (set, frozenset)):
+            return [ControlApi._plain(item) for item in sorted(value, key=str)]
         if isinstance(value, tuple):
             return [ControlApi._plain(item) for item in value]
         if isinstance(value, list):
@@ -399,6 +404,8 @@ class ControlApi:
                 else:
                     normalized[key] = ControlApi._plain(item)
             return normalized
+        if isinstance(value, UUID):
+            return str(value)
         if isinstance(value, PurePath):
             return "[redacted]"
         if isinstance(value, datetime):
@@ -751,6 +758,80 @@ class ControlApi:
         if self.worker_status_provider is None:
             raise RuntimeError("Worker status provider is not configured.")
         return {"worker": self._plain(self.worker_status_provider(worker_id))}
+
+    def _capabilities_discover(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, set())
+        discover = getattr(self.application, "discover_capabilities", None)
+        if not callable(discover):
+            raise RuntimeError("Capability discovery is not configured.")
+        return {"inventory": self._plain(discover())}
+
+    def _evaluation_store(self):
+        database = getattr(self.application, "database_runtime", None)
+        if database is None:
+            raise RuntimeError("Evaluation storage is not configured.")
+        from core.evaluation.store import PostgresEvaluationStore
+        return PostgresEvaluationStore(database)
+
+    def _evaluation_experiments_list(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"limit"})
+        limit = payload.get("limit", 100)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200.")
+        return {"experiments": self._plain(
+            self._evaluation_store().list_experiments(limit=limit)
+        )}
+
+    def _evaluation_experiment_get(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"experiment_id", "limit"})
+        experiment_id = payload.get("experiment_id")
+        if (
+            not isinstance(experiment_id, str) or not experiment_id.strip()
+            or experiment_id != experiment_id.strip() or len(experiment_id) > 128
+        ):
+            raise ValueError("A valid experiment_id is required.")
+        limit = payload.get("limit", 500)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000.")
+        store = self._evaluation_store()
+        experiment = store.get_experiment(experiment_id)
+        samples = store.list_samples(experiment_id, limit=limit)
+        comparisons = []
+        uncertainty = []
+        from core.evaluation.statistics import paired_bootstrap_uncertainty
+        for variant in experiment.comparison_variants:
+            comparisons.append({
+                "variant": variant,
+                "comparison": store.compare_variants(
+                    experiment_id, comparison_variant=variant, limit=limit,
+                ),
+            })
+            uncertainty.append({
+                "variant": variant,
+                "report": paired_bootstrap_uncertainty(
+                    samples,
+                    baseline_variant=experiment.baseline_variant,
+                    comparison_variant=variant,
+                    experiment_id=experiment_id,
+                    iterations=1000,
+                ),
+            })
+        return {
+            "experiment": self._plain(experiment),
+            "runs": self._plain(store.list_runs(experiment_id, limit=min(limit, 500))),
+            "samples": self._plain(samples),
+            "quality_reviews": self._plain(
+                store.list_quality_reviews(experiment_id, limit=min(limit, 500))
+            ),
+            "decisions": self._plain(
+                store.list_decisions(experiment_id, limit=min(limit, 500))
+            ),
+            "promotions": self._plain(
+                store.list_promotions(experiment_id, limit=min(limit, 500))
+            ),
+            "comparisons": self._plain(comparisons),
+            "uncertainty": self._plain(uncertainty),
+        }
 
     def _project_registry(self):
         registry = getattr(self.application, "location_registry", None)
