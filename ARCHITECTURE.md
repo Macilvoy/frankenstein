@@ -436,3 +436,6 @@ The Windows Control CLI converts every ordinary exception from process-token ide
 
 
 Registry freezing always replaces the backing mapping with a read-only snapshot, even if its internal composition flag was previously set. The flag is not treated as proof that the mapping has already been sealed.
+
+
+Concurrency tests now construct the Control API with its final application dependency rather than mutating the application reference after construction. This keeps tests aligned with the immutable composition boundary.
