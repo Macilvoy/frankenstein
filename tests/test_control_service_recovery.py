@@ -80,6 +80,13 @@ def test_service_resolver_rejects_wrong_operation_type_and_missing_selector():
         resolver(_operation(identifier=""))
 
 
+def test_service_resolver_rejects_path_like_persisted_selector_before_inspection():
+    manager = ServiceManager(ServiceInspection("postgresql", "ready", healthy=True))
+    with pytest.raises(RuntimeError, match="no valid managed-service selector"):
+        ManagedServiceOutcomeResolver(manager)(_operation(identifier="C:/private/service"))
+    assert manager.calls == []
+
+
 def test_service_resolver_rejects_mismatched_observation_identity():
     resolver = ManagedServiceOutcomeResolver(
         ServiceManager(ServiceInspection("other-service", "ready", healthy=True))
