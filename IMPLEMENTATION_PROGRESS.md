@@ -1229,3 +1229,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added regression coverage for workload validation, Unicode control/format rejection, enum and measurement validation, failure classification, missing measurements, and failed/partial resource accounting.
 - Updated the evaluation architecture specification, Phase 7 roadmap status, README, and architecture implementation status. The experiment runner, durable evaluation persistence, representative benchmark datasets, automated quality evaluator, regression detector, and routing feedback remain outstanding.
 - Tests were not run, preserving the planned consolidated verification pass.
+
+
+## M34.2 — Reproducible and bounded experiment definitions (implementation added; verification pending, 2026-12-24)
+
+- Added immutable `EvaluationExperiment` definitions with objective, hypothesis, baseline/comparison variants, variable under test, control conditions, workload and metric references, run budget, optional cost/time budgets, creation timestamp, and rollback strategy.
+- Enforced non-empty unique metadata collections, no baseline/comparison collision, positive bounded run count, finite non-negative optional budgets, and timezone-aware creation time.
+- Exported the contract through `core.evaluation` and added invalid-definition regression coverage.
+- Updated the evaluation specification and roadmap. The contract defines an experiment but does not execute it or persist results.
+- Tests remain unrun pending the consolidated verification pass.
