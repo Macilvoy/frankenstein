@@ -545,6 +545,9 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
         experiment = store.get_experiment(args.experiment_id)
         selected_variant = args.comparison_variant or experiment.comparison_variants[0]
+        snapshot_marker = store.get_snapshot_marker(args.experiment_id)
+        if snapshot_marker[1] != 0:
+            raise ValueError("An evaluation run is active; wait for all runs to reach a terminal state.")
         comparison = store.compare_variants(
             args.experiment_id, comparison_variant=selected_variant,
             quality_source=args.quality_source,
@@ -553,7 +556,7 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         decision_id = store.record_decision(
             args.experiment_id, comparison_variant=selected_variant,
             decision=decision, policy=EvaluationDecisionPolicy(),
-            quality_source=args.quality_source,
+            snapshot_marker=snapshot_marker, quality_source=args.quality_source,
         )
         rendered = asdict(replace(decision, decision_id=decision_id))
     elif action == "runs":
