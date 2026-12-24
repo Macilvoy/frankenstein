@@ -932,7 +932,9 @@ def _dispatch_control_server(args: argparse.Namespace, application: ApplicationR
         allowed_commands={
             "operations.list", "operations.get", "operations.events",
             "operations.reconnect", "operations.cancel", "services.list",
-            "environment.inspect", "tasks.get", "tasks.progress", "tasks.events",
+            "environment.inspect", "tasks.list", "tasks.get", "tasks.submit",
+            "tasks.prepare", "tasks.cancel", "tasks.progress", "tasks.events",
+            "tasks.results", "tasks.artifacts.list",
             "projects.list", "projects.get", "workers.status",
             "tasks.approvals.list", "tasks.approve", "tasks.reject",
         },

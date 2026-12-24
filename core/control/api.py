@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import fields, is_dataclass
 from datetime import datetime
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from types import MappingProxyType
 import re
 from uuid import uuid4
@@ -12,10 +12,20 @@ from core.application import ApplicationRuntime
 from core.control.contracts import ControlCommand, ControlError, ControlOperation, ControlResult
 from core.control.store import ControlOperationConflict, ControlOperationNotFound, PostgresControlStore
 from core.control.recovery import ControlOperationReconciler
-from core.policies.authorization import is_sensitive_field_name
+from core.policies.authorization import is_sensitive_field_name, validate_approver_identity
+from core.orchestrator.models import TaskRequest, TaskStatus
+from core.orchestrator.planning_config import load_planning_configuration
+from core.orchestrator.task_analysis import (
+    ApprovedTaskAnalysis, ExplicitTaskAnalyzer, TaskAnalysis, TaskEvidence,
+)
 
 
 Authorizer = Callable[[ControlCommand], bool]
+
+
+class _TaskVersionConflict(RuntimeError):
+    """A task changed after the operator's versioned snapshot."""
+
 
 
 class ControlApi:
@@ -39,6 +49,9 @@ class ControlApi:
         "integrations.install",
         "tasks.approve",
         "tasks.reject",
+        "tasks.submit",
+        "tasks.prepare",
+        "tasks.cancel",
     })
     _CONFIRMATION_REQUIRED = _MUTATING | frozenset({
         "operations.cancel",
@@ -73,7 +86,13 @@ class ControlApi:
         self.worker_status_provider = worker_status_provider
         self._handlers = MappingProxyType({
             "environment.inspect": self._environment_inspect,
+            "tasks.list": self._tasks_list,
             "tasks.get": self._tasks_get,
+            "tasks.submit": self._tasks_submit,
+            "tasks.prepare": self._tasks_prepare,
+            "tasks.cancel": self._tasks_cancel,
+            "tasks.results": self._tasks_results,
+            "tasks.artifacts.list": self._tasks_artifacts_list,
             "tasks.approvals.list": self._tasks_approvals_list,
             "tasks.approve": self._tasks_approve,
             "tasks.reject": self._tasks_reject,
@@ -137,7 +156,7 @@ class ControlApi:
                 return denied
 
         try:
-            if command.name in {"tasks.approve", "tasks.reject"}:
+            if command.name in {"tasks.approve", "tasks.reject", "tasks.submit", "tasks.prepare", "tasks.cancel"}:
                 data = handler(command.payload, actor=command.actor)
             else:
                 data = handler(command.payload)
@@ -167,6 +186,8 @@ class ControlApi:
                     ),
                 )
             return ControlResult(command.command_id, True, data=data)
+        except _TaskVersionConflict:
+            return self._failure(command, "task_conflict", "The task changed since it was loaded. Refresh it and review the current state before retrying.")
         except ControlOperationNotFound:
             return self._failure(command, "not_found", "The control operation was not found.")
         except ControlOperationConflict:
@@ -400,6 +421,226 @@ class ControlApi:
         ):
             raise ValueError("A valid task_id is required.")
         return value
+
+    def _tasks_list(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"limit", "status"})
+        limit = payload.get("limit", 100)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        raw_status = payload.get("status")
+        try:
+            status = TaskStatus(raw_status) if raw_status is not None else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError("status is not a supported task state.") from exc
+        return {"tasks": self._plain(
+            self._task_service().list_tasks(limit=limit, status=status)
+        )}
+
+    def _tasks_submit(self, payload: Mapping[str, Any], *, actor: str) -> dict:
+        self._only(payload, {
+            "request", "intended_outcome", "explicit_requirements",
+            "acceptance_criteria", "user_constraints", "authorization_requirements",
+            "project_id", "checkout_id",
+        })
+        def strings(name: str) -> tuple[str, ...]:
+            value = payload.get(name, ())
+            if not isinstance(value, (list, tuple)) or any(
+                not isinstance(item, str) or not item.strip() for item in value
+            ):
+                raise ValueError(f"{name} must be an array of non-empty strings.")
+            return tuple(value)
+        request_text = payload.get("request")
+        if not isinstance(request_text, str) or not request_text.strip():
+            raise ValueError("request must be a non-empty string.")
+        intended_outcome = payload.get("intended_outcome", "")
+        if not isinstance(intended_outcome, str):
+            raise ValueError("intended_outcome must be a string.")
+        for name in ("project_id", "checkout_id"):
+            value = payload.get(name)
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"{name} must be a string or null.")
+        request = TaskRequest(
+            request=request_text,
+            intended_outcome=intended_outcome,
+            explicit_requirements=strings("explicit_requirements"),
+            acceptance_criteria=strings("acceptance_criteria"),
+            user_constraints=strings("user_constraints"),
+            authorization_requirements=strings("authorization_requirements"),
+            project_id=payload.get("project_id"),
+            checkout_id=payload.get("checkout_id"),
+        )
+        task = self._task_service().create_task(request)
+        return {"task": self._plain(task), "dispatched": False}
+
+    def _tasks_prepare(self, payload: Mapping[str, Any], *, actor: str) -> dict:
+        self._only(payload, {
+            "task_id", "expected_version", "task_type",
+            "required_capabilities", "acceptance_criteria",
+        })
+        version = payload.get("expected_version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+            raise ValueError("expected_version must be a non-negative integer.")
+        task_type = payload.get("task_type")
+        if task_type is not None and (not isinstance(task_type, str) or not task_type.strip()):
+            raise ValueError("task_type must be a non-empty string when supplied.")
+        def strings(name: str) -> tuple[str, ...]:
+            value = payload.get(name, ())
+            if not isinstance(value, (list, tuple)) or any(
+                not isinstance(item, str) or not item.strip() for item in value
+            ):
+                raise ValueError(f"{name} must be an array of non-empty strings.")
+            return tuple(value)
+        capabilities = strings("required_capabilities")
+        criteria = strings("acceptance_criteria")
+        if len({item.casefold() for item in capabilities}) != len(capabilities):
+            raise ValueError("required_capabilities must be unique.")
+        approver = validate_approver_identity(actor)
+        task_id = self._task_id(payload)
+        task = self._task_service().get_task(task_id)
+        if task.version != version:
+            raise _TaskVersionConflict(
+                f"Task version changed: expected {version}, found {task.version}."
+            )
+        if task.status not in {TaskStatus.CREATED, TaskStatus.PLANNING}:
+            raise ValueError(
+                "Task preparation requires CREATED or an approved PLANNING task; "
+                f"found {task.status.value}."
+            )
+        roles, profiles, context_tokens = load_planning_configuration(
+            Path(__file__).resolve().parents[2] / "config" / "orchestration-planning.json"
+        )
+        coordinator = self.application.create_task_preparation_coordinator(
+            analyzer=ExplicitTaskAnalyzer(),
+            routing_profiles=profiles,
+            roles=roles,
+            required_context_tokens=context_tokens,
+        )
+        if task.status == TaskStatus.CREATED:
+            analyzed = coordinator.analyze(
+                task_id, expected_version=task.version, actor=approver,
+            )
+            approved = coordinator.approve(
+                task_id,
+                analyzed.analysis,
+                expected_version=analyzed.task.version,
+                approved_by=approver,
+                task_type=task_type,
+                required_capabilities=capabilities,
+                acceptance_criteria=criteria,
+            )
+            analysis = analyzed.analysis
+            approval = approved.approval
+            expected_version = approved.task.version
+        else:
+            history = []
+            after_sequence = 0
+            while True:
+                page = self._task_service().list_task_events(
+                    task_id, after_sequence=after_sequence, limit=1000,
+                )
+                history.extend(page)
+                if len(page) < 1000:
+                    break
+                after_sequence = page[-1].sequence
+            proposals = [event for event in history if event.event_type == "task_analysis.proposed"]
+            approvals = [event for event in history if event.event_type == "task_analysis.approved"]
+            if (
+                len(proposals) != 1 or len(approvals) != 1
+                or approvals[0].sequence <= proposals[0].sequence
+            ):
+                raise ValueError(
+                    "PLANNING task must have exactly one ordered durable analysis proposal "
+                    "and approval; ambiguous evidence cannot be resumed safely."
+                )
+            proposal = proposals[0].payload
+            approval_event = approvals[0]
+            approval_payload = approval_event.payload
+            evidence_payload = proposal.get("evidence") if isinstance(proposal, Mapping) else None
+            if not isinstance(evidence_payload, (list, tuple)):
+                raise ValueError("Persisted task-analysis evidence excerpts are malformed.")
+            try:
+                analysis = TaskAnalysis(
+                    suggested_task_type=proposal.get("suggested_task_type"),
+                    suggested_capabilities=tuple(proposal.get("suggested_capabilities", ())),
+                    acceptance_criteria=tuple(proposal.get("acceptance_criteria", ())),
+                    evidence=tuple(TaskEvidence(**item) for item in evidence_payload),
+                    confidence=proposal["confidence"],
+                    analyzer_id=proposal["analyzer_id"],
+                )
+                approval = ApprovedTaskAnalysis(
+                    task_type=approval_payload["task_type"],
+                    required_capabilities=tuple(approval_payload["required_capabilities"]),
+                    acceptance_criteria=tuple(approval_payload["acceptance_criteria"]),
+                    approved_by=approval_event.actor,
+                    analyzer_id=approval_payload["analyzer_id"],
+                    request_fingerprint=approval_payload["request_fingerprint"],
+                    analysis_fingerprint=approval_payload["analysis_fingerprint"],
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Persisted task-analysis approval evidence is invalid.") from exc
+            if (
+                proposal.get("schema_version") != 1
+                or approval_payload.get("schema_version") != 1
+                or proposal.get("analysis_fingerprint") != approval.analysis_fingerprint
+                or proposal.get("request_fingerprint") != approval.request_fingerprint
+                or proposal.get("analyzer_id") != approval.analyzer_id
+            ):
+                raise ValueError("Persisted task-analysis fingerprints or schema versions do not match.")
+            if (
+                (task_type is not None and task_type != approval.task_type)
+                or (capabilities and capabilities != approval.required_capabilities)
+                or (criteria and criteria != approval.acceptance_criteria)
+            ):
+                raise ValueError("Resume options conflict with the persisted human approval.")
+            expected_version = task.version
+        submission = coordinator.prepare(
+            task_id, analysis, approval,
+            expected_version=expected_version, actor=approver,
+        )
+        return {
+            "task": self._plain(submission.task),
+            "plan": self._plain(submission.plan),
+            "dispatched": False,
+        }
+
+    def _tasks_cancel(self, payload: Mapping[str, Any], *, actor: str) -> dict:
+        self._only(payload, {"task_id", "expected_version", "reason"})
+        version = payload.get("expected_version")
+        reason = payload.get("reason")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+            raise ValueError("expected_version must be a non-negative integer.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("reason must be a non-empty string.")
+        try:
+            task = self._task_service().transition_task(
+                self._task_id(payload),
+                TaskStatus.CANCELLED,
+                expected_version=version,
+                reason=reason,
+                actor=actor,
+            )
+        except Exception as exc:
+            if "version changed" in str(exc).casefold():
+                raise _TaskVersionConflict("Task version changed during cancellation.") from exc
+            raise
+        return {"task": self._plain(task)}
+
+    def _tasks_results(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"task_id"})
+        return {"results": self._plain(
+            self._task_service().get_task_results(self._task_id(payload))
+        )}
+
+    def _tasks_artifacts_list(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"task_id", "attempt_id"})
+        attempt_id = payload.get("attempt_id")
+        if not isinstance(attempt_id, str) or not attempt_id.strip():
+            raise ValueError("attempt_id is required.")
+        return {"artifacts": self._plain(
+            self._task_service().list_task_artifacts(
+                self._task_id(payload), attempt_id,
+            )
+        )}
 
     def _tasks_approvals_list(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"limit"})

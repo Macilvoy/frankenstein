@@ -236,6 +236,23 @@ class OrchestrationService:
                 f"Approval queue lookup failed: {type(exc).__name__}"
             ) from exc
 
+    def list_tasks(self, *, limit: int = 100, status=None) -> tuple[Any, ...]:
+        """List a bounded task page through the repository's project authorization."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        from .models import TaskStatus
+        if status is not None and not isinstance(status, TaskStatus):
+            raise TypeError("status must be a TaskStatus or None")
+        reader = getattr(self._tasks, "list_tasks", None)
+        if not callable(reader):
+            raise OrchestrationServiceError("Task repository does not support task discovery")
+        try:
+            return tuple(reader(limit=limit, status=status))
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task listing failed: {type(exc).__name__}"
+            ) from exc
+
     def get_task(self, task_id: str) -> Any:
         try:
             task = self._tasks.get_task(task_id)

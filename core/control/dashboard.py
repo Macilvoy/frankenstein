@@ -56,12 +56,14 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <section id="overview">
 <div class="toolbar"><h2>System overview</h2><button id="overview-refresh">Refresh overview</button><span id="overview-updated" class="muted" role="status">Not refreshed</span></div>
 <div class="metrics" aria-live="polite">
+<div class="metric"><span>Tasks (latest 200)</span><strong id="metric-tasks">—</strong><em id="metric-task-detail">Connect to load</em></div>
 <div class="metric"><span>Operations</span><strong id="metric-operations">—</strong><em id="metric-operation-detail">Connect to load</em></div>
 <div class="metric"><span>Pending approvals</span><strong id="metric-approvals">—</strong><em>Authorization queue</em></div>
 <div class="metric"><span>Projects</span><strong id="metric-projects">—</strong><em>Registered projects</em></div>
 <div class="metric"><span>Managed services</span><strong id="metric-services">—</strong><em id="metric-service-detail">Status not loaded</em></div>
 <div class="metric"><span>Worker</span><strong id="metric-worker">Unknown</strong><em>Enter worker ID below</em></div>
 </div>
+<div id="recent-tasks" class="muted">Recent task activity has not been loaded.</div>
 <p class="muted">Counts and health are shown only when the Control API returns them. A dash or Unknown means the information has not been loaded or is unavailable; it does not mean zero or healthy.</p>
 </section>
 <section id="operation-workspace">
@@ -69,13 +71,32 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <div id="operations" class="muted">Connect to load operations.</div>
 </section>
 <section id="task-workspace">
-<h2>Task workspace</h2>
-<p class="muted">Inspect durable task state, progress, and event history. Task creation and preparation are not yet exposed by the Control API.</p>
+<div class="toolbar"><h2>Task workspace</h2><label for="task-status-filter">State</label><select id="task-status-filter"><option value="">All states</option><option>created</option><option>validating</option><option>context_resolution</option><option>planning</option><option>ready</option><option>executing</option><option>waiting</option><option>review</option><option>escalation</option><option>waiting_for_approval</option><option>completed</option><option>failed</option><option>cancelled</option></select><button id="tasks-refresh">Refresh tasks</button></div>
+<form id="task-submit-form">
+<h3>Submit a task</h3>
+<label for="task-request">Task request</label>
+<textarea id="task-request" required maxlength="200000" rows="3" placeholder="Describe the work to be performed"></textarea>
 <div class="toolbar">
-<label for="task-id">Task ID</label><input id="task-id" type="text" spellcheck="false" placeholder="Paste task identifier">
-<button id="task-get">Inspect task</button><button id="task-progress">Progress</button><button id="task-events">Events</button>
+<label for="task-outcome">Intended outcome</label><input id="task-outcome" type="text" placeholder="Optional outcome">
+<label for="task-project">Project ID</label><input id="task-project" type="text" placeholder="Optional registered project">
+<label for="task-checkout">Checkout ID</label><input id="task-checkout" type="text" placeholder="Optional checkout UUID">
 </div>
-<pre id="task-output" class="muted">Enter a task ID to inspect its authorized task record and history.</pre>
+<div class="toolbar"><label for="task-requirements">Requirements (one per line)</label><textarea id="task-requirements" rows="2"></textarea><label for="task-criteria">Acceptance criteria (one per line)</label><textarea id="task-criteria" rows="2"></textarea><label for="task-constraints">Constraints (one per line)</label><textarea id="task-constraints" rows="2"></textarea><label for="task-auth-requirements">Authorization requirements (one per line)</label><textarea id="task-auth-requirements" rows="2"></textarea></div>
+<button type="submit">Create task</button>
+<p class="muted">Creation persists the request only. It does not dispatch a harness or start execution.</p>
+</form>
+<div id="task-list" class="muted" aria-live="polite">Task list has not been loaded.</div>
+<div class="toolbar">
+<label for="task-id">Task ID</label><input id="task-id" type="text" spellcheck="false" placeholder="Select a task or paste its ID">
+<button id="task-get">Inspect</button><button id="task-progress">Progress</button><button id="task-events">Events</button><button id="task-results">Results</button>
+</div>
+<div class="toolbar">
+<label for="prepare-task-type">Approved task type</label><input id="prepare-task-type" type="text" placeholder="Optional task type">
+<label for="prepare-capabilities">Required capabilities (one per line)</label><textarea id="prepare-capabilities" rows="2"></textarea>
+<label for="prepare-criteria">Approved acceptance criteria (one per line)</label><textarea id="prepare-criteria" rows="2"></textarea>
+<button id="task-prepare" type="button" disabled>Analyze, approve and prepare</button><button id="task-cancel" type="button" disabled>Cancel task</button>
+</div>
+<pre id="task-output" class="muted">Select a task to inspect its authorized record, progress, events, results and artifacts.</pre>
 </section>
 <section id="approvals">
 <div class="toolbar"><h2>Pending approvals</h2><button id="approvals-refresh">Refresh approval queue</button></div>
@@ -171,7 +192,7 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   if (!response.ok) throw new Error("Authentication failed.");
   show("connection", "Connected");
   const initialLoads = await Promise.allSettled([
-    refreshOperations(), refreshApprovals(), refreshOverview()
+    refreshTasks(), refreshOperations(), refreshApprovals(), refreshOverview()
   ]);
   if (initialLoads.every(item => item.status === "rejected")) {
     show("connection", "Authenticated, but dashboard data sources are unavailable");
@@ -199,13 +220,21 @@ byId("refresh").addEventListener("click", () => guarded(refreshOperations));
 const setMetric = (id, value) => { byId(id).textContent = value === null || value === undefined ? "—" : String(value); };
 const refreshOverview = async () => {
   const reads = [
+    ["tasks.list", {limit: 200}],
     ["operations.list", {limit: 200}],
     ["tasks.approvals.list", {limit: 200}],
     ["projects.list", {}],
     ["services.list", {}],
   ];
   const results = await Promise.allSettled(reads.map(([name, payload]) => command(name, payload)));
-  const [operations, approvals, projects, services] = results;
+  const [tasks, operations, approvals, projects, services] = results;
+  if (tasks.status === "fulfilled") {
+    const rows = tasks.value.tasks || [];
+    const counts = rows.reduce((acc, item) => { const key = String(item.status || "unknown"); acc[key] = (acc[key] || 0) + 1; return acc; }, {});
+    setMetric("metric-tasks", rows.length);
+    byId("metric-task-detail").textContent = Object.entries(counts).map(([key, value]) => key + ": " + value).join(" · ") || "No tasks";
+    renderRecentTasks(rows.slice(0, 8));
+  } else { setMetric("metric-tasks", null); byId("metric-task-detail").textContent = "Unavailable"; byId("recent-tasks").textContent = "Recent tasks unavailable."; }
   if (operations.status === "fulfilled") {
     const rows = operations.value.operations || [];
     const counts = rows.reduce((acc, item) => { const key = String(item.state || "unknown"); acc[key] = (acc[key] || 0) + 1; return acc; }, {});
@@ -240,14 +269,115 @@ document.querySelectorAll("nav [data-target]").forEach(button => button.addEvent
   button.setAttribute("aria-current", "page");
 }));
 byId("state").addEventListener("change", () => guarded(refreshOperations));
+let selectedTask = null;
 const taskId = () => {
   const value = byId("task-id").value.trim();
-  if (!value) throw new Error("Enter a task ID first.");
+  if (!value) throw new Error("Select a task or enter its identifier first.");
   return value;
 };
-byId("task-get").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.get", {task_id: taskId()}))));
+const lines = id => byId(id).value.split("\n").map(value => value.trim()).filter(Boolean);
+const renderRecentTasks = tasks => {
+  const root = byId("recent-tasks"); root.replaceChildren();
+  const heading = document.createElement("h3"); heading.textContent = "Recent task activity"; root.appendChild(heading);
+  if (!tasks.length) { root.append("No tasks found."); return; }
+  const list = document.createElement("ul");
+  for (const task of tasks) {
+    const item = document.createElement("li");
+    const button = document.createElement("button"); button.type = "button"; button.textContent = String(task.id) + " · " + String(task.status);
+    button.addEventListener("click", () => selectTask(task.id)); item.appendChild(button);
+    item.append(" · " + String(task.updated_at || task.created_at || "time unknown")); list.appendChild(item);
+  }
+  root.appendChild(list);
+};
+const renderTaskList = tasks => {
+  const root = byId("task-list"); root.replaceChildren();
+  if (!tasks.length) { root.textContent = "No tasks match this filter."; return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Task", "Request", "State", "Version", "Updated", "Inspect"]) {
+    const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell);
+  }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const task of tasks) {
+    const row = document.createElement("tr");
+    for (const value of [task.id, task.request?.request, task.status, task.version, task.updated_at]) {
+      const cell = document.createElement("td"); cell.textContent = String(value ?? ""); row.appendChild(cell);
+    }
+    const action = document.createElement("td"), button = document.createElement("button");
+    button.type = "button"; button.textContent = "Inspect";
+    button.addEventListener("click", () => selectTask(task.id));
+    action.appendChild(button); row.appendChild(action); body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const refreshTasks = async () => {
+  const status = byId("task-status-filter").value;
+  const data = await command("tasks.list", status ? {limit: 200, status} : {limit: 200});
+  renderTaskList(data.tasks || []); renderRecentTasks((data.tasks || []).slice(0, 8));
+  return data.tasks || [];
+};
+const selectTask = async id => {
+  byId("task-id").value = id;
+  const data = await command("tasks.get", {task_id: id}); selectedTask = data.task;
+  show("task-output", data.task);
+  byId("task-prepare").disabled = !["created", "planning"].includes(data.task.status);
+  byId("task-cancel").disabled = ["completed", "failed", "cancelled"].includes(data.task.status);
+};
+byId("tasks-refresh").addEventListener("click", () => guarded(async () => { await refreshTasks(); await refreshOverview(); }));
+byId("task-status-filter").addEventListener("change", () => guarded(refreshTasks));
+byId("task-submit-form").addEventListener("submit", event => guarded(async () => {
+  event.preventDefault();
+  const request = byId("task-request").value.trim();
+  if (!request) throw new Error("Task request is required.");
+  if (!confirm("Create this task? It will be persisted but not dispatched.")) return;
+  const data = await command("tasks.submit", {
+    request, intended_outcome: byId("task-outcome").value,
+    project_id: byId("task-project").value.trim() || null,
+    checkout_id: byId("task-checkout").value.trim() || null,
+    explicit_requirements: lines("task-requirements"),
+    acceptance_criteria: lines("task-criteria"),
+    user_constraints: lines("task-constraints"),
+    authorization_requirements: lines("task-auth-requirements")
+  }, true);
+  byId("task-submit-form").reset(); await refreshTasks(); await refreshOverview(); await selectTask(data.task.id);
+}));
+byId("task-get").addEventListener("click", () => guarded(async () => selectTask(taskId())));
 byId("task-progress").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.progress", {task_id: taskId(), event_limit: 50}))));
 byId("task-events").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}))));
+byId("task-results").addEventListener("click", () => guarded(async () => {
+  const id = taskId();
+  const [results, progress] = await Promise.all([
+    command("tasks.results", {task_id: id}),
+    command("tasks.progress", {task_id: id, event_limit: 100})
+  ]);
+  const attempts = progress.progress?.attempts || [];
+  const artifacts = await Promise.all(attempts.map(async attempt => ({
+    attempt_id: attempt.id,
+    artifacts: (await command("tasks.artifacts.list", {task_id: id, attempt_id: attempt.id})).artifacts || []
+  })));
+  show("task-output", {results: results.results || [], attempts, artifacts});
+}));
+byId("task-prepare").addEventListener("click", () => guarded(async () => {
+  const task = selectedTask || (await command("tasks.get", {task_id: taskId()})).task;
+  if (task.status !== "created") throw new Error("Only CREATED tasks can be prepared.");
+  if (!confirm("Analyze this task, approve the supplied planning constraints, and queue a verified execution attempt? No harness will be dispatched.")) return;
+  const data = await command("tasks.prepare", {
+    task_id: task.id, expected_version: task.version,
+    task_type: byId("prepare-task-type").value.trim() || null,
+    required_capabilities: lines("prepare-capabilities"),
+    acceptance_criteria: lines("prepare-criteria")
+  }, true);
+  selectedTask = data.task; show("task-output", data); await refreshTasks(); await refreshOverview();
+}));
+byId("task-cancel").addEventListener("click", () => guarded(async () => {
+  const task = selectedTask || (await command("tasks.get", {task_id: taskId()})).task;
+  if (["completed", "failed", "cancelled"].includes(task.status)) throw new Error("This task is already terminal.");
+  const reason = prompt("Audited cancellation reason:");
+  if (!reason || !reason.trim()) return;
+  if (!confirm("Cancel task " + task.id + " at version " + task.version + "?")) return;
+  const data = await command("tasks.cancel", {task_id: task.id, expected_version: task.version, reason: reason.trim()}, true);
+  selectedTask = data.task; show("task-output", data.task); await refreshTasks(); await refreshOverview();
+}));
 const refreshApprovals = async () => {
   const data = await command("tasks.approvals.list", {limit: 200});
   const root = byId("approvals-output");

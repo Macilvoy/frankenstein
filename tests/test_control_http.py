@@ -149,7 +149,10 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "data-target=\"task-workspace\"" in page
         assert "aria-label=\"Dashboard sections\"" in page
         assert "metric-operations" in page
-        assert "Task creation and preparation are not yet exposed" in page
+        assert "task-submit-form" in page
+        assert "tasks.prepare" in page
+        assert "tasks.list" in page
+        assert "tasks.cancel" in page
         assert "Harness/model inventory is not yet exposed" in page
         assert "Evaluation and optimization" in page
         assert "does not yet expose a dashboard read surface" in page
@@ -340,3 +343,18 @@ def test_sse_reconnect_uses_last_event_id_when_query_cursor_is_absent():
         server.shutdown()
         server.close()
         thread.join(timeout=2)
+
+
+def test_dashboard_exposes_real_task_lifecycle_controls_and_no_mock_actions():
+    from core.control.dashboard import DASHBOARD_HTML
+
+    page = DASHBOARD_HTML
+    for marker in (
+        "task-submit-form", "tasks.list", "tasks.submit", "tasks.prepare",
+        "tasks.cancel", "tasks.progress", "tasks.events", "tasks.results",
+        "recent-tasks", "task-status-filter", "expected_version",
+    ):
+        assert marker in page
+    assert "Task creation and preparation are not yet exposed" not in page
+    assert "localStorage" not in page
+    assert "sessionStorage" not in page
