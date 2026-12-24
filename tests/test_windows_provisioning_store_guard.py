@@ -306,3 +306,18 @@ def test_store_lease_rejects_descriptor_modes_outside_file_role(tmp_path):
     with pytest.raises(WindowsAclError, match="Descriptor access"):
         lease.open_file_descriptor("provisioning.jsonl", 2)
     lease.close()
+
+
+def test_store_lease_file_open_failure_closes_directory_lease(tmp_path):
+    target = tmp_path / "store"
+    target.mkdir()
+    adapter = FileAdapter()
+    reviewed = policy(target)
+    adapter.dacl = compile_protected_directory_dacl(reviewed, adapter).sddl
+    lease = WindowsProvisioningStoreGuard(adapter).open_verified(reviewed)
+    with pytest.raises(WindowsAclError, match="file DACL"):
+        lease.open_file("provisioning.lock")
+    directory = adapter.handles[-1]
+    lease.close()
+    assert adapter.file_handles[-1].closed
+    assert directory.closed

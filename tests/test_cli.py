@@ -1337,3 +1337,91 @@ def test_cli_requires_explicit_confirmation_for_control_mutations():
         parser.parse_args(["control", "operations", "cancel", "op-123"])
     with pytest.raises(SystemExit):
         parser.parse_args(["control", "operations", "reconcile", "op-123"])
+
+
+def test_cli_authorization_rejection_uses_pending_request(capsys):
+    from core.orchestrator.models import TaskEvent
+
+    task = TaskRecord(
+        request=TaskRequest(
+            request="Publish release",
+            authorization_requirements=("external.publish",),
+        ),
+        status=TaskStatus.WAITING_FOR_APPROVAL,
+        version=3,
+    )
+    request_event = TaskEvent(
+        task_id=task.id,
+        sequence=1,
+        event_type="authorization.approval_requested",
+        actor="worker",
+        payload={
+            "outcome": "requires_human_approval",
+            "requirements": ["external.publish"],
+            "approval_required_requirements": ["external.publish"],
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-456",
+        },
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            return task
+
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            return (request_event,)
+
+        def reject_task(self, task_id, **kwargs):
+            calls.append((task_id, kwargs))
+            return task
+
+    args = _build_parser().parse_args([
+        "task", "authorize", "reject", task.id,
+        "--rejected-by", "human-reviewer", "--reason", "External publish is not approved",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(
+        task.id,
+        {
+            "expected_version": 3,
+            "approver_id": "human-reviewer",
+            "requirements_rejected": ("external.publish",),
+            "policy_reference": "deployment-policy-v1",
+            "policy_context_fingerprint": "fingerprint-456",
+            "reason": "External publish is not approved",
+        },
+    )]
+    assert "Execution authorization rejected" in capsys.readouterr().out
+
+
+def test_cli_task_events_uses_authorized_service_history(capsys):
+    from core.orchestrator.models import TaskEvent
+
+    task = TaskRecord(request=TaskRequest(request="Inspect events"))
+    event = TaskEvent(
+        task_id=task.id,
+        sequence=1,
+        event_type="authorization.approval_requested",
+        actor="worker",
+        payload={"requirements": ["external.publish"]},
+    )
+    calls = []
+
+    class StubOrchestration:
+        def list_task_events(self, task_id, *, after_sequence=0, limit=100):
+            calls.append((task_id, after_sequence, limit))
+            return (event,)
+
+    args = _build_parser().parse_args([
+        "task", "events", task.id, "--after-sequence", "0", "--limit", "25",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), StubOrchestration(),
+    ) == 0
+    assert calls == [(task.id, 0, 25)]
+    output = capsys.readouterr().out
+    assert "authorization.approval_requested" in output
+    assert "external.publish" in output

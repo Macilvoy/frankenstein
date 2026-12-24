@@ -1,9 +1,10 @@
-name: Windows regression
+name: Windows regression suite
 
 on:
   pull_request:
     branches:
       - "**"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,20 +14,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pytest:
-    name: Python ${{ matrix.python-version }} / Windows
+  windows-tests:
+    name: Python ${{ matrix.python-version }} on Windows
     runs-on: windows-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
+    env:
+      FRANKENSTEIN_POSTGRES_INTEGRATION: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - name: Install package and test dependencies
-        run: python -m pip install -e ".[dev,windows-service]"
-      - name: Run complete Windows test suite
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,postgres,windows-service]"
+      - name: Run complete regression suite
         run: python -m pytest -q --tb=short
