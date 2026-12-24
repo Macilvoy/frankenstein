@@ -2898,3 +2898,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Rejected duplicate workload acceptance criteria and added quality-evaluator regression tests.
 - TrendScope-specific checkers, human-review capture, executable fixtures, and measured baseline runs remain outstanding.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.12 — Paired regression and improvement decision gates
+
+- Added immutable decision-policy thresholds for minimum paired sample count, success/quality regression, relative cost/duration increase, and minimum improvement.
+- Added deterministic `insufficient_data`, `rejected`, `no_improvement`, and `accepted` outcomes based on paired comparison evidence and complete resource measurement coverage.
+- Kept decision evaluation separate from configuration promotion, rollback, and routing changes.
+- Added regression-gate tests for accepted improvements, quality regressions, incomplete cost measurements, and non-improving variants.
+- Statistical uncertainty analysis, durable decision/promotion records, rollback tracking, and routing feedback remain outstanding.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
