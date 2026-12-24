@@ -290,3 +290,49 @@ def test_native_sid_resolver_closes_partially_returned_handle_when_token_open_fa
         identity._resolve_current_process_user_sid()
     assert captured.value.args[0] == 5
     assert calls["close"] == 1
+
+
+
+def test_native_sid_resolver_rejects_unexpected_success_from_token_user_sizing_call(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    import integrations.windows_control_identity as identity
+
+    calls = {"close": 0, "information": 0}
+
+    class Function:
+        def __init__(self, callback):
+            self.callback = callback
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    def get_token_information(token, info_class, buffer, size, required):
+        calls["information"] += 1
+        ctypes.cast(required, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.c_uint32(64)
+        return 1
+
+    kernel32 = SimpleNamespace(
+        GetCurrentProcess=Function(lambda: 123),
+        CloseHandle=Function(lambda token: calls.__setitem__("close", calls["close"] + 1) or 1),
+    )
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=Function(
+            lambda process, access, output: (
+                ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p)).__setitem__(0, ctypes.c_void_p(654))
+                or 1
+            )
+        ),
+        GetTokenInformation=Function(get_token_information),
+        ConvertSidToStringSidW=Function(lambda *args: pytest.fail("must not convert after invalid sizing result")),
+    )
+    monkeypatch.setattr(identity, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kwargs: {
+        "kernel32": kernel32, "advapi32": advapi32,
+    }[name], raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: identity._ERROR_INSUFFICIENT_BUFFER, raising=False)
+
+    with pytest.raises(OSError, match="Could not size the Windows TokenUser record"):
+        identity._resolve_current_process_user_sid()
+    assert calls == {"close": 1, "information": 1}
