@@ -583,3 +583,6 @@ M33.57 follow-up coverage also exercises CLI dispatch composition: reconnect is 
 
 
 The Windows identity regression suite also includes a mocked native-boundary test that verifies TokenUser retrieval is bound to Advapi32 and that both the process token handle and converted SID allocation are released after successful resolution. This exercises native API wiring without requiring a Windows host; actual Windows execution remains pending.
+
+
+CLI integration follow-up: interactive help now advertises the Control operation command family. Failure to read the current Windows process token is converted into a concise, fail-closed CLI error rather than allowing a raw Win32 OSError to escape the command boundary.
