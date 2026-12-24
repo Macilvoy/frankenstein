@@ -1038,6 +1038,83 @@ class PostgresEvaluationStore:
     def _promotions(self) -> str:
         return f"{self._schema}.frank_evaluation_promotions"
 
+    def list_decisions(
+        self, experiment_id: str, *, limit: int = 100,
+    ) -> tuple[dict[str, Any], ...]:
+        """Read the bounded append-only decision history for one experiment."""
+        self._validate_experiment_id(experiment_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000.")
+        self.get_experiment(experiment_id)
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT decision_id, comparison_variant, status,
+                               paired_sample_count, policy, reasons, created_at
+                        FROM {self._decisions}
+                        WHERE experiment_id = %s
+                        ORDER BY created_at DESC, decision_id DESC LIMIT %s""",
+                    (experiment_id, limit),
+                )
+                rows = cursor.fetchall()
+        result = []
+        for row in rows:
+            policy = _json_object(row[4])
+            reasons = json.loads(row[5]) if isinstance(row[5], str) else row[5]
+            if not isinstance(reasons, list):
+                raise EvaluationStoreError("Persisted evaluation decision reasons are invalid.")
+            result.append({
+                "decision_id": row[0],
+                "comparison_variant": row[1],
+                "status": row[2],
+                "paired_sample_count": row[3],
+                "policy": dict(policy),
+                "reasons": reasons,
+                "created_at": row[6],
+            })
+        return tuple(result)
+
+    def list_promotions(
+        self, experiment_id: str, *, limit: int = 100,
+    ) -> tuple[dict[str, Any], ...]:
+        """Read the bounded promotion and rollback audit for one experiment."""
+        self._validate_experiment_id(experiment_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000.")
+        self.get_experiment(experiment_id)
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT promotion_id, decision_id, variant, state,
+                               target_fingerprint, previous_fingerprint,
+                               rollback_reason, created_at, updated_at, routing_profile
+                        FROM {self._promotions}
+                        WHERE experiment_id = %s
+                        ORDER BY created_at DESC, promotion_id DESC LIMIT %s""",
+                    (experiment_id, limit),
+                )
+                rows = cursor.fetchall()
+        result = []
+        for row in rows:
+            profile = row[9]
+            if isinstance(profile, str):
+                profile = json.loads(profile)
+            if profile is not None and not isinstance(profile, Mapping):
+                raise EvaluationStoreError("Persisted routing promotion profile is invalid.")
+            result.append({
+                "promotion_id": row[0],
+                "decision_id": row[1],
+                "variant": row[2],
+                "state": row[3],
+                "target_fingerprint": row[4],
+                "previous_fingerprint": row[5],
+                "rollback_reason": row[6],
+                "created_at": row[7],
+                "updated_at": row[8],
+                "routing_profile": dict(profile) if profile is not None else None,
+            })
+        return tuple(result)
+
     @staticmethod
     def _validate_experiment_id(value: str) -> None:
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value):
