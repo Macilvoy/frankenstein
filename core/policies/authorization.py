@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -121,7 +122,7 @@ _RESERVED_NON_HUMAN_ACTORS: frozenset[str] = frozenset({
 
 
 def _has_control_chars(value: str) -> bool:
-    return any(ord(char) < 32 or ord(char) == 127 for char in value)
+    return any(unicodedata.category(char) in {"Cc", "Cf"} for char in value)
 
 
 def is_sensitive_field_name(key: Any) -> bool:
