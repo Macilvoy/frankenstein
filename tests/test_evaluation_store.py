@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import json
 
@@ -127,6 +127,8 @@ def _experiment_json(experiment):
 def _sample_json(sample):
     value = asdict(sample)
     value["measured_at"] = sample.measured_at.isoformat()
+    if sample.quality_assessed_at is not None:
+        value["quality_assessed_at"] = sample.quality_assessed_at.isoformat()
     return value
 
 
@@ -335,3 +337,20 @@ def test_store_persists_human_review_only_for_matching_completed_sample():
     )
     assert review_id.startswith("review-")
     assert factory.cursors[-1].calls[-1][0].startswith("INSERT INTO")
+
+
+
+def test_store_rehydrates_quality_review_provenance_timestamps():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = replace(
+        _sample(),
+        quality_evaluator_id="human:reviewer-1",
+        quality_evidence_references=("review:evidence-1",),
+        quality_assessed_at=datetime.now(timezone.utc),
+    )
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [(_sample_json(sample),)],
+    ])
+    assert store.list_samples(experiment.experiment_id) == (sample,)
