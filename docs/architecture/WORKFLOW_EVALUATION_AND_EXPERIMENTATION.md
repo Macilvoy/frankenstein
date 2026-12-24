@@ -837,3 +837,25 @@ are arrays of two-element arrays; `created_at` is an ISO-8601 timestamp with a
 timezone. Unknown fields and duplicate JSON object keys are rejected. The CLI
 does not yet launch experiments because production task execution still needs
 an explicit, isolated evaluation executor and quality-assessment policy.
+
+
+## 26. Evidence-backed quality assessment
+
+`RuleBasedQualityEvaluator` provides a deterministic adapter for workload
+acceptance criteria. Criterion-specific checker callbacks receive the workload,
+criterion, and ephemeral execution result, and return pass/fail/unknown plus an
+evidence reference. A passed criterion must carry evidence; unknown criteria
+remain unknown and cannot be silently counted as failures or passes.
+
+`apply_quality_assessment` accepts an assessment only when task/run/workload/
+dataset identity matches the metric record and the assessed criteria exactly
+match the workload's declared criteria in order. A quality score is calculated
+as passed criteria divided by total criteria only when every criterion is
+known. Otherwise the aggregate acceptance counts and quality score remain
+unknown.
+
+This is an evaluator extension point, not a bundled judge for arbitrary code
+or agent outputs. TrendScope-specific deterministic checkers and human-review
+capture still need to be implemented and validated against real workload
+fixtures. Raw execution output is passed to checkers ephemerally and is not
+stored in the assessment or metric record.
