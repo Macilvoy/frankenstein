@@ -494,7 +494,7 @@ class PostgresEvaluationStore:
         self._validate_experiment_id(experiment_id)
         if not isinstance(comparison_variant, str) or not comparison_variant.strip():
             raise ValueError("comparison_variant must be a non-empty string.")
-        if quality_source not in {"deterministic", "latest-human"}:
+        if not isinstance(quality_source, str) or quality_source not in {"deterministic", "latest-human"}:
             raise ValueError("quality_source must be deterministic or latest-human.")
         from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy
         if not isinstance(decision, EvaluationDecision) or not isinstance(policy, EvaluationDecisionPolicy):
