@@ -25,14 +25,16 @@ def test_control_operation_event_migration_is_discovered_in_order() -> None:
     directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
     migrations = _migration_files(directory)
 
-    assert migrations[-4][0] == 13
-    assert migrations[-4][1] == "control_operations_events"
-    assert migrations[-3][0] == 14
-    assert migrations[-3][1] == "control_operation_request_context"
-    assert migrations[-2][0] == 15
-    assert migrations[-2][1] == "control_operation_result_invariant"
-    assert migrations[-1][0] == 16
-    assert migrations[-1][1] == "control_operation_success_progress"
+    assert migrations[-5][0] == 13
+    assert migrations[-5][1] == "control_operations_events"
+    assert migrations[-4][0] == 14
+    assert migrations[-4][1] == "control_operation_request_context"
+    assert migrations[-3][0] == 15
+    assert migrations[-3][1] == "control_operation_result_invariant"
+    assert migrations[-2][0] == 16
+    assert migrations[-2][1] == "control_operation_success_progress"
+    assert migrations[-1][0] == 17
+    assert migrations[-1][1] == "evaluation_experiments"
 
 
 def test_control_operation_result_migration_enforces_success_only_object_results() -> None:
@@ -51,3 +53,16 @@ def test_control_operation_success_progress_migration_requires_exact_completion(
 
     assert "state <> 'succeeded'" in sql
     assert "progress_percent IS NOT NULL AND progress_percent = 100" in sql
+
+
+
+def test_evaluation_migration_persists_only_structured_experiment_and_metric_records() -> None:
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    migration = directory / "017_evaluation_experiments.sql"
+    sql = migration.read_text(encoding="utf-8")
+
+    assert "frank_evaluation_experiments" in sql
+    assert "frank_evaluation_samples" in sql
+    assert "REFERENCES {{schema}}.frank_evaluation_experiments" in sql
+    assert "outcome IN ('succeeded', 'failed', 'partial', 'cancelled')" in sql
+    assert "jsonb_typeof(metrics) = 'object'" in sql
