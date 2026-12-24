@@ -417,7 +417,7 @@ class ControlApi:
             "expected_policy_context_fingerprint",
         })
         requirements = payload.get("requirements_covered")
-        if not isinstance(requirements, list) or any(not isinstance(item, str) or not item.strip() for item in requirements):
+        if not isinstance(requirements, (list, tuple)) or any(not isinstance(item, str) or not item.strip() for item in requirements):
             raise ValueError("requirements_covered must be an array of non-empty strings.")
         version = payload.get("expected_version")
         if isinstance(version, bool) or not isinstance(version, int) or version < 0:
