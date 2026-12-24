@@ -2726,3 +2726,10 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Freeze service/integration domain-manager references after resolver construction.
 - Freeze resolver registry routing when it is installed into a ControlOperationReconciler, while retaining explicit registration during composition.
 - Add mutation-rejection regressions; verification remains pending.
+
+
+### M33.78 — Seal frozen recovery resolver registry state
+
+- Enforce canonical operation identifiers in resolver registration.
+- Prevent direct registry attribute replacement after freeze, in addition to blocking registration and mapping mutation.
+- Add mutation and identifier regressions; verification remains pending.
