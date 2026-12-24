@@ -355,3 +355,8 @@ The architecture should evolve toward maximum useful work per unit of resource a
 ## Windows Control Identity: Partial Native Handle Failures
 
 The Windows process-token identity adapter treats native handle acquisition as a strict resource boundary. A successful OpenProcessToken result must include a non-null handle. If the API reports failure but has nevertheless populated the output handle, the adapter makes a best-effort CloseHandle call before returning the original acquisition error. No TokenUser query or principal assertion is permitted after a failed acquisition. Cleanup failure does not replace the original acquisition failure; successful identity resolution still requires successful SID-string and token-handle cleanup.
+
+
+## Control Output Path Redaction Normalization
+
+Control API output redaction canonicalizes field-name separators before matching local-path fields. Hyphens and dots are normalized to underscores, so namespaced forms such as `environment.path`, `interpreter.path`, and `wheelhouse.path` receive the same path redaction as their underscore forms. The original output key is retained; only its non-null value is replaced. This normalization is in addition to recursive credential-name detection and PurePath value redaction.
