@@ -580,3 +580,6 @@ Added a CLI command family backed exclusively by the shared Control API: operati
 
 
 M33.57 follow-up coverage also exercises CLI dispatch composition: reconnect is sent through the shared API with the process-token subject bound as the actor, and a confirmed cancellation is accepted only through the configured command allowlist. The Windows identity adapter binds OpenProcessToken and GetTokenInformation from Advapi32, GetCurrentProcess/CloseHandle/LocalFree from Kernel32, and SID conversion from Advapi32.
+
+
+The Windows identity regression suite also includes a mocked native-boundary test that verifies TokenUser retrieval is bound to Advapi32 and that both the process token handle and converted SID allocation are released after successful resolution. This exercises native API wiring without requiring a Windows host; actual Windows execution remains pending.
