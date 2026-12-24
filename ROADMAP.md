@@ -3104,3 +3104,15 @@ Verification remains pending; tests have been added but not executed.
 - Human quality review commands derive reviewer identity from the Windows process-token SID; caller-supplied reviewer labels are no longer accepted. Interactive presence/re-authentication remains outside this identity assertion.
 
 - Added Windows CI matrix coverage for Python 3.12/3.13 to run the complete non-PostgreSQL pytest suite. Local PostgreSQL and real Hermes/OMP acceptance remain separate requirements.
+
+
+### M34 regression repair — Control API, worker recovery, evaluation, and Windows adapters
+
+- Hardened authorization claim-event validation and required trusted authorization for approval-queue reads.
+- Closed the dashboard HTML document, hardened Control API dataclass redaction, validated event replay against operation existence, and aligned handlers with immutable command payloads.
+- Corrected CLI service/environment reporting and diagnostic snapshot serialization.
+- Wired opt-in detached-supervisor launch/persistence providers into Hermes and OMP while preserving process-local defaults; recovery claims now recognize verified detached supervisor identities and require OMP native-session identity.
+- Corrected terminal acknowledgement initialization, recovery SQL/test projections, evaluation token accounting/precision, and PostgreSQL evaluation-store test cursor behavior.
+- Updated Windows SID cleanup, AppContainer SID validation, broker IPC fixtures, and supervisor integration tests.
+
+The reported full-suite baseline was 91 failed, 2,544 passed, and 82 skipped. This repair batch has not yet been run through the complete Windows test suite; the local PostgreSQL integration and real Hermes/OMP acceptance tests also remain separate verification requirements. Do not treat this item as verified until the consolidated Windows pytest run is green and the remaining runtime-specific checks are completed.
