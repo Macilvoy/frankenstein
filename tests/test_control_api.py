@@ -1385,3 +1385,24 @@ def test_control_approval_decision_requires_explicit_confirmation():
     assert result.success is False
     assert result.error.code == "confirmation_required"
     assert calls == []
+
+
+
+def test_control_api_lists_only_the_bounded_pending_approval_queue():
+    calls = []
+
+    class Orchestration:
+        def list_pending_approvals(self, *, limit):
+            calls.append(limit)
+            return ({"id": "task-pending", "status": "waiting_for_approval"},)
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    result = api.dispatch(_command(
+        "tasks.approvals.list", {"limit": 25}, actor="trusted-operator",
+    ))
+    assert result.success is True
+    assert result.data["approvals"][0]["id"] == "task-pending"
+    assert calls == [25]
