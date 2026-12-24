@@ -347,9 +347,9 @@ class WorkflowEvaluationComparison:
     quality_comparable: bool
     task_success_rate_delta: float | None
     quality_score_delta: float | None
-    total_tokens_delta: float | None
-    duration_ms_delta: float | None
-    cost_usd_delta: float | None
+    average_tokens_per_run_delta: float | None
+    average_duration_per_run_delta: float | None
+    average_cost_per_run_delta: float | None
     task_success_paired_count: int
     quality_score_paired_count: int
     token_paired_count: int
@@ -436,9 +436,9 @@ def compare_workflow_evaluation_variants(
         ),
         task_success_rate_delta=success_delta,
         quality_score_delta=quality_delta,
-        total_tokens_delta=token_delta,
-        duration_ms_delta=duration_delta,
-        cost_usd_delta=cost_delta,
+        average_tokens_per_run_delta=token_delta,
+        average_duration_per_run_delta=duration_delta,
+        average_cost_per_run_delta=cost_delta,
         task_success_paired_count=success_count,
         quality_score_paired_count=quality_count,
         token_paired_count=token_count,
