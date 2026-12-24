@@ -75,7 +75,7 @@ def _resolve_current_process_user_sid() -> str:
     token = ctypes.c_void_p()
     if not advapi32.OpenProcessToken(
         kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token),
-    ):
+    ) or not token.value:
         raise OSError(ctypes.get_last_error(), "Could not open the current process token.")
 
     try:
