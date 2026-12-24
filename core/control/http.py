@@ -4,7 +4,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
 import re
-from typing import Callable
+import unicodedata
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from core.control.api import ControlApi
@@ -19,6 +20,7 @@ class ControlHttpConfigurationError(ValueError):
     """Raised when an unsafe HTTP listener configuration is requested."""
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class BearerTokenAuthenticator:
     """Small local capability authenticator for a loopback Control listener.
 
@@ -28,15 +30,19 @@ class BearerTokenAuthenticator:
     bind it to the trusted process principal and command policy.
     """
 
-    __slots__ = ("_token", "actor")
+    _token: bytes
+    actor: str
 
     def __init__(self, token: str, *, actor: str) -> None:
-        if not isinstance(token, str) or len(token) < 32:
-            raise ValueError("The HTTP bearer token must contain at least 32 characters.")
-        if not isinstance(actor, str) or not actor.strip() or actor != actor.strip():
-            raise ValueError("A non-empty, trimmed actor is required.")
-        self._token = token.encode("utf-8")
-        self.actor = actor
+        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~-]{32,512}", token):
+            raise ValueError("The HTTP bearer token must be 32–512 URL-safe characters.")
+        if (
+            not isinstance(actor, str) or not actor.strip() or actor != actor.strip()
+            or any(unicodedata.category(char) in {"Cc", "Cf"} for char in actor)
+        ):
+            raise ValueError("A non-empty, trimmed actor without control characters is required.")
+        object.__setattr__(self, "_token", token.encode("ascii"))
+        object.__setattr__(self, "actor", actor)
 
     def authenticate(self, authorization: str | None) -> str | None:
         if not isinstance(authorization, str):
@@ -203,8 +209,8 @@ class ControlHttpServer:
         host: str = "127.0.0.1",
         port: int = 0,
     ) -> None:
-        if not isinstance(control_api, ControlApi):
-            raise TypeError("control_api must be a ControlApi.")
+        if not callable(getattr(control_api, "dispatch", None)):
+            raise TypeError("control_api must expose a callable dispatch method.")
         if not isinstance(authenticator, BearerTokenAuthenticator):
             raise TypeError("authenticator must be a BearerTokenAuthenticator.")
         if host != "127.0.0.1":
