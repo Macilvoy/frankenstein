@@ -631,7 +631,6 @@ class PostgresEvaluationStore:
     ) -> str:
         """Record an evidence-gated promotion, optionally activating its pinned route profile."""
         self._validate_experiment_id(experiment_id)
-        experiment = self.get_experiment(experiment_id)
         if not isinstance(decision_id, str) or not re.fullmatch(r"decision-[0-9a-f]{32}", decision_id):
             raise ValueError("Invalid evaluation decision identifier.")
         if not isinstance(target_fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", target_fingerprint):
@@ -718,6 +717,7 @@ class PostgresEvaluationStore:
             ):
                 raise ValueError("routing_profile is missing sufficient persisted decision/sample provenance.")
             quality_source = metadata["quality_source"]
+            experiment = self.get_experiment(experiment_id)
             all_profile_samples = self.list_samples(
                 experiment_id, limit=100000, quality_source=quality_source,
             )
