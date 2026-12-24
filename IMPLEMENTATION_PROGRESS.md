@@ -1247,3 +1247,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Each metric delta uses only pairs with that metric measured on both sides. Failed-run resource use remains included in aggregate totals.
 - Added regressions for paired improvements, failed-run cost inclusion, duplicate/unmatched records, and identical variant rejection.
 - Updated the evaluation specification and roadmap. Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.4 — Pin workload and variant configuration provenance (implementation added; verification pending, 2026-12-24)
+
+- Added explicit dataset-version identity to each task metric record and pinned experiment workload references as `(workload_id, dataset_version)` pairs.
+- Variant comparisons now pair only exact workload-version/task identities; different dataset revisions are not treated as equivalent samples.
+- Added per-variant lowercase SHA-256 configuration fingerprints to experiment definitions. The fingerprint set must cover the baseline and every comparison variant exactly, with no duplicates or malformed digests.
+- Added regressions for dataset-version mismatch and fingerprint coverage/format validation.
+- Tests remain unrun pending the consolidated verification pass.
