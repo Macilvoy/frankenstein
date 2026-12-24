@@ -1,0 +1,87 @@
+# Dashboard product specification
+
+## Product position
+
+The Frankenstein browser dashboard is a first-class local product interface alongside the CLI. It is intended to make routine orchestration understandable and operable through a visual workspace, not merely expose diagnostic JSON. The CLI remains a complete operator interface; the dashboard must use the same application services, Control API contracts, authorization policy, and durable state rather than implementing parallel business logic.
+
+The dashboard is served by the local Control HTTP server. It remains loopback-only, dependency-free by default, and self-contained. No hosted backend, external asset CDN, telemetry, paid service, or browser persistence of bearer credentials is required or permitted by this design.
+
+## Primary operator journeys
+
+1. **Connect and understand system state** — start the local Control server, authenticate with the deployment-provided bearer token, and see a clear summary of task activity, approvals, worker health, managed services, and connectivity. Distinguish unavailable or unknown information from healthy/zero values.
+2. **Find and follow a task** — search/filter tasks, open a task, understand its request and lifecycle, inspect progress and ordered events, follow native execution/attempt identity when authorized, and inspect the final result and artifact references.
+3. **Prepare and authorize work** — create/submit a task, review its preparation and route, inspect authorization requirements, and perform explicitly confirmed approval/authorization actions. The UI must surface stale versions and policy-context conflicts rather than silently retrying.
+4. **Operate execution** — inspect workers, harness/model capability and route evidence, service state, and environment diagnostics; invoke only operations supported by the shared API and permitted by the configured authorizer.
+5. **Review projects** — browse registered projects and inspect safe metadata without exposing sensitive paths, credentials, or unrelated filesystem contents.
+6. **Evaluate changes** — inspect persisted experiment definitions, pinned workload and route provenance, samples, quality reviews, uncertainty, decisions, and promotion/rollback history. Review is read-only unless a separate explicit confirmed action is available.
+7. **Recover safely** — reconnect after a network interruption, resume event inspection from a durable cursor, understand unresolved operations, and use explicit reconciliation only after authoritative state is verified.
+
+## Information architecture
+
+- **Overview:** system connection, task-state summary, recent activity, pending approvals, worker/service health, and actionable warnings.
+- **Tasks:** searchable/filterable task list and task detail workspace with progress, attempts, event timeline, result, and safe actions.
+- **Approvals:** pending queue with task version, requirements, policy evidence, and explicit approve/reject review.
+- **Projects:** registered project list and redacted project detail.
+- **Execution:** workers, harness/model availability, route/capability evidence, and execution history.
+- **Environment:** managed services, integration state, and diagnostic inspection.
+- **Evaluation:** experiments, paired samples, quality reviews, uncertainty, decisions, and promotion/rollback audit.
+- **Settings and security:** connection state, token rotation, listener/security information, and operator guidance.
+
+Navigation may be adapted during implementation, but these operator capabilities and journeys are the acceptance baseline.
+
+## Current Control API capability map
+
+| Dashboard capability | Current command/transport | Current state |
+|---|---|---|
+| Operation list/detail/events/reconnect | `operations.list`, `operations.get`, `operations.events`, `operations.reconnect` and SSE | Available |
+| Queued operation cancellation / reconciliation | `operations.cancel`, `operations.reconcile` | Available with explicit confirmation and authorization |
+| Task detail/progress/events | `tasks.get`, `tasks.progress`, `tasks.events` | Available |
+| Pending approval queue and decisions | `tasks.approvals.list`, `tasks.approve`, `tasks.reject` | Available with trusted identity, policy evidence, version checks, and confirmation |
+| Project list/detail | `projects.list`, `projects.get` | API available; dashboard currently exposes only list |
+| Worker health | `workers.status` | Available through injected provider; unknown/unavailable must remain explicit |
+| Services and environment | `services.list`, `services.inspect`, `environment.inspect` | Read operations available |
+| Service lifecycle/recovery | `services.start`, `services.stop`, `services.recover` | Shared API operation; explicit authorization/confirmation required |
+| Integration installation | `integrations.install` | Shared API operation; explicit authorization/confirmation required |
+| Task submission and preparation | No corresponding dashboard Control API command currently registered | Backend capability gap; do not fake UI actions |
+| Task authorization lifecycle | Not fully exposed by current dashboard Control API | Backend capability gap |
+| Harness/model/route inventory | No dedicated dashboard read command currently registered | Backend capability gap |
+| Evaluation experiment/evidence views | CLI and evaluation services exist; no dashboard Control API read surface currently registered | Backend capability gap |
+| Dashboard overview aggregates | No dedicated aggregate read command currently registered | Compose from existing authorized reads initially or add a bounded read service; do not fabricate values |
+
+This table is an implementation constraint: a UI control is only functional when its command/service contract exists and is covered by tests. Missing capabilities must be implemented in the shared application/Control API first, with authorization and durable-state semantics preserved.
+
+## Interaction, accessibility, and visual requirements
+
+- Responsive layouts must preserve critical data and actions on desktop, tablet, and narrow screens; never hide important table columns as the only mobile strategy.
+- Support keyboard-only navigation, visible focus, semantic headings/landmarks, explicit form labels, and status announcements.
+- Provide consistent loading, empty, stale, disconnected, unauthorized, partial-failure, and retry states.
+- Use readable structured tables and detail panels; raw JSON is a deliberate expandable diagnostic view, not the primary presentation.
+- Show timestamps with a consistent local-time display and an unambiguous full timestamp on demand. Keep IDs copyable and visually secondary.
+- Use text-safe DOM APIs for untrusted values; never interpolate task, project, event, or model data into HTML.
+- Confirm consequential actions with clear target, effect, and irreversible/limited scope. Never infer operator identity from browser-supplied fields.
+- Preserve bearer-token memory-only handling, loopback-only binding, CSP, request limits, and no-store responses. Do not persist credentials in localStorage, sessionStorage, cookies, URLs, or logs.
+
+## Data integrity and trust
+
+- Unknown measurements remain unknown; zero is only shown when the source measured or asserted zero.
+- Separate measured values, explicit operator estimates, and unavailable telemetry.
+- Never invent task state, worker health, route capability, model availability, token usage, latency, resource use, or cost.
+- Redact secrets and sensitive path-bearing values using the same policy as the Control API.
+- Do not let dashboard presentation bypass authorization, version checks, confirmation, quiescence checks, or promotion eligibility.
+- The browser is an untrusted client. The server remains authoritative for identity, authorization, validation, and state transitions.
+
+## Acceptance gates
+
+1. Each primary journey has a documented UI-to-service/API mapping and tests.
+2. All visible controls perform a real supported action or are clearly marked unavailable; no mock controls.
+3. Critical flows are covered through HTTP/API and browser-level or equivalent DOM interaction tests, including failure and stale-state cases.
+4. The dashboard is usable without raw JSON knowledge and without relying on the CLI for routine inspection.
+5. Target-Windows acceptance verifies the actual local application, database, configured harnesses, and supported browser.
+6. Security review covers authentication, loopback/Host validation, CSP, XSS-safe rendering, request limits, redaction, and consequential-action confirmation.
+
+## Explicit non-goals
+
+- A public or remotely hosted multi-tenant web application.
+- A second orchestration/business-logic implementation in JavaScript.
+- External frontend services, telemetry, paid APIs, or paid hosting.
+- Automatic production-route promotion or silent task dispatch from dashboard views.
