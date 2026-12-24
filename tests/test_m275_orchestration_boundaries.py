@@ -262,7 +262,7 @@ def test_expired_executing_lease_with_blocked_attempt_is_retained():
     }
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "codex", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata, "codex"),
     )
     coordinator = make_worker_coordinator(cursor)
 
