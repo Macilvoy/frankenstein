@@ -1387,3 +1387,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 
 - Native variant route configurations are now SHA-256 pinned independently of fixture content. Offline route fingerprinting produces the exact values required in experiment definitions, and execution rejects route drift before dispatch.
 - Privacy preflight checks all workloads before reserving runs: TrendScope local repository/test/documentation/operational metadata is permitted only when every route is local; cloud routes accept synthetic/public fixtures only.
+
+
+### M34.26 — Evidence-gated routing feedback
+
+- Added a report generator that requires an accepted persisted paired decision, minimum sample count, complete quality/duration/cost coverage, and exact native route pins.
+- Added `frank evaluation experiments feedback`; it persists the decision against a quiescent snapshot and emits a planning-profile candidate with decision/run evidence provenance.
+- The report does not mutate production routing. Activation/rollback still requires a separate explicit deployment-control path.
+- Added regression tests; verification remains pending.
