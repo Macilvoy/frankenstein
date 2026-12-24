@@ -373,8 +373,18 @@ def _write_artifact_export(destination: Path, content: bytes) -> Path:
 def _evaluation_experiment_from_file(path: Path):
     from core.evaluation import EvaluationExperiment
 
+    def reject_duplicate_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON key.")
+            result[key] = value
+        return result
+
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys,
+        )
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         raise ValueError("The evaluation experiment definition could not be read as valid JSON.") from None
     if not isinstance(payload, dict):
@@ -396,9 +406,15 @@ def _evaluation_experiment_from_file(path: Path):
     try:
         for name in tuple_fields:
             if name in payload:
+                if not isinstance(payload[name], list):
+                    raise ValueError("Experiment collection fields must be JSON arrays.")
                 payload[name] = tuple(payload[name])
         for name in pair_fields:
             if name in payload:
+                if not isinstance(payload[name], list) or any(
+                    not isinstance(item, list) or len(item) != 2 for item in payload[name]
+                ):
+                    raise ValueError("Experiment reference fields must be arrays of pairs.")
                 payload[name] = tuple(tuple(item) for item in payload[name])
         if isinstance(payload.get("created_at"), str):
             payload["created_at"] = datetime.fromisoformat(payload["created_at"])
