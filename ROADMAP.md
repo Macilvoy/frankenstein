@@ -2719,3 +2719,10 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Extend shared authenticated-principal/approver identity validation to reject Unicode Cc/Cf controls across all identity metadata.
 - Reject those characters in ControlCommand actor values before dispatch.
 - Add regressions; verification remains pending.
+
+
+### M33.77 — Freeze reconciliation resolver composition
+
+- Freeze service/integration domain-manager references after resolver construction.
+- Freeze resolver registry routing when it is installed into a ControlOperationReconciler, while retaining explicit registration during composition.
+- Add mutation-rejection regressions; verification remains pending.
