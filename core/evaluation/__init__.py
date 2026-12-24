@@ -57,6 +57,8 @@ __all__ = [
     "get_trendscope_baseline_workloads",
     "EvaluationExperimentResult",
     "EvaluationExperimentRunner",
+    "EvaluationRoute",
+    "LiveHarnessEvaluationExecutor",
     "EvaluationExperimentNotFound",
     "EvaluationRecordConflict",
     "EvaluationStoreError",
@@ -79,3 +81,5 @@ __all__ = [
     "FixtureEvaluationExecutor",
     "load_evaluation_fixtures",
 ]
+
+from core.evaluation.live_executor import EvaluationRoute, LiveHarnessEvaluationExecutor
