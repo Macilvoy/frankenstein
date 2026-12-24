@@ -1,6 +1,6 @@
 # Workflow Evaluation and Experimentation
 
-- **Status:** Foundational contracts implemented; experiment execution, persistence, representative datasets, and routing feedback remain outstanding
+- **Status:** Foundational contracts and an initial metadata-only TrendScope workload set implemented; experiment execution, persistence, executable benchmark fixtures, measured baselines, and routing feedback remain outstanding
 - **Phase:** 7 — Real-World Validation (architecture defined in Phase 1)
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `ORCHESTRATION_ENGINE.md`, `MODEL_AND_HARNESS_ROUTING.md`
 
@@ -731,3 +731,22 @@ The evaluation system is ready when:
 - Evaluation results can improve routing and optimization policies.
 
 The evaluation system succeeds when Frankenstein can demonstrate that its decisions improve real task outcomes, reduce total resource consumption, and simplify the user's work without compromising correctness, reliability, or security.
+
+## 21. Initial TrendScope workload metadata
+
+The first metadata-only workload set is available from
+`core.evaluation.datasets.get_trendscope_baseline_workloads()`. It is pinned to
+dataset version `2026-12-24.v1` and currently covers:
+
+- Repository architecture consistency review.
+- Regression and test-failure triage.
+- Bounded feature implementation with tests and documentation.
+- Documentation/roadmap synchronization.
+- Durable Control operation inspection and safe operator actions.
+
+These entries define expected outcomes, acceptance criteria, evaluation
+methods, privacy classification, and environment constraints. They are workload
+identifiers and metadata only: they do not contain executable prompts, raw
+repository context, reference answers, or captured measurements. The next step
+is to build isolated fixtures and human/deterministic evaluation rubrics, then
+capture actual baseline runs for the supported model/harness variants.
