@@ -247,7 +247,10 @@ def test_native_sid_resolver_rejects_successful_token_open_without_handle(monkey
 
 
 
-def test_native_sid_resolver_closes_partially_returned_handle_when_token_open_fails(monkeypatch):
+@pytest.mark.parametrize("close_result", [1, 0])
+def test_native_sid_resolver_closes_partially_returned_handle_when_token_open_fails(
+    monkeypatch, close_result,
+):
     import ctypes
     from types import SimpleNamespace
 
@@ -269,7 +272,7 @@ def test_native_sid_resolver_closes_partially_returned_handle_when_token_open_fa
     kernel32 = SimpleNamespace(
         GetCurrentProcess=Function(lambda: 123),
         CloseHandle=Function(
-            lambda token: calls.__setitem__("close", calls["close"] + 1) or 1
+            lambda token: calls.__setitem__("close", calls["close"] + 1) or close_result
         ),
     )
     advapi32 = SimpleNamespace(
@@ -283,6 +286,7 @@ def test_native_sid_resolver_closes_partially_returned_handle_when_token_open_fa
     }[name], raising=False)
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
 
-    with pytest.raises(OSError, match="Could not open the current process token"):
+    with pytest.raises(OSError, match="Could not open the current process token") as captured:
         identity._resolve_current_process_user_sid()
+    assert captured.value.args[0] == 5
     assert calls["close"] == 1
