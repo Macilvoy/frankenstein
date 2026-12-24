@@ -6,6 +6,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime, timezone
+from types import MappingProxyType
 from typing import Any, Callable, Mapping
 from uuid import uuid4
 
@@ -74,11 +75,21 @@ class ControlOperationResolverRegistry:
     """
 
     def __init__(self, resolvers: Mapping[str, OutcomeResolver] | None = None) -> None:
-        self._resolvers: dict[str, OutcomeResolver] = {}
+        self._resolvers: Mapping[str, OutcomeResolver] = {}
+        self._frozen = False
         for operation_type, resolver in (resolvers or {}).items():
             self.register(operation_type, resolver)
 
+    def freeze(self) -> ControlOperationResolverRegistry:
+        """Freeze resolver routing when the registry becomes a recovery authority."""
+        if not self._frozen:
+            object.__setattr__(self, "_resolvers", MappingProxyType(dict(self._resolvers)))
+            object.__setattr__(self, "_frozen", True)
+        return self
+
     def register(self, operation_type: str, resolver: OutcomeResolver) -> None:
+        if self._frozen:
+            raise RuntimeError("The operation resolver registry is frozen.")
         if (
             not isinstance(operation_type, str)
             or not operation_type
@@ -90,7 +101,9 @@ class ControlOperationResolverRegistry:
             raise TypeError("An operation outcome resolver must be callable.")
         if operation_type in self._resolvers:
             raise ValueError(f"An outcome resolver is already registered for {operation_type}.")
-        self._resolvers[operation_type] = resolver
+        updated = dict(self._resolvers)
+        updated[operation_type] = resolver
+        self._resolvers = updated
 
     def __call__(self, operation: ControlOperation) -> ControlOperationResolution:
         if not isinstance(operation, ControlOperation):
@@ -110,6 +123,7 @@ class ControlOperationResolverRegistry:
         return tuple(sorted(self._resolvers))
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class ManagedServiceOutcomeResolver:
     """Resolve managed-service lifecycle operations from a fresh service observation.
 
@@ -122,12 +136,14 @@ class ManagedServiceOutcomeResolver:
         "services.start", "services.stop", "services.recover",
     })
 
+    service_manager: Any
+
     def __init__(self, service_manager) -> None:
         if service_manager is None or not callable(getattr(service_manager, "inspect", None)):
             raise TypeError("A managed ServiceManager is required.")
         if not callable(getattr(service_manager, "health_check", None)):
             raise TypeError("The managed ServiceManager must expose health_check().")
-        self.service_manager = service_manager
+        object.__setattr__(self, "service_manager", service_manager)
 
     def __call__(self, operation: ControlOperation) -> ControlOperationResolution:
         if not isinstance(operation, ControlOperation):
@@ -187,6 +203,7 @@ class ManagedServiceOutcomeResolver:
         raise RuntimeError("Managed service outcome is ambiguous; the operation remains unresolved.")
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class ManagedIntegrationInstallOutcomeResolver:
     """Resolve integration installation from fresh per-integration status checks.
 
@@ -194,12 +211,14 @@ class ManagedIntegrationInstallOutcomeResolver:
     deliberately remain unresolved instead of being treated as successful.
     """
 
+    environment_manager: Any
+
     def __init__(self, environment_manager) -> None:
         if environment_manager is None:
             raise TypeError("An EnvironmentManager is required.")
         if not callable(getattr(environment_manager, "inspect_integration", None)):
             raise TypeError("EnvironmentManager must expose inspect_integration().")
-        self.environment_manager = environment_manager
+        object.__setattr__(self, "environment_manager", environment_manager)
 
     def __call__(self, operation: ControlOperation) -> ControlOperationResolution:
         if not isinstance(operation, ControlOperation):
@@ -293,6 +312,8 @@ class ControlOperationReconciler:
             raise TypeError("A PostgresControlStore is required.")
         if not callable(outcome_resolver):
             raise TypeError("An authoritative outcome resolver is required.")
+        if isinstance(outcome_resolver, ControlOperationResolverRegistry):
+            outcome_resolver.freeze()
         object.__setattr__(self, "store", store)
         object.__setattr__(self, "outcome_resolver", outcome_resolver)
 
