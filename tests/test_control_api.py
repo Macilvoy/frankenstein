@@ -1033,3 +1033,42 @@ def test_control_operation_allows_empty_result_for_non_success_terminal_states()
     )
     assert failed.result == {}
     assert cancelled.result == {}
+
+
+def test_control_api_redacts_sensitive_fields_recursively_from_domain_results():
+    class Application:
+        def inspect_environment(self):
+            return {
+                "status": "ready",
+                "api_key": "top-secret",
+                "nested": {
+                    "client-secret": "also-secret",
+                    "credential_value": "credential-secret",
+                    "safe_label": "visible",
+                },
+                "items": [{"Authorization": "Bearer secret", "name": "service"}],
+            }
+
+    api = ControlApi(Application(), authorizer=lambda command: True)
+    result = api.dispatch(_command("environment.inspect", {}))
+
+    assert result.success is True
+    assert result.data["api_key"] == "[redacted]"
+    assert result.data["nested"]["client-secret"] == "[redacted]"
+    assert result.data["nested"]["credential_value"] == "[redacted]"
+    assert result.data["nested"]["safe_label"] == "visible"
+    assert result.data["items"][0]["Authorization"] == "[redacted]"
+    assert result.data["items"][0]["name"] == "service"
+
+
+def test_control_api_redacts_sensitive_values_without_changing_nulls():
+    class Application:
+        def inspect_environment(self):
+            return {"token": None, "password": "", "state": "ready"}
+
+    result = ControlApi(
+        Application(), authorizer=lambda command: True,
+    ).dispatch(_command("environment.inspect", {}))
+
+    assert result.success is True
+    assert result.data == {"token": None, "password": "[redacted]", "state": "ready"}
