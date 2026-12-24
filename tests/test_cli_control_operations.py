@@ -43,6 +43,7 @@ def _install_control_fakes(monkeypatch, captured):
     class Api:
         def __init__(self, application, *, authorizer, operation_store, operation_reconciler):
             captured["api_application"] = application
+            self.authorizer = authorizer
             captured["authorizer"] = authorizer
             captured["store"] = operation_store
             captured["reconciler"] = operation_reconciler
