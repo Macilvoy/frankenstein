@@ -28,7 +28,7 @@ def _snapshot_json_value(value: Any, *, path: str) -> Any:
         if not math.isfinite(value):
             raise ValueError(f"{path} contains a non-finite number.")
         return value
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return tuple(
             _snapshot_json_value(item, path=f"{path}[{index}]")
             for index, item in enumerate(value)
