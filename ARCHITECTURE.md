@@ -433,3 +433,6 @@ A constructed ControlApi now seals its application reference, authorizer, durabl
 ## Fail-Closed CLI Identity Acquisition
 
 The Windows Control CLI converts every ordinary exception from process-token identity acquisition into the same concise authorization denial. This includes native API failures and malformed identity-provider output. The underlying exception is not exposed in terminal output, and no Control command is dispatched when identity establishment fails.
+
+
+Registry freezing always replaces the backing mapping with a read-only snapshot, even if its internal composition flag was previously set. The flag is not treated as proof that the mapping has already been sealed.
