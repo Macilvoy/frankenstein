@@ -2712,3 +2712,10 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Reject Unicode Cc/Cf characters in trusted Control policy identifiers and reconciliation evidence references, including C1 and bidi-format characters.
 - Add focused regressions; verification remains pending.
+
+
+### M33.76 — Apply Unicode-safe validation to principal and actor contracts
+
+- Extend shared authenticated-principal/approver identity validation to reject Unicode Cc/Cf controls across all identity metadata.
+- Reject those characters in ControlCommand actor values before dispatch.
+- Add regressions; verification remains pending.
