@@ -5,6 +5,9 @@ import hmac
 import json
 import re
 import unicodedata
+import time
+from urllib.parse import parse_qs
+from uuid import uuid4
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -123,6 +126,17 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         if not self._is_loopback_request():
             self._send_json(403, {"error": "loopback_only"})
             return
+        actor = self._actor()
+        if actor is None and self.path.startswith("/v1/"):
+            self._send_json(401, {"error": "unauthorized"})
+            return
+        stream_match = re.fullmatch(
+            r"/v1/operations/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})/events/stream",
+            urlsplit(self.path).path,
+        )
+        if stream_match is not None:
+            self._stream_operation_events(stream_match.group(1), actor)
+            return
         if self.path == "/":
             from core.control.dashboard import DASHBOARD_HTML
             encoded = DASHBOARD_HTML.encode("utf-8")
@@ -149,6 +163,96 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             self._send_json(401, {"error": "unauthorized"})
             return
         self._send_json(200, {"status": "ok", "service": "frankenstein-control"})
+
+
+    def _stream_operation_events(self, operation_id: str, actor: str | None) -> None:
+        if actor is None:
+            self._send_json(401, {"error": "unauthorized"})
+            return
+        parsed = urlsplit(self.path)
+        try:
+            query = parse_qs(parsed.query, strict_parsing=True) if parsed.query else {}
+            if set(query) - {"after_sequence"} or any(len(values) != 1 for values in query.values()):
+                raise ValueError
+            raw_cursor = query.get("after_sequence", ["0"])[0]
+            if not re.fullmatch(r"0|[1-9][0-9]{0,15}", raw_cursor):
+                raise ValueError
+            cursor = int(raw_cursor)
+        except ValueError:
+            self._send_json(400, {"error": "invalid_event_cursor"})
+            return
+
+        def read_page():
+            command = ControlCommand(
+                command_id=f"http-{uuid4().hex}",
+                name="operations.reconnect",
+                actor=actor,
+                payload={"operation_id": operation_id, "after_sequence": cursor, "limit": 100},
+            )
+            return self.control_server.control_api.dispatch(command)
+
+        try:
+            first = read_page()
+        except Exception:
+            self._send_json(500, {"error": "event_stream_unavailable"})
+            return
+        if not first.success:
+            status = 404 if first.error and first.error.code == "not_found" else 403
+            self._send_json(status, {"error": first.error.code if first.error else "forbidden"})
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        deadline = time.monotonic() + 60.0
+        last_version = None
+
+        def emit(event_name: str, payload: object, sequence: int | None = None) -> None:
+            prefix = f"id: {sequence}\n" if sequence is not None else ""
+            encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            self.wfile.write(f"{prefix}event: {event_name}\ndata: {encoded}\n\n".encode("utf-8"))
+            self.wfile.flush()
+
+        page = first
+        try:
+            while True:
+                data = page.data
+                operation = data.get("operation", {})
+                version = operation.get("version") if isinstance(operation, dict) else None
+                if version != last_version:
+                    emit("snapshot", operation)
+                    last_version = version
+                events = data.get("events", [])
+                for event in events:
+                    sequence = event.get("sequence") if isinstance(event, dict) else None
+                    emit("operation", event, sequence if isinstance(sequence, int) else None)
+                    if isinstance(sequence, int) and not isinstance(sequence, bool):
+                        cursor = max(cursor, sequence)
+                if data.get("has_more") is True:
+                    page = read_page()
+                    if not page.success:
+                        emit("stream_error", {"error": "event_replay_failed"})
+                        return
+                    continue
+                if operation.get("state") in {"succeeded", "failed", "cancelled"}:
+                    return
+                if time.monotonic() >= deadline:
+                    emit("stream_end", {"reason": "bounded_stream_timeout", "after_sequence": cursor})
+                    return
+                self.wfile.write(b": keep-alive\n\n")
+                self.wfile.flush()
+                time.sleep(0.5)
+                page = read_page()
+                if not page.success:
+                    emit("stream_error", {"error": "event_replay_failed"})
+                    return
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            return
 
     def do_POST(self) -> None:
         if not self._is_loopback_request():
