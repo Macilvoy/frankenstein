@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -17,6 +18,7 @@ from core.policies.authorization import AuthenticatedPrincipal
 _TOKEN_QUERY = 0x0008
 _TOKEN_USER = 1
 _ERROR_INSUFFICIENT_BUFFER = 122
+_SID_PATTERN = re.compile(r"S-1-(?:\\d+-)*\\d+\\Z")
 
 
 class _SidAndAttributes(ctypes.Structure):
@@ -80,7 +82,7 @@ def _resolve_current_process_user_sid() -> str:
             sid = sid_text.value
         finally:
             kernel32.LocalFree(ctypes.cast(sid_text, ctypes.c_void_p))
-        if not isinstance(sid, str) or not sid.startswith("S-1-") or len(sid) > 184:
+        if not isinstance(sid, str) or not _SID_PATTERN.fullmatch(sid) or len(sid) > 184:
             raise OSError("The current process token returned an invalid user SID.")
         return sid
     finally:
