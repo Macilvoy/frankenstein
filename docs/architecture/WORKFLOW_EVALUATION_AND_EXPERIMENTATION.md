@@ -1,6 +1,6 @@
 # Workflow Evaluation and Experimentation
 
-- **Status:** Foundational contracts, metadata-only TrendScope workloads, bounded experiment runner, and PostgreSQL experiment/sample persistence implemented; executable benchmark fixtures, measured baselines, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding
+- **Status:** Workload/metric contracts, bounded runner, PostgreSQL persistence, durable run lifecycle, evidence-backed quality assessment, paired bootstrap uncertainty, decision records, and promotion/rollback audit implemented; executable real-harness fixtures, measured baselines, and production routing activation remain outstanding
 - **Phase:** 7 — Real-World Validation (architecture defined in Phase 1)
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ECOSYSTEM_AND_INTEGRATION_STRATEGY.md`, `ORCHESTRATION_ENGINE.md`, `MODEL_AND_HARNESS_ROUTING.md`
 
@@ -895,3 +895,28 @@ metrics plus an ephemeral execution result. The quality checker sees that
 result in memory, the resulting assessment enriches the metric record, and only
 the structured metric record is persisted. The raw execution result is never
 serialized by the evaluation store.
+
+
+## 28. Durable run lifecycle and crash visibility
+
+Migration 018 adds a run ledger separate from the metric sample table. Each scheduled run is reserved before the executor is called and has an explicit running, completed, or failed state. A successful completion inserts the validated metric record and closes the reservation in one transaction. Ordinary executor/evaluation exceptions close the reservation as failed using a bounded failure category; exception text and raw output are not persisted.
+
+A process termination between reservation and completion leaves a visible running record. It consumes the experiment's max-run budget and must not be silently retried. Operators can inspect reservations with frank evaluation experiments runs EXPERIMENT_ID. Recovery/retry of an interrupted run remains an explicit future workflow because the system cannot assume that an interrupted native task is safe to repeat.
+
+Migration 018 backfills the ledger from samples written under migration 017. The store enforces run-budget accounting against reservations rather than only completed metric rows.
+
+## 29. Paired bootstrap uncertainty
+
+paired_bootstrap_uncertainty calculates deterministic paired-bootstrap intervals for task success, quality, cost, duration, and token deltas. It uses only unique workload/dataset/task pairs, preserves metric-specific coverage, and reports unmatched baseline/candidate records. The report includes the mean paired delta, percentile confidence bounds, and the fraction of bootstrap replicates in the configured improvement direction.
+
+The seed is derived from experiment identity, variants, metric, and paired identities, making repeated reports reproducible. Iterations and confidence level are bounded. Missing measurements remain unknown. The CLI exposes the report through frank evaluation experiments uncertainty.
+
+These are descriptive resampling intervals, not proof of causality, a substitute for representative workloads, or an automatic promotion signal. Decision policy still requires minimum paired samples and complete required measurement coverage.
+
+## 30. Durable decision and promotion audit
+
+Evaluation decisions are persisted with their comparison variant, paired sample count, exact policy thresholds, explanatory reasons, and creation time. The returned decision includes its durable decision identifier.
+
+A promotion audit record can be created only when the referenced persisted decision is accepted for the exact comparison variant and the target fingerprint matches that variant's immutable experiment fingerprint. Only one active promotion is allowed per experiment. Rollback requires an explicit reason and closes the active record.
+
+The promote and rollback commands record evidence and lifecycle state; they do not activate model routing, edit configuration files, or change production defaults. A future activation adapter must independently enforce authorization, target ownership, current fingerprint checks, and rollback semantics before any live configuration mutation.
