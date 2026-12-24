@@ -382,6 +382,28 @@ class PostgresTaskRepository:
                 raise DuplicateTaskError(str(task.id)) from exc
             raise
 
+    def list_pending_approvals(self, *, limit: int = 100) -> tuple[TaskRecord, ...]:
+        """List the bounded approval queue without exposing unrelated task rows."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        tasks = self._table("frank_tasks")
+        with self.database.connect(purpose="task.read") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT id, request, status, created_at, updated_at,
+                               version, parent_task_id, attempt_count,
+                               current_attempt_id
+                        FROM {tasks}
+                        WHERE status = %s
+                        ORDER BY updated_at, id
+                        LIMIT %s""",
+                    (TaskStatus.WAITING_FOR_APPROVAL.value, limit),
+                )
+                rows = cursor.fetchall()
+                for row in rows:
+                    self._authorize_task_id(cursor, row[0])
+        return tuple(_task_from_row(row) for row in rows)
+
     def get_task(self, task_id: UUID | str) -> TaskRecord:
         tasks = self._table("frank_tasks")
         with self.database.connect(purpose="task.read") as connection:
