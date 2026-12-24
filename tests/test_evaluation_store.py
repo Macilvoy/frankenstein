@@ -170,3 +170,42 @@ def test_store_reports_missing_experiment():
     factory.responses.append([None])
     with pytest.raises(EvaluationExperimentNotFound):
         store.get_experiment("missing")
+
+
+
+def test_store_rejects_unpinned_dataset_revision_before_insert():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample()
+    sample = TaskEvaluationMetrics(
+        task_id=sample.task_id, run_id=sample.run_id,
+        workload_id=sample.workload_id, dataset_version="v2",
+        variant=sample.variant, outcome=sample.outcome,
+        measured_at=sample.measured_at, execution_mode=sample.execution_mode,
+        duration_ms=sample.duration_ms, quality_score=sample.quality_score,
+    )
+    factory.responses.append([(_experiment_json(experiment),)])
+    with pytest.raises(ValueError, match="workload version"):
+        store.record_sample(experiment.experiment_id, sample)
+
+
+def test_store_retrieves_and_reconstructs_metric_samples():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample()
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [(_sample_json(sample),)],
+    ])
+    assert store.list_samples(experiment.experiment_id) == (sample,)
+
+
+def test_store_rejects_duplicate_run_id():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample()
+    factory.responses.append([
+        (_experiment_json(experiment),), (0,), None,
+    ])
+    with pytest.raises(EvaluationRecordConflict, match="run identifier"):
+        store.record_sample(experiment.experiment_id, sample)
