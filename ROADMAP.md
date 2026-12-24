@@ -2544,3 +2544,8 @@ Added an authorized `operations.cancel` command and a store-level cancellation b
 ### Control Plane interface scope decision — 2026-12-24
 
 HTTP/network transport and the optional dashboard are deferred. They are not blockers or acceptance criteria for the current Control Plane milestone. Continue with the transport-neutral shared API, CLI integration, and explicit production composition of trusted identity plus command authorization. The CLI remains the complete standalone operator interface; later HTTP/dashboard work must reuse the same contracts and services.
+
+
+### M33.51 — recursive sensitive-result redaction
+
+Implemented recursive redaction at the Control API output boundary. Credential-bearing keys use the shared authorization sensitive-key denylist and normalized case/hyphen/underscore matching. Redaction applies through nested mappings and arrays before results are returned or persisted by tracked dispatch. Null values remain null; non-null secret values become `[redacted]`. Regression coverage added. Tests remain pending consolidated verification. HTTP transport and dashboard remain deferred; CLI and production identity/policy composition remain active scope.
