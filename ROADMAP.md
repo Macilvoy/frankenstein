@@ -3089,3 +3089,5 @@ Verification remains pending. A process that is still active or whose state is u
 - Add CLI/store/migration coverage and operator documentation.
 
 Verification remains pending; activation and rollback have not been exercised on the local Windows runtime.
+
+- Native route fingerprints include an optional operator-supplied per-run USD cost estimate; no zero-cost default is assumed. Feedback/promotion requires complete cost coverage from adapter telemetry or explicit route estimates.
