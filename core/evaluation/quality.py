@@ -18,7 +18,7 @@ class AcceptanceCriterionResult:
     def __post_init__(self) -> None:
         if (
             not isinstance(self.criterion, str) or not self.criterion.strip()
-            or self.criterion != self.criterion.strip()
+            or self.criterion != self.criterion.strip() or len(self.criterion) > 2048
             or any(unicodedata.category(char) in {"Cc", "Cf"} for char in self.criterion)
         ):
             raise ValueError("criterion must be a trimmed, control-free string.")
@@ -62,8 +62,8 @@ class TaskQualityAssessment:
             or self.assessed_at.utcoffset() is None
         ):
             raise ValueError("assessed_at must be timezone-aware.")
-        if not isinstance(self.criteria, tuple) or not self.criteria:
-            raise ValueError("criteria must be a non-empty tuple.")
+        if not isinstance(self.criteria, tuple) or not self.criteria or len(self.criteria) > 1000:
+            raise ValueError("criteria must be a non-empty tuple of at most 1000 entries.")
         if any(not isinstance(item, AcceptanceCriterionResult) for item in self.criteria):
             raise TypeError("criteria must contain AcceptanceCriterionResult values.")
         names = tuple(item.criterion for item in self.criteria)
@@ -97,6 +97,8 @@ class RuleBasedQualityEvaluator:
             raise ValueError("evaluator_id must be a trimmed, control-free string.")
         if not isinstance(criterion_checkers, Mapping):
             raise TypeError("criterion_checkers must be a mapping.")
+        if len(criterion_checkers) > 1000:
+            raise ValueError("criterion_checkers cannot contain more than 1000 entries.")
         snapshot = {}
         for criterion, checker in criterion_checkers.items():
             if (
