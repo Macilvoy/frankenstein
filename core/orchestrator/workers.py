@@ -1145,7 +1145,6 @@ class WorkerCoordinator:
                                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                                         for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
                                     )
-                                    and (attempt_harness_id != "omp" or bool(metadata.get("native_session_id")))
                                 )
                             )
                             and isinstance(metadata.get("harness_execution_id"), str)
