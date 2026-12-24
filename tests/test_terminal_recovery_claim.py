@@ -196,6 +196,7 @@ def test_detached_omp_requires_persisted_native_session_identity():
         "native_root_id": "trusted-root",
         "native_endpoint_id": "a" * 32,
         "native_process_id": "12345",
+        "native_session_id_required": True,
     }
     coordinator, cursor, _ = build(
         "running", harness_id="omp", metadata=metadata,
