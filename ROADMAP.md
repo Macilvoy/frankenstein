@@ -2629,3 +2629,9 @@ M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration 
 - Treat LocalFree and CloseHandle failures as identity-resolution failures rather than returning a principal after incomplete cleanup.
 - Preserve the original failure while attempting token-handle cleanup.
 - Added mocked regressions for SID allocation and process-token close failures. Verification pending.
+
+
+### M33.62 — Validate process-token handle acquisition
+
+- Require both OpenProcessToken success and a non-null returned handle before querying TokenUser.
+- Added a regression proving a null handle fails closed without further native calls. Verification pending.
