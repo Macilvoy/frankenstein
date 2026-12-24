@@ -1158,7 +1158,8 @@ def _dispatch(
                     args.identifier, max_attempts=args.attempts,
                 )
                 inspection = environment.services.inspect(args.identifier)
-            print(f"{result.identifier}: {inspection.state}")
+            health = "healthy" if inspection.healthy is True else "unhealthy" if inspection.healthy is False else "health=unknown"
+            print(f"{result.identifier}: {result.state} ({health})")
             if result.diagnostic:
                 print(result.diagnostic)
             return 0 if result.success else 1
