@@ -35,20 +35,21 @@ Navigation may be adapted during implementation, but these operator capabilities
 |---|---|---|
 | Operation list/detail/events/reconnect | `operations.list`, `operations.get`, `operations.events`, `operations.reconnect` and SSE | Available |
 | Queued operation cancellation / reconciliation | `operations.cancel`, `operations.reconcile` | Available with explicit confirmation and authorization |
-| Task detail/progress/events | `tasks.get`, `tasks.progress`, `tasks.events` | Available |
+| Task discovery/detail/progress/events | `tasks.list`, `tasks.get`, `tasks.progress`, `tasks.events` | Available; bounded newest-first listing is project-authorized and supports state filtering |
 | Pending approval queue and decisions | `tasks.approvals.list`, `tasks.approve`, `tasks.reject` | Available with trusted identity, policy evidence, version checks, and confirmation |
 | Project list/detail | `projects.list`, `projects.get` | API available; dashboard currently exposes only list |
 | Worker health | `workers.status` | Available through injected provider; unknown/unavailable must remain explicit |
 | Services and environment | `services.list`, `services.inspect`, `environment.inspect` | Read operations available |
 | Service lifecycle/recovery | `services.start`, `services.stop`, `services.recover` | Shared API operation; explicit authorization/confirmation required |
 | Integration installation | `integrations.install` | Shared API operation; explicit authorization/confirmation required |
-| Task submission and preparation | No corresponding dashboard Control API command currently registered | Backend capability gap; do not fake UI actions |
-| Task authorization lifecycle | Not fully exposed by current dashboard Control API | Backend capability gap |
+| Task submission and preparation | `tasks.submit`, `tasks.prepare` | Available with configured authorization and explicit confirmation; preparation uses the shared `TaskPreparationCoordinator`, records analysis and reviewer approval, and queues a verified attempt without dispatching a harness |
+| Task cancellation | `tasks.cancel` | Available with explicit confirmation, authenticated actor, and expected-version conflict protection |
+| Task results and artifact references | `tasks.results`, `tasks.artifacts.list` | Available after task-scope authorization; artifact paths remain redacted |
 | Harness/model/route inventory | No dedicated dashboard read command currently registered | Backend capability gap |
 | Evaluation experiment/evidence views | CLI and evaluation services exist; no dashboard Control API read surface currently registered | Backend capability gap |
-| Dashboard overview aggregates | No dedicated aggregate read command currently registered | Compose from existing authorized reads initially or add a bounded read service; do not fabricate values |
+| Dashboard overview aggregates | `tasks.list`, `operations.list`, `tasks.approvals.list`, `projects.list`, `services.list`, optional `workers.status` | Composed from bounded reads; task counts describe the newest 200 tasks, not an unbounded lifetime total; unavailable sources remain unknown |
 
-This table is an implementation constraint: a UI control is only functional when its command/service contract exists and is covered by tests. Missing capabilities must be implemented in the shared application/Control API first, with authorization and durable-state semantics preserved.
+This table is an implementation constraint: a UI control is only functional when its command/service contract exists and is covered by tests. Missing capabilities must be implemented in the shared application/Control API first, with authorization and durable-state semantics preserved. Task submission persists intent only. Preparation uses the same explicit analyzer, planning configuration, capability discovery, reviewer approval, and orchestration coordinator as the CLI; it does not dispatch a harness. Cancellation is a version-checked state transition, not an untracked browser-side flag.
 
 ## Interaction, accessibility, and visual requirements
 
