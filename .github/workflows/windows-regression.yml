@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-regression-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pytest:
     name: Python ${{ matrix.python-version }} / Windows
