@@ -2511,3 +2511,7 @@ Closed the remaining validation-to-persistence mutation window in transition_ope
 ### M33.43 — Execute the persisted default integration target snapshot (implementation added; verification pending, 2026-12-24)
 
 Tracked integration installation now rebuilds its internal dispatch command with the exact validated selector list persisted in the operation request context. Previously, omitted selectors were snapshotted for recovery but the original command still passed None to the installer, allowing the Environment Manager to resolve a changed default catalog and execute a different target set. Updated the regression to mutate the default catalog after its first read and assert the installer receives the original snapshot with no second catalog lookup. Tests remain unrun pending consolidated verification.
+
+### M33.44 — Fail closed when integration recovery lacks persisted selectors (implementation added; verification pending, 2026-12-24)
+
+Integration outcome reconciliation no longer substitutes the current default-install catalog when a durable operation lacks its original selector snapshot. Missing or empty persisted targets now remain unresolved, preventing a recovery decision from inspecting integrations that may not have been part of the interrupted operation. The resolver no longer requires catalog access; target selection belongs to tracked submission, and recovery inspects only the persisted set. Updated regression coverage to assert missing selectors cause no integration inspection. Tests remain unrun pending consolidated verification.
