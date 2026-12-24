@@ -1,5 +1,6 @@
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 
 import pytest
@@ -454,6 +455,11 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
         variant_fingerprints=(("baseline", "a" * 64), ("candidate", route.fingerprint)),
     )
     decision_id = "decision-" + "d" * 32
+    samples = tuple(
+        replace(_sample(variant="candidate", run_id=f"candidate-{index}"), estimated_cost_usd=0.01)
+        for index in range(5)
+    )
+    evidence_digest = sha256("\\n".join(sorted(item.run_id for item in samples)).encode("utf-8")).hexdigest()
     profile = {
         "harness_id": route.harness_id,
         "model_id": route.model_id,
@@ -467,17 +473,19 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
             "evaluation_decision_id": decision_id,
             "paired_sample_count": "5",
             "sample_count": "5",
-            "evidence_run_ids_sha256": "e" * 64,
+            "quality_source": "deterministic",
+            "evidence_run_ids_sha256": evidence_digest,
         },
     }
-    factory.responses.append([
-        (_experiment_json(experiment),),
-        ("accepted", datetime.now(timezone.utc)),
-        (0,),
-        (0,),
-        (0,),
-        None,
-        (0,),
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [(_experiment_json(experiment),)],
+        [(_sample_json(item),) for item in samples],
+        [
+            (_experiment_json(experiment),),
+            ("accepted", datetime.now(timezone.utc), 5, {"quality_source": "deterministic"}),
+            (0,), (0,), (0,), None, (0,),
+        ],
     ])
     promotion_id = store.promote_variant(
         experiment.experiment_id,
