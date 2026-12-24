@@ -870,7 +870,7 @@ def test_succeeded_control_operation_accepts_complete_progress():
     assert operation.progress_percent == 100
 
 
-@pytest.mark.parametrize("progress", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("progress", [float("nan"), float("inf"), float("-inf"), 10 ** 5000])
 def test_control_operation_rejects_nonfinite_progress(progress):
     with pytest.raises(ValueError, match="progress"):
         ControlOperation(
