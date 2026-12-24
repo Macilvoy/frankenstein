@@ -73,7 +73,12 @@ def _sample_from_payload(value: Any) -> TaskEvaluationMetrics:
 class PostgresEvaluationStore:
     """Non-owning PostgreSQL store for immutable experiment and run records."""
 
-    __slots__ = ("database", "_schema")
+    __slots__ = ("database", "_schema", "_sealed")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if getattr(self, "_sealed", False):
+            raise AttributeError("Evaluation store configuration is immutable.")
+        object.__setattr__(self, name, value)
 
     def __init__(self, database: DatabaseRuntime) -> None:
         if not isinstance(database, DatabaseRuntime):
@@ -83,6 +88,7 @@ class PostgresEvaluationStore:
             raise ValueError("Invalid database schema.")
         self.database = database
         self._schema = f'"{schema}"'
+        self._sealed = True
 
     @property
     def _experiments(self) -> str:
@@ -208,6 +214,7 @@ class PostgresEvaluationStore:
         limit: int = 1000,
     ) -> tuple[TaskEvaluationMetrics, ...]:
         self._validate_experiment_id(experiment_id)
+        self.get_experiment(experiment_id)
         if variant is not None and (
             not isinstance(variant, str) or not variant.strip() or variant != variant.strip()
         ):
