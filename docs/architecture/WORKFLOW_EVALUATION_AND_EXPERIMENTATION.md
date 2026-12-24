@@ -1018,3 +1018,24 @@ frank evaluation experiments reconcile-run EXPERIMENT_ID RUN_ID --confirm
 ```
 
 Reconciliation marks a nonterminal native attempt interrupted and the run reservation failed with `operator_reconciled`. It does not retry, restore, or cancel the native process. If the process is still active or its state is uncertain, do not reconcile or rerun; inspect the native harness first. The durable identity is retained for diagnosis.
+
+
+## 38. Explicit routing activation and rollback
+
+An eligible routing feedback profile can be activated through the durable promotion ledger:
+
+```powershell
+frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes .\evaluation-routes.json --quality-source latest-human --write-profile .\candidate-profile.json
+frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --variant candidate --activate-routing --profile-file .\candidate-profile.json --confirm
+frank task prepare TASK_ID --approved-by operator --use-promoted-routes
+```
+
+Migration 021 stores the activated profile in the promotion record. The store verifies the profile's canonical native route fingerprint against the experiment's pinned variant, its decision provenance, minimum paired sample provenance, and measured quality/latency/cost values. A native target cannot have multiple active promoted profiles. Task preparation does not consume promoted profiles by default; `--use-promoted-routes` is an explicit per-invocation opt-in. The normal capability discovery bridge still requires the harness/model to be currently discovered and verified before it becomes a routing candidate.
+
+Rollback is explicit and audited:
+
+```powershell
+frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regression observed" --confirm
+```
+
+A rolled-back profile is excluded from subsequent opted-in task preparations. No planning configuration file is rewritten, and an evaluation result alone never activates routing. The promotion ledger is the activation source of truth; the profile remains constrained by current capability discovery and task authorization.
