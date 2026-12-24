@@ -75,6 +75,7 @@ class ControlCommandPolicy:
         )
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class AuthenticatedControlAuthorizer:
     """Bind Control command actors to a trusted authenticated principal.
 
@@ -83,6 +84,10 @@ class AuthenticatedControlAuthorizer:
     A separate policy callback decides whether that principal may perform
     the specific command.
     """
+
+    principal_provider: AuthenticatedPrincipalProvider
+    policy: ControlPolicy
+    max_authentication_age: timedelta
 
     def __init__(
         self,
@@ -103,9 +108,9 @@ class AuthenticatedControlAuthorizer:
             or max_authentication_age > timedelta(minutes=5)
         ):
             raise ValueError("max_authentication_age must be positive and no longer than five minutes.")
-        self.principal_provider = principal_provider
-        self.policy = policy
-        self.max_authentication_age = max_authentication_age
+        object.__setattr__(self, "principal_provider", principal_provider)
+        object.__setattr__(self, "policy", policy)
+        object.__setattr__(self, "max_authentication_age", max_authentication_age)
 
     def __call__(self, command: ControlCommand) -> bool:
         if not isinstance(command, ControlCommand):
