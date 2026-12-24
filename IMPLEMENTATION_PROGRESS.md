@@ -853,3 +853,8 @@ Source review found that `ControlOperation.submitted_at` still checked only for 
 ## M33.30 — Control operation result/state invariant (implementation added; verification pending, 2026-12-24)
 
 Aligned the immutable operation contract with durable lifecycle semantics: non-empty result data is valid only for succeeded operations. Queued, running, failed, and cancelled snapshots now reject contradictory result payloads, while empty result mappings remain valid for those states. Added regression cases; tests remain unrun pending consolidated verification.
+
+
+## M33.31 — Store boundary result-state validation (implementation added; verification pending, 2026-12-24)
+
+Aligned PostgreSQL transition validation with the immutable operation contract: only succeeded operations may carry non-empty result data. Failed transitions with result payloads are rejected before database access, with regression coverage for the no-write boundary. Tests remain unrun pending consolidated verification.
