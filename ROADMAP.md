@@ -2591,3 +2591,6 @@ Expanded namespaced credential detection to cover session/id/bearer/JWT tokens a
 
 
 M33.57 follow-up: added dispatch-level CLI tests verifying the trusted actor is bound to reconnect requests and cancellation is accepted through the explicit confirmed-command policy. Corrected the native Windows API module bindings for process-token acquisition and TokenUser inspection (Advapi32).
+
+
+M33.56 follow-up: added a mocked Win32 boundary regression verifying Advapi32 TokenUser calls and cleanup of the process token handle and allocated SID string. Actual Windows execution remains pending.
