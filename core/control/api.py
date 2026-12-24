@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path, PurePath
 from types import MappingProxyType
 import re
-from uuid import uuid4
+from uuid import UUID, uuid4
 from typing import Any, Callable, Mapping
 
 from core.application import ApplicationRuntime
@@ -404,6 +404,8 @@ class ControlApi:
                 else:
                     normalized[key] = ControlApi._plain(item)
             return normalized
+        if isinstance(value, UUID):
+            return str(value)
         if isinstance(value, PurePath):
             return "[redacted]"
         if isinstance(value, datetime):
