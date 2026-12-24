@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from contextlib import contextmanager
 from threading import Event, Lock, Thread
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -243,6 +243,16 @@ def test_reconciliation_resolution_freezes_nested_result_data():
 class _NoOffsetResolutionTimezone:
     def utcoffset(self, dt):
         return None
+
+
+def test_reconciliation_resolution_normalizes_observation_time_to_utc():
+    resolution = ControlOperationResolution(
+        state="succeeded",
+        evidence_reference="inspection:authoritative",
+        observed_at=datetime(2026, 12, 24, 3, 0, tzinfo=timezone(timedelta(hours=2))),
+    )
+
+    assert resolution.observed_at == datetime(2026, 12, 24, 1, 0, tzinfo=timezone.utc)
 
 
 def test_reconciliation_resolution_rejects_timezone_without_offset():
