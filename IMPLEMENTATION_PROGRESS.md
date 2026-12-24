@@ -1068,3 +1068,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added a mocked regression proving the unexpected handle is closed and later token APIs are not called.
 - Reviewed the cancellation path: queued cancellation acquires the same per-operation advisory lock used by tracked execution and reconciliation, re-reads the persisted state under that lock, and uses a version-checked terminal transition. Running operations remain deliberately non-cancellable through the generic store.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.65 — Normalize namespaced path fields before redaction (implementation added; verification pending, 2026-12-24)
+
+- Control API output serialization now normalizes both hyphens and dots to underscores before matching local filesystem path fields.
+- This closes alternate-key spellings such as `environment.path`, `interpreter.path`, `executable-path`, and `wheelhouse.path` while retaining original response keys.
+- Added nested regression coverage and confirmed ordinary metadata such as `service.name` remains visible.
+- Tests remain unrun pending the consolidated verification pass.
