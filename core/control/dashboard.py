@@ -43,7 +43,7 @@ td button{padding:4px 8px}.status{font-weight:600}
 </section>
 <section>
 <h2>Operation details</h2>
-<div class="actions"><button id="events" disabled>Load events</button><button id="cancel" disabled>Cancel queued operation</button></div>
+<div class="actions"><button id="events" disabled>Load events</button><button id="stream" disabled>Stream live events</button><button id="cancel" disabled>Cancel queued operation</button></div>
 <pre id="detail" class="muted">Select an operation to inspect it.</pre>
 </section>
 <script>
@@ -99,6 +99,7 @@ const refreshOperations = async () => {
 const selectOperation = async (id, state) => {
   selectedOperation = id;
   byId("events").disabled = false;
+  byId("stream").disabled = false;
   byId("cancel").disabled = state !== "queued";
   const data = await command("operations.get", {operation_id: id});
   show("detail", data.operation);
@@ -116,6 +117,25 @@ byId("services").addEventListener("click", () => guarded(async () => show("servi
 byId("environment").addEventListener("click", () => guarded(async () => show("service-output", await command("environment.inspect"))));
 byId("events").addEventListener("click", () => guarded(async () => {
   if (selectedOperation) show("detail", await command("operations.events", {operation_id: selectedOperation, after_sequence: 0, limit: 500}));
+}));
+byId("stream").addEventListener("click", () => guarded(async () => {
+  if (!selectedOperation) return;
+  const response = await fetch("/v1/operations/" + encodeURIComponent(selectedOperation) + "/events/stream?after_sequence=0", {
+    headers: {"Authorization": "Bearer " + bearerToken}
+  });
+  if (!response.ok || !response.body) throw new Error("Event stream request failed: HTTP " + response.status);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let output = "";
+  show("detail", "Streaming operation events...");
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    output += decoder.decode(chunk.value, {stream: true});
+    show("detail", output.slice(-120000));
+  }
+  output += decoder.decode();
+  show("detail", output.slice(-120000) || "No new events.");
 }));
 byId("cancel").addEventListener("click", () => guarded(async () => {
   if (!selectedOperation || !confirm("Cancel this queued operation?")) return;
