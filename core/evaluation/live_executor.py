@@ -170,6 +170,25 @@ class LiveHarnessEvaluationExecutor:
             ) and workload.privacy_classification not in {"synthetic", "public"}:
                 raise ValueError("Private/local TrendScope fixtures require local-only routes for every variant.")
 
+    def _cancel_and_wait(self, coordinator, task_id: str, attempt_id: str):
+        try:
+            coordinator.cancel(task_id, attempt_id)
+        except Exception as exc:
+            raise RuntimeError("Native evaluation cancellation could not be confirmed.") from exc
+        deadline = time.monotonic() + self._cancellation_grace
+        terminal = {
+            "succeeded", "success", "completed", "failed", "error",
+            "cancelled", "canceled", "interrupted",
+        }
+        while time.monotonic() < deadline:
+            result = coordinator.poll(task_id, attempt_id, actor="evaluation")
+            if str(getattr(result, "status", "")).lower() in terminal:
+                return result
+            time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
+        raise RuntimeError(
+            "Native evaluation cancellation was requested but execution remains unresolved. Inspect the native harness before retrying."
+        )
+
     def __call__(
         self, workload: EvaluationWorkload, variant: str, task_id: str, run_id: str,
     ) -> EvaluationExecutionOutput:
@@ -214,33 +233,21 @@ class LiveHarnessEvaluationExecutor:
         coordinator.start(request, actor="evaluation")
         deadline = started + self._timeout
         result = None
-        while time.monotonic() < deadline:
-            result = coordinator.poll(task_id, attempt_id, actor="evaluation")
-            status = str(getattr(result, "status", "")).lower()
-            if status in {"succeeded", "success", "completed", "failed", "error", "cancelled", "canceled", "interrupted"}:
-                break
-            time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
-        else:
-            try:
-                coordinator.cancel(task_id, attempt_id)
-            except Exception as exc:
-                raise RuntimeError("Native evaluation timed out and cancellation could not be confirmed.") from exc
-            cancellation_deadline = time.monotonic() + self._cancellation_grace
-            cancelled = False
-            while time.monotonic() < cancellation_deadline:
+        terminal = {
+            "succeeded", "success", "completed", "failed", "error",
+            "cancelled", "canceled", "interrupted",
+        }
+        try:
+            while time.monotonic() < deadline:
                 result = coordinator.poll(task_id, attempt_id, actor="evaluation")
-                cancellation_status = str(getattr(result, "status", "")).lower()
-                if cancellation_status in {
-                    "succeeded", "success", "completed", "failed", "error",
-                    "cancelled", "canceled", "interrupted",
-                }:
-                    cancelled = True
+                if str(getattr(result, "status", "")).lower() in terminal:
                     break
-                time.sleep(min(self._poll_interval, max(0.0, cancellation_deadline - time.monotonic())))
-            if not cancelled:
-                raise RuntimeError(
-                    "Native evaluation timed out; cancellation was requested but the execution remains unresolved. Inspect the native harness before retrying."
-                )
+                time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
+        except KeyboardInterrupt:
+            self._cancel_and_wait(coordinator, task_id, attempt_id)
+            raise
+        if result is None or str(getattr(result, "status", "")).lower() not in terminal:
+            self._cancel_and_wait(coordinator, task_id, attempt_id)
             raise TimeoutError("Native evaluation exceeded its wall-clock budget and was cancelled.")
         elapsed_ms = (time.monotonic() - started) * 1000.0
         output = getattr(result, "output", "")
