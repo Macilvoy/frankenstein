@@ -12,6 +12,8 @@ import json
 from datetime import datetime, timezone
 import time
 from math import isfinite
+import json
+import re
 from types import MappingProxyType
 from typing import Mapping
 
@@ -21,6 +23,7 @@ from core.evaluation.service import EvaluationExecutionOutput
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt
 from integrations.contracts import HarnessExecutionRequest
 from integrations.execution import HarnessExecutionCoordinator
+from core.orchestrator.database import DatabaseRuntime
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +65,6 @@ class _EvaluationAttemptRepository:
 
     def __init__(self, attempt: ExecutionAttempt) -> None:
         self._attempt = attempt
-        self.output = ""
 
     def get_attempts(self, task_id: str):
         return (self._attempt,) if task_id == self._attempt.task_id else ()
@@ -74,12 +76,128 @@ class _EvaluationAttemptRepository:
             raise RuntimeError("Evaluation attempt status changed concurrently.")
         self._attempt = attempt
 
-    def save_execution_result(self, task_id, attempt_id, output, *, status):
-        if task_id != self._attempt.task_id or attempt_id != self._attempt.id:
-            raise RuntimeError("Evaluation output identity mismatch.")
-        if not isinstance(output, str) or len(output) > 1_000_000:
-            raise ValueError("Evaluation output exceeds the bounded result limit.")
-        self.output = output
+
+
+
+class PostgresEvaluationAttemptRepository:
+    """Durable, output-free attempt state for one evaluation run."""
+
+    def __init__(
+        self, database: DatabaseRuntime, *, experiment_id: str, run_id: str,
+        attempt: ExecutionAttempt,
+    ) -> None:
+        if not isinstance(database, DatabaseRuntime):
+            raise TypeError("database must be a DatabaseRuntime.")
+        schema = database.settings.schema
+        if not isinstance(schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
+            raise ValueError("Invalid database schema.")
+        if not isinstance(experiment_id, str) or not experiment_id.strip():
+            raise ValueError("experiment_id is required.")
+        if not isinstance(run_id, str) or not run_id.strip():
+            raise ValueError("run_id is required.")
+        if not isinstance(attempt, ExecutionAttempt):
+            raise TypeError("attempt must be an ExecutionAttempt.")
+        self._database = database
+        self._table = f'"{schema}".frank_evaluation_native_attempts'
+        self._experiment_id = experiment_id
+        self._run_id = run_id
+        now = datetime.now(timezone.utc)
+        with database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""INSERT INTO {self._table}
+                        (experiment_id, run_id, task_id, attempt_id, role_id,
+                         harness_id, model_id, status, started_at, finished_at,
+                         failure_category, metadata, created_at, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)""",
+                    (
+                        experiment_id, run_id, attempt.task_id, attempt.id,
+                        attempt.role_id or "evaluation", attempt.harness_id,
+                        attempt.model_id, attempt.status.value, attempt.started_at,
+                        attempt.finished_at, attempt.failure_category,
+                        json.dumps(attempt.metadata or {}, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+                        now, now,
+                    ),
+                )
+
+    def get_attempts(self, task_id: str):
+        with self._database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT task_id, attempt_id, role_id, harness_id, model_id,
+                               status, started_at, finished_at, failure_category, metadata
+                        FROM {self._table}
+                        WHERE experiment_id = %s AND run_id = %s AND task_id = %s""",
+                    (self._experiment_id, self._run_id, task_id),
+                )
+                rows = cursor.fetchall()
+        attempts = []
+        for row in rows:
+            metadata = row[9]
+            if isinstance(metadata, str):
+                metadata = json.loads(metadata)
+            if not isinstance(metadata, dict):
+                raise RuntimeError("Persisted evaluation native-attempt metadata is invalid.")
+            attempts.append(ExecutionAttempt(
+                task_id=row[0], id=row[1], role_id=row[2], harness_id=row[3],
+                model_id=row[4], status=AttemptStatus(row[5]),
+                started_at=row[6], finished_at=row[7],
+                failure_category=row[8], metadata=metadata,
+            ))
+        return tuple(attempts)
+
+    def update_attempt(self, attempt, *, expected_status, actor="evaluation"):
+        if not isinstance(attempt, ExecutionAttempt):
+            raise TypeError("attempt must be an ExecutionAttempt.")
+        metadata = json.dumps(
+            attempt.metadata or {}, ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+        )
+        with self._database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""UPDATE {self._table}
+                        SET status = %s, started_at = %s, finished_at = %s,
+                            failure_category = %s, metadata = %s::jsonb,
+                            updated_at = %s
+                        WHERE experiment_id = %s AND run_id = %s
+                          AND task_id = %s AND attempt_id = %s AND status = %s""",
+                    (
+                        attempt.status.value, attempt.started_at, attempt.finished_at,
+                        attempt.failure_category, metadata, datetime.now(timezone.utc),
+                        self._experiment_id, self._run_id, attempt.task_id,
+                        attempt.id, expected_status.value,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError("Durable evaluation attempt identity or state changed concurrently.")
+
+    @staticmethod
+    def inspect(database: DatabaseRuntime, *, experiment_id: str, run_id: str) -> dict | None:
+        if not isinstance(database, DatabaseRuntime):
+            raise TypeError("database must be a DatabaseRuntime.")
+        schema = database.settings.schema
+        if not isinstance(schema, str) or not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
+            raise ValueError("Invalid database schema.")
+        table = f'"{schema}".frank_evaluation_native_attempts'
+        with database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT task_id, attempt_id, role_id, harness_id, model_id,
+                               status, started_at, finished_at, failure_category, metadata
+                        FROM {table} WHERE experiment_id = %s AND run_id = %s""",
+                    (experiment_id, run_id),
+                )
+                row = cursor.fetchone()
+        if row is None:
+            return None
+        metadata = row[9]
+        if isinstance(metadata, str):
+            metadata = json.loads(metadata)
+        if not isinstance(metadata, dict):
+            raise RuntimeError("Persisted evaluation native-attempt metadata is invalid.")
+        names = ("task_id", "attempt_id", "role_id", "harness_id", "model_id",
+                 "status", "started_at", "finished_at", "failure_category", "metadata")
+        return dict(zip(names, row[:9] + (metadata,)))
 
 
 class LiveHarnessEvaluationExecutor:
@@ -99,6 +217,8 @@ class LiveHarnessEvaluationExecutor:
         poll_interval_seconds: float = 1.0,
         timeout_seconds: float = 1800.0,
         cancellation_grace_seconds: float = 30.0,
+        database_runtime: DatabaseRuntime | None = None,
+        experiment_id: str | None = None,
     ) -> None:
         if not isinstance(fixtures, EvaluationFixtureRegistry):
             raise TypeError("fixtures must be an EvaluationFixtureRegistry.")
@@ -131,6 +251,14 @@ class LiveHarnessEvaluationExecutor:
             or not isfinite(cancellation_grace_seconds) or cancellation_grace_seconds <= 0
         ):
             raise ValueError("cancellation_grace_seconds must be finite and positive.")
+        if database_runtime is not None and not isinstance(database_runtime, DatabaseRuntime):
+            raise TypeError("database_runtime must be a DatabaseRuntime.")
+        if (database_runtime is None) != (experiment_id is None):
+            raise ValueError("database_runtime and experiment_id must be supplied together.")
+        if experiment_id is not None and (not isinstance(experiment_id, str) or not experiment_id.strip()):
+            raise ValueError("experiment_id must be a non-empty string.")
+        self._database = database_runtime
+        self._experiment_id = experiment_id
         self._fixtures = fixtures
         self._registry = harness_registry
         self._routes = MappingProxyType(dict(routes))
@@ -215,7 +343,14 @@ class LiveHarnessEvaluationExecutor:
             model_id=route.model_id,
             metadata={},
         )
-        repository = _EvaluationAttemptRepository(attempt)
+        repository = (
+            PostgresEvaluationAttemptRepository(
+                self._database, experiment_id=self._experiment_id,
+                run_id=run_id, attempt=attempt,
+            )
+            if self._database is not None
+            else _EvaluationAttemptRepository(attempt)
+        )
         coordinator = HarnessExecutionCoordinator(
             repository=repository,
             registry=self._registry,
