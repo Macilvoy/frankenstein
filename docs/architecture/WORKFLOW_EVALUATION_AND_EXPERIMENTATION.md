@@ -1044,3 +1044,8 @@ A rolled-back profile is excluded from subsequent opted-in task preparations. No
 ### Repeated evaluation batches and pairing identity
 
 Each invocation receives a fresh pairing namespace in its task IDs. Baseline and candidate runs within one batch share the same workload/repetition task identity; later invocations do not collide with earlier task IDs. This keeps repeated batches independently pairable and prevents a second run from turning an otherwise valid paired comparison into duplicate task samples. Run IDs remain independently unique.
+
+
+### Human reviewer identity
+
+The Windows CLI review command derives the reviewer identifier from the current process-token SID; it no longer accepts a caller-supplied `--reviewer-id`. This establishes which Windows account launched the review command, not proof of interactive human presence or re-authentication. The explicit `--confirm` flag remains required. Programmatic review integrations must supply reviewer identity from their own trusted authentication boundary.
