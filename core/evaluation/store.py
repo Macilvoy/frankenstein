@@ -540,6 +540,119 @@ class PostgresEvaluationStore:
                 return False
 
     @property
+    def _quality_reviews(self) -> str:
+        return f"{self._schema}.frank_evaluation_quality_reviews"
+
+    def record_quality_review(self, experiment_id: str, assessment) -> str:
+        """Persist append-only human review evidence for one completed run."""
+        from core.evaluation.quality import TaskQualityAssessment
+        self._validate_experiment_id(experiment_id)
+        if not isinstance(assessment, TaskQualityAssessment):
+            raise TypeError("A TaskQualityAssessment is required.")
+        if not assessment.evaluator_id.startswith("human:"):
+            raise ValueError("Only explicitly identified human assessments use this record path.")
+        reviewer_id = assessment.evaluator_id.removeprefix("human:")
+        if not reviewer_id or len(reviewer_id) > 128:
+            raise ValueError("Invalid human reviewer identity.")
+        criteria = [
+            {
+                "criterion": item.criterion,
+                "passed": item.passed,
+                "evidence_reference": item.evidence_reference,
+            }
+            for item in assessment.criteria
+        ]
+        evidence = [
+            item.evidence_reference for item in assessment.criteria
+            if item.evidence_reference is not None
+        ]
+        known = all(item.passed is not None for item in assessment.criteria)
+        score = (
+            sum(item.passed is True for item in assessment.criteria) / len(assessment.criteria)
+            if known else None
+        )
+        review_id = f"review-{uuid4().hex}"
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT metrics FROM {self._samples} WHERE experiment_id = %s AND run_id = %s",
+                    (experiment_id, assessment.run_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise EvaluationExperimentNotFound("The evaluation sample for this review was not found.")
+                sample = _sample_from_payload(row[0])
+                if (
+                    sample.task_id != assessment.task_id
+                    or sample.workload_id != assessment.workload_id
+                    or sample.dataset_version != assessment.dataset_version
+                ):
+                    raise EvaluationStoreError("Human review identity does not match the persisted sample.")
+                cursor.execute(
+                    f"""INSERT INTO {self._quality_reviews}
+                        (review_id, experiment_id, run_id, reviewer_id, assessed_at,
+                         criteria, evidence_references, quality_score)
+                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)
+                        ON CONFLICT (review_id) DO NOTHING
+                        RETURNING review_id""",
+                    (review_id, experiment_id, assessment.run_id, reviewer_id,
+                     assessment.assessed_at,
+                     json.dumps(criteria, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+                     json.dumps(evidence, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+                     score),
+                )
+                if cursor.fetchone() is None:
+                    raise EvaluationRecordConflict("The human review identifier already exists.")
+        return review_id
+
+    def list_quality_reviews(
+        self,
+        experiment_id: str,
+        *,
+        run_id: str | None = None,
+        limit: int = 1000,
+    ) -> tuple[dict[str, Any], ...]:
+        self._validate_experiment_id(experiment_id)
+        if run_id is not None and (
+            not isinstance(run_id, str) or not run_id.strip()
+            or run_id != run_id.strip() or len(run_id) > 128
+        ):
+            raise ValueError("run_id must be a trimmed identifier or None.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100000:
+            raise ValueError("limit must be between 1 and 100000.")
+        self.get_experiment(experiment_id)
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                if run_id is None:
+                    cursor.execute(
+                        f"""SELECT review_id, run_id, reviewer_id, assessed_at,
+                                   criteria, evidence_references, quality_score
+                            FROM {self._quality_reviews}
+                            WHERE experiment_id = %s
+                            ORDER BY assessed_at DESC, review_id LIMIT %s""",
+                        (experiment_id, limit),
+                    )
+                else:
+                    cursor.execute(
+                        f"""SELECT review_id, run_id, reviewer_id, assessed_at,
+                                   criteria, evidence_references, quality_score
+                            FROM {self._quality_reviews}
+                            WHERE experiment_id = %s AND run_id = %s
+                            ORDER BY assessed_at DESC, review_id LIMIT %s""",
+                        (experiment_id, run_id, limit),
+                    )
+                rows = cursor.fetchall()
+        names = ("review_id", "run_id", "reviewer_id", "assessed_at",
+                 "criteria", "evidence_references", "quality_score")
+        result = []
+        for row in rows:
+            item = dict(zip(names, row))
+            item["criteria"] = list(_json_object(item["criteria"]).values()) if isinstance(item["criteria"], Mapping) else item["criteria"]
+            item["evidence_references"] = list(item["evidence_references"]) if not isinstance(item["evidence_references"], str) else json.loads(item["evidence_references"])
+            result.append(item)
+        return tuple(result)
+
+    @property
     def _decisions(self) -> str:
         return f"{self._schema}.frank_evaluation_decisions"
 
