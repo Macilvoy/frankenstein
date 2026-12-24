@@ -551,3 +551,41 @@ def test_store_lists_only_active_routing_profiles():
     }
     factory.responses.append([(json.dumps(profile),)])
     assert store.list_active_routing_profiles() == (profile,)
+
+
+def test_store_lists_decision_history_with_policy_and_reasons():
+    store, factory = _store()
+    experiment = _experiment()
+    created = datetime.now(timezone.utc)
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [("decision-" + "a" * 32, "candidate", "accepted", 4,
+          {"min_paired_samples": 4}, ["quality improved"], created)],
+    ])
+
+    decisions = store.list_decisions(experiment.experiment_id, limit=25)
+
+    assert decisions[0]["status"] == "accepted"
+    assert decisions[0]["paired_sample_count"] == 4
+    assert decisions[0]["policy"]["min_paired_samples"] == 4
+    assert decisions[0]["reasons"] == ["quality improved"]
+    assert factory.calls == ["orchestration", "orchestration"]
+
+
+def test_store_lists_promotion_and_rollback_audit_without_route_secrets():
+    store, factory = _store()
+    experiment = _experiment()
+    created = datetime.now(timezone.utc)
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [("promotion-" + "b" * 32, "decision-" + "a" * 32, "candidate",
+          "rolled_back", "b" * 64, "a" * 64, "Regression detected",
+          created, created, {"harness_id": "hermes", "model_id": "model-a"})],
+    ])
+
+    promotions = store.list_promotions(experiment.experiment_id, limit=25)
+
+    assert promotions[0]["state"] == "rolled_back"
+    assert promotions[0]["rollback_reason"] == "Regression detected"
+    assert promotions[0]["routing_profile"]["harness_id"] == "hermes"
+    assert factory.calls == ["orchestration", "orchestration"]
