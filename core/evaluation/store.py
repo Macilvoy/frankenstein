@@ -134,7 +134,7 @@ class PostgresEvaluationStore:
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s FOR UPDATE",
+                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s",
                     (experiment_id,),
                 )
                 row = cursor.fetchone()
