@@ -74,6 +74,13 @@ class ControlOperationResolverRegistry:
     unresolved; there is deliberately no generic success heuristic.
     """
 
+    __slots__ = ("_resolvers", "_frozen")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if getattr(self, "_frozen", False):
+            raise AttributeError("The operation resolver registry is frozen.")
+        object.__setattr__(self, name, value)
+
     def __init__(self, resolvers: Mapping[str, OutcomeResolver] | None = None) -> None:
         self._resolvers: Mapping[str, OutcomeResolver] = {}
         self._frozen = False
@@ -92,9 +99,7 @@ class ControlOperationResolverRegistry:
             raise RuntimeError("The operation resolver registry is frozen.")
         if (
             not isinstance(operation_type, str)
-            or not operation_type
-            or operation_type.strip() != operation_type
-            or len(operation_type) > 128
+            or not re.fullmatch(r"[a-z][a-z0-9_.]{0,127}", operation_type)
         ):
             raise ValueError("A valid exact operation type is required.")
         if not callable(resolver):
