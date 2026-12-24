@@ -2917,3 +2917,12 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Added CLI parser coverage and updated operator documentation.
 - Decision reports remain advisory; they do not promote configuration, change routing, or trigger rollback.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.14 — Quality evaluator integration in durable experiment runs
+
+- Extended the EvaluationService executor boundary to accept ephemeral execution output alongside structured metrics.
+- Optionally run the configured deterministic quality evaluator before persistence and enrich metrics only after assessment identity and acceptance-criterion coverage checks pass.
+- Persist only the resulting structured metric record; raw execution output remains in memory and is not serialized.
+- Added service-level tests for successful quality assessment and persistence.
+- TrendScope-specific criterion checkers and real execution integration remain outstanding; tests remain unrun pending the consolidated verification pass.
