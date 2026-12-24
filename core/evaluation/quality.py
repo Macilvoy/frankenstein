@@ -196,3 +196,40 @@ def apply_quality_assessment(
         ),
         quality_assessed_at=assessment.assessed_at,
     )
+
+
+
+def create_human_quality_assessment(
+    workload: EvaluationWorkload,
+    sample: TaskEvaluationMetrics,
+    *,
+    reviewer_id: str,
+    criteria: tuple[AcceptanceCriterionResult, ...],
+    assessed_at: datetime | None = None,
+) -> TaskQualityAssessment:
+    """Create a provenance-bound human review without retaining execution output."""
+    if not isinstance(workload, EvaluationWorkload):
+        raise TypeError("workload must be an EvaluationWorkload.")
+    if not isinstance(sample, TaskEvaluationMetrics):
+        raise TypeError("sample must be TaskEvaluationMetrics.")
+    if (
+        not isinstance(reviewer_id, str) or not reviewer_id.strip()
+        or reviewer_id != reviewer_id.strip() or len(reviewer_id) > 128
+        or any(unicodedata.category(char) in {"Cc", "Cf"} for char in reviewer_id)
+    ):
+        raise ValueError("reviewer_id must be a trimmed, control-free identifier.")
+    if not isinstance(criteria, tuple) or any(
+        not isinstance(item, AcceptanceCriterionResult) for item in criteria
+    ):
+        raise TypeError("criteria must be a tuple of AcceptanceCriterionResult values.")
+    if tuple(item.criterion for item in criteria) != workload.acceptance_criteria:
+        raise ValueError("Human review must cover the workload criteria in declared order.")
+    return TaskQualityAssessment(
+        task_id=sample.task_id,
+        run_id=sample.run_id,
+        workload_id=sample.workload_id,
+        dataset_version=sample.dataset_version,
+        evaluator_id=f"human:{reviewer_id}",
+        assessed_at=assessed_at or datetime.now(timezone.utc),
+        criteria=criteria,
+    )
