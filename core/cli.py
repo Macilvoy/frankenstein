@@ -452,6 +452,14 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         rendered = asdict(store.compare_variants(
             args.experiment_id, comparison_variant=args.comparison_variant,
         ))
+    elif action == "evaluate":
+        from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
+        comparison = store.compare_variants(
+            args.experiment_id, comparison_variant=args.comparison_variant,
+        )
+        rendered = asdict(evaluate_workflow_comparison(
+            comparison, EvaluationDecisionPolicy(),
+        ))
     else:
         raise ValueError("Unsupported evaluation command.")
     print(json.dumps(rendered, indent=2, sort_keys=True, default=str))
