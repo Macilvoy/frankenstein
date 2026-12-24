@@ -79,6 +79,13 @@ def _build_parser() -> argparse.ArgumentParser:
     experiments = evaluation.add_parser(
         "experiments", help="Create and inspect persisted evaluation experiments.",
     ).add_subparsers(dest="evaluation_action", required=True)
+    fixture_commands = evaluation.add_parser(
+        "fixtures", help="Inspect local executable evaluation fixtures.",
+    ).add_subparsers(dest="fixture_action", required=True)
+    fixture_fingerprints = fixture_commands.add_parser(
+        "fingerprints", help="Compute fixture fingerprints for experiment pinning.",
+    )
+    fixture_fingerprints.add_argument("--directory", type=Path, required=True)
     experiments.add_parser("list", help="List persisted evaluation experiments.").add_argument(
         "--limit", type=int, default=100,
     )
@@ -460,6 +467,20 @@ def _evaluation_experiment_from_file(path: Path):
 
 
 def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRuntime) -> int:
+    if args.evaluation_group == "fixtures":
+        from core.evaluation import (
+            get_trendscope_baseline_workloads,
+            load_evaluation_fixtures,
+        )
+        registry = load_evaluation_fixtures(
+            args.directory, get_trendscope_baseline_workloads(),
+        )
+        rendered = {
+            "workload_versions": registry.workload_versions,
+            "fixture_fingerprints": registry.fingerprints,
+        }
+        print(json.dumps(rendered, indent=2, sort_keys=True))
+        return 0
     if application is None or application.database_runtime is None:
         raise RuntimeError("Evaluation operations require configured PostgreSQL.")
     from core.evaluation import PostgresEvaluationStore
