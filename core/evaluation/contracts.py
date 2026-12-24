@@ -285,6 +285,8 @@ class EvaluationExperiment:
     control_conditions: tuple[str, ...]
     workload_versions: tuple[tuple[str, str], ...]
     metric_names: tuple[str, ...]
+    success_criteria: tuple[str, ...]
+    regression_criteria: tuple[str, ...]
     max_runs: int
     rollback_strategy: str
     created_at: datetime
@@ -311,10 +313,16 @@ class EvaluationExperiment:
             raise ValueError("workload_versions must be a non-empty tuple.")
         if not isinstance(self.metric_names, tuple) or not self.metric_names:
             raise ValueError("metric_names must be a non-empty tuple.")
+        if not isinstance(self.success_criteria, tuple) or not self.success_criteria:
+            raise ValueError("success_criteria must be a non-empty tuple.")
+        if not isinstance(self.regression_criteria, tuple) or not self.regression_criteria:
+            raise ValueError("regression_criteria must be a non-empty tuple.")
         for field_name, values in (
             ("comparison_variants", self.comparison_variants),
             ("control_conditions", self.control_conditions),
             ("metric_names", self.metric_names),
+            ("success_criteria", self.success_criteria),
+            ("regression_criteria", self.regression_criteria),
         ):
             for index, value in enumerate(values):
                 _identifier(value, f"{field_name}[{index}]")
