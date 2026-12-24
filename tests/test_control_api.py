@@ -1716,3 +1716,9 @@ def test_control_api_exposes_read_only_evaluation_evidence(monkeypatch):
     assert detail.data["uncertainty"][0]["report"]["paired_task_count"] == 0
     assert detail.data["decisions"][0]["status"] == "insufficient_data"
     assert ("samples", experiment.experiment_id, 300) in calls
+
+
+def test_control_api_plain_normalizes_frozen_capability_sets():
+    assert ControlApi._plain(frozenset({"verified_text", "verified_code"})) == [
+        "verified_code", "verified_text",
+    ]
