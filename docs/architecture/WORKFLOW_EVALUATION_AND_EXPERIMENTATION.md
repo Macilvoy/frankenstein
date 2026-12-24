@@ -961,3 +961,8 @@ A human review file is a bounded JSON array in the exact acceptance-criteria ord
 The default comparison quality source remains deterministic evaluator output. Operators may explicitly select latest-human to overlay the latest append-only human review for each run. In that mode, an unreviewed run has unknown quality even if a deterministic score exists; this prevents silent mixing of human and automated assessments. A fully decided review derives its score from the exact criterion results and carries reviewer identity, timestamp, and deduplicated evidence references. An incomplete review leaves quality unknown.
 
 The compare, uncertainty, and evaluate CLI commands accept --quality-source deterministic or --quality-source latest-human. Persisted decision policy JSON records the selected quality source alongside all thresholds, so promotion audit can be traced to the exact assessment source. Human review still does not override stored metric samples or become the default quality source.
+
+
+## 34. Quiescent decision snapshots
+
+A decision is not persisted from a moving evaluation dataset. Before comparing, the service captures a compact store snapshot marker covering run reservations, active-run count, completed-run timestamps, and human-review count/timestamps. Decision recording locks the experiment row and verifies that the marker is unchanged and no run is active. If a run or review changes during comparison, the decision is rejected and must be recomputed. New runs, in-flight runs, newer decisions, or newer human reviews also invalidate a promotion audit. This keeps decisions and promotion records bound to a stable evidence set without storing raw prompts or outputs.
