@@ -12,6 +12,7 @@ import json
 import os
 import shlex
 import sys
+from uuid import uuid4
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -38,6 +39,29 @@ def _build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("status", help="Show managed service status.")
     commands.add_parser("doctor", help="Inspect managed services and runtime health.")
+
+    control = commands.add_parser("control", help="Inspect and manage durable Control operations.")
+    control_actions = control.add_subparsers(dest="control_action", required=True)
+    operations = control_actions.add_parser(
+        "operations", help="Inspect, reconnect, cancel, or reconcile durable operations.",
+    ).add_subparsers(dest="operation_action", required=True)
+    operations_list = operations.add_parser("list", help="List recent durable operations.")
+    operations_list.add_argument("--state", choices=("queued", "running", "succeeded", "failed", "cancelled"))
+    operations_list.add_argument("--limit", type=int, default=100)
+    operations_get = operations.add_parser("get", help="Inspect one durable operation.")
+    operations_get.add_argument("operation_id")
+    for action in ("events", "reconnect"):
+        action_parser = operations.add_parser(action, help=f"{action.title()} one operation's event history.")
+        action_parser.add_argument("operation_id")
+        action_parser.add_argument("--after-sequence", type=int, default=0)
+        action_parser.add_argument("--limit", type=int, default=100)
+    for action in ("cancel", "reconcile"):
+        action_parser = operations.add_parser(action, help=f"{action.title()} one queued or interrupted operation.")
+        action_parser.add_argument("operation_id")
+        action_parser.add_argument(
+            "--confirm", action="store_true", required=True,
+            help="Explicitly authorize this state-changing local operation.",
+        )
 
     environment_commands = commands.add_parser(
         "environment", help="Inspect and prepare managed runtime dependencies."
@@ -313,12 +337,89 @@ def _write_artifact_export(destination: Path, content: bytes) -> Path:
     return destination
 
 
+
+def _dispatch_control_operation(args: argparse.Namespace, application: ApplicationRuntime) -> int:
+    """Run durable operation commands exclusively through the shared Control API."""
+    if application is None or application.database_runtime is None:
+        raise RuntimeError("Durable Control operations require configured PostgreSQL.")
+    if os.name != "nt":
+        raise RuntimeError("The current Control CLI identity adapter is available only on Windows.")
+
+    from core.control import (
+        AuthenticatedControlAuthorizer, ControlApi, ControlCommand,
+        ControlCommandPolicy, ControlOperationReconciler, PostgresControlStore,
+    )
+    from core.control.recovery import create_environment_operation_resolver_registry
+    from integrations.windows_control_identity import WindowsProcessTokenPrincipalProvider
+
+    store = PostgresControlStore(application.database_runtime)
+    provider = WindowsProcessTokenPrincipalProvider()
+    action = args.operation_action
+    command_name = f"operations.{action}"
+    allowed_commands = {
+        "operations.list", "operations.get", "operations.events", "operations.reconnect",
+    }
+    if action in {"cancel", "reconcile"} and args.confirm:
+        allowed_commands.add(command_name)
+    policy = ControlCommandPolicy(
+        allowed_commands=allowed_commands,
+        trusted_issuers={provider.issuer},
+        trusted_provider_ids={provider.provider_id},
+    )
+    authorizer = AuthenticatedControlAuthorizer(provider, policy)
+    resolver_registry = create_environment_operation_resolver_registry(application.environment)
+    reconciler = ControlOperationReconciler(store, outcome_resolver=resolver_registry)
+    api = ControlApi(
+        application,
+        authorizer=authorizer,
+        operation_store=store,
+        operation_reconciler=reconciler,
+    )
+
+    payload = {}
+    if action == "list":
+        payload = {"state": args.state, "limit": args.limit}
+    elif action == "get":
+        payload = {"operation_id": args.operation_id}
+    elif action in {"events", "reconnect"}:
+        payload = {
+            "operation_id": args.operation_id,
+            "after_sequence": args.after_sequence,
+            "limit": args.limit,
+        }
+    elif action in {"cancel", "reconcile"}:
+        if not args.confirm:
+            raise PermissionError("State-changing Control commands require --confirm.")
+        payload = {"operation_id": args.operation_id}
+    else:
+        raise ValueError("Unsupported Control operation command.")
+
+    principal = provider.resolve_current_principal()
+    command = ControlCommand(
+        command_id=f"cli-{uuid4().hex}",
+        name=command_name,
+        actor=principal.subject,
+        payload=payload,
+    )
+    result = api.dispatch(command)
+    rendered = {
+        "success": result.success,
+        "data": ControlApi._plain(result.data),
+        "error": ControlApi._plain(result.error),
+    }
+    print(json.dumps(rendered, indent=2, sort_keys=True, default=str))
+    return 0 if result.success else 1
+
+
 def _dispatch(
     args: argparse.Namespace,
     environment: EnvironmentManager,
     orchestration=None,
     application: ApplicationRuntime | None = None,
 ) -> int:
+    if args.command == "control":
+        return _dispatch_control_operation(args, application)
+
     if args.command in (None, "status"):
         return _print_services(environment, application)
 
