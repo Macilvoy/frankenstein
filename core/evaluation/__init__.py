@@ -1,4 +1,5 @@
 from core.evaluation.contracts import (
+    EvaluationExperiment,
     EvaluationWorkload,
     TaskEvaluationMetrics,
     WorkflowEvaluationSummary,
@@ -6,6 +7,7 @@ from core.evaluation.contracts import (
 )
 
 __all__ = [
+    "EvaluationExperiment",
     "EvaluationWorkload",
     "TaskEvaluationMetrics",
     "WorkflowEvaluationSummary",
