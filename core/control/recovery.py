@@ -261,7 +261,7 @@ class ManagedIntegrationInstallOutcomeResolver:
             observations.append((identifier, status.installed))
 
         if any(not isinstance(installed, bool) and installed is not None for _, installed in observations):
-            raise RuntimeError("An integration returned an invalid installed-state observation.")
+            raise RuntimeError("An integration has no authoritative installed-state observation (invalid type).")
         digest_input = json.dumps(observations, separators=(",", ":"), allow_nan=False)
         digest = hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
         evidence = f"integration-inspection:sha256:{digest}"
