@@ -5,6 +5,7 @@ from typing import Iterable
 from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload, TaskEvaluationMetrics
 from core.evaluation.runner import EvaluationExperimentResult, EvaluationExperimentRunner, EvaluationExecutor
 from core.evaluation.store import EvaluationRecordConflict, PostgresEvaluationStore
+from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy, evaluate_workflow_comparison
 
 
 class EvaluationService:
@@ -82,3 +83,16 @@ class EvaluationService:
         return self._store.compare_variants(
             experiment_id, comparison_variant=comparison_variant,
         )
+
+
+    def evaluate(
+        self,
+        experiment_id: str,
+        *,
+        comparison_variant: str | None = None,
+        policy: EvaluationDecisionPolicy = EvaluationDecisionPolicy(),
+    ) -> EvaluationDecision:
+        comparison = self._store.compare_variants(
+            experiment_id, comparison_variant=comparison_variant,
+        )
+        return evaluate_workflow_comparison(comparison, policy)
