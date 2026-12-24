@@ -829,6 +829,7 @@ frank evaluation experiments list
 frank evaluation experiments get EXPERIMENT_ID
 frank evaluation experiments samples EXPERIMENT_ID --variant candidate
 frank evaluation experiments compare EXPERIMENT_ID --variant candidate
+frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate
 ```
 
 The JSON definition contains only the fields of `EvaluationExperiment`.
@@ -880,3 +881,9 @@ This is a deterministic decision aid, not a statistical significance test and
 not a promotion action. It does not infer confidence from small samples,
 estimate variance, write a promotion record, change routing, or roll back
 configuration. Promotion must remain a separate, explicit workflow.
+
+
+The `evaluate` command applies the conservative default paired decision
+policy and reports whether evidence is insufficient, regressive, non-improving,
+or accepted by the configured thresholds. It does not promote the variant or
+modify production routing.
