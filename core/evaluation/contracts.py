@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from math import fsum, isfinite
+from statistics import fmean
+from typing import Iterable
+
+
+_OUTCOMES = frozenset({"succeeded", "failed", "partial", "cancelled"})
+_EXECUTION_MODES = frozenset({"local", "cloud", "mixed"})
+_DIFFICULTIES = frozenset({"simple", "moderate", "complex", "unknown"})
+
+
+def _identifier(value: str, name: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string.")
+    if value != value.strip() or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError(f"{name} must be trimmed and contain no control characters.")
+
+
+def _optional_identifier(value: str | None, name: str) -> None:
+    if value is not None:
+        _identifier(value, name)
+
+
+def _count(value: int | None, name: str) -> None:
+    if value is not None and (
+        isinstance(value, bool) or not isinstance(value, int) or value < 0
+    ):
+        raise ValueError(f"{name} must be a non-negative integer or None.")
+
+
+def _measurement(value: float | None, name: str) -> None:
+    if value is not None and (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not isfinite(value)
+        or value < 0
+    ):
+        raise ValueError(f"{name} must be finite, non-negative, or None.")
+
+
+def _aware_datetime(value: datetime, name: str) -> None:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name} must be a timezone-aware datetime.")
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationWorkload:
+    """Versioned, privacy-classified description of a repeatable evaluation task.
+
+    The contract intentionally stores task metadata and acceptance criteria, not
+    raw project context, prompts, credentials, or generated output.
+    """
+
+    workload_id: str
+    category: str
+    expected_outcome: str
+    acceptance_criteria: tuple[str, ...]
+    evaluation_method: str
+    privacy_classification: str
+    dataset_version: str
+    difficulty: str = "unknown"
+    environment_constraints: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in (
+            "workload_id", "category", "expected_outcome", "evaluation_method",
+            "privacy_classification", "dataset_version",
+        ):
+            _identifier(getattr(self, name), name)
+        if self.difficulty not in _DIFFICULTIES:
+            raise ValueError("difficulty must be simple, moderate, complex, or unknown.")
+        if not isinstance(self.acceptance_criteria, tuple) or not self.acceptance_criteria:
+            raise ValueError("acceptance_criteria must be a non-empty tuple.")
+        if not isinstance(self.environment_constraints, tuple):
+            raise ValueError("environment_constraints must be a tuple.")
+        for index, criterion in enumerate(self.acceptance_criteria):
+            _identifier(criterion, f"acceptance_criteria[{index}]")
+        for index, constraint in enumerate(self.environment_constraints):
+            _identifier(constraint, f"environment_constraints[{index}]")
+
+
+@dataclass(frozen=True, slots=True)
+class TaskEvaluationMetrics:
+    """One measured execution outcome; unavailable measurements stay None."""
+
+    task_id: str
+    run_id: str
+    workload_id: str
+    variant: str
+    outcome: str
+    measured_at: datetime
+    execution_mode: str
+    model_id: str | None = None
+    harness_id: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    duration_ms: float | None = None
+    time_to_first_token_ms: float | None = None
+    context_preparation_ms: float | None = None
+    validation_ms: float | None = None
+    estimated_cost_usd: float | None = None
+    cpu_time_ms: float | None = None
+    peak_memory_bytes: int | None = None
+    peak_gpu_memory_bytes: int | None = None
+    tool_invocations: int | None = None
+    retries: int | None = None
+    rework_count: int | None = None
+    approval_requests: int | None = None
+    user_interventions: int | None = None
+    acceptance_criteria_total: int | None = None
+    acceptance_criteria_passed: int | None = None
+    quality_score: float | None = None
+    failure_category: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("task_id", "run_id", "workload_id", "variant"):
+            _identifier(getattr(self, name), name)
+        _optional_identifier(self.model_id, "model_id")
+        _optional_identifier(self.harness_id, "harness_id")
+        _optional_identifier(self.failure_category, "failure_category")
+        _aware_datetime(self.measured_at, "measured_at")
+        if self.outcome not in _OUTCOMES:
+            raise ValueError(f"outcome must be one of {sorted(_OUTCOMES)}.")
+        if self.execution_mode not in _EXECUTION_MODES:
+            raise ValueError(f"execution_mode must be one of {sorted(_EXECUTION_MODES)}.")
+
+        for name in (
+            "input_tokens", "output_tokens", "peak_memory_bytes",
+            "peak_gpu_memory_bytes", "tool_invocations", "retries",
+            "rework_count", "approval_requests", "user_interventions",
+            "acceptance_criteria_total", "acceptance_criteria_passed",
+        ):
+            _count(getattr(self, name), name)
+        for name in (
+            "duration_ms", "time_to_first_token_ms", "context_preparation_ms",
+            "validation_ms", "estimated_cost_usd", "cpu_time_ms",
+        ):
+            _measurement(getattr(self, name), name)
+
+        if self.quality_score is not None:
+            _measurement(self.quality_score, "quality_score")
+            if self.quality_score > 1:
+                raise ValueError("quality_score must be between 0 and 1.")
+        if (
+            self.acceptance_criteria_total is not None
+            and self.acceptance_criteria_passed is not None
+            and self.acceptance_criteria_passed > self.acceptance_criteria_total
+        ):
+            raise ValueError("acceptance_criteria_passed cannot exceed the total.")
+        if self.outcome == "failed" and not self.failure_category:
+            raise ValueError("failed outcomes require a failure_category.")
+        if self.outcome != "failed" and self.failure_category is not None:
+            raise ValueError("failure_category is only valid for failed outcomes.")
+
+    @property
+    def total_tokens(self) -> int | None:
+        if self.input_tokens is None or self.output_tokens is None:
+            return None
+        return self.input_tokens + self.output_tokens
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowEvaluationSummary:
+    """Aggregate that keeps failed-work resource consumption visible."""
+
+    variant: str
+    sample_count: int
+    succeeded_count: int
+    failed_count: int
+    partial_count: int
+    cancelled_count: int
+    task_success_rate: float
+    total_measured_tokens: int
+    token_measurement_sample_count: int
+    tokens_per_successful_task: float | None
+    total_measured_cost_usd: float
+    cost_measurement_sample_count: int
+    cost_per_successful_task_usd: float | None
+    average_duration_ms: float | None
+    duration_measurement_sample_count: int
+    average_quality_score: float | None
+    quality_measurement_sample_count: int
+    total_retries: int
+    total_rework_count: int
+    total_user_interventions: int
+    execution_modes: tuple[str, ...]
+
+
+def summarize_workflow_evaluations(
+    samples: Iterable[TaskEvaluationMetrics],
+    *,
+    variant: str,
+) -> WorkflowEvaluationSummary:
+    """Aggregate one variant without dropping failed or partial executions."""
+    _identifier(variant, "variant")
+    selected = []
+    for sample in samples:
+        if not isinstance(sample, TaskEvaluationMetrics):
+            raise TypeError("All samples must be TaskEvaluationMetrics instances.")
+        if sample.variant == variant:
+            selected.append(sample)
+    if not selected:
+        raise ValueError(f"No evaluation samples found for variant {variant!r}.")
+
+    succeeded = sum(item.outcome == "succeeded" for item in selected)
+    failed = sum(item.outcome == "failed" for item in selected)
+    partial = sum(item.outcome == "partial" for item in selected)
+    cancelled = sum(item.outcome == "cancelled" for item in selected)
+
+    token_samples = [item.total_tokens for item in selected if item.total_tokens is not None]
+    cost_samples = [
+        item.estimated_cost_usd for item in selected
+        if item.estimated_cost_usd is not None
+    ]
+    duration_samples = [
+        item.duration_ms for item in selected if item.duration_ms is not None
+    ]
+    quality_samples = [
+        item.quality_score for item in selected if item.quality_score is not None
+    ]
+
+    total_tokens = sum(token_samples)
+    total_cost = fsum(cost_samples)
+    return WorkflowEvaluationSummary(
+        variant=variant,
+        sample_count=len(selected),
+        succeeded_count=succeeded,
+        failed_count=failed,
+        partial_count=partial,
+        cancelled_count=cancelled,
+        task_success_rate=succeeded / len(selected),
+        total_measured_tokens=total_tokens,
+        token_measurement_sample_count=len(token_samples),
+        tokens_per_successful_task=(
+            total_tokens / succeeded if succeeded else None
+        ),
+        total_measured_cost_usd=total_cost,
+        cost_measurement_sample_count=len(cost_samples),
+        cost_per_successful_task_usd=(
+            total_cost / succeeded if succeeded else None
+        ),
+        average_duration_ms=(
+            fmean(duration_samples) if duration_samples else None
+        ),
+        duration_measurement_sample_count=len(duration_samples),
+        average_quality_score=(
+            fmean(quality_samples) if quality_samples else None
+        ),
+        quality_measurement_sample_count=len(quality_samples),
+        total_retries=sum(item.retries or 0 for item in selected),
+        total_rework_count=sum(item.rework_count or 0 for item in selected),
+        total_user_interventions=sum(item.user_interventions or 0 for item in selected),
+        execution_modes=tuple(sorted({item.execution_mode for item in selected})),
+    )
