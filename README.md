@@ -25,14 +25,11 @@ Harnesses remain responsible for their native agent loops, tools, and session be
 
 ## User interfaces
 
-Frankenstein works independently through its CLI. A web dashboard is
-optional and is not required to start, operate, or manage the system.
-
-The CLI and dashboard use the same Control API and authoritative
-application state. The dashboard is intended to provide a complete
-graphical interface for task creation and follow-up, approvals, task
-lifecycle controls, project and integration management, environment
-and service management, and observability.
+Frankenstein currently operates through its standalone CLI. HTTP transport
+and a web dashboard are deferred; neither is required to start, operate, or
+manage the system. Future interfaces must reuse the transport-neutral
+Control API and authoritative application state rather than introduce
+parallel business logic.
 
 Background execution is independent of either interface. Closing a
 terminal or dashboard must not implicitly stop running tasks.
@@ -127,6 +124,12 @@ frank status
 frank doctor
 frank services list
 frank services start postgresql
+frank control operations list
+frank control operations get OPERATION_ID
+frank control operations events OPERATION_ID --after-sequence 0
+frank control operations reconnect OPERATION_ID
+frank control operations cancel OPERATION_ID --confirm
+frank control operations reconcile OPERATION_ID --confirm
 ```
 
 Running `frank` opens the interactive prompt. The CLI supports service inspection and lifecycle controls, persisted
@@ -169,5 +172,14 @@ When local orchestration database and credential configuration is present,
 CLI startup uses the shared application lifecycle to start and verify
 PostgreSQL. Without that configuration it opens in infrastructure/diagnostic
 mode and task operations remain unavailable.
+
+Durable Control operation commands require configured PostgreSQL and the
+Windows process-token identity adapter. Read/inspection commands are
+available through the shared Control API; cancellation and evidence-based
+reconciliation require explicit `--confirm`. Cancellation only applies to
+queued operations. Reconciliation observes authoritative service/integration
+state and never replays the original side effect. The process-token identity
+represents the current Windows process account, not interactive
+re-authentication.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
