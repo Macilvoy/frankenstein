@@ -1146,3 +1146,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Prevented replacement of its operation store and authoritative outcome resolver after construction.
 - Added regression coverage for both protected dependencies.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.75 — Reject Unicode control and format characters in Control trust/audit identifiers (implementation added; verification pending, 2026-12-24)
+
+- Extended immutable Control command allowlist validation to reject all Unicode Cc control and Cf format characters, including C1 controls and invisible bidirectional formatting characters.
+- Applied the same rule to reconciliation evidence references so persisted audit metadata cannot contain terminal controls or visually deceptive formatting.
+- Added regressions for C1 controls, bidi override, and directional isolates in policy identifiers and evidence references.
+- Tests remain unrun pending the consolidated verification pass.
