@@ -465,3 +465,8 @@ Corrected `ControlOperation.submitted_at` to use the shared genuine-timezone-awa
 ### M33.30 — Control operation result/state invariant (implementation added; verification pending, 2026-12-24)
 
 The immutable `ControlOperation` contract now rejects non-empty result data for queued, running, failed, and cancelled operations; only succeeded operations may carry result data. This aligns the public snapshot contract with tracked-store transitions and reconciliation semantics, preventing contradictory persisted or externally constructed snapshots. Added regression coverage for each non-success state and empty-result compatibility. Tests remain unrun pending consolidated verification.
+
+
+### M33.31 — Store boundary result-state validation (implementation added; verification pending, 2026-12-24)
+
+Aligned PostgreSQL transition validation with the M33.30 snapshot contract. Failed operations can no longer accept non-empty result data that would later make snapshot reconstruction invalid; the store rejects the contradiction before opening a database connection. Added a regression asserting zero database commits and no operation creation. Tests remain unrun.
