@@ -151,6 +151,8 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "Task inspection" in page
         assert "Projects" in page
         assert "Worker status" in page
+        assert "streamCursor" in page
+        assert "Last-Event-ID" in page
         assert response.getheader("Content-Security-Policy") is not None
         connection.close()
     finally:
