@@ -56,6 +56,7 @@ class EvaluationDecision:
     status: str
     paired_sample_count: int
     reasons: tuple[str, ...]
+    decision_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in {"accepted", "rejected", "no_improvement", "insufficient_data"}:
@@ -66,6 +67,11 @@ class EvaluationDecision:
             not isinstance(item, str) or not item.strip() for item in self.reasons
         ):
             raise ValueError("An evaluation decision requires explanatory reasons.")
+        if self.decision_id is not None and (
+            not isinstance(self.decision_id, str)
+            or not __import__("re").fullmatch(r"decision-[0-9a-f]{32}", self.decision_id)
+        ):
+            raise ValueError("decision_id must be a valid persisted decision identifier or None.")
 
 
 def _is_finite(value: int | float) -> bool:
