@@ -610,7 +610,6 @@ class WorkerCoordinator:
                                       AND NULLIF(a.metadata->>'supervisor_root_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_endpoint_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'supervisor_pid', '') IS NOT NULL
-                                      AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                                   )
                               )
                               )
@@ -825,7 +824,6 @@ class WorkerCoordinator:
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                         for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
                     )
-                    and (harness_id != "omp" or bool(metadata.get("native_session_id")))
                 )
                 execution_identity_complete = (
                     isinstance(metadata.get("harness_execution_id"), str)
