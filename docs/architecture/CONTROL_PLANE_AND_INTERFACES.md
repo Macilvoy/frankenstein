@@ -475,3 +475,7 @@ Aligned PostgreSQL transition validation with the M33.30 snapshot contract. Fail
 ### M33.32 — Pre-connection result JSON validation (implementation added; verification pending, 2026-12-24)
 
 The PostgreSQL transition path now recursively normalizes and serializes result data before opening a database connection. Non-string object keys and non-finite numbers are rejected at the store boundary without acquiring a connection or beginning a transaction. This matches the existing pre-connection validation of event metadata and progress values. Added regression cases for invalid keys, NaN, and infinity. Tests remain unrun.
+
+### M33.33 — Returned event payload normalization (implementation added; verification pending, 2026-12-24)
+
+Generic event append now creates one recursively normalized JSON snapshot and uses it for both PostgreSQL persistence and the returned immutable ControlEvent. This keeps timezone-aware datetimes consistently converted to UTC ISO-8601 strings in the caller-visible event, including nested mappings and sequences, rather than persisting a normalized payload and then failing while constructing a return value from the original datetime objects. Added regression coverage comparing the returned event payload with the exact JSON persisted. Tests remain unrun pending consolidated verification.
