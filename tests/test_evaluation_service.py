@@ -184,3 +184,15 @@ def test_evaluation_service_reserves_runs_and_records_executor_failures():
     assert run["state"] == "failed"
     assert run["failure_category"] == "executor_or_evaluation_error"
     assert store.samples == []
+
+
+
+def test_service_rejects_fixture_pins_without_fixture_aware_executor():
+    experiment = replace(
+        _experiment(),
+        fixture_fingerprints=(("fixture-a", "c" * 64),),
+    )
+    store = _MemoryStore(experiment)
+    service = EvaluationService(store, lambda *args: None)
+    with pytest.raises(ValueError, match="cannot validate"):
+        service.run_experiment(experiment.experiment_id, (_workload(),))
