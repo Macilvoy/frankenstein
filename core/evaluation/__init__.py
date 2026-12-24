@@ -59,6 +59,7 @@ __all__ = [
     "EvaluationExperimentRunner",
     "EvaluationRoute",
     "LiveHarnessEvaluationExecutor",
+    "PostgresEvaluationAttemptRepository",
     "EvaluationRoutingFeedback",
     "build_evaluation_routing_feedback",
     "EvaluationExperimentNotFound",
@@ -84,6 +85,6 @@ __all__ = [
     "load_evaluation_fixtures",
 ]
 
-from core.evaluation.live_executor import EvaluationRoute, LiveHarnessEvaluationExecutor
+from core.evaluation.live_executor import EvaluationRoute, LiveHarnessEvaluationExecutor, PostgresEvaluationAttemptRepository
 
 from core.evaluation.routing_feedback import EvaluationRoutingFeedback, build_evaluation_routing_feedback
