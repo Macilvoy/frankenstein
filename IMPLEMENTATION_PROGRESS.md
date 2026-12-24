@@ -1047,3 +1047,9 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - On earlier native failures, the process-token handle is still closed while preserving the original exception.
 - Added mocked tests for LocalFree failure, CloseHandle failure, and cleanup invocation counts.
 - Tests remain unrun pending the consolidated verification pass.
+
+## M33.62 — Validate process-token handle acquisition (implementation added; verification pending, 2026-12-24)
+
+- Windows identity resolution now requires OpenProcessToken to succeed and return a non-null handle before any TokenUser query.
+- Added a mocked regression proving a success-with-null-handle response is rejected before subsequent native calls.
+- Tests remain unrun pending the consolidated verification pass.
