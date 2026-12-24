@@ -94,6 +94,10 @@ def _build_parser() -> argparse.ArgumentParser:
     compare.add_argument("experiment_id")
     compare.add_argument("--variant", dest="comparison_variant")
 
+    evaluate = experiments.add_parser("evaluate", help="Apply conservative paired regression and improvement gates.")
+    evaluate.add_argument("experiment_id")
+    evaluate.add_argument("--variant", dest="comparison_variant")
+
     environment_commands = commands.add_parser(
         "environment", help="Inspect and prepare managed runtime dependencies."
     ).add_subparsers(dest="environment_action", required=True)
