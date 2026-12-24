@@ -2464,3 +2464,6 @@ those packages are already installed.
 
 
 - **M33.31 — Store boundary result-state validation (implementation added; verification pending, 2026-12-24):** Reject non-empty results for failed transitions before database access, matching the operation snapshot contract. Added pre-persistence regression coverage; tests remain unrun.
+
+
+- **M33.32 — Pre-connection result JSON validation (implementation added; verification pending, 2026-12-24):** Normalize and serialize transition result data before database access; reject non-string keys and non-finite numbers at the boundary. Added no-connection regression coverage; tests remain unrun.
