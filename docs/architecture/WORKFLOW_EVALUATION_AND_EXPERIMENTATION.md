@@ -981,7 +981,7 @@ The routes file explicitly maps every experiment variant to a configured `hermes
 
 ### Route configuration fingerprinting
 
-The native executor validates the complete per-variant route, not merely the variant name. A route fingerprint is SHA-256 over canonical JSON containing exactly `harness_id`, `model_id`, and `execution_mode`. Compute pins before creating the experiment:
+The native executor validates the complete per-variant route, not merely the variant name. A route fingerprint is SHA-256 over canonical JSON containing `harness_id`, `model_id`, `execution_mode`, and optional `estimated_cost_usd_per_run`. Compute pins before creating the experiment:
 
 ```powershell
 frank evaluation routes fingerprints --routes .\evaluation-routes.json
@@ -998,7 +998,7 @@ Generate a routing-profile recommendation from a persisted experiment:
 frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes .\evaluation-routes.json --quality-source latest-human --minimum-samples 5
 ```
 
-The command revalidates every route fingerprint against the experiment, captures a quiescent data snapshot, persists a fresh paired decision, and emits a candidate planning profile only if the decision is accepted and the configured minimum paired sample count, complete quality coverage, complete duration coverage, and complete cost-per-successful-task coverage are all satisfied. The report includes the exact decision ID and a digest of evidence run IDs. Missing measurements are never estimated or replaced with zeros. This is an operator-review artifact; it does not change active routing configuration. A separate explicitly authorized activation/rollback path remains a deployment control, not an automatic consequence of an evaluation result.
+The command revalidates every route fingerprint against the experiment, captures a quiescent data snapshot, persists a fresh paired decision, and emits a candidate planning profile only if the decision is accepted and the configured minimum paired sample count, complete quality coverage, complete duration coverage, and complete cost-estimate-per-successful-task coverage are all satisfied. The report includes the exact decision ID and a digest of evidence run IDs. Missing measurements are never estimated or replaced with zeros. This is an operator-review artifact; it does not change active routing configuration. A separate explicitly authorized activation/rollback path remains a deployment control, not an automatic consequence of an evaluation result.
 
 
 ## 37. Durable native-attempt identity and abandoned-run reconciliation
@@ -1030,7 +1030,7 @@ frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --v
 frank task prepare TASK_ID --approved-by operator --use-promoted-routes
 ```
 
-Migration 021 stores the activated profile in the promotion record. The store verifies the profile's canonical native route fingerprint against the experiment's pinned variant, its persisted decision and quality-source provenance, minimum paired sample count, evidence-run digest, and quality/latency/cost values recomputed from immutable stored samples. Editing the exported profile cannot change its measured values without rejection. A native target cannot have multiple active promoted profiles. Task preparation does not consume promoted profiles by default; `--use-promoted-routes` is an explicit per-invocation opt-in. The normal capability discovery bridge still requires the harness/model to be currently discovered and verified before it becomes a routing candidate.
+Migration 021 stores the activated profile in the promotion record. The store verifies the profile's canonical native route fingerprint against the experiment's pinned variant, its persisted decision and quality-source provenance, minimum paired sample count, evidence-run digest, and quality/latency/cost-estimate values recomputed from immutable stored samples. Editing the exported profile cannot change its measured values without rejection. A native target cannot have multiple active promoted profiles. Task preparation does not consume promoted profiles by default; `--use-promoted-routes` is an explicit per-invocation opt-in. The normal capability discovery bridge still requires the harness/model to be currently discovered and verified before it becomes a routing candidate.
 
 Rollback is explicit and audited:
 
