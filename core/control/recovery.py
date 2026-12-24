@@ -89,9 +89,10 @@ class ControlOperationResolverRegistry:
 
     def freeze(self) -> ControlOperationResolverRegistry:
         """Freeze resolver routing when the registry becomes a recovery authority."""
-        if not self._frozen:
-            object.__setattr__(self, "_resolvers", MappingProxyType(dict(self._resolvers)))
-            object.__setattr__(self, "_frozen", True)
+        # Always seal the mapping, even if a caller toggled the private
+        # composition flag before freeze. The flag alone is never the seal.
+        object.__setattr__(self, "_resolvers", MappingProxyType(dict(self._resolvers)))
+        object.__setattr__(self, "_frozen", True)
         return self
 
     def register(self, operation_type: str, resolver: OutcomeResolver) -> None:
