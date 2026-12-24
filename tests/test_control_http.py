@@ -143,7 +143,13 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         response = connection.getresponse()
         page = response.read().decode("utf-8")
         assert response.status == 200
-        assert "Frankenstein Control" in page
+        assert "Frankenstein" in page
+        assert "System overview" in page
+        assert "data-target=\"task-workspace\"" in page
+        assert "aria-label=\"Dashboard sections\"" in page
+        assert "metric-operations" in page
+        assert "Task creation and preparation are not yet exposed" in page
+        assert "Harness/model inventory is not yet exposed" in page
         assert "localStorage" not in page
         assert "textContent" in page
         assert "Stream live events" in page
