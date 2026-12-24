@@ -244,3 +244,45 @@ def test_native_sid_resolver_rejects_successful_token_open_without_handle(monkey
 
     with pytest.raises(OSError, match="Could not open the current process token"):
         identity._resolve_current_process_user_sid()
+
+
+
+def test_native_sid_resolver_closes_partially_returned_handle_when_token_open_fails(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    import integrations.windows_control_identity as identity
+
+    calls = {"close": 0}
+
+    class Function:
+        def __init__(self, callback):
+            self.callback = callback
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    def open_token(process, access, output):
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p))[0] = ctypes.c_void_p(654)
+        return 0
+
+    kernel32 = SimpleNamespace(
+        GetCurrentProcess=Function(lambda: 123),
+        CloseHandle=Function(
+            lambda token: calls.__setitem__("close", calls["close"] + 1) or 1
+        ),
+    )
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=Function(open_token),
+        GetTokenInformation=Function(lambda *args: pytest.fail("must not query a failed token open")),
+        ConvertSidToStringSidW=Function(lambda *args: pytest.fail("must not convert a failed token open")),
+    )
+    monkeypatch.setattr(identity, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kwargs: {
+        "kernel32": kernel32, "advapi32": advapi32,
+    }[name], raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+
+    with pytest.raises(OSError, match="Could not open the current process token"):
+        identity._resolve_current_process_user_sid()
+    assert calls["close"] == 1
