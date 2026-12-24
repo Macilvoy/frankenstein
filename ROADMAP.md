@@ -2926,3 +2926,12 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Persist only the resulting structured metric record; raw execution output remains in memory and is not serialized.
 - Added service-level tests for successful quality assessment and persistence.
 - TrendScope-specific criterion checkers and real execution integration remain outstanding; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.15 — Quality assessment provenance in durable metrics
+
+- Extended per-run metric contracts with evaluator identity, assessment timestamp, and safe evidence-reference metadata.
+- Persist quality provenance alongside acceptance counts and quality score; retain partial evidence without converting unknown criteria into scores.
+- Rehydrate evidence references as immutable tuples from PostgreSQL JSONB.
+- Added service assertions that evaluator provenance survives the assessment-to-persistence boundary.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
