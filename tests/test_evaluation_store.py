@@ -6,6 +6,10 @@ import pytest
 
 from core.evaluation.contracts import EvaluationExperiment, TaskEvaluationMetrics
 from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy
+from core.evaluation.quality import (
+    AcceptanceCriterionResult,
+    create_human_quality_assessment,
+)
 from core.evaluation.store import (
     EvaluationExperimentNotFound,
     EvaluationRecordConflict,
@@ -303,3 +307,32 @@ def test_store_marks_only_running_runs_failed():
         "store-experiment", "run-1", failure_category="executor_error",
     ) is True
     assert "state = 'running'" in factory.cursors[-1].calls[0][0]
+
+
+
+def test_store_persists_human_review_only_for_matching_completed_sample():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample()
+    workload = __import__("core.evaluation.datasets.trendscope", fromlist=["TREND_SCOPE_BASELINE_WORKLOADS"]).TREND_SCOPE_BASELINE_WORKLOADS[0]
+    # Use a local workload whose identity and criterion list are explicitly pinned.
+    from core.evaluation.contracts import EvaluationWorkload
+    workload = EvaluationWorkload(
+        workload_id="workload-a", category="coding", expected_outcome="reviewed",
+        acceptance_criteria=("Tests pass",),
+        evaluation_method="human_review", privacy_classification="local_metadata",
+        dataset_version="v1",
+    )
+    assessment = create_human_quality_assessment(
+        workload, sample, reviewer_id="reviewer-1",
+        criteria=(AcceptanceCriterionResult("Tests pass", True, "review:evidence"),),
+    )
+    factory.responses.append([
+        (_sample_json(sample),),
+        ("review-" + "a" * 32,),
+    ])
+    review_id = store.record_quality_review(
+        experiment.experiment_id, workload, assessment,
+    )
+    assert review_id.startswith("review-")
+    assert factory.cursors[-1].calls[-1][0].startswith("INSERT INTO")
