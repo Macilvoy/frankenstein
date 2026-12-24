@@ -11,5 +11,5 @@ ALTER TABLE {{schema}}.frank_evaluation_promotions
 
 CREATE UNIQUE INDEX IF NOT EXISTS frank_evaluation_one_active_routing_target_idx
     ON {{schema}}.frank_evaluation_promotions
-       ((routing_profile->>'harness_id'), (routing_profile->>'model_id'))
+       (lower(routing_profile->>'harness_id'), lower(routing_profile->>'model_id'))
     WHERE state = 'promoted' AND routing_profile IS NOT NULL;
