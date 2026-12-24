@@ -226,3 +226,29 @@ def test_evaluation_cli_parser_exposes_native_attempt_inspection_and_reconciliat
     assert inspect_args.run_id == "run-1"
     assert reconcile_args.evaluation_action == "reconcile-run"
     assert reconcile_args.confirm is True
+
+
+
+def test_evaluation_cli_parser_exposes_explicit_routing_activation_and_feedback_export():
+    feedback = _build_parser().parse_args([
+        "evaluation", "experiments", "feedback", "exp-1",
+        "--variant", "candidate", "--routes", "routes.json",
+        "--write-profile", "candidate-profile.json",
+    ])
+    promote = _build_parser().parse_args([
+        "evaluation", "experiments", "promote", "exp-1",
+        "--decision-id", "decision-" + "a" * 32,
+        "--variant", "candidate", "--activate-routing",
+        "--profile-file", "candidate-profile.json", "--confirm",
+    ])
+    assert str(feedback.write_profile) == "candidate-profile.json"
+    assert promote.activate_routing is True
+    assert str(promote.profile_file) == "candidate-profile.json"
+
+
+def test_task_prepare_parser_requires_explicit_promoted_route_opt_in():
+    args = _build_parser().parse_args([
+        "task", "prepare", "task-1", "--approved-by", "operator",
+        "--use-promoted-routes",
+    ])
+    assert args.use_promoted_routes is True
