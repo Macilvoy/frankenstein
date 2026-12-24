@@ -2495,3 +2495,7 @@ Expanded filesystem-path redaction to pathlib.PurePath so both POSIX and Windows
 ### M33.39 — Overflow-safe progress validation (implementation added; verification pending, 2026-12-24)
 
 Progress validation now rejects out-of-range integers before float finiteness checks and avoids converting arbitrary-size integers to float. Added regression coverage for oversized integers, NaN, and infinities at both contract and store boundaries. Tests remain unrun.
+
+### M33.40 — Immutable event append input snapshot (implementation added; verification pending, 2026-12-24)
+
+Event append now snapshots and normalizes caller-owned payload data before connection acquisition, preventing mutation between validation and persistence. Added a regression test that changes the original mapping during connection acquisition and verifies the validated snapshot is used. Tests remain unrun.
