@@ -38,6 +38,7 @@ def build_evaluation_routing_feedback(
     route: EvaluationRoute,
     decision: EvaluationDecision,
     minimum_samples: int = 5,
+    quality_source: str = "deterministic",
 ) -> EvaluationRoutingFeedback:
     if not isinstance(samples, tuple) or any(not isinstance(item, TaskEvaluationMetrics) for item in samples):
         raise TypeError("samples must be a tuple of TaskEvaluationMetrics.")
@@ -47,6 +48,8 @@ def build_evaluation_routing_feedback(
         raise TypeError("decision must be an EvaluationDecision.")
     if isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int) or not 2 <= minimum_samples <= 100000:
         raise ValueError("minimum_samples must be between 2 and 100000.")
+    if quality_source not in {"deterministic", "latest-human"}:
+        raise ValueError("quality_source must be deterministic or latest-human.")
     if not any(item.variant == baseline_variant for item in samples):
         raise ValueError("The baseline variant has no evaluation samples.")
     if not any(item.variant == variant for item in samples):
@@ -83,6 +86,7 @@ def build_evaluation_routing_feedback(
                 "evaluation_decision_id": decision.decision_id,
                 "paired_sample_count": str(paired_count),
                 "sample_count": str(summary.sample_count),
+                "quality_source": quality_source,
                 "evidence_run_ids_sha256": sha256(
                     "\\n".join(sorted(item.run_id for item in samples if item.variant == variant)).encode("utf-8")
                 ).hexdigest(),
