@@ -24,6 +24,7 @@ from core.evaluation.quality import (
     RuleBasedQualityEvaluator,
     TaskQualityAssessment,
     apply_quality_assessment,
+    create_human_quality_assessment,
 )
 from core.evaluation.decision import (
     EvaluationDecision,
@@ -58,6 +59,7 @@ __all__ = [
     "RuleBasedQualityEvaluator",
     "TaskQualityAssessment",
     "apply_quality_assessment",
+    "create_human_quality_assessment",
     "EvaluationDecision",
     "EvaluationDecisionPolicy",
     "evaluate_workflow_comparison",
