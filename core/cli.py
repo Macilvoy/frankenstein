@@ -423,7 +423,7 @@ def _evaluation_experiment_from_file(path: Path):
     pair_fields = {"variant_fingerprints", "workload_versions", "fixture_fingerprints"}
     allowed = {
         "experiment_id", "objective", "hypothesis", "baseline_variant",
-        "comparison_variants", "variant_fingerprints", "variable_under_test",
+        "comparison_variants", "variant_fingerprints", "fixture_fingerprints", "variable_under_test",
         "control_conditions", "workload_versions", "metric_names",
         "success_criteria", "regression_criteria", "max_runs",
         "rollback_strategy", "created_at", "max_cost_usd", "max_duration_ms",
