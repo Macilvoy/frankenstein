@@ -40,13 +40,13 @@ class EvaluationDecisionPolicy:
             value = getattr(self, name)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, (int, float))
-                or not isfinite(value) or value < 0
+                or not _is_finite(value) or value < 0
             ):
                 raise ValueError(f"{name} must be a finite non-negative number or None.")
         if self.max_success_rate_regression > 1 or self.max_quality_regression > 1:
             raise ValueError("Rate and quality regression thresholds cannot exceed 1.")
         if self.min_success_rate_improvement > 1 or self.min_quality_improvement > 1:
-            raise ValueError("min_quality_improvement cannot exceed 1.")
+            raise ValueError("Success-rate and quality improvement thresholds cannot exceed 1.")
         if not isinstance(self.require_improvement, bool):
             raise TypeError("require_improvement must be a boolean.")
 
