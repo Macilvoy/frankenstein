@@ -1000,3 +1000,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Every action dispatches through ControlApi with a Windows process-token principal, explicit issuer/provider policy, PostgreSQL Control store, and authoritative Environment Manager resolver registry.
 - State-changing cancellation and reconciliation require --confirm; the policy allowlist includes those commands only for the confirmed invocation. Existing domain boundaries remain authoritative: cancellation only cancels queued operations, and recovery resolves from evidence without redispatch.
 - Added parser tests for all operations and for mandatory confirmation. Tests remain unrun; Windows-native identity and complete suite verification are reserved for the consolidated pass.
+
+
+### M33.57 follow-up — CLI composition and native API review
+
+- Added dispatch-level CLI tests proving reconnect commands are passed through ControlApi with the Windows process-token subject bound as actor, and confirmed cancellation is authorized through the explicit allowlist.
+- Source review corrected Win32 API ownership: OpenProcessToken and GetTokenInformation are bound from Advapi32; GetCurrentProcess, CloseHandle, and LocalFree from Kernel32; SID string conversion from Advapi32.
+- No tests or Windows-native execution have been run. Verification remains reserved for the consolidated pass.
