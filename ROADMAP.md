@@ -2549,3 +2549,8 @@ HTTP/network transport and the optional dashboard are deferred. They are not blo
 ### M33.51 — recursive sensitive-result redaction
 
 Implemented recursive redaction at the Control API output boundary. Credential-bearing keys use the shared authorization sensitive-key denylist and normalized case/hyphen/underscore matching. Redaction applies through nested mappings and arrays before results are returned or persisted by tracked dispatch. Null values remain null; non-null secret values become `[redacted]`. Regression coverage added. Tests remain pending consolidated verification. HTTP transport and dashboard remain deferred; CLI and production identity/policy composition remain active scope.
+
+
+### M33.52 — centralized namespaced sensitive-field detection
+
+Implemented `is_sensitive_field_name` in the authorization policy module and reused it for Control API output redaction. Detection covers namespaced API keys, passwords, OAuth tokens, client secrets, private keys, connection strings, authorization fields, and environment/credential components across dotted, hyphenated, and underscored names. Authorization input validation and API output redaction now share the same rule. Regression tests added in authorization and Control API suites. Verification remains pending.
