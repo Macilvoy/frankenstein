@@ -150,3 +150,67 @@ def test_native_sid_resolver_closes_process_token_when_token_query_fails(monkeyp
     with pytest.raises(OSError, match="Could not read"):
         identity._resolve_current_process_user_sid()
     assert calls["close"] == 1
+
+
+@pytest.mark.parametrize(
+    ("free_result", "close_result", "message"),
+    [(1, 1, "release the converted"), (None, 0, "close the Windows process token")],
+)
+def test_native_sid_resolver_fails_closed_when_native_cleanup_fails(
+    monkeypatch, free_result, close_result, message,
+):
+    import ctypes
+    from types import SimpleNamespace
+
+    import integrations.windows_control_identity as identity
+
+    calls = {"close": 0}
+    sid_storage = ctypes.create_string_buffer(16)
+    sid_text_storage = ctypes.create_unicode_buffer("S-1-5-21-100")
+
+    class Function:
+        def __init__(self, callback):
+            self.callback = callback
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    def open_token(process, access, output):
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p))[0] = ctypes.c_void_p(987)
+        return 1
+
+    def token_info(token, info_class, buffer, length, required):
+        ctypes.cast(required, ctypes.POINTER(ctypes.c_uint32))[0] = 16
+        if buffer is None:
+            return 0
+        record = ctypes.cast(buffer, ctypes.POINTER(identity._TokenUser)).contents
+        record.user.sid = ctypes.cast(sid_storage, ctypes.c_void_p).value
+        return 1
+
+    def convert_sid(sid, output):
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p))[0] = ctypes.cast(
+            sid_text_storage, ctypes.c_wchar_p,
+        )
+        return 1
+
+    kernel32 = SimpleNamespace(
+        GetCurrentProcess=Function(lambda: 123),
+        CloseHandle=Function(
+            lambda token: calls.__setitem__("close", calls["close"] + 1) or close_result
+        ),
+        LocalFree=Function(lambda pointer: free_result),
+    )
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=Function(open_token),
+        GetTokenInformation=Function(token_info),
+        ConvertSidToStringSidW=Function(convert_sid),
+    )
+    monkeypatch.setattr(identity, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kwargs: {
+        "kernel32": kernel32, "advapi32": advapi32,
+    }[name], raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+
+    with pytest.raises(OSError, match=message):
+        identity._resolve_current_process_user_sid()
+    assert calls["close"] == (2 if free_result else 1)
