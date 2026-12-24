@@ -364,6 +364,17 @@ class MemoryControlStore(PostgresControlStore):
             self.list_events(operation_id, after_sequence=after_sequence, limit=limit + 1),
         )
 
+    def cancel_queued_operation(self, operation_id):
+        with self.operation_exclusive_lock(operation_id):
+            current = self.get_operation(operation_id)
+            if current.state != "queued":
+                raise ControlOperationConflict("Only queued operations can be cancelled")
+            return self.transition_operation(
+                operation_id, target_state="cancelled", event_id="evt-cancelled",
+                expected_version=current.version,
+                event_payload={"cancellation": "operator_requested"},
+            )
+
     def create_operation(self, operation, *, event_id):
         if operation.operation_id in self.operations:
             raise ControlOperationConflict("duplicate")
@@ -796,6 +807,51 @@ def test_tracked_dispatch_does_not_start_side_effect_when_running_record_cannot_
     assert result.success is False
     assert result.error.code == "operation_failed"
     assert side_effects == []
+
+
+def test_control_api_cancels_queued_operation_only_after_authorization():
+    store = MemoryControlStore()
+    store.create_operation(
+        ControlOperation(
+            "op-cancel-queued", "services.start", "queued", datetime.now(timezone.utc),
+        ),
+        event_id="event-queued",
+    )
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: command.actor == "operator",
+        operation_store=store,
+    )
+
+    denied = api.dispatch(_command(
+        "operations.cancel", {"operation_id": "op-cancel-queued"}, actor="intruder",
+    ))
+    cancelled = api.dispatch(_command(
+        "operations.cancel", {"operation_id": "op-cancel-queued"},
+    ))
+
+    assert denied.success is False and denied.error.code == "forbidden"
+    assert cancelled.success is True
+    assert cancelled.data["operation"]["state"] == "cancelled"
+
+
+def test_control_api_does_not_claim_to_cancel_running_operation():
+    store = MemoryControlStore()
+    store.create_operation(
+        ControlOperation(
+            "op-cancel-running", "services.start", "running", datetime.now(timezone.utc),
+            version=2,
+        ),
+        event_id="event-running",
+    )
+    api = ControlApi(SimpleNamespace(), authorizer=lambda command: True, operation_store=store)
+
+    result = api.dispatch(_command(
+        "operations.cancel", {"operation_id": "op-cancel-running"},
+    ))
+
+    assert result.success is False
+    assert result.error.code == "operation_conflict"
+    assert store.get_operation("op-cancel-running").state == "running"
 
 
 def test_control_api_event_replay_reports_unknown_operation_as_not_found():
