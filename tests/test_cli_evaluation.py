@@ -106,3 +106,14 @@ def test_evaluation_cli_parser_exposes_run_uncertainty_and_promotion_lifecycle()
         "promotion-" + "b" * 32, "--reason", "Regression", "--confirm",
     ])
     assert rollback.confirm is True
+
+
+
+def test_evaluation_cli_parser_exposes_human_review_retrieval():
+    reviews = _build_parser().parse_args([
+        "evaluation", "experiments", "reviews", "exp-1",
+        "--run-id", "run-1", "--limit", "20",
+    ])
+    assert reviews.evaluation_action == "reviews"
+    assert reviews.run_id == "run-1"
+    assert reviews.limit == 20
