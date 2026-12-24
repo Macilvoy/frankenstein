@@ -62,6 +62,7 @@ class ControlCommand:
     actor: str
     payload: Mapping[str, Any] = field(default_factory=dict)
     submitted_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    confirmed: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.command_id, str) or not _TOKEN.fullmatch(self.command_id):
@@ -76,6 +77,8 @@ class ControlCommand:
             raise ValueError("Control command actor must be non-empty and trimmed.")
         if not _is_aware_datetime(self.submitted_at):
             raise ValueError("Control command timestamp must be timezone-aware.")
+        if not isinstance(self.confirmed, bool):
+            raise TypeError("Control command confirmed flag must be a boolean.")
         object.__setattr__(self, "payload", _frozen_mapping(self.payload, label="payload"))
 
 
