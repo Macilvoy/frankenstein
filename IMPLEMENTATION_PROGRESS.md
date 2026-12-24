@@ -1238,3 +1238,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Exported the contract through `core.evaluation` and added invalid-definition regression coverage.
 - Updated the evaluation specification and roadmap. The contract defines an experiment but does not execute it or persist results.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.3 — Paired workflow variant comparison (implementation added; verification pending, 2026-12-24)
+
+- Added `WorkflowEvaluationComparison` and `compare_workflow_evaluation_variants()` for baseline/comparison summaries and paired deltas across task success, quality score, tokens, duration, and cost.
+- Pairing requires exactly one record per `(workload_id, task_id)` in each variant. Duplicate and unmatched records are surfaced in counts and prevent a comparable-workload claim.
+- Each metric delta uses only pairs with that metric measured on both sides. Failed-run resource use remains included in aggregate totals.
+- Added regressions for paired improvements, failed-run cost inclusion, duplicate/unmatched records, and identical variant rejection.
+- Updated the evaluation specification and roadmap. Tests remain unrun pending the consolidated verification pass.
