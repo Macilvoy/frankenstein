@@ -103,3 +103,12 @@ def test_evaluation_run_lifecycle_migration_enforces_failure_state_consistency()
     assert "state = 'failed' AND failure_category IS NOT NULL" in sql
     assert "state <> 'failed' AND failure_category IS NULL" in sql
     assert "failure_category ~" in sql
+
+
+
+def test_evaluation_promotion_migration_pins_decision_variant_and_rollback_target():
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    sql = (directory / "018_evaluation_run_lifecycle.sql").read_text(encoding="utf-8")
+    assert "UNIQUE (decision_id, experiment_id, comparison_variant)" in sql
+    assert "FOREIGN KEY (decision_id, experiment_id, variant)" in sql
+    assert "previous_fingerprint TEXT NOT NULL" in sql
