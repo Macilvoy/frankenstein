@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import os
 import shlex
@@ -481,7 +481,7 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             args.experiment_id, comparison_variant=selected_variant,
             decision=decision, policy=EvaluationDecisionPolicy(),
         )
-        rendered = asdict(__import__("dataclasses").replace(decision, decision_id=decision_id))
+        rendered = asdict(replace(decision, decision_id=decision_id))
     elif action == "runs":
         rendered = list(store.list_runs(args.experiment_id))
     elif action == "uncertainty":
