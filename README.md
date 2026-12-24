@@ -248,9 +248,9 @@ Hermes/OMP executor. Native routes and fixture contents are SHA-256 pinned;
 route drift is rejected before dispatch. Local TrendScope repository metadata
 can only be sent to local routes. Human reviews are append-only, and comparisons
 can explicitly select the latest review without silently falling back to
-automated scores. The live executor records durable native execution identity, duration, and outcome; token, cost,
+automated scores. The live executor records durable native execution identity, duration, and outcome; token,
 resource, and TTFT values remain unknown until adapters provide verified
-measurements. An unresolved prior run blocks further dispatch; inspect it and
+measurements. Cost remains unknown unless a per-run estimate is explicitly pinned in the route file. An unresolved prior run blocks further dispatch; inspect it and
 only reconcile after independently confirming that its native process has stopped. No test or native benchmark result is claimed until it is run.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
