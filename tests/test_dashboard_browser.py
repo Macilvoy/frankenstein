@@ -202,7 +202,7 @@ def test_chromium_task_submission_requires_confirmation_and_sends_explicit_paylo
     assert submitted.payload["request"] == "Create a browser-tested task"
     assert submitted.payload["project_id"] == "project-1"
     assert submitted.payload["checkout_id"] == "checkout-1"
-    assert submitted.payload["explicit_requirements"] == ["project.read", "code.modify"]
+    assert tuple(submitted.payload["explicit_requirements"]) == ("project.read", "code.modify")
     assert page.locator("#task-id").input_value() == "task-created"
 
 
@@ -261,7 +261,6 @@ def test_chromium_renders_untrusted_project_data_as_text(browser_dashboard):
 def test_chromium_approval_flow_uses_policy_fingerprint_and_confirmation(browser_dashboard):
     page, api = browser_dashboard
     connect(page)
-    accept_dialogs(page)
     prompts = iter([
         "policy-v1",
         "a" * 64,
