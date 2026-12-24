@@ -394,7 +394,12 @@ def _dispatch_control_operation(args: argparse.Namespace, application: Applicati
     else:
         raise ValueError("Unsupported Control operation command.")
 
-    principal = provider.resolve_current_principal()
+    try:
+        principal = provider.resolve_current_principal()
+    except OSError:
+        raise RuntimeError(
+            "Windows process-token identity could not be established; Control command denied.",
+        ) from None
     command = ControlCommand(
         command_id=f"cli-{uuid4().hex}",
         name=command_name,
@@ -1131,6 +1136,7 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             print("          task show TASK_ID | task events TASK_ID | task targets")
             print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
             print("          task authorize approve|reject|revoke TASK_ID [identity/reason options]")
+            print("          control operations list|get|events|reconnect|cancel|reconcile ...")
             continue
 
         try:
