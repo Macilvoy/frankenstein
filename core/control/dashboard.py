@@ -483,8 +483,8 @@ const renderProjects = projects => {
       const detail = await command("projects.get", {project_id: String(id)});
       const root = byId("projects-output"); root.replaceChildren();
       const title = document.createElement("h3"); title.textContent = String(detail.project.name || detail.project.display_name || id); root.appendChild(title);
-      const use = document.createElement("button"); use.type = "button"; use.textContent = "Use project for new task";
-      use.addEventListener("click", () => { byId("task-project").value = String(id); byId("task-workspace").scrollIntoView({behavior: "smooth", block: "start"}); });
+      const use = document.createElement("button"); use.type = "button"; use.textContent = "Use project and active checkout for new task";
+      use.addEventListener("click", () => { byId("task-project").value = String(id); byId("task-checkout").value = detail.project.active_location_id || ""; byId("task-workspace").scrollIntoView({behavior: "smooth", block: "start"}); });
       root.appendChild(use);
       const raw = document.createElement("pre"); raw.textContent = JSON.stringify(detail.project, null, 2); root.appendChild(raw);
     }));
