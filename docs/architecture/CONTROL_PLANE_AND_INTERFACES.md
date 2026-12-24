@@ -562,3 +562,8 @@ The active milestone scope is to finish the shared Control API contract and its 
 ### M33.51 — recursive sensitive-result redaction
 
 The transport-neutral Control API recursively redacts credential-bearing result fields using the same normalized sensitive-key denylist as authorization payload validation. Redaction is case-insensitive and treats hyphens and underscores consistently, including nested mappings and arrays. This protects environment inspection and future domain results even when a subsystem returns a secret-bearing field that was not part of the command request. Null values remain null; non-null sensitive values are replaced before leaving the API boundary. Regression coverage exercises nested mappings, arrays, key normalization, and safe-field preservation. Verification remains pending.
+
+
+### M33.52 — namespaced credential-key detection
+
+Sensitive-field detection is centralized in the authorization policy module and shared by input validation and Control API output redaction. It recognizes credential components embedded in namespaced field names (provider-prefixed API keys, database passwords, OAuth tokens, and private keys), including dotted, hyphenated, and underscored naming. This closes a gap where exact-key matching could allow a namespaced credential field through. Regression coverage includes positive credential patterns and ordinary operational metadata. Verification remains pending.
