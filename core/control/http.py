@@ -7,6 +7,7 @@ import re
 import unicodedata
 import time
 from urllib.parse import parse_qs
+from collections.abc import Mapping
 from uuid import uuid4
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -171,7 +172,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             return
         parsed = urlsplit(self.path)
         try:
-            query = parse_qs(parsed.query, strict_parsing=True) if parsed.query else {}
+            query = parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True) if parsed.query else {}
             if set(query) - {"after_sequence"} or any(len(values) != 1 for values in query.values()):
                 raise ValueError
             raw_cursor = query.get("after_sequence", ["0"])[0]
@@ -223,13 +224,13 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             while True:
                 data = page.data
                 operation = data.get("operation", {})
-                version = operation.get("version") if isinstance(operation, dict) else None
+                version = operation.get("version") if isinstance(operation, Mapping) else None
                 if version != last_version:
                     emit("snapshot", operation)
                     last_version = version
                 events = data.get("events", [])
                 for event in events:
-                    sequence = event.get("sequence") if isinstance(event, dict) else None
+                    sequence = event.get("sequence") if isinstance(event, Mapping) else None
                     emit("operation", event, sequence if isinstance(sequence, int) else None)
                     if isinstance(sequence, int) and not isinstance(sequence, bool):
                         cursor = max(cursor, sequence)
