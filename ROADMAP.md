@@ -148,7 +148,7 @@ elsewhere in the roadmap.
      acceptance. Keep the CLI fully usable without the listener or browser.
 
 5. **Run real-world validation and release hardening.**
-   - M34.1–M34.16 establish privacy-classified workload metadata, metric contracts, reproducible paired schedules, PostgreSQL experiment/sample persistence, service composition, CLI inspection, evidence-backed quality assessment, conservative decision gates, provenance, and multi-variant reports. M34.17 adds a durable per-run reservation/terminal ledger so in-flight and failed runs remain visible across crashes; migration 018 backfills existing completed samples. M34.18 adds deterministic paired-bootstrap confidence intervals and directional improvement probabilities for success, quality, cost, duration, and tokens. M34.19 adds persisted decision records plus fingerprint-pinned promotion and rollback audit operations; these records do not silently mutate production routing. M34.20 adds append-only human quality review evidence tied to completed runs and pinned workload criteria. Remaining: real Hermes/OMP executor composition, explicit aggregation of human and deterministic assessments, measured baselines, and a separately authorized routing-activation adapter.
+   - M34.1–M34.16 establish privacy-classified workload metadata, metric contracts, reproducible paired schedules, PostgreSQL experiment/sample persistence, service composition, CLI inspection, evidence-backed quality assessment, conservative decision gates, provenance, and multi-variant reports. M34.17 adds a durable per-run reservation/terminal ledger so in-flight and failed runs remain visible across crashes; migration 018 backfills existing completed samples. M34.18 adds deterministic paired-bootstrap confidence intervals and directional improvement probabilities for success, quality, cost, duration, and tokens. M34.19 adds persisted decision records plus fingerprint-pinned promotion and rollback audit operations; these records do not silently mutate production routing. M34.20 adds append-only human quality review evidence tied to completed runs and pinned workload criteria. M34.22 adds explicit latest-human quality overlays for comparisons and decisions, with source provenance persisted in decision policy JSON. Remaining: real Hermes/OMP executor composition, explicit aggregation of human and deterministic assessments, measured baselines, and a separately authorized routing-activation adapter.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
@@ -3001,3 +3001,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Compute a fixture SHA-256 fingerprint over the exact prompt/context contents while keeping raw fixture material out of PostgreSQL experiment and metric records.
 - Add a deterministic registry that selects the same fixture for paired variants and an injected executor adapter for native harness implementations.
 - Add loader, path-safety, pairing, and executor-binding regressions. Verification remains pending; actual Hermes/OMP execution and measured baselines still require the target Windows runtime and approved fixture content.
+
+
+### M34.22 — Explicit human quality aggregation source
+
+- Keep deterministic evaluator metrics as the default quality source.
+- Add an explicit latest-human view that overlays the most recent human review per run without mutating the original metric sample.
+- Treat unreviewed or partially reviewed samples as unknown in human mode; never silently mix human and deterministic scores.
+- Recompute and validate quality score from persisted criterion decisions and verify evidence-reference integrity.
+- Expose quality-source selection for compare, uncertainty, and evaluate CLI commands; persist the source alongside decision thresholds.
+- Add store and CLI regression coverage. Verification remains pending; no quality-source change is automatic.
