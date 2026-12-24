@@ -738,6 +738,16 @@ These environments provide different workloads for evaluating repository underst
 - Clarity of failures and approvals.
 - Ability to focus on outcomes rather than technical details.
 
+### Current implementation status — 2026-12-24
+
+The evaluation infrastructure now includes versioned TrendScope workload metadata, isolated executable fixture files, deterministic fixture and native-route fingerprints, durable experiment/run/sample/review/decision/promotion records, paired comparisons, bootstrap uncertainty, regression gates, and a foreground native Hermes/OMP executor. The local Control interface includes operation inspection, task/project/worker views, and an authenticated approval queue with explicit approve/reject actions.
+
+The native executor is wired to the configured application harness registry and the existing HarnessExecutionCoordinator. It requires exact route and fixture pins, blocks local TrendScope data from cloud routes, enforces a wall-clock limit, requests cancellation and waits for acknowledgement, and persists metrics rather than raw prompts/output. It does not change production routing.
+
+**Not yet verified:** no tests for the newest evaluation/Control changes have been run, and no new Windows live-harness benchmark has been executed. The route example is a configuration template, not evidence that the configured model endpoint is available. Token, cost, CPU/GPU, memory, and TTFT metrics remain unknown unless the adapter supplies validated measurements.
+
+**Still required for Phase 7 completion:** run the consolidated Windows verification suite; run representative Hermes and OMP fixtures against the configured local model endpoint; capture human-reviewed quality and complete resource measurements; generate routing feedback from sufficient measured evidence; and validate an explicitly authorized routing activation/rollback path. Existing promotion records are evidence/audit records and do not silently mutate production routing.
+
 ### Exit criteria
 
 - Representative real-world tasks complete successfully.
