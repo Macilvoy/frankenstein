@@ -226,6 +226,9 @@ class EvaluationService:
     ) -> EvaluationDecision:
         experiment = self._store.get_experiment(experiment_id)
         selected_variant = comparison_variant or experiment.comparison_variants[0]
+        snapshot_marker = self._store.get_snapshot_marker(experiment_id)
+        if snapshot_marker[1] != 0:
+            raise EvaluationRecordConflict("An evaluation run is active; wait for all runs to reach a terminal state.")
         comparison = self._store.compare_variants(
             experiment_id, comparison_variant=selected_variant,
             quality_source=quality_source,
@@ -236,6 +239,7 @@ class EvaluationService:
             comparison_variant=selected_variant,
             decision=decision,
             policy=policy,
+            snapshot_marker=snapshot_marker,
             quality_source=quality_source,
         )
         return replace(decision, decision_id=decision_id)
