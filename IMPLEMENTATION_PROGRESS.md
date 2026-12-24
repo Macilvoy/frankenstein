@@ -1092,3 +1092,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Retained canonical encoding, authority/subauthority bounds, and the 15-subauthority maximum.
 - Added the authority-only SID to invalid-principal regression cases.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.68 — Cover generic directory aliases in output redaction (implementation added; verification pending, 2026-12-24)
+
+- Added exact `directory` and `dir` keys to recursive path-value redaction.
+- Added nested regression cases while retaining non-path directory metadata.
+- Tests remain unrun pending the consolidated verification pass.
