@@ -149,7 +149,7 @@ class HarnessWorker:
         self._accepting_work = True
         self._shutdown_requested = False
         self._active_sessions = {}
-        self._completion_ack_pending: set[tuple[str, str]] = set()
+        self._terminal_ack_pending: set[tuple[str, str]] = set()
         self._completion_affinity_finished: set[tuple[str, str]] = set()
 
     def _build_auth_context(
@@ -1012,8 +1012,8 @@ class HarnessWorker:
         session: HarnessWorkerSession,
     ) -> tuple[HarnessWorkerSession, Any]:
         """Renew the lease, then poll and reconcile native execution."""
-        if not hasattr(self, "_completion_ack_pending"):
-            self._completion_ack_pending = set(
+        if not hasattr(self, "_terminal_ack_pending"):
+            self._terminal_ack_pending = set(
                 getattr(self, "_terminal_ack_pending", set())
             )
         if not hasattr(self, "_completion_affinity_finished"):
@@ -1132,7 +1132,7 @@ class HarnessWorker:
                             "Reconcile task and lease state before continuing."
                         ) from exc
 
-            self._completion_ack_pending.add((renewed.task_id, renewed.attempt_id))
+            self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
             self._finish_terminal_affinity_once(renewed)
             self._acknowledge_execution_completion(renewed)
 
@@ -1156,8 +1156,8 @@ class HarnessWorker:
         describing the checkpoint. A None action means no control
         was pending.
         """
-        if not hasattr(self, "_completion_ack_pending"):
-            self._completion_ack_pending = set(
+        if not hasattr(self, "_terminal_ack_pending"):
+            self._terminal_ack_pending = set(
                 getattr(self, "_terminal_ack_pending", set())
             )
         if not hasattr(self, "_completion_affinity_finished"):
@@ -1270,7 +1270,7 @@ class HarnessWorker:
                 "Control request disappeared before acknowledgement."
             )
 
-        self._completion_ack_pending.add((renewed.task_id, renewed.attempt_id))
+        self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
         self._finish_terminal_affinity_once(renewed)
         self._acknowledge_execution_completion(renewed)
         self._forget_session(renewed)
@@ -1287,7 +1287,7 @@ class HarnessWorker:
         self, session: HarnessWorkerSession
     ) -> Any | None:
         """Retry post-finalization work without renewing an already released lease."""
-        pending = getattr(self, "_completion_ack_pending", set())
+        pending = getattr(self, "_terminal_ack_pending", set())
         key = (session.task_id, session.attempt_id)
         if key not in pending:
             return None
@@ -1381,7 +1381,7 @@ class HarnessWorker:
         if not callable(acknowledge):
             acknowledge = getattr(self._executions, "acknowledge_terminal", None)
         if not callable(acknowledge):
-            getattr(self, "_completion_ack_pending", set()).discard(
+            getattr(self, "_terminal_ack_pending", set()).discard(
                 (session.task_id, session.attempt_id)
             )
             getattr(self, "_completion_affinity_finished", set()).discard(
@@ -1396,7 +1396,7 @@ class HarnessWorker:
                 "Execution completion acknowledgement remains pending: "
                 f"{type(exc).__name__}: {detail}"
             ) from exc
-        getattr(self, "_completion_ack_pending", set()).discard(
+        getattr(self, "_terminal_ack_pending", set()).discard(
             (session.task_id, session.attempt_id)
         )
         getattr(self, "_completion_affinity_finished", set()).discard(
