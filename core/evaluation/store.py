@@ -485,7 +485,6 @@ class PostgresEvaluationStore:
                  "state", "started_at", "finished_at", "failure_category")
         return tuple(dict(zip(names, row)) for row in rows)
 
-    @staticmethod
     def _read_snapshot_marker(self, cursor, experiment_id: str) -> tuple[int, int, datetime | None, int, datetime | None]:
         cursor.execute(
             f"""SELECT
@@ -512,8 +511,8 @@ class PostgresEvaluationStore:
 
     def record_decision(
         self, experiment_id: str, *, comparison_variant: str, decision, policy,
-        quality_source: str = "deterministic",
         snapshot_marker: tuple[int, int, datetime | None, int, datetime | None],
+        quality_source: str = "deterministic",
     ) -> str:
         """Persist the exact advisory gate result and thresholds used to derive it."""
         from dataclasses import asdict
