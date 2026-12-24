@@ -1039,3 +1039,8 @@ frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regre
 ```
 
 A rolled-back profile is excluded from subsequent opted-in task preparations. No planning configuration file is rewritten, and an evaluation result alone never activates routing. The promotion ledger is the activation source of truth; the profile remains constrained by current capability discovery and task authorization.
+
+
+### Repeated evaluation batches and pairing identity
+
+Each invocation receives a fresh pairing namespace in its task IDs. Baseline and candidate runs within one batch share the same workload/repetition task identity; later invocations do not collide with earlier task IDs. This keeps repeated batches independently pairable and prevents a second run from turning an otherwise valid paired comparison into duplicate task samples. Run IDs remain independently unique.
