@@ -711,7 +711,7 @@ class PostgresEvaluationStore:
             )
             summary = summarize_workflow_evaluations(profile_samples, variant=variant)
             expected_digest = sha256(
-                "\\n".join(sorted(item.run_id for item in profile_samples)).encode("utf-8")
+                "\n".join(sorted(item.run_id for item in profile_samples)).encode("utf-8")
             ).hexdigest()
             if (
                 summary.sample_count != sample_count
