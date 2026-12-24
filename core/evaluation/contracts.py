@@ -331,6 +331,7 @@ class EvaluationExperiment:
     created_at: datetime
     max_cost_usd: float | None = None
     max_duration_ms: float | None = None
+    fixture_fingerprints: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         for name in (
@@ -387,6 +388,26 @@ class EvaluationExperiment:
             raise ValueError(
                 "variant_fingerprints must cover the baseline and every comparison variant exactly."
             )
+        if not isinstance(self.fixture_fingerprints, tuple):
+            raise ValueError("fixture_fingerprints must be a tuple.")
+        fixture_ids = set()
+        for index, reference in enumerate(self.fixture_fingerprints):
+            if not isinstance(reference, tuple) or len(reference) != 2:
+                raise ValueError(
+                    f"fixture_fingerprints[{index}] must be a (fixture_id, sha256) tuple."
+                )
+            fixture_id, fingerprint = reference
+            _identifier(fixture_id, f"fixture_fingerprints[{index}].fixture_id")
+            if (
+                not isinstance(fingerprint, str)
+                or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None
+            ):
+                raise ValueError(
+                    f"fixture_fingerprints[{index}].sha256 must be a lowercase SHA-256 digest."
+                )
+            if fixture_id in fixture_ids:
+                raise ValueError("fixture_fingerprints must not repeat fixture IDs.")
+            fixture_ids.add(fixture_id)
         normalized_workload_versions = []
         for index, reference in enumerate(self.workload_versions):
             if not isinstance(reference, tuple) or len(reference) != 2:
