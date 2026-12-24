@@ -920,3 +920,10 @@ Evaluation decisions are persisted with their comparison variant, paired sample 
 A promotion audit record can be created only when the referenced persisted decision is accepted for the exact comparison variant and the target fingerprint matches that variant's immutable experiment fingerprint. Only one active promotion is allowed per experiment. Rollback requires an explicit reason and closes the active record.
 
 The promote and rollback commands record evidence and lifecycle state; they do not activate model routing, edit configuration files, or change production defaults. A future activation adapter must independently enforce authorization, target ownership, current fingerprint checks, and rollback semantics before any live configuration mutation.
+
+
+## 31. Append-only human quality reviews
+
+Human review can be captured against a completed, persisted evaluation run through EvaluationService.record_human_review. The reviewer identity, assessment timestamp, exact workload criteria, pass/fail/unknown decisions, evidence references, and derived score are stored in a separate append-only table by migration 019. The review must match the experiment's pinned workload ID/version and the persisted sample's task/run identity. Passed criteria require evidence references; unknown criteria cannot claim evidence. Raw task output is not copied into the review record.
+
+Human reviews are retained as auditable evidence separate from the original immutable execution metric sample. They do not silently rewrite the metric sample or affect paired comparisons yet; a future explicit aggregation policy must define precedence between deterministic evaluators and human review before quality scores are used for promotion or routing.
