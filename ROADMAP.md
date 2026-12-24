@@ -2572,3 +2572,11 @@ Expanded namespaced credential detection to cover session/id/bearer/JWT tokens a
 - Added a five-minute default maximum authentication age; stale assertions fail closed.
 - No commands are implicitly granted. A production composition root must still provide a trusted principal provider and explicitly configured policy.
 - Tests added; consolidated verification pending.
+
+
+### M33.56 — Windows process-token identity adapter
+
+- Added a Windows-only current-process TokenUser SID provider isolated from transport and orchestration logic.
+- Provider assertions are short-lived (60 seconds by default, hard maximum five minutes) and identify the process security principal; they do not claim interactive re-authentication.
+- Native token handles and allocated SID strings are released on failure and success paths.
+- Injected-resolver tests added; Windows-native API verification remains pending.
