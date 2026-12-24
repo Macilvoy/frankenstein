@@ -117,14 +117,14 @@ def paired_bootstrap_uncertainty(
         improved = 0
         count = len(deltas)
         for _ in range(iterations):
-            estimate = fsum(deltas[generator.randrange(count)] for _ in range(count)) / count
+            estimate = fsum(deltas[generator.randrange(count)] / count for _ in range(count))
             means.append(estimate)
             if (estimate > 0 if direction == "higher" else estimate < 0):
                 improved += 1
         intervals.append(PairedMetricInterval(
             metric=metric,
             paired_count=count,
-            mean_delta=fsum(deltas) / count,
+            mean_delta=fsum(value / count for value in deltas),
             lower_bound=_percentile(means, tail),
             upper_bound=_percentile(means, 1.0 - tail),
             probability_improved=improved / iterations,
