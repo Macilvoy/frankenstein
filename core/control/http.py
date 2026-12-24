@@ -100,12 +100,19 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         except (ValueError, IndexError):
             return False
         host = self.headers.get("Host", "")
-        if not host or "@" in host or "/" in host or "\\\\" in host:
+        if not host or "@" in host or "/" in host or chr(92) in host:
             return False
-        parsed = urlsplit("//" + host)
-        return parsed.hostname is not None and parsed.hostname.casefold() in {
-            "127.0.0.1", "localhost",
-        }
+        try:
+            parsed = urlsplit("//" + host)
+            return (
+                parsed.hostname is not None
+                and parsed.hostname.casefold() in {"127.0.0.1", "localhost"}
+                and parsed.port in {None, self.control_server.server_port}
+                and parsed.username is None
+                and parsed.password is None
+            )
+        except ValueError:
+            return False
 
     def _actor(self) -> str | None:
         return self.control_server.authenticator.authenticate(
