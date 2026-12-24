@@ -407,6 +407,12 @@ class PostgresControlStore:
             or not 0 <= progress_percent <= 100
         ):
             raise ValueError("Operation progress must be between 0 and 100.")
+        # Validate and normalize the complete result before acquiring a DB
+        # connection, so malformed JSON never reaches persistence work.
+        serialized_result = json.dumps(
+            _json_value(result if result is not None else {}),
+            allow_nan=False,
+        )
         with self.database.connect(purpose="control.operation.transition") as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -446,7 +452,7 @@ class PostgresControlStore:
                                 updated_at = clock_timestamp(), version = version + 1
                             WHERE operation_id = %s""",
                         (target_state, progress_percent,
-                         json.dumps(_json_value(result or {}), allow_nan=False),
+                         serialized_result,
                          error.code if error else None, error.message if error else None,
                          error.retryable if error else None, operation_id),
                     )
