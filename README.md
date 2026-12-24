@@ -49,6 +49,7 @@ or upgraded.
 
 See the architecture documents:
 
+- `docs/architecture/DASHBOARD_PRODUCT_SPEC.md`
 - `docs/architecture/CONTROL_PLANE_AND_INTERFACES.md`
 - `docs/CONTROL_CLI_OPERATIONS.md`
 - `docs/architecture/ENVIRONMENT_AND_RUNTIME_MANAGEMENT.md`
