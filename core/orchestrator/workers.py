@@ -1079,7 +1079,7 @@ class WorkerCoordinator:
                     ):
                         cursor.execute(
                             f"""
-                            SELECT id, status, metadata
+                            SELECT id, status, metadata, harness_id
                             FROM {attempts}
                             WHERE id = %s AND task_id = %s
                             FOR UPDATE
@@ -1090,6 +1090,7 @@ class WorkerCoordinator:
                         if attempt is not None:
                             attempt_id = str(attempt[0])
                             attempt_status = str(attempt[1])
+                            attempt_harness_id = str(attempt[3]) if len(attempt) > 3 else ""
                             metadata = (
                                 attempt[2]
                                 if isinstance(attempt[2], dict)
@@ -1119,7 +1120,8 @@ class WorkerCoordinator:
                         if not isinstance(capabilities, (list, tuple, set, frozenset)):
                             capabilities = ()
                         legacy_process_identity = (
-                            "execution_recovery_capabilities" not in metadata
+                            attempt_harness_id == "codex"
+                            and "execution_recovery_capabilities" not in metadata
                             and all(
                                 isinstance(metadata.get(key), str)
                                 and bool(metadata[key].strip())
@@ -1139,6 +1141,14 @@ class WorkerCoordinator:
                             and (
                                 "live_process_reattachment" in capabilities
                                 or legacy_process_identity
+                                or (
+                                    metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
+                                    and all(
+                                        isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                                        for key in ("supervisor_root_id", "supervisor_endpoint_id", "supervisor_pid")
+                                    )
+                                    and (attempt_harness_id != "omp" or bool(metadata.get("native_session_id")))
+                                )
                             )
                             and isinstance(metadata.get("harness_execution_id"), str)
                             and bool(metadata["harness_execution_id"].strip())
