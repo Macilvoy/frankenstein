@@ -2597,3 +2597,6 @@ M33.56 follow-up: added a mocked Win32 boundary regression verifying Advapi32 To
 
 
 M33.57 follow-up: added the Control command family to interactive help and converted Windows process-token acquisition failures into an explicit fail-closed CLI error.
+
+
+M33.56 follow-up: identity-provider regressions now cover non-Windows rejection and process-token handle cleanup when TokenUser retrieval fails.
