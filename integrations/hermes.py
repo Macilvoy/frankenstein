@@ -23,6 +23,7 @@ class HermesAdapter(ProcessHarnessAdapter):
         execution_provider: HarnessExecutionProvider | None = None,
         detached_launch=None,
         detached_persistence_factory=None,
+        detached_reconnect_provider=None,
     ) -> None:
         super().__init__(executable, data_dir=data_dir, max_output_chars=max_output_chars)
         if execution_provider is not None:
@@ -32,12 +33,15 @@ class HermesAdapter(ProcessHarnessAdapter):
         self._execution_provider = execution_provider
         if (detached_launch is None) != (detached_persistence_factory is None):
             raise ValueError("Detached launch and persistence providers must be configured together.")
+        if detached_reconnect_provider is not None and detached_launch is None:
+            raise ValueError("A detached reconnect provider requires detached launch and persistence providers.")
         self._detached_bridge = (
             DetachedSupervisorAdapterBridge(
                 harness_id=self.identifier,
                 launch=detached_launch,
                 command_builder=lambda request: tuple(self._build_command(request)),
                 persistence_factory=detached_persistence_factory,
+                reconnect_provider=detached_reconnect_provider,
             )
             if detached_launch is not None else None
         )
@@ -45,21 +49,27 @@ class HermesAdapter(ProcessHarnessAdapter):
     @property
     def supports_adapter_restoration(self) -> bool:
         """True only when this adapter has an actual restoration provider configured."""
-        return bool(self._execution_provider is not None and getattr(self._execution_provider, "supports_adapter_restoration", False) is True)
+        return bool(
+            (self._execution_provider is not None and getattr(self._execution_provider, "supports_adapter_restoration", False) is True)
+            or (self._detached_bridge is not None and self._detached_bridge.supports_adapter_restoration)
+        )
 
     @property
     def requires_completion_acknowledgement(self) -> bool:
         """Whether the configured provider requires post-finalization confirmation."""
         return bool(
-            self._execution_provider is not None
-            and getattr(self._execution_provider, "requires_completion_acknowledgement", False) is True
+            (self._execution_provider is not None and getattr(self._execution_provider, "requires_completion_acknowledgement", False) is True)
+            or self._detached_bridge is not None
         )
 
     @property
     def recovery_capabilities(self):
-        if self._execution_provider is None:
-            return frozenset()
-        return frozenset(getattr(self._execution_provider, "recovery_capabilities", frozenset()))
+        capabilities = set()
+        if self._execution_provider is not None:
+            capabilities.update(getattr(self._execution_provider, "recovery_capabilities", frozenset()))
+        if self._detached_bridge is not None:
+            capabilities.update(self._detached_bridge.recovery_capabilities)
+        return frozenset(capabilities)
 
     @property
     def command_name(self) -> str:
