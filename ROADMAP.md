@@ -2935,3 +2935,11 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Rehydrate evidence references as immutable tuples from PostgreSQL JSONB.
 - Added service assertions that evaluator provenance survives the assessment-to-persistence boundary.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.16 — Multi-variant paired experiment reports
+
+- Updated the runner result to retain one paired baseline comparison for every declared comparison variant, rather than reporting only the first.
+- Preserve the existing first-comparison convenience property for simple single-comparison callers.
+- Added multi-variant schedule and report coverage.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
