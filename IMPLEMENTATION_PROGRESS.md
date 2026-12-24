@@ -1179,3 +1179,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Sealed registry attribute assignment after freeze, preventing callers from flipping the frozen flag or replacing the immutable resolver mapping through direct attribute assignment.
 - Added regressions for malformed operation identifiers and direct mutation attempts after freeze.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.79 — Seal Control API authorization and handler configuration (implementation added; verification pending, 2026-12-24)
+
+- Made ControlApi configuration immutable after construction, including application, authorizer, operation store, and reconciler references.
+- Replaced the mutable command-handler dictionary with an immutable mapping.
+- Added regressions proving callers cannot replace the authorizer, application, store, handler table, or individual handler route after construction.
+- Tests remain unrun pending the consolidated verification pass.
