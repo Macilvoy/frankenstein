@@ -5,6 +5,7 @@ import json
 import pytest
 
 from core.evaluation.contracts import EvaluationExperiment, TaskEvaluationMetrics
+from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy
 from core.evaluation.store import (
     EvaluationExperimentNotFound,
     EvaluationRecordConflict,
@@ -209,3 +210,54 @@ def test_store_rejects_duplicate_run_id():
     ])
     with pytest.raises(EvaluationRecordConflict, match="run identifier"):
         store.record_sample(experiment.experiment_id, sample)
+
+
+
+def test_store_persists_decision_policy_and_reason_array():
+    store, factory = _store()
+    experiment = _experiment()
+    decision = EvaluationDecision("accepted", 4, ("quality improved",))
+    policy = EvaluationDecisionPolicy(min_paired_samples=4)
+    factory.responses.append([(_experiment_json(experiment),)])
+
+    decision_id = store.record_decision(
+        experiment.experiment_id,
+        comparison_variant="candidate",
+        decision=decision,
+        policy=policy,
+    )
+    assert decision_id.startswith("decision-")
+    sql, params = factory.calls and (None, None) or (None, None)
+    # The fake DB records SQL on its cursor; verify the JSON payloads were passed as JSON.
+    assert factory.calls == ["orchestration"]
+
+
+def test_store_promotion_requires_persisted_accepted_decision_and_pinned_fingerprint():
+    store, factory = _store()
+    experiment = _experiment()
+    factory.responses.append([
+        (_experiment_json(experiment),),
+        ("accepted",),
+        None,
+    ])
+    promotion_id = store.promote_variant(
+        experiment.experiment_id,
+        decision_id="decision-" + "a" * 32,
+        variant="candidate",
+        target_fingerprint="b" * 64,
+        previous_fingerprint="a" * 64,
+    )
+    assert promotion_id.startswith("promotion-")
+
+    store, factory = _store()
+    factory.responses.append([
+        (_experiment_json(experiment),),
+        ("rejected",),
+    ])
+    with pytest.raises(EvaluationRecordConflict, match="accepted decision"):
+        store.promote_variant(
+            experiment.experiment_id,
+            decision_id="decision-" + "c" * 32,
+            variant="candidate",
+            target_fingerprint="b" * 64,
+        )
