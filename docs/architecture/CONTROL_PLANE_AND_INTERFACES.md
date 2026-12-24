@@ -491,3 +491,7 @@ Control result normalization now redacts every pathlib Path value, including pat
 ### M33.36 — Pre-connection request-context serialization (implementation added; verification pending, 2026-12-24)
 
 Both queued-only and atomic queued-to-running operation creation now recursively normalize and serialize the immutable request-context snapshot before opening a database connection. This keeps malformed or non-serializable context failures outside database access, matching the existing pre-connection validation of operation results and appended event payloads. Added regression coverage for both creation paths using an integer beyond Python's JSON integer conversion limit and a tracking database that asserts no connection is opened. Tests remain unrun.
+
+### M33.37 — Successful-operation completion invariant (implementation added; verification pending, 2026-12-24)
+
+The immutable ControlOperation contract now requires every succeeded snapshot to have exactly 100 percent progress. Migration 016 adds the matching PostgreSQL CHECK constraint, explicitly rejecting NULL as well as partial progress for succeeded rows. This aligns snapshots, transition behavior (which sets success to 100%), and durable storage. Added contract and migration regression coverage. Tests remain unrun.
