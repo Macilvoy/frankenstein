@@ -592,3 +592,6 @@ The Windows identity tests now also cover non-Windows fail-closed behavior and v
 
 
 Additional CLI regression coverage verifies that missing PostgreSQL configuration is rejected before identity setup and that native process-token acquisition failures become explicit fail-closed command errors.
+
+
+M33.58 tightened the Windows SID trust boundary: both native and injected SID values now pass canonical structure checks, a 48-bit identifier-authority bound, the Windows 32-bit subauthority bound, and the maximum subauthority count before becoming principal subjects.
