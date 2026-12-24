@@ -499,3 +499,7 @@ The immutable ControlOperation contract now requires every succeeded snapshot to
 ### M33.38 — Cross-platform pure-path redaction (implementation added; verification pending, 2026-12-24)
 
 Control API serialization now redacts pathlib.PurePath values rather than only concrete pathlib.Path instances. This covers both concrete and pure POSIX/Windows path representations, including path values created for a non-host platform. Added regression coverage for Path, PurePosixPath, and PureWindowsPath. Tests remain unrun.
+
+### M33.39 — Overflow-safe progress validation (implementation added; verification pending, 2026-12-24)
+
+ControlOperation and PostgreSQL transition validation now check the progress range before applying floating-point finiteness checks, and apply `math.isfinite` only to float values. Arbitrarily large Python integers are mathematically finite but cannot be converted to float by `math.isfinite`; previously that edge case leaked an OverflowError instead of the contract's normal ValueError. Added oversized-integer regression coverage alongside NaN and infinity cases. Tests remain unrun.
