@@ -1150,3 +1150,37 @@ def test_control_api_redacts_path_fields_with_dot_and_hyphen_namespaces():
             "service.name": "postgresql",
         },
     }
+
+
+
+def test_control_api_redacts_generic_path_and_directory_string_fields():
+    class Application:
+        def inspect_environment(self):
+            return {
+                "path": "C:/private/runtime",
+                "project_path": "C:/private/project",
+                "working_directory": "C:/private/work",
+                "cache-directory": "C:/private/cache",
+                "nested": {
+                    "root_dir": "C:/private/root",
+                    "cwd": "C:/private/current",
+                    "service_directory_count": 3,
+                },
+            }
+
+    result = ControlApi(
+        Application(), authorizer=lambda command: True,
+    ).dispatch(_command("environment.inspect", {}))
+
+    assert result.success is True
+    assert result.data == {
+        "path": "[redacted]",
+        "project_path": "[redacted]",
+        "working_directory": "[redacted]",
+        "cache-directory": "[redacted]",
+        "nested": {
+            "root_dir": "[redacted]",
+            "cwd": "[redacted]",
+            "service_directory_count": 3,
+        },
+    }
