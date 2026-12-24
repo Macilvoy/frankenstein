@@ -271,3 +271,24 @@ def test_reconciliation_resolution_rejects_delete_control_in_evidence_reference(
             state="succeeded",
             evidence_reference="inspection:authoritative\x7f",
         )
+
+
+
+def test_control_operation_reconciler_freezes_store_and_outcome_resolver():
+    from dataclasses import FrozenInstanceError
+
+    store = MemoryOperationStore(running_operation())
+    resolver = lambda operation: ControlOperationResolution(
+        state="succeeded",
+        evidence_reference="inspection:authoritative",
+        result={"ready": True},
+    )
+    reconciler = ControlOperationReconciler(store, outcome_resolver=resolver)
+
+    with pytest.raises(FrozenInstanceError):
+        reconciler.store = MemoryOperationStore(running_operation())
+    with pytest.raises(FrozenInstanceError):
+        reconciler.outcome_resolver = lambda operation: pytest.fail("resolver replaced")
+
+    assert reconciler.store is store
+    assert reconciler.outcome_resolver is resolver
