@@ -59,6 +59,8 @@ __all__ = [
     "EvaluationExperimentRunner",
     "EvaluationRoute",
     "LiveHarnessEvaluationExecutor",
+    "EvaluationRoutingFeedback",
+    "build_evaluation_routing_feedback",
     "EvaluationExperimentNotFound",
     "EvaluationRecordConflict",
     "EvaluationStoreError",
@@ -83,3 +85,5 @@ __all__ = [
 ]
 
 from core.evaluation.live_executor import EvaluationRoute, LiveHarnessEvaluationExecutor
+
+from core.evaluation.routing_feedback import EvaluationRoutingFeedback, build_evaluation_routing_feedback
