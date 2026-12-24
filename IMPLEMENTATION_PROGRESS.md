@@ -1187,3 +1187,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Replaced the mutable command-handler dictionary with an immutable mapping.
 - Added regressions proving callers cannot replace the authorizer, application, store, handler table, or individual handler route after construction.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.80 — Normalize all Control CLI identity acquisition failures (implementation added; verification pending, 2026-12-24)
+
+- Broadened the CLI identity-acquisition boundary from OSError-only handling to all ordinary exceptions, including invalid SID/provider output and adapter failures.
+- Preserved fail-closed behavior and the same concise user-facing denial; underlying exception details are suppressed and dispatch is not reached.
+- Added regressions for native OSError and malformed-identity ValueError paths.
+- Tests remain unrun pending the consolidated verification pass.
