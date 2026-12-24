@@ -1019,3 +1019,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Additional identity coverage: non-Windows calls fail closed, and the process token handle is verified to close when TokenUser retrieval fails.
 
 - Additional CLI tests cover missing PostgreSQL configuration and process-token acquisition failure; both fail closed before operation dispatch.
+
+## M33.58 — Strict Windows SID validation (implementation added; verification pending, 2026-12-24)
+
+- Replaced prefix-only SID checks with canonical component parsing at both native extraction and provider assertion boundaries.
+- Enforces revision 1, numeric identifier authority within 48 bits, subauthorities within 32 bits, at most 15 subauthorities, ASCII decimal components, no leading-zero aliases, and bounded total length.
+- Added regressions for authority overflow, subauthority overflow, leading-zero components, excessive subauthority count, and malformed values.
+- Tests remain unrun pending consolidated verification.
