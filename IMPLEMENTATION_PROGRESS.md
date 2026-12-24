@@ -1324,3 +1324,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - ControlApi now requires explicit confirmation before authorization for service lifecycle mutations, integration installation, queued cancellation, and evidence-based reconciliation.
 - CLI binds required `--confirm`; HTTP clients must send `confirmed: true`; dashboard cancellation sends it only after the browser confirmation prompt.
 - Added regression coverage for unconfirmed cancellation and CLI confirmation propagation. Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.11 — Evidence-backed quality assessment contract (implementation added; verification pending, 2026-12-24)
+
+- Added immutable acceptance-criterion results with pass/fail/unknown states and evidence references required for passing claims.
+- Added `RuleBasedQualityEvaluator` with immutable criterion-checker composition over ephemeral execution results; raw output is not stored.
+- Added identity- and criterion-order-checked metric enrichment. Quality scores and acceptance counts remain unknown when any criterion is inconclusive.
+- Rejected duplicate workload acceptance criteria and added evaluator tests. Tests remain unrun pending the consolidated verification pass.
+- TrendScope-specific checker implementations, human-review capture, executable fixtures, and actual benchmark baselines remain outstanding.
