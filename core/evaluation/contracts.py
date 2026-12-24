@@ -92,6 +92,8 @@ class EvaluationWorkload:
             raise ValueError("environment_constraints must be a tuple.")
         for index, criterion in enumerate(self.acceptance_criteria):
             _identifier(criterion, f"acceptance_criteria[{index}]")
+        if len(set(self.acceptance_criteria)) != len(self.acceptance_criteria):
+            raise ValueError("acceptance_criteria must not contain duplicates.")
         for index, constraint in enumerate(self.environment_constraints):
             _identifier(constraint, f"environment_constraints[{index}]")
 
