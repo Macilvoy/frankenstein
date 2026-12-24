@@ -461,6 +461,11 @@ class PostgresEvaluationStore:
                 fingerprints = dict(experiment.variant_fingerprints)
                 if variant not in experiment.comparison_variants or fingerprints.get(variant) != target_fingerprint:
                     raise ValueError("Promotion target must match a pinned comparison variant fingerprint.")
+                baseline_fingerprint = fingerprints[experiment.baseline_variant]
+                if previous_fingerprint is None:
+                    previous_fingerprint = baseline_fingerprint
+                elif previous_fingerprint != baseline_fingerprint:
+                    raise ValueError("The rollback fingerprint must match the experiment's pinned baseline.")
                 cursor.execute(
                     f"""SELECT status FROM {self._decisions}
                         WHERE decision_id = %s AND experiment_id = %s AND comparison_variant = %s
