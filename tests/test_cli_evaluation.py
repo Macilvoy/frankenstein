@@ -251,3 +251,15 @@ def test_task_prepare_parser_requires_explicit_promoted_route_opt_in():
         "--use-promoted-routes",
     ])
     assert args.use_promoted_routes is True
+
+
+def test_human_review_cli_does_not_accept_spoofed_reviewer_identity(tmp_path):
+    criteria_file = tmp_path / "criteria.json"
+    criteria_file.write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args([
+            "evaluation", "experiments", "review", "exp-1", "run-1",
+            "--reviewer-id", "someone-else",
+            "--criteria-file", str(criteria_file),
+            "--confirm",
+        ])
