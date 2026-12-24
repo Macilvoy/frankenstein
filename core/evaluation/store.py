@@ -67,6 +67,8 @@ def _sample_payload(sample: TaskEvaluationMetrics) -> dict[str, Any]:
 def _sample_from_payload(value: Any) -> TaskEvaluationMetrics:
     payload = dict(_json_object(value))
     payload["measured_at"] = datetime.fromisoformat(payload["measured_at"])
+    if "quality_evidence_references" in payload:
+        payload["quality_evidence_references"] = tuple(payload["quality_evidence_references"])
     return TaskEvaluationMetrics(**payload)
 
 
