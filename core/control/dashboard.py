@@ -56,7 +56,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <section id="overview">
 <div class="toolbar"><h2>System overview</h2><button id="overview-refresh">Refresh overview</button><span id="overview-updated" class="muted" role="status">Not refreshed</span></div>
 <div class="metrics" aria-live="polite">
-<div class="metric"><span>Tasks</span><strong id="metric-tasks">—</strong><em id="metric-task-detail">Connect to load</em></div>
+<div class="metric"><span>Tasks (latest 200)</span><strong id="metric-tasks">—</strong><em id="metric-task-detail">Connect to load</em></div>
 <div class="metric"><span>Operations</span><strong id="metric-operations">—</strong><em id="metric-operation-detail">Connect to load</em></div>
 <div class="metric"><span>Pending approvals</span><strong id="metric-approvals">—</strong><em>Authorization queue</em></div>
 <div class="metric"><span>Projects</span><strong id="metric-projects">—</strong><em>Registered projects</em></div>
@@ -81,7 +81,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <label for="task-project">Project ID</label><input id="task-project" type="text" placeholder="Optional registered project">
 <label for="task-checkout">Checkout ID</label><input id="task-checkout" type="text" placeholder="Optional checkout UUID">
 </div>
-<div class="toolbar"><label for="task-requirements">Requirements (one per line)</label><textarea id="task-requirements" rows="2"></textarea><label for="task-criteria">Acceptance criteria (one per line)</label><textarea id="task-criteria" rows="2"></textarea><label for="task-constraints">Constraints (one per line)</label><textarea id="task-constraints" rows="2"></textarea></div>
+<div class="toolbar"><label for="task-requirements">Requirements (one per line)</label><textarea id="task-requirements" rows="2"></textarea><label for="task-criteria">Acceptance criteria (one per line)</label><textarea id="task-criteria" rows="2"></textarea><label for="task-constraints">Constraints (one per line)</label><textarea id="task-constraints" rows="2"></textarea><label for="task-auth-requirements">Authorization requirements (one per line)</label><textarea id="task-auth-requirements" rows="2"></textarea></div>
 <button type="submit">Create task</button>
 <p class="muted">Creation persists the request only. It does not dispatch a harness or start execution.</p>
 </form>
@@ -94,7 +94,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <label for="prepare-task-type">Approved task type</label><input id="prepare-task-type" type="text" placeholder="Optional task type">
 <label for="prepare-capabilities">Required capabilities (one per line)</label><textarea id="prepare-capabilities" rows="2"></textarea>
 <label for="prepare-criteria">Approved acceptance criteria (one per line)</label><textarea id="prepare-criteria" rows="2"></textarea>
-<button id="task-prepare" type="button">Analyze, approve and prepare</button><button id="task-cancel" type="button">Cancel task</button>
+<button id="task-prepare" type="button" disabled>Analyze, approve and prepare</button><button id="task-cancel" type="button" disabled>Cancel task</button>
 </div>
 <pre id="task-output" class="muted">Select a task to inspect its authorized record, progress, events, results and artifacts.</pre>
 </section>
@@ -336,7 +336,8 @@ byId("task-submit-form").addEventListener("submit", event => guarded(async () =>
     checkout_id: byId("task-checkout").value.trim() || null,
     explicit_requirements: lines("task-requirements"),
     acceptance_criteria: lines("task-criteria"),
-    user_constraints: lines("task-constraints")
+    user_constraints: lines("task-constraints"),
+    authorization_requirements: lines("task-auth-requirements")
   }, true);
   byId("task-submit-form").reset(); await refreshTasks(); await refreshOverview(); await selectTask(data.task.id);
 }));
