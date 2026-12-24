@@ -1273,3 +1273,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added `frank control serve`, requiring configured PostgreSQL, the current Windows process-token identity adapter, and `FRANKENSTEIN_CONTROL_HTTP_TOKEN`. Listener startup is explicit; it never runs automatically and cannot bind to a LAN or wildcard address.
 - Added HTTP and dashboard regression tests. Tests were not run, preserving the planned consolidated verification pass.
 - Updated README, Control Plane architecture, operator guide, and roadmap. Broader task/project/worker/approval dashboard workflows, explicit consequential-action confirmation UX, token rotation, lifecycle hardening, and target-Windows acceptance remain outstanding.
+
+
+## M34.6 — Versioned TrendScope baseline workload metadata (implementation added; verification pending, 2026-12-24)
+
+- Added a versioned `2026-12-24.v1` metadata-only workload set covering architecture review, regression triage, targeted implementation, test analysis, documentation synchronization, and Control operator workflows.
+- Each workload declares expected outcomes, acceptance criteria, evaluation method, privacy classification, difficulty, and environment constraints.
+- Kept executable prompts, raw repository context, reference answers, and benchmark measurements out of the shared dataset module.
+- Added dataset contract tests and updated the evaluation specification and roadmap. Tests remain unrun pending the consolidated verification pass.
