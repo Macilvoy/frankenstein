@@ -423,3 +423,8 @@ Managed service and integration outcome resolvers freeze their domain-manager re
 ## Sealed Recovery Resolver Registry
 
 The recovery resolver registry accepts only canonical lowercase operation identifiers matching the shared Control command naming grammar. Once frozen by a reconciler, attribute replacement is also blocked (not merely the public registration method), and the resolver mapping is immutable. This prevents accidental or direct reassignment of registry state after it becomes a recovery authority.
+
+
+## Immutable Control API Security Configuration
+
+A constructed ControlApi now seals its application reference, authorizer, durable operation store, reconciler, and command-handler routing. The handler table is exposed internally as an immutable mapping. This prevents post-construction reassignment of the authorization callback or substitution of a handler after the API has become an execution boundary. Compose a new API instance when configuration must change.
