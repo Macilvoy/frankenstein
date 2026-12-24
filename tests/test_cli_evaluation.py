@@ -128,3 +128,18 @@ def test_evaluation_experiment_json_rehydrates_fixture_fingerprint_pairs(tmp_pat
     path.write_text(json.dumps(payload), encoding="utf-8")
     loaded = _evaluation_experiment_from_file(path)
     assert loaded.fixture_fingerprints == (("fixture-a", "c" * 64),)
+
+
+
+def test_evaluation_cli_parser_requires_confirmation_for_human_review_capture(tmp_path):
+    criteria_file = tmp_path / "criteria.json"
+    criteria_file.write_text("[]", encoding="utf-8")
+    args = _build_parser().parse_args([
+        "evaluation", "experiments", "review", "exp-1", "run-1",
+        "--reviewer-id", "reviewer-1",
+        "--criteria-file", str(criteria_file),
+        "--confirm",
+    ])
+    assert args.evaluation_action == "review"
+    assert args.confirm is True
+    assert args.run_id == "run-1"
