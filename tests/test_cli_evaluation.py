@@ -143,3 +143,22 @@ def test_evaluation_cli_parser_requires_confirmation_for_human_review_capture(tm
     assert args.evaluation_action == "review"
     assert args.confirm is True
     assert args.run_id == "run-1"
+
+
+
+def test_evaluation_cli_parser_exposes_explicit_human_quality_source():
+    compare = _build_parser().parse_args([
+        "evaluation", "experiments", "compare", "exp-1",
+        "--quality-source", "latest-human",
+    ])
+    evaluate = _build_parser().parse_args([
+        "evaluation", "experiments", "evaluate", "exp-1",
+        "--quality-source", "latest-human",
+    ])
+    uncertainty = _build_parser().parse_args([
+        "evaluation", "experiments", "uncertainty", "exp-1",
+        "--quality-source", "latest-human",
+    ])
+    assert compare.quality_source == "latest-human"
+    assert evaluate.quality_source == "latest-human"
+    assert uncertainty.quality_source == "latest-human"
