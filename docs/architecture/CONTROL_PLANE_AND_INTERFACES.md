@@ -7,23 +7,16 @@
 
 The Control Plane provides a consistent way to interact with Frankenstein and its application services.
 
-Frankenstein supports two first-class interfaces:
-
-- A standalone command-line interface (CLI).
-- An optional web dashboard.
-
-Both interfaces expose the same essential application capabilities and operate against the same authoritative state.
-
-The dashboard is optional. Frankenstein must remain fully operable without a browser or dashboard process.
+The current supported operator interface is a standalone command-line interface (CLI). An optional web dashboard is a future interface and is explicitly deferred. The CLI operates against shared application services and remains fully usable without a browser, web server, or network listener.
 
 ## 2. Architectural principles
 
-1. CLI-first operation: the CLI must independently support all essential functionality.
-2. Dashboard optionality: no core subsystem may depend on the dashboard.
+1. CLI-first operation: the CLI is the only interface in the current delivery scope.
+2. Deferred web interface: no dashboard, HTTP server, or network listener is an acceptance criterion for this milestone.
 3. Shared application services: interfaces must not duplicate business logic.
 4. Single source of truth: application state must have one authoritative owner.
 5. Execution independence: closing an interface must not implicitly terminate background work.
-6. Consistent capabilities: essential operations must be available through both interfaces.
+6. Shared semantics: future interfaces must reuse the same Control API contracts and application services.
 7. Local-first security: local operation and loopback binding are the defaults.
 8. Explicit authorization: sensitive operations must respect policy and approval requirements.
 9. Observable behavior: operations must expose meaningful results, state transitions, and errors.
@@ -33,16 +26,11 @@ The dashboard is optional. Frankenstein must remain fully operable without a bro
 
     User
       |
-      +-------------------+
-      |                   |
-      v                   v
-     CLI             Web Dashboard
-                         Optional
-      |                   |
-      +---------+---------+
-                |
-                v
-         Shared Control API
+      v
+     CLI
+      |
+      v
+ Shared Control API
                 |
                 v
         Application Services
@@ -252,10 +240,7 @@ Its absence must not reduce the essential capabilities available through the CLI
 
 ## 12. Security
 
-The default deployment should:
-
-- Bind local services to loopback interfaces.
-- Require authentication for dashboard access.
+The current CLI deployment does not start a network listener. Future network interfaces, if approved, must bind local services to loopback by default and require explicit authentication.
 - Enforce authorization at the application service boundary.
 - Protect session credentials and tokens.
 - Apply request validation and input limits.
@@ -567,3 +552,8 @@ The transport-neutral Control API recursively redacts credential-bearing result 
 ### M33.52 — namespaced credential-key detection
 
 Sensitive-field detection is centralized in the authorization policy module and shared by input validation and Control API output redaction. It recognizes credential components embedded in namespaced field names (provider-prefixed API keys, database passwords, OAuth tokens, and private keys), including dotted, hyphenated, and underscored naming. This closes a gap where exact-key matching could allow a namespaced credential field through. Regression coverage includes positive credential patterns and ordinary operational metadata. Verification remains pending.
+
+
+### M33.53 — scope-consistent CLI-first architecture
+
+Reconciled the architecture's purpose, logical diagram, principles, and interface/security sections with the explicit scope decision: CLI is the current operator interface; HTTP transport and dashboard are deferred. Future interfaces must reuse the shared Control API rather than introduce parallel business logic. No server or browser implementation is included in this milestone.
