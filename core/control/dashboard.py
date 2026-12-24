@@ -136,6 +136,7 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   if (!response.ok) throw new Error("Authentication failed.");
   show("connection", "Connected");
   await refreshOperations();
+  await refreshApprovals();
 }));
 byId("rotate-token").addEventListener("click", () => guarded(async () => {
   const nextToken = byId("new-token").value;
