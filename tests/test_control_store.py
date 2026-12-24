@@ -33,8 +33,10 @@ class Cursor:
             pass
         elif statement.startswith("SELECT pg_try_advisory_lock"):
             self.lock_keys.append(params[0])
-            self.row = (not self.lock_acquired,)
-            self.lock_acquired = True
+            acquired = not self.lock_acquired
+            self.row = (acquired,)
+            if acquired:
+                self.lock_acquired = True
         elif statement.startswith("SELECT pg_advisory_unlock"):
             if self.fail_unlock:
                 raise RuntimeError("simulated unlock failure")
