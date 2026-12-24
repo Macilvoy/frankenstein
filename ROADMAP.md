@@ -2499,3 +2499,7 @@ Progress validation now rejects out-of-range integers before float finiteness ch
 ### M33.40 — Immutable event append input snapshot (implementation added; verification pending, 2026-12-24)
 
 Event append now snapshots and normalizes caller-owned payload data before connection acquisition, preventing mutation between validation and persistence. Added a regression test that changes the original mapping during connection acquisition and verifies the validated snapshot is used. Tests remain unrun.
+
+### M33.41 — Reconciliation success contract alignment (implementation added; verification pending, 2026-12-24)
+
+Source review found that M33.37's requirement for succeeded ControlOperation snapshots to carry 100 percent progress also applied to the temporary snapshot used to validate reconciliation evidence. The reconciliation validator now supplies completed progress when constructing that validation snapshot, so conclusive success resolutions remain valid while retaining the shared recursive JSON and immutability checks. Added a focused regression test; tests remain unrun pending consolidated verification.
