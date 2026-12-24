@@ -507,3 +507,7 @@ ControlOperation and PostgreSQL transition validation now check the progress ran
 ### M33.40 — Immutable event append input snapshot (implementation added; verification pending, 2026-12-24)
 
 `append_event` now recursively snapshots and normalizes caller payload data before opening a database connection, then passes only that detached snapshot into the transaction. This closes a mutation race in which a caller-owned mapping could change after pre-validation but before the store serialized it, potentially causing an invalid value to be encountered only after database access or persisting content different from the validated input. Added regression coverage that mutates the original mapping during connection acquisition and verifies the persisted/returned event retains the pre-connection snapshot. Tests remain unrun.
+
+### M33.41 — Reconciliation success contract alignment (implementation added; verification pending, 2026-12-24)
+
+Source review found that M33.37's requirement for succeeded ControlOperation snapshots to carry 100 percent progress also applied to the temporary snapshot used to validate reconciliation evidence. The reconciliation validator now supplies completed progress when constructing that validation snapshot, so conclusive success resolutions remain valid while retaining the shared recursive JSON and immutability checks. Added a focused regression test; tests remain unrun pending consolidated verification.
