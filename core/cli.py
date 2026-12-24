@@ -722,8 +722,8 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             build_evaluation_routing_feedback, evaluate_workflow_comparison,
         )
         experiment = store.get_experiment(args.experiment_id)
-        if isinstance(args.minimum_samples, bool) or not 2 <= args.minimum_samples <= 100000:
-            raise ValueError("--minimum-samples must be between 2 and 100000.")
+        if isinstance(args.minimum_samples, bool) or not 5 <= args.minimum_samples <= 100000:
+            raise ValueError("--minimum-samples must be between 5 and 100000.")
         if args.variant not in experiment.comparison_variants:
             raise ValueError("The feedback variant is not a declared comparison variant.")
         if (
