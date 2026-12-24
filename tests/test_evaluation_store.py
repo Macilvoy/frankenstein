@@ -480,7 +480,7 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
     factory.responses.extend([
         [(_experiment_json(experiment),)],
         [(_experiment_json(experiment),)],
-        [(_sample_json(item),) for item in samples],
+        [(_sample_json(item),) for item in baseline_samples + samples],
         [
             (_experiment_json(experiment),),
             ("accepted", datetime.now(timezone.utc), 5, {"quality_source": "deterministic"}),
