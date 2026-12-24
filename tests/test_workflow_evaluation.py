@@ -26,6 +26,7 @@ def _sample(
         "task_id": "task-1",
         "run_id": run_id,
         "workload_id": "repo-change-01",
+        "dataset_version": "trendscope-v1",
         "variant": variant,
         "outcome": outcome,
         "measured_at": datetime.now(timezone.utc),
@@ -185,7 +186,10 @@ def _experiment(**overrides) -> EvaluationExperiment:
         "comparison_variants": ("optimized",),
         "variable_under_test": "retrieval_strategy",
         "control_conditions": ("same workload version", "same model and harness"),
-        "workload_ids": ("repo-change-01", "debugging-02"),
+        "workload_versions": (
+            ("repo-change-01", "trendscope-v1"),
+            ("debugging-02", "trendscope-v1"),
+        ),
         "metric_names": ("task_success_rate", "total_tokens", "duration_ms"),
         "max_runs": 20,
         "rollback_strategy": "restore baseline retrieval configuration",
@@ -212,7 +216,7 @@ def test_experiment_contract_captures_reproducible_controls_and_budgets():
         {"comparison_variants": ("baseline",)},
         {"comparison_variants": ("optimized", "optimized")},
         {"control_conditions": ()},
-        {"workload_ids": ()},
+        {"workload_versions": ()},
         {"metric_names": ()},
         {"max_runs": 0},
         {"max_runs": True},
@@ -314,3 +318,17 @@ def test_variant_comparison_rejects_identical_variant_names():
         compare_workflow_evaluation_variants(
             [_sample()], baseline_variant="baseline", comparison_variant="baseline"
         )
+
+
+def test_variant_comparison_does_not_pair_different_dataset_versions():
+    samples = [
+        _sample(run_id="base", task_id="task-a", variant="baseline", dataset_version="v1"),
+        _sample(run_id="new", task_id="task-a", variant="optimized", dataset_version="v2"),
+    ]
+    result = compare_workflow_evaluation_variants(
+        samples,
+        baseline_variant="baseline",
+        comparison_variant="optimized",
+    )
+    assert result.paired_sample_count == 0
+    assert result.quality_comparable is False
