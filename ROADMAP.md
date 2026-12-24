@@ -746,7 +746,7 @@ The native executor is wired to the configured application harness registry and 
 
 **Not yet verified:** no tests for the newest evaluation/Control changes have been run, and no new Windows live-harness benchmark has been executed. The route example is a configuration template, not evidence that the configured model endpoint is available. Token, cost, CPU/GPU, memory, and TTFT metrics remain unknown unless the adapter supplies validated measurements.
 
-**Still required for Phase 7 completion:** run the consolidated Windows verification suite; run representative Hermes and OMP fixtures against the configured local model endpoint; capture human-reviewed quality and complete resource measurements; generate routing feedback from sufficient measured evidence; and validate an explicitly authorized routing activation/rollback path. Existing promotion records are evidence/audit records and do not silently mutate production routing.
+**Still required for Phase 7 completion:** run the consolidated Windows verification suite; run representative Hermes and OMP fixtures against the configured local model endpoint; capture human-reviewed quality and complete resource measurements; generate routing feedback from sufficient measured evidence; and execute Windows acceptance for the explicit routing activation/rollback path. Activation is implemented through the durable promotion ledger and is consumed only by task preparation with --use-promoted-routes; it has not yet been exercised on the local Windows runtime.
 
 ### Exit criteria
 
