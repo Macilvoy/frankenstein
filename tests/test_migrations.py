@@ -94,3 +94,12 @@ def test_evaluation_quality_review_migration_is_append_only_evidence_storage():
     assert "REFERENCES {{schema}}.frank_evaluation_samples" in sql
     assert "jsonb_typeof(criteria) = 'array'" in sql
     assert "jsonb_typeof(evidence_references) = 'array'" in sql
+
+
+
+def test_evaluation_run_lifecycle_migration_enforces_failure_state_consistency():
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    sql = (directory / "018_evaluation_run_lifecycle.sql").read_text(encoding="utf-8")
+    assert "state = 'failed' AND failure_category IS NOT NULL" in sql
+    assert "state <> 'failed' AND failure_category IS NULL" in sql
+    assert "failure_category ~" in sql
