@@ -184,6 +184,10 @@ def _experiment(**overrides) -> EvaluationExperiment:
         "hypothesis": "Selective retrieval lowers total tokens without reducing quality",
         "baseline_variant": "baseline",
         "comparison_variants": ("optimized",),
+        "variant_fingerprints": (
+            ("baseline", "a" * 64),
+            ("optimized", "b" * 64),
+        ),
         "variable_under_test": "retrieval_strategy",
         "control_conditions": ("same workload version", "same model and harness"),
         "workload_versions": (
@@ -215,6 +219,9 @@ def test_experiment_contract_captures_reproducible_controls_and_budgets():
         {"comparison_variants": ()},
         {"comparison_variants": ("baseline",)},
         {"comparison_variants": ("optimized", "optimized")},
+        {"variant_fingerprints": (("baseline", "a" * 64),)},
+        {"variant_fingerprints": (("baseline", "a" * 64), ("other", "c" * 64))},
+        {"variant_fingerprints": (("baseline", "A" * 64), ("optimized", "b" * 64))},
         {"control_conditions": ()},
         {"workload_versions": ()},
         {"metric_names": ()},
