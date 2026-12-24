@@ -204,3 +204,21 @@ def test_control_command_policy_snapshots_and_freezes_allowlists():
     assert policy.allowed_commands == frozenset({"operations.get"})
     with pytest.raises(FrozenInstanceError):
         policy.allowed_commands = frozenset({"operations.cancel"})
+
+
+
+def test_authenticated_control_authorizer_rejects_authentication_age_over_five_minutes():
+    import pytest
+    from core.control.auth import ControlCommandPolicy
+
+    policy = ControlCommandPolicy(
+        allowed_commands={"services.start"},
+        trusted_issuers={"issuer"},
+        trusted_provider_ids={"provider"},
+    )
+    with pytest.raises(ValueError, match="no longer than five minutes"):
+        AuthenticatedControlAuthorizer(
+            PrincipalProvider(_principal()),
+            policy,
+            max_authentication_age=timedelta(minutes=6),
+        )
