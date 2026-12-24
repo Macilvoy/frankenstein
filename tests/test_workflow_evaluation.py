@@ -148,3 +148,25 @@ def test_summary_rejects_empty_and_mixed_input():
         summarize_workflow_evaluations([], variant="baseline")
     with pytest.raises(TypeError):
         summarize_workflow_evaluations([object()], variant="baseline")
+
+
+
+def test_successful_task_cost_and_token_rates_require_complete_measurement_coverage():
+    samples = [
+        _sample(run_id="known", outcome="succeeded"),
+        _sample(
+            run_id="unknown",
+            outcome="failed",
+            input_tokens=None,
+            output_tokens=10,
+            cost=None,
+            failure_category="provider",
+        ),
+    ]
+    summary = summarize_workflow_evaluations(samples, variant="baseline")
+    assert summary.total_measured_tokens == 160
+    assert summary.total_measured_cost_usd == pytest.approx(0.01)
+    assert summary.token_measurement_sample_count == 1
+    assert summary.cost_measurement_sample_count == 1
+    assert summary.tokens_per_successful_task is None
+    assert summary.cost_per_successful_task_usd is None
