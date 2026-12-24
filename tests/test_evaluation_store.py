@@ -251,6 +251,7 @@ def test_store_promotion_requires_persisted_accepted_decision_and_pinned_fingerp
         ("accepted", datetime.now(timezone.utc)),
         (0,),
         (0,),
+        (0,),
         None,
     ])
     promotion_id = store.promote_variant(
