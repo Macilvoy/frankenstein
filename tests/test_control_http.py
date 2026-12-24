@@ -163,7 +163,7 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "textContent" in page
         assert "Stream live events" in page
         assert "Rotate token" in page
-        assert "Task inspection" in page
+        assert "Task workspace" in page
         assert "Projects" in page
         assert "Worker status" in page
         assert "streamCursor" in page
