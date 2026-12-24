@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from dataclasses import replace
 
 import pytest
 
@@ -128,7 +129,7 @@ def test_fixture_executor_requires_exact_experiment_fixture_fingerprints():
     executor.validate_experiment(experiment)
     with pytest.raises(ValueError, match="pin every executable fixture"):
         executor.validate_experiment(
-            __import__("dataclasses").replace(
+            replace(
                 experiment,
                 fixture_fingerprints=(("fixture-a", "c" * 64),),
             )
