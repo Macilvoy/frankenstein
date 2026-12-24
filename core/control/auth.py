@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -14,8 +15,14 @@ from core.policies.authorization import (
 ControlPolicy = Callable[[ControlCommand, AuthenticatedPrincipal], bool]
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class ControlCommandPolicy:
-    """Explicit allowlist policy bound to trusted principal provenance."""
+    """Immutable explicit allowlist bound to trusted principal provenance."""
+
+    allowed_commands: frozenset[str]
+    trusted_issuers: frozenset[str]
+    trusted_provider_ids: frozenset[str]
+    allowed_subjects: frozenset[str] | None
 
     def __init__(
         self,
@@ -25,11 +32,20 @@ class ControlCommandPolicy:
         trusted_provider_ids: frozenset[str] | set[str] | tuple[str, ...],
         allowed_subjects: frozenset[str] | set[str] | tuple[str, ...] | None = None,
     ) -> None:
-        self.allowed_commands = self._validated_set(allowed_commands, "allowed_commands")
-        self.trusted_issuers = self._validated_set(trusted_issuers, "trusted_issuers")
-        self.trusted_provider_ids = self._validated_set(trusted_provider_ids, "trusted_provider_ids")
-        self.allowed_subjects = None if allowed_subjects is None else self._validated_set(
-            allowed_subjects, "allowed_subjects",
+        object.__setattr__(
+            self, "allowed_commands", self._validated_set(allowed_commands, "allowed_commands"),
+        )
+        object.__setattr__(
+            self, "trusted_issuers", self._validated_set(trusted_issuers, "trusted_issuers"),
+        )
+        object.__setattr__(
+            self, "trusted_provider_ids",
+            self._validated_set(trusted_provider_ids, "trusted_provider_ids"),
+        )
+        object.__setattr__(
+            self, "allowed_subjects",
+            None if allowed_subjects is None
+            else self._validated_set(allowed_subjects, "allowed_subjects"),
         )
 
     @staticmethod
