@@ -1309,3 +1309,31 @@ def test_cli_parses_bounded_service_recovery():
     assert args.service_action == "recover"
     assert args.identifier == "postgresql"
     assert args.attempts == 3
+
+
+def test_cli_parses_control_operation_inspection_reconnect_and_mutations():
+    parser = _build_parser()
+    listed = parser.parse_args(["control", "operations", "list", "--state", "running", "--limit", "25"])
+    inspected = parser.parse_args(["control", "operations", "get", "op-123"])
+    events = parser.parse_args(["control", "operations", "events", "op-123", "--after-sequence", "4"])
+    reconnect = parser.parse_args(["control", "operations", "reconnect", "op-123", "--limit", "50"])
+    cancelled = parser.parse_args(["control", "operations", "cancel", "op-123", "--confirm"])
+    reconciled = parser.parse_args(["control", "operations", "reconcile", "op-123", "--confirm"])
+
+    assert (listed.command, listed.control_action, listed.operation_action) == ("control", "operations", "list")
+    assert (listed.state, listed.limit) == ("running", 25)
+    assert inspected.operation_id == "op-123"
+    assert (events.after_sequence, events.limit) == (4, 100)
+    assert reconnect.limit == 50
+    assert cancelled.confirm is True
+    assert reconciled.confirm is True
+
+
+def test_cli_requires_explicit_confirmation_for_control_mutations():
+    import pytest
+
+    parser = _build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["control", "operations", "cancel", "op-123"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["control", "operations", "reconcile", "op-123"])
