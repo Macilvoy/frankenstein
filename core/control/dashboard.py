@@ -256,14 +256,35 @@ const refreshOverview = async () => {
     byId("metric-service-detail").textContent = rows.map(item => item.identifier + ": " + (item.state || "unknown")).join(" · ") || "No services reported";
   } else { setMetric("metric-services", null); byId("metric-service-detail").textContent = "Unavailable"; }
   const workerId = byId("worker-id").value.trim();
+  let workerWarning = "";
   if (workerId) {
     try {
       const result = await command("workers.status", {worker_id: workerId});
       const worker = result.worker || {};
       setMetric("metric-worker", worker.state || worker.status || "Unknown");
-    } catch (_) { setMetric("metric-worker", "Unavailable"); }
-  } else setMetric("metric-worker", "Unknown");
+      if (!worker.state && !worker.status) workerWarning = "Worker state is unknown for " + workerId + ".";
+    } catch (_) { setMetric("metric-worker", "Unavailable"); workerWarning = "Worker health is unavailable for " + workerId + "."; }
+  } else { setMetric("metric-worker", "Unknown"); workerWarning = "Worker health has not been checked; enter a worker ID."; }
   const failed = results.filter(item => item.status === "rejected").length;
+  const alerts = [];
+  results.forEach((item, index) => { if (item.status === "rejected") alerts.push(reads[index][0] + " is unavailable."); });
+  if (tasks.status === "fulfilled" && (tasks.value.tasks || []).some(item => item.status === "failed")) alerts.push("One or more of the latest 200 tasks has failed; inspect its events and result.");
+  if (operations.status === "fulfilled" && (operations.value.operations || []).some(item => item.state === "failed")) alerts.push("One or more recent Control operations failed; inspect operation details.");
+  if (approvals.status === "fulfilled" && (approvals.value.approvals || []).length) alerts.push((approvals.value.approvals || []).length + " task(s) are waiting for authorization review.");
+  if (services.status === "fulfilled") {
+    for (const service of services.value.services || []) {
+      if (["degraded", "unhealthy", "failed", "unknown"].includes(String(service.state || "").toLowerCase())) alerts.push("Managed service " + String(service.identifier) + " reports " + String(service.state) + ".");
+    }
+  }
+  if (workerWarning) alerts.push(workerWarning);
+  const alertRoot = byId("overview-alerts"); alertRoot.replaceChildren();
+  const alertHeading = document.createElement("h3"); alertHeading.textContent = "Actionable warnings"; alertRoot.appendChild(alertHeading);
+  if (!alerts.length) alertRoot.append("No warnings were reported by the sources that were successfully checked.");
+  else {
+    const list = document.createElement("ul");
+    for (const alert of alerts) { const item = document.createElement("li"); item.textContent = alert; list.appendChild(item); }
+    alertRoot.appendChild(list);
+  }
   byId("overview-updated").textContent = "Updated " + new Date().toLocaleTimeString() + (failed ? " · " + failed + " source(s) unavailable" : "");
 };
 byId("overview-refresh").addEventListener("click", () => guarded(refreshOverview));
