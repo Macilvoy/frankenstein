@@ -98,6 +98,23 @@ def _build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("experiment_id")
     evaluate.add_argument("--variant", dest="comparison_variant")
 
+    experiments.add_parser("runs", help="Inspect durable evaluation run reservations and terminal states.").add_argument(
+        "experiment_id",
+    )
+    uncertainty = experiments.add_parser("uncertainty", help="Report deterministic paired-bootstrap uncertainty intervals.")
+    uncertainty.add_argument("experiment_id")
+    uncertainty.add_argument("--variant", dest="comparison_variant")
+    uncertainty.add_argument("--iterations", type=int, default=5000)
+    promote = experiments.add_parser("promote", help="Record an evidence-gated variant promotion; does not change routing.")
+    promote.add_argument("experiment_id")
+    promote.add_argument("--decision-id", required=True)
+    promote.add_argument("--variant", required=True)
+    promote.add_argument("--previous-fingerprint")
+    rollback = experiments.add_parser("rollback", help="Record rollback of an active evaluation promotion.")
+    rollback.add_argument("experiment_id")
+    rollback.add_argument("promotion_id")
+    rollback.add_argument("--reason", required=True)
+
     environment_commands = commands.add_parser(
         "environment", help="Inspect and prepare managed runtime dependencies."
     ).add_subparsers(dest="environment_action", required=True)
@@ -454,12 +471,46 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         ))
     elif action == "evaluate":
         from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
+        experiment = store.get_experiment(args.experiment_id)
+        selected_variant = args.comparison_variant or experiment.comparison_variants[0]
         comparison = store.compare_variants(
-            args.experiment_id, comparison_variant=args.comparison_variant,
+            args.experiment_id, comparison_variant=selected_variant,
         )
-        rendered = asdict(evaluate_workflow_comparison(
-            comparison, EvaluationDecisionPolicy(),
+        decision = evaluate_workflow_comparison(comparison, EvaluationDecisionPolicy())
+        decision_id = store.record_decision(
+            args.experiment_id, comparison_variant=selected_variant,
+            decision=decision, policy=EvaluationDecisionPolicy(),
+        )
+        rendered = asdict(__import__("dataclasses").replace(decision, decision_id=decision_id))
+    elif action == "runs":
+        rendered = list(store.list_runs(args.experiment_id))
+    elif action == "uncertainty":
+        from core.evaluation import paired_bootstrap_uncertainty
+        experiment = store.get_experiment(args.experiment_id)
+        selected_variant = args.comparison_variant or experiment.comparison_variants[0]
+        rendered = asdict(paired_bootstrap_uncertainty(
+            store.list_samples(args.experiment_id, limit=100000),
+            baseline_variant=experiment.baseline_variant,
+            comparison_variant=selected_variant,
+            experiment_id=args.experiment_id,
+            iterations=args.iterations,
         ))
+    elif action == "promote":
+        experiment = store.get_experiment(args.experiment_id)
+        fingerprints = dict(experiment.variant_fingerprints)
+        if args.variant not in fingerprints:
+            raise ValueError("The requested variant is not pinned by this experiment.")
+        rendered = {"promotion_id": store.promote_variant(
+            args.experiment_id,
+            decision_id=args.decision_id,
+            variant=args.variant,
+            target_fingerprint=fingerprints[args.variant],
+            previous_fingerprint=args.previous_fingerprint,
+        )}
+    elif action == "rollback":
+        rendered = {"rolled_back": store.rollback_promotion(
+            args.experiment_id, args.promotion_id, reason=args.reason,
+        )}
     else:
         raise ValueError("Unsupported evaluation command.")
     print(json.dumps(rendered, indent=2, sort_keys=True, default=str))
