@@ -294,7 +294,7 @@ def test_control_operation_reconciler_freezes_store_and_outcome_resolver():
     assert reconciler.outcome_resolver is resolver
 
 
-@pytest.mark.parametrize("character", ["\\x85", "\\x9f", "\\u202e", "\\u2066"])
+@pytest.mark.parametrize("character", ["\x85", "\x9f", "\u202e", "\u2066"])
 def test_reconciliation_resolution_rejects_unicode_control_and_format_characters(character):
     with pytest.raises(ValueError, match="evidence reference"):
         ControlOperationResolution(
