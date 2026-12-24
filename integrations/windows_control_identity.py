@@ -98,12 +98,17 @@ def _resolve_current_process_user_sid() -> str:
         try:
             sid = sid_text.value
         finally:
-            kernel32.LocalFree(ctypes.cast(sid_text, ctypes.c_void_p))
-        if not isinstance(sid, str) or not _is_valid_sid_text(sid):
+            if kernel32.LocalFree(ctypes.cast(sid_text, ctypes.c_void_p)):
+                raise OSError("Could not release the converted Windows SID string.")
+        if not _is_valid_sid_text(sid):
             raise OSError("The current process token returned an invalid user SID.")
-        return sid
-    finally:
+    except BaseException:
+        # Preserve the original failure while still releasing the process token.
         kernel32.CloseHandle(token)
+        raise
+    if not kernel32.CloseHandle(token):
+        raise OSError(ctypes.get_last_error(), "Could not close the Windows process token.")
+    return sid
 
 
 class WindowsProcessTokenPrincipalProvider:
