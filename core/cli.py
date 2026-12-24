@@ -110,10 +110,12 @@ def _build_parser() -> argparse.ArgumentParser:
     promote.add_argument("--decision-id", required=True)
     promote.add_argument("--variant", required=True)
     promote.add_argument("--previous-fingerprint")
+    promote.add_argument("--confirm", action="store_true", required=True, help="Confirm this promotion audit action.")
     rollback = experiments.add_parser("rollback", help="Record rollback of an active evaluation promotion.")
     rollback.add_argument("experiment_id")
     rollback.add_argument("promotion_id")
     rollback.add_argument("--reason", required=True)
+    rollback.add_argument("--confirm", action="store_true", required=True, help="Confirm this rollback audit action.")
 
     environment_commands = commands.add_parser(
         "environment", help="Inspect and prepare managed runtime dependencies."
