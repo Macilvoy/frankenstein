@@ -365,3 +365,8 @@ Control API output redaction canonicalizes field-name separators before matching
 ## Generic Filesystem-Path Output Redaction
 
 Control API serialization redacts string values under generic path-bearing field names as well as known environment-specific fields. After separator normalization, exact `path`, `cwd`, and `working_directory` names and names ending in `_path`, `_directory`, or `_dir` are treated as local filesystem paths. This rule is recursive and leaves unrelated metadata (for example, `service_directory_count`) visible.
+
+
+## Windows TokenUser SID Semantic Validation
+
+The process-token adapter validates the SID as a user identity, not merely as a syntactically shaped SID string. In addition to revision, component bounds, canonical decimal encoding, and the Windows subauthority-count limit, it requires at least one subauthority. An authority-only SID cannot identify the current account's TokenUser principal and is rejected before an authenticated principal is minted.
