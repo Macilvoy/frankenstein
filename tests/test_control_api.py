@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from dataclasses import replace
 from contextlib import contextmanager
@@ -939,7 +939,7 @@ def test_tracked_dispatch_authorizes_before_inspecting_default_integration_catal
 
 
 
-class _NoOffsetTimezone:
+class _NoOffsetTimezone(tzinfo):
     def utcoffset(self, dt):
         return None
 
