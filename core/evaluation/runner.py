@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from math import fsum
 from typing import Callable, Iterable
 from uuid import uuid4
 
@@ -111,10 +110,10 @@ class EvaluationExperimentRunner:
         measured_durations: list[float] = []
 
         for workload, variant, task_id in schedule:
-            if experiment.max_duration_ms is not None and fsum(measured_durations) >= experiment.max_duration_ms:
+            if experiment.max_duration_ms is not None and sum(measured_durations) >= experiment.max_duration_ms:
                 stop_reason = "duration_budget_exhausted"
                 break
-            if experiment.max_cost_usd is not None and fsum(measured_costs) >= experiment.max_cost_usd:
+            if experiment.max_cost_usd is not None and sum(measured_costs) >= experiment.max_cost_usd:
                 stop_reason = "cost_budget_exhausted"
                 break
 
