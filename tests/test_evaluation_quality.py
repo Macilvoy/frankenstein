@@ -8,6 +8,7 @@ from core.evaluation.quality import (
     RuleBasedQualityEvaluator,
     TaskQualityAssessment,
     apply_quality_assessment,
+    create_human_quality_assessment,
 )
 
 
@@ -95,3 +96,33 @@ def test_quality_assessment_must_match_the_metric_identity_and_criteria():
     )
     with pytest.raises(ValueError, match="identity"):
         apply_quality_assessment(sample, workload, assessment)
+
+
+
+def test_human_quality_assessment_binds_reviewer_and_exact_workload_criteria():
+    workload = _workload()
+    sample = _sample()
+    assessment = create_human_quality_assessment(
+        workload,
+        sample,
+        reviewer_id="reviewer-local",
+        criteria=(
+            AcceptanceCriterionResult("Tests pass", True, "review:evidence-1"),
+            AcceptanceCriterionResult("No unrelated changes", False),
+        ),
+    )
+    enriched = apply_quality_assessment(sample, workload, assessment)
+    assert assessment.evaluator_id == "human:reviewer-local"
+    assert enriched.quality_score == 0.5
+    assert enriched.quality_evidence_references == ("review:evidence-1",)
+
+
+def test_human_quality_assessment_rejects_wrong_criterion_order():
+    with pytest.raises(ValueError, match="declared order"):
+        create_human_quality_assessment(
+            _workload(), _sample(), reviewer_id="reviewer-local",
+            criteria=(
+                AcceptanceCriterionResult("No unrelated changes", False),
+                AcceptanceCriterionResult("Tests pass", True, "review:evidence-1"),
+            ),
+        )
