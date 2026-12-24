@@ -1053,3 +1053,9 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Windows identity resolution now requires OpenProcessToken to succeed and return a non-null handle before any TokenUser query.
 - Added a mocked regression proving a success-with-null-handle response is rejected before subsequent native calls.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.63 — Accurate Control CLI action help (documentation/code complete, 2026-12-24)
+
+- CLI help now describes cancellation as queued-only and reconciliation as evidence-based resolution of a running operation, avoiding the previous shared help text that blurred their distinct lifecycle boundaries.
+- Updated the operator guide accordingly. Verification pending.
