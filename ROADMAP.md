@@ -56,7 +56,7 @@ deployment model.
 | 4 | Context Engine | Implementation complete; real-world validation outstanding |
 | 5 | Orchestration Engine | Operational baseline implemented; worker/harness path validated; broader production validation ongoing |
 | 6 | Harness integrations | Three adapters implemented and live-validated; remaining compatibility targets deferred |
-| 7 | Real-world validation | Initial workload/metric contracts implemented; experiment execution and real-world baselines outstanding |
+| 7 | Real-world validation | Versioned workload contracts, bounded runner, durable run ledger, quality assessment, paired bootstrap uncertainty, decision and promotion audit implemented; executable real-harness fixtures and measured baselines remain open |
 
 Statuses describe the current known project state. They do not imply that every acceptance criterion has passed.
 
@@ -148,7 +148,7 @@ elsewhere in the roadmap.
      acceptance. Keep the CLI fully usable without the listener or browser.
 
 5. **Run real-world validation and release hardening.**
-   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. M34.7 adds a bounded paired experiment runner with exact workload-version pinning and fail-closed cost/duration measurement gates. M34.8 adds PostgreSQL persistence for immutable experiment definitions and validated task metrics. M34.9 composes the runner and store into a programmatic EvaluationService that persists each completed sample. M34.10 adds CLI experiment definition, inspection, sample retrieval, and paired comparison. Next: isolated executable fixtures, production task-executor integration, and measured baselines before changing routing or optimization defaults.
+   - M34.1–M34.16 establish privacy-classified workload metadata, metric contracts, reproducible paired schedules, PostgreSQL experiment/sample persistence, service composition, CLI inspection, evidence-backed quality assessment, conservative decision gates, provenance, and multi-variant reports. M34.17 adds a durable per-run reservation/terminal ledger so in-flight and failed runs remain visible across crashes; migration 018 backfills existing completed samples. M34.18 adds deterministic paired-bootstrap confidence intervals and directional improvement probabilities for success, quality, cost, duration, and tokens. M34.19 adds persisted decision records plus fingerprint-pinned promotion and rollback audit operations; these records do not silently mutate production routing. Remaining: executable isolated fixtures, real Hermes/OMP executor composition, human-review capture, measured baselines, and a separately authorized routing-activation adapter.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
@@ -2943,3 +2943,31 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Preserve the existing first-comparison convenience property for simple single-comparison callers.
 - Added multi-variant schedule and report coverage.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.17 — Durable evaluation run lifecycle
+
+- Added migration 018 with a per-run reservation ledger, explicit running/completed/failed states, terminal timestamps, and bounded failure categories.
+- Backfilled existing metric samples into the run ledger so historical max_runs usage remains accounted for.
+- Reserve each run before invoking the executor; atomically persist metrics and complete the reservation after validation.
+- Mark ordinary executor/evaluation exceptions as failed without persisting exception text. A process crash leaves a visible running reservation rather than making the execution disappear.
+- Enforce max_runs against reservations, including interrupted runs, and expose run-state inspection through the store and CLI.
+- Added lifecycle migration and service regression coverage. Verification remains pending.
+
+### M34.18 — Paired statistical uncertainty
+
+- Added deterministic paired-bootstrap confidence intervals for task success, quality, cost, duration, and tokens.
+- Pair only unique workload/dataset/task identities; report unmatched records and metric-specific sample counts.
+- Report mean deltas, percentile bounds, and directional bootstrap improvement probability with a reproducible seed derived from experiment and pair identity.
+- Keep incomplete metrics unknown and cap bootstrap work to a bounded iteration range.
+- Expose the report through the evaluation service and the evaluation experiments uncertainty command.
+- Added deterministic and incomplete-measurement regressions. Verification remains pending; intervals are descriptive and do not establish causality.
+
+### M34.19 — Durable decisions and promotion/rollback audit
+
+- Persist the exact decision status, comparison variant, paired sample count, policy thresholds, reasons, and timestamp.
+- Permit a promotion audit record only for a persisted accepted decision tied to the exact pinned comparison variant fingerprint.
+- Require an active promotion to be rolled back before another promotion is recorded; rollback requires an explicit bounded reason.
+- Expose runs, uncertainty, promote, and rollback operator commands.
+- Promotion/rollback records are evidence and audit state only; they do not alter live model routing or configuration without a future explicit activation adapter.
+- Verification remains pending.
