@@ -319,3 +319,115 @@ class EvaluationExperiment:
             raise ValueError("max_runs must be a positive integer.")
         _measurement(self.max_cost_usd, "max_cost_usd")
         _measurement(self.max_duration_ms, "max_duration_ms")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowEvaluationComparison:
+    """Paired baseline comparison; deltas are comparison minus baseline."""
+
+    baseline: WorkflowEvaluationSummary
+    comparison: WorkflowEvaluationSummary
+    paired_sample_count: int
+    unmatched_baseline_sample_count: int
+    unmatched_comparison_sample_count: int
+    quality_comparable: bool
+    task_success_rate_delta: float | None
+    quality_score_delta: float | None
+    total_tokens_delta: float | None
+    duration_ms_delta: float | None
+    cost_usd_delta: float | None
+    task_success_paired_count: int
+    quality_score_paired_count: int
+    token_paired_count: int
+    duration_paired_count: int
+    cost_paired_count: int
+
+
+def compare_workflow_evaluation_variants(
+    samples: Iterable[TaskEvaluationMetrics],
+    *,
+    baseline_variant: str = "baseline",
+    comparison_variant: str = "comparison",
+) -> WorkflowEvaluationComparison:
+    """Compare controlled variants only on uniquely paired workload/task runs."""
+    _identifier(baseline_variant, "baseline_variant")
+    _identifier(comparison_variant, "comparison_variant")
+    if baseline_variant == comparison_variant:
+        raise ValueError("Baseline and comparison variants must be different.")
+
+    materialized = tuple(samples)
+    baseline = summarize_workflow_evaluations(
+        materialized, variant=baseline_variant
+    )
+    comparison = summarize_workflow_evaluations(
+        materialized, variant=comparison_variant
+    )
+    baseline_items = [item for item in materialized if item.variant == baseline_variant]
+    comparison_items = [
+        item for item in materialized if item.variant == comparison_variant
+    ]
+
+    from collections import Counter
+
+    def key(item: TaskEvaluationMetrics) -> tuple[str, str]:
+        return item.workload_id, item.task_id
+
+    baseline_counts = Counter(key(item) for item in baseline_items)
+    comparison_counts = Counter(key(item) for item in comparison_items)
+    paired_keys = {
+        item_key
+        for item_key in baseline_counts.keys() & comparison_counts.keys()
+        if baseline_counts[item_key] == 1 and comparison_counts[item_key] == 1
+    }
+    baseline_by_key = {
+        key(item): item for item in baseline_items if key(item) in paired_keys
+    }
+    comparison_by_key = {
+        key(item): item for item in comparison_items if key(item) in paired_keys
+    }
+    paired_count = len(paired_keys)
+    unmatched_baseline = len(baseline_items) - paired_count
+    unmatched_comparison = len(comparison_items) - paired_count
+
+    def metric_delta(
+        getter,
+    ) -> tuple[int, float | None]:
+        deltas = []
+        for item_key in paired_keys:
+            old_value = getter(baseline_by_key[item_key])
+            new_value = getter(comparison_by_key[item_key])
+            if old_value is not None and new_value is not None:
+                deltas.append(float(new_value) - float(old_value))
+        return len(deltas), fmean(deltas) if deltas else None
+
+    def success(item: TaskEvaluationMetrics) -> float:
+        return float(item.outcome == "succeeded")
+
+    success_count, success_delta = metric_delta(success)
+    quality_count, quality_delta = metric_delta(lambda item: item.quality_score)
+    token_count, token_delta = metric_delta(lambda item: item.total_tokens)
+    duration_count, duration_delta = metric_delta(lambda item: item.duration_ms)
+    cost_count, cost_delta = metric_delta(lambda item: item.estimated_cost_usd)
+
+    return WorkflowEvaluationComparison(
+        baseline=baseline,
+        comparison=comparison,
+        paired_sample_count=paired_count,
+        unmatched_baseline_sample_count=unmatched_baseline,
+        unmatched_comparison_sample_count=unmatched_comparison,
+        quality_comparable=(
+            unmatched_baseline == 0
+            and unmatched_comparison == 0
+            and len(baseline_items) == len(comparison_items)
+        ),
+        task_success_rate_delta=success_delta,
+        quality_score_delta=quality_delta,
+        total_tokens_delta=token_delta,
+        duration_ms_delta=duration_delta,
+        cost_usd_delta=cost_delta,
+        task_success_paired_count=success_count,
+        quality_score_paired_count=quality_count,
+        token_paired_count=token_count,
+        duration_paired_count=duration_count,
+        cost_paired_count=cost_count,
+    )
