@@ -3123,12 +3123,12 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 
 ### M35.1 — Dashboard product definition and acceptance contract
 
-- Define the dashboard's primary operator journeys and information architecture: system overview; tasks and execution history; task details, progress, and events; approvals; projects; workers; harness/model routes; managed services and environment; evaluation evidence; and security/connection status.
+- Document the dashboard's primary operator journeys, information architecture, security/data-integrity requirements, acceptance gates, and current UI-to-Control-API capability matrix in `docs/architecture/DASHBOARD_PRODUCT_SPEC.md`.
 - Define empty, loading, stale, disconnected, unauthorized, partial-failure, and recovery states for each relevant view.
 - Define responsive desktop/tablet/mobile behavior, keyboard navigation, accessible labels/focus, readable status semantics, and safe rendering of untrusted values.
 - Keep the dashboard local-only and dependency-free by default; no external asset/CDN, telemetry, hosted backend, paid service, or browser persistence of bearer credentials.
 - Map every visible action to an existing authorized Control API command or explicitly record the missing backend capability. No mock data or pretend controls.
-- Acceptance: documented user journeys and a traceable UI-to-Control-API capability matrix; no unimplemented controls presented as functional.
+- Acceptance: documented user journeys and a traceable UI-to-Control-API capability matrix; no unimplemented controls presented as functional. **Specification delivered; implementation and acceptance tests remain open.**
 
 ### M35.2 — Dashboard information architecture and visual system
 
