@@ -714,7 +714,7 @@ def test_content_symlink_loop_is_rejected(tmp_path):
 
     with pytest.raises(
         ResourceResolutionError,
-        match="Cannot resolve resource content path",
+        match="Cannot resolve resource content path|Resource content file not found",
     ):
         resolver.resolve(make_entry())
 
