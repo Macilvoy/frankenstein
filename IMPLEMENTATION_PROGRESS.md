@@ -1256,3 +1256,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added per-variant lowercase SHA-256 configuration fingerprints to experiment definitions. The fingerprint set must cover the baseline and every comparison variant exactly, with no duplicates or malformed digests.
 - Added regressions for dataset-version mismatch and fingerprint coverage/format validation.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.5 — Explicit experiment success and regression gates (implementation added; verification pending, 2026-12-24)
+
+- Extended immutable experiment definitions to require explicit success criteria and regression criteria; an experiment cannot be defined without both.
+- Added invalid-definition regressions for absent acceptance and regression gates.
+- Updated the evaluation specification and roadmap. These criteria are recorded as experiment metadata; automated promotion and regression detection remain future work.
+- Tests remain unrun pending the consolidated verification pass.
