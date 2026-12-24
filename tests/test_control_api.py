@@ -1464,8 +1464,8 @@ def test_control_api_task_list_rejects_untrusted_and_invalid_filters():
     invalid = api.dispatch(_command("tasks.list", {"status": "made_up"}, actor="trusted-operator"))
     oversized = api.dispatch(_command("tasks.list", {"limit": 501}, actor="trusted-operator"))
     assert denied.error.code == "forbidden"
-    assert invalid.error.code == "invalid_command"
-    assert oversized.error.code == "invalid_command"
+    assert invalid.error.code == "invalid_request"
+    assert oversized.error.code == "invalid_request"
     assert calls == []
 
 
@@ -1473,7 +1473,7 @@ def test_control_api_task_submission_uses_shared_service_and_requires_confirmati
     from core.orchestrator.models import TaskRequest
 
     calls = []
-    task = SimpleNamespace(id="task-created", status=SimpleNamespace(value="created"))
+    task = {"id": "task-created", "status": "created"}
     class Orchestration:
         def create_task(self, request):
             calls.append(request)
