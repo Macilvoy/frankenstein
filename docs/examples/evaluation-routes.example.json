@@ -6,7 +6,7 @@
   },
   "candidate": {
     "harness_id": "omp",
-    "model_id": "unsloth/Qwen4-35B-A3B-GGUF",
+    "model_id": "unsloth/unsloth/Qwen4-35B-A3B-GGUF",
     "execution_mode": "local"
   }
 }
