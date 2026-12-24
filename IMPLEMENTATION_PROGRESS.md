@@ -1033,3 +1033,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Command, issuer, provider, and optional subject collections are copied into immutable frozensets at construction.
 - Added regressions proving post-construction caller mutations do not expand permissions and policy attributes cannot be reassigned.
 - Tests remain unrun pending the consolidated verification pass.
+
+## M33.60 — Control CLI operator guide (documentation complete, 2026-12-24)
+
+- Added `docs/CONTROL_CLI_OPERATIONS.md` as the operator reference for the new durable Control commands.
+- Covers Windows/PostgreSQL prerequisites, list/get/events/reconnect/cancel/reconcile syntax, exclusive event cursors, queued-only cancellation, evidence-only reconciliation, supported resolver types, process-token identity and freshness, immutable command allowlists, and output redaction.
+- Explicitly records HTTP transport and dashboard as deferred and requires future interfaces to reuse the shared Control API.
+- README now links the operator guide. No tests run.
