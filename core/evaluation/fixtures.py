@@ -43,6 +43,10 @@ class EvaluationFixture:
                 raise ValueError(f"{name} must be a bounded identifier.")
         if not isinstance(self.prompt, str) or not self.prompt.strip() or len(self.prompt) > _MAX_PROMPT_CHARS:
             raise ValueError("prompt must be non-empty and within the fixture size limit.")
+        try:
+            self.prompt.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("prompt must contain valid Unicode text.") from exc
         if not isinstance(self.context_files, tuple) or len(self.context_files) > _MAX_CONTEXT_FILES:
             raise ValueError("context_files must be a bounded tuple.")
         seen = set()
@@ -55,14 +59,19 @@ class EvaluationFixture:
             if (
                 path is None or path.is_absolute() or not path.parts
                 or any(part in {"", ".", ".."} for part in path.parts)
+                or path.as_posix() != relative_path
                 or "\\" in relative_path
+                or any(ord(char) < 32 or ord(char) == 127 for char in relative_path)
                 or relative_path in seen
             ):
                 raise ValueError("Context file paths must be unique safe relative POSIX paths.")
             if not isinstance(content, str):
                 raise TypeError("Context file content must be UTF-8 text.")
             seen.add(relative_path)
-            total_bytes += len(content.encode("utf-8"))
+            try:
+                total_bytes += len(content.encode("utf-8"))
+            except UnicodeEncodeError as exc:
+                raise ValueError("Context content must contain valid Unicode text.") from exc
         if total_bytes > _MAX_CONTEXT_BYTES:
             raise ValueError("Total fixture context exceeds the size limit.")
 
@@ -189,7 +198,9 @@ def load_evaluation_fixtures(
             if (
                 pure.is_absolute() or not pure.parts
                 or any(part in {"", ".", ".."} for part in pure.parts)
+                or pure.as_posix() != relative
                 or "\\" in relative
+                or any(ord(char) < 32 or ord(char) == 127 for char in relative)
             ):
                 raise ValueError("Context file references must remain inside the fixture directory.")
             candidate = root.joinpath(*pure.parts)
