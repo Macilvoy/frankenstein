@@ -1130,3 +1130,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Reject an unexpected successful sizing return rather than trusting a possibly stale last-error value or inconsistent output.
 - Added regression coverage proving no second query or SID conversion occurs and the token handle is closed.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.73 — Freeze Windows process-token provider configuration (implementation added; verification pending, 2026-12-24)
+
+- Converted `WindowsProcessTokenPrincipalProvider` to a frozen, slotted dataclass with validated constructor assignment.
+- Prevented reassignment of the SID resolver and assertion lifetime after construction.
+- Added regression coverage proving the identity source and lifetime cannot be changed on an existing provider.
+- Tests remain unrun pending the consolidated verification pass.
