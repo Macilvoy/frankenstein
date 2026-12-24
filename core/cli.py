@@ -136,6 +136,8 @@ def _build_parser() -> argparse.ArgumentParser:
     feedback.add_argument("--routes", type=Path, required=True)
     feedback.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="latest-human")
     feedback.add_argument("--minimum-samples", type=int, default=5)
+    feedback.add_argument("--write-profile", type=Path,
+                          help="Write an eligible candidate profile to a new JSON file for explicit promotion.")
 
     evaluate = experiments.add_parser("evaluate", help="Apply conservative paired regression and improvement gates.")
     evaluate.add_argument("experiment_id")
@@ -164,12 +166,16 @@ def _build_parser() -> argparse.ArgumentParser:
     uncertainty.add_argument("--variant", dest="comparison_variant")
     uncertainty.add_argument("--iterations", type=int, default=5000)
     uncertainty.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
-    promote = experiments.add_parser("promote", help="Record an evidence-gated variant promotion; does not change routing.")
+    promote = experiments.add_parser("promote", help="Record an evidence-gated promotion; optionally activate a pinned routing profile.")
     promote.add_argument("experiment_id")
     promote.add_argument("--decision-id", required=True)
     promote.add_argument("--variant", required=True)
     promote.add_argument("--previous-fingerprint")
-    promote.add_argument("--confirm", action="store_true", required=True, help="Confirm this promotion audit action.")
+    promote.add_argument("--activate-routing", action="store_true",
+                         help="Activate the supplied evidence-backed profile for opt-in task preparation.")
+    promote.add_argument("--profile-file", type=Path,
+                         help="Candidate profile JSON emitted by the feedback command.")
+    promote.add_argument("--confirm", action="store_true", required=True, help="Confirm this promotion or activation action.")
     rollback = experiments.add_parser("rollback", help="Record rollback of an active evaluation promotion.")
     rollback.add_argument("experiment_id")
     rollback.add_argument("promotion_id")
@@ -778,6 +784,20 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             minimum_samples=args.minimum_samples,
         )
         rendered = asdict(report)
+        if args.write_profile is not None:
+            if not report.eligible_for_operator_review or report.candidate_profile is None:
+                raise ValueError("An ineligible routing feedback report cannot be written as a promotion profile.")
+            target = args.write_profile
+            if (
+                target.exists() or target.is_symlink()
+                or (callable(getattr(target, "is_junction", None)) and target.is_junction())
+                or not target.parent.is_dir()
+            ):
+                raise ValueError("The profile output must be a new file in an existing directory.")
+            with target.open("x", encoding="utf-8", newline="\\n") as stream:
+                json.dump(report.candidate_profile, stream, ensure_ascii=False, indent=2, sort_keys=True)
+                stream.write("\\n")
+            rendered["profile_file"] = str(target)
     elif action == "evaluate":
         from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
         experiment = store.get_experiment(args.experiment_id)
@@ -830,12 +850,41 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         fingerprints = dict(experiment.variant_fingerprints)
         if args.variant not in fingerprints:
             raise ValueError("The requested variant is not pinned by this experiment.")
+        routing_profile = None
+        if args.activate_routing:
+            if args.profile_file is None:
+                raise ValueError("--activate-routing requires --profile-file from an eligible feedback report.")
+            profile_path = args.profile_file
+            if (
+                profile_path.is_symlink()
+                or (callable(getattr(profile_path, "is_junction", None)) and profile_path.is_junction())
+                or not profile_path.is_file()
+                or profile_path.stat().st_size > 1024 * 1024
+            ):
+                raise ValueError("The promotion profile must be a regular file no larger than 1 MiB.")
+            def reject_profile_duplicates(pairs):
+                value = {}
+                for key, item in pairs:
+                    if key in value:
+                        raise ValueError("Duplicate promotion profile JSON keys are not permitted.")
+                    value[key] = item
+                return value
+            try:
+                routing_profile = json.loads(
+                    profile_path.read_text(encoding="utf-8"),
+                    object_pairs_hook=reject_profile_duplicates,
+                )
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                raise ValueError("The promotion profile file is unreadable or invalid JSON.") from None
+        elif args.profile_file is not None:
+            raise ValueError("--profile-file requires --activate-routing.")
         rendered = {"promotion_id": store.promote_variant(
             args.experiment_id,
             decision_id=args.decision_id,
             variant=args.variant,
             target_fingerprint=fingerprints[args.variant],
             previous_fingerprint=args.previous_fingerprint,
+            routing_profile=routing_profile,
         )}
     elif action == "rollback":
         rendered = {"rolled_back": store.rollback_promotion(
