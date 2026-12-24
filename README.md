@@ -250,7 +250,7 @@ can only be sent to local routes. Human reviews are append-only, and comparisons
 can explicitly select the latest review without silently falling back to
 automated scores. The live executor records durable native execution identity, duration, and outcome; token,
 resource, and TTFT values remain unknown until adapters provide verified
-measurements. Cost remains unknown unless an adapter provides it or a per-run estimate is explicitly pinned in the route file. An unresolved prior run blocks further dispatch; inspect it and
+measurements. Cost remains unknown unless an adapter provides it or a per-run estimate is explicitly pinned in the route file. Routing feedback/promotion requires complete cost coverage; add `estimated_cost_usd_per_run` to every route when using the route-file estimate path. An unresolved prior run blocks further dispatch; inspect it and
 only reconcile after independently confirming that its native process has stopped. No test or native benchmark result is claimed until it is run.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
