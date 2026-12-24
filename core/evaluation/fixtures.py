@@ -205,6 +205,11 @@ def load_evaluation_fixtures(
             "fixture_id", "workload_id", "dataset_version", "prompt", "context_files",
         }:
             raise ValueError("Fixture JSON must contain exactly the supported fields.")
+        if any(
+            not isinstance(payload[name], str)
+            for name in ("fixture_id", "workload_id", "dataset_version", "prompt")
+        ):
+            raise ValueError("Fixture identifiers and prompt must be strings.")
         workload_key = (payload["workload_id"], payload["dataset_version"])
         if workload_key not in workload_map:
             raise ValueError("Fixture JSON references an unknown workload version.")
