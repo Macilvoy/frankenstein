@@ -438,7 +438,72 @@ const refreshApprovals = async () => {
   table.appendChild(body); root.appendChild(table);
 };
 byId("approvals-refresh").addEventListener("click", () => guarded(async () => { await refreshApprovals(); await refreshOverview(); }));
-byId("projects-refresh").addEventListener("click", () => guarded(async () => { show("projects-output", (await command("projects.list")).projects); await refreshOverview(); }));
+const renderProjects = projects => {
+  const root = byId("projects-list"); root.replaceChildren();
+  if (!projects.length) { root.textContent = "No registered projects found."; return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Project", "Name", "Inspect"]) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const project of projects) {
+    const id = project.project_id || project.id;
+    const row = document.createElement("tr");
+    for (const value of [id, project.name || project.display_name || "—"]) { const cell = document.createElement("td"); cell.textContent = String(value ?? ""); row.appendChild(cell); }
+    const action = document.createElement("td"), button = document.createElement("button");
+    button.type = "button"; button.textContent = "Inspect";
+    button.addEventListener("click", () => guarded(async () => {
+      const detail = await command("projects.get", {project_id: String(id)});
+      show("projects-output", detail.project);
+    }));
+    action.appendChild(button); row.appendChild(action); body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const refreshProjects = async () => {
+  const data = await command("projects.list");
+  renderProjects(data.projects || []);
+  return data.projects || [];
+};
+byId("projects-refresh").addEventListener("click", () => guarded(async () => { await refreshProjects(); await refreshOverview(); }));
+const renderCapabilities = inventory => {
+  const root = byId("capabilities-output"); root.replaceChildren();
+  const targets = inventory.targets || [], inspections = inventory.harness_inspections || [];
+  const heading = document.createElement("h3"); heading.textContent = "Verified execution targets (" + targets.length + ")"; root.appendChild(heading);
+  if (!targets.length) root.append("No harness/model combination is currently verified as available.");
+  else {
+    const table = document.createElement("table"), head = document.createElement("tr");
+    for (const label of ["Harness", "Availability", "Model", "Provider", "Context", "Verified capabilities"]) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+    const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+    const body = document.createElement("tbody");
+    for (const target of targets) {
+      const row = document.createElement("tr");
+      const values = [
+        target.harness?.descriptor?.identifier,
+        target.harness?.availability,
+        target.model?.identifier,
+        target.model?.provider,
+        target.model?.context_window,
+        (target.verified_capabilities || []).join(", ")
+      ];
+      for (const value of values) { const cell = document.createElement("td"); cell.textContent = String(value ?? "Unknown"); row.appendChild(cell); }
+      body.appendChild(row);
+    }
+    table.appendChild(body); root.appendChild(table);
+  }
+  const status = document.createElement("p"); status.textContent = "Harness inspections: " + inspections.length; root.appendChild(status);
+  const diagnostics = inventory.diagnostics || [];
+  if (diagnostics.length) {
+    const list = document.createElement("ul");
+    for (const message of diagnostics) { const item = document.createElement("li"); item.textContent = String(message); list.appendChild(item); }
+    root.appendChild(list);
+  }
+  const raw = document.createElement("details"), summary = document.createElement("summary"), pre = document.createElement("pre");
+  summary.textContent = "Full capability evidence"; pre.textContent = JSON.stringify(inventory, null, 2); raw.append(summary, pre); root.appendChild(raw);
+};
+byId("capabilities-refresh").addEventListener("click", () => guarded(async () => {
+  const data = await command("capabilities.discover");
+  renderCapabilities(data.inventory);
+}));
 byId("worker-refresh").addEventListener("click", () => guarded(async () => {
   const workerId = byId("worker-id").value.trim();
   if (!workerId) throw new Error("Enter a worker ID first.");
@@ -446,6 +511,75 @@ byId("worker-refresh").addEventListener("click", () => guarded(async () => {
   show("worker-output", worker);
   setMetric("metric-worker", worker.state || worker.status || "Unknown");
 }));
+const renderEvaluationTable = (root, title, headers, rows) => {
+  const heading = document.createElement("h4"); heading.textContent = title; root.appendChild(heading);
+  if (!rows.length) { const empty = document.createElement("p"); empty.textContent = "No records."; root.appendChild(empty); return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of headers) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const values of rows) {
+    const row = document.createElement("tr");
+    for (const value of values) { const cell = document.createElement("td"); cell.textContent = String(value ?? "Unknown"); row.appendChild(cell); }
+    body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const renderEvaluationList = experiments => {
+  const root = byId("evaluation-list"); root.replaceChildren();
+  if (!experiments.length) { root.textContent = "No persisted evaluation experiments found."; return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Experiment", "Objective", "Baseline", "Comparisons", "Created", "Inspect"]) { const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const experiment of experiments) {
+    const row = document.createElement("tr");
+    for (const value of [experiment.experiment_id, experiment.objective, experiment.baseline_variant, (experiment.comparison_variants || []).join(", "), experiment.created_at]) {
+      const cell = document.createElement("td"); cell.textContent = String(value ?? ""); row.appendChild(cell);
+    }
+    const action = document.createElement("td"), button = document.createElement("button");
+    button.type = "button"; button.textContent = "Inspect";
+    button.addEventListener("click", () => guarded(() => selectEvaluationExperiment(experiment.experiment_id)));
+    action.appendChild(button); row.appendChild(action); body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const renderEvaluationDetail = data => {
+  const root = byId("evaluation-detail"); root.replaceChildren();
+  const experiment = data.experiment;
+  const heading = document.createElement("h3"); heading.textContent = "Experiment " + experiment.experiment_id; root.appendChild(heading);
+  const objective = document.createElement("p"); objective.textContent = experiment.objective; root.appendChild(objective);
+  const hypothesis = document.createElement("p"); hypothesis.textContent = "Hypothesis: " + experiment.hypothesis; root.appendChild(hypothesis);
+  const meta = document.createElement("p");
+  meta.textContent = "Baseline: " + experiment.baseline_variant + " · variants: " + (experiment.comparison_variants || []).join(", ") + " · metric definitions: " + (experiment.metric_names || []).join(", ");
+  root.appendChild(meta);
+  renderEvaluationTable(root, "Run ledger", ["Run", "Task", "Variant", "State", "Started", "Finished"], (data.runs || []).map(run => [run.run_id, run.task_id, run.variant, run.state, run.started_at, run.finished_at]));
+  renderEvaluationTable(root, "Measured samples", ["Run", "Workload", "Dataset", "Variant", "Outcome", "Quality", "Tokens", "Duration ms", "Cost USD"], (data.samples || []).map(sample => [sample.run_id, sample.workload_id, sample.dataset_version, sample.variant, sample.outcome, sample.quality_score, sample.total_tokens, sample.duration_ms, sample.estimated_cost_usd]));
+  renderEvaluationTable(root, "Paired comparisons", ["Variant", "Paired", "All paired", "Success Δ", "Quality Δ", "Tokens Δ", "Duration Δ", "Cost Δ"], (data.comparisons || []).map(entry => {
+    const value = entry.comparison || {};
+    return [entry.variant, value.paired_sample_count, value.all_samples_paired, value.task_success_rate_delta, value.quality_score_delta, value.average_tokens_per_run_delta, value.average_duration_per_run_delta, value.average_cost_per_run_delta];
+  }));
+  const intervalRows = [];
+  for (const entry of data.uncertainty || []) for (const interval of entry.report?.intervals || []) {
+    intervalRows.push([entry.variant, interval.metric, interval.paired_count, interval.mean_delta, interval.lower_bound, interval.upper_bound, interval.probability_improved, interval.improvement_direction]);
+  }
+  renderEvaluationTable(root, "Paired bootstrap uncertainty (descriptive, not causal proof)", ["Variant", "Metric", "Paired", "Mean Δ", "Lower", "Upper", "P(improved)", "Direction"], intervalRows);
+  renderEvaluationTable(root, "Human quality reviews", ["Review", "Run", "Reviewer", "Score", "Assessed"], (data.quality_reviews || []).map(item => [item.review_id, item.run_id, item.reviewer_id, item.quality_score, item.assessed_at]));
+  renderEvaluationTable(root, "Evidence-gated decisions", ["Decision", "Variant", "Status", "Paired", "Reasons"], (data.decisions || []).map(item => [item.decision_id, item.comparison_variant, item.status, item.paired_sample_count, (item.reasons || []).join("; ")]));
+  renderEvaluationTable(root, "Promotion and rollback audit", ["Promotion", "Variant", "State", "Target fingerprint", "Previous fingerprint", "Rollback reason"], (data.promotions || []).map(item => [item.promotion_id, item.variant, item.state, item.target_fingerprint, item.previous_fingerprint, item.rollback_reason]));
+  const details = document.createElement("details"), summary = document.createElement("summary"), raw = document.createElement("pre");
+  summary.textContent = "Full persisted evaluation snapshot"; raw.textContent = JSON.stringify(data, null, 2); details.append(summary, raw); root.appendChild(details);
+};
+const selectEvaluationExperiment = async id => {
+  const data = await command("evaluation.experiments.get", {experiment_id: id, limit: 500});
+  renderEvaluationDetail(data);
+};
+const refreshEvaluation = async () => {
+  const data = await command("evaluation.experiments.list", {limit: 100});
+  renderEvaluationList(data.experiments || []);
+};
+byId("evaluation-refresh").addEventListener("click", () => guarded(refreshEvaluation));
+
 byId("services").addEventListener("click", () => guarded(async () => { show("service-output", (await command("services.list")).services); await refreshOverview(); }));
 byId("environment").addEventListener("click", () => guarded(async () => show("service-output", await command("environment.inspect"))));
 byId("events").addEventListener("click", () => guarded(async () => {
