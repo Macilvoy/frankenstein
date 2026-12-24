@@ -1099,3 +1099,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added exact `directory` and `dir` keys to recursive path-value redaction.
 - Added nested regression cases while retaining non-path directory metadata.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.69 — Bound Control principal freshness configuration (implementation added; verification pending, 2026-12-24)
+
+- Capped `AuthenticatedControlAuthorizer.max_authentication_age` at five minutes, matching the Windows process-token assertion lifetime ceiling.
+- The authorizer continues to require an unexpired principal and rejects future authentication timestamps; callers can choose a stricter positive age window but cannot configure a weaker one.
+- Added a regression rejecting a six-minute configured age window.
+- Tests remain unrun pending the consolidated verification pass.
