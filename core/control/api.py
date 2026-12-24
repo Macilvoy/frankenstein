@@ -64,6 +64,7 @@ class ControlApi:
             "operations.events": self._operations_events,
             "operations.reconnect": self._operations_reconnect,
             "operations.reconcile": self._operations_reconcile,
+            "operations.cancel": self._operations_cancel,
         }
 
     def dispatch(self, command: ControlCommand) -> ControlResult:
@@ -393,6 +394,14 @@ class ControlApi:
         if not isinstance(operation_id, str) or not operation_id.strip() or operation_id != operation_id.strip():
             raise ValueError("A trimmed operation_id is required.")
         return {"operation": self._plain(self._operation_store().get_operation(operation_id))}
+
+    def _operations_cancel(self, payload: Mapping[str, Any]) -> dict:
+        self._only(payload, {"operation_id"})
+        operation_id = payload.get("operation_id")
+        if not isinstance(operation_id, str) or not operation_id.strip() or operation_id != operation_id.strip():
+            raise ValueError("A trimmed operation_id is required.")
+        operation = self._operation_store().cancel_queued_operation(operation_id)
+        return {"operation": self._plain(operation)}
 
     def _operations_reconcile(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"operation_id"})
