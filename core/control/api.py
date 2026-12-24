@@ -416,8 +416,17 @@ class ControlApi:
             "expected_policy_context_fingerprint",
         })
         requirements = payload.get("requirements_covered")
-        if not isinstance(requirements, list) or any(not isinstance(item, str) for item in requirements):
-            raise ValueError("requirements_covered must be an array of strings.")
+        if not isinstance(requirements, list) or any(not isinstance(item, str) or not item.strip() for item in requirements):
+            raise ValueError("requirements_covered must be an array of non-empty strings.")
+        version = payload.get("expected_version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+            raise ValueError("expected_version must be a non-negative integer.")
+        if not isinstance(payload.get("policy_reference"), str) or not payload["policy_reference"].strip():
+            raise ValueError("policy_reference is required.")
+        if not isinstance(payload.get("policy_context_fingerprint"), str) or not payload["policy_context_fingerprint"].strip():
+            raise ValueError("policy_context_fingerprint is required.")
+        if "reason" in payload and not isinstance(payload["reason"], str):
+            raise ValueError("reason must be a string.")
         return {"task": self._plain(self._task_service().approve_task(
             self._task_id(payload),
             expected_version=payload.get("expected_version"),
@@ -435,8 +444,17 @@ class ControlApi:
             "policy_reference", "policy_context_fingerprint", "reason",
         })
         requirements = payload.get("requirements_rejected")
-        if not isinstance(requirements, list) or any(not isinstance(item, str) for item in requirements):
-            raise ValueError("requirements_rejected must be an array of strings.")
+        if not isinstance(requirements, list) or any(not isinstance(item, str) or not item.strip() for item in requirements):
+            raise ValueError("requirements_rejected must be an array of non-empty strings.")
+        version = payload.get("expected_version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+            raise ValueError("expected_version must be a non-negative integer.")
+        if not isinstance(payload.get("policy_reference"), str) or not payload["policy_reference"].strip():
+            raise ValueError("policy_reference is required.")
+        if not isinstance(payload.get("policy_context_fingerprint"), str) or not payload["policy_context_fingerprint"].strip():
+            raise ValueError("policy_context_fingerprint is required.")
+        if "reason" in payload and not isinstance(payload["reason"], str):
+            raise ValueError("reason must be a string.")
         return {"task": self._plain(self._task_service().reject_task(
             self._task_id(payload),
             expected_version=payload.get("expected_version"),
