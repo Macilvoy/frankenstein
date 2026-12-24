@@ -2747,3 +2747,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Convert all ordinary Windows process-token identity acquisition exceptions into a concise fail-closed CLI denial.
 - Keep exception details out of terminal output and prevent dispatch.
 - Add native and malformed-identity regressions; verification remains pending.
+
+
+### M33.81 — Make resolver registry freeze unconditional
+
+- Always snapshot resolver registrations into an immutable mapping during freeze, regardless of the current internal flag value.
+- Add regression for premature flag mutation; verification remains pending.
