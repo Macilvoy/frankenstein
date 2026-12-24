@@ -258,3 +258,33 @@ def test_http_rejects_non_boolean_confirmation_flag():
         server.shutdown()
         server.close()
         thread.join(timeout=2)
+
+
+
+def test_http_token_rotation_invalidates_old_token_and_accepts_new_token():
+    api = _FakeControlApi()
+    old_token = "o" * 40
+    new_token = "n" * 40
+    server, thread = _start(api, BearerTokenAuthenticator(old_token, actor="local-user"))
+    try:
+        status, payload = _request(
+            server, "POST", "/v1/auth/rotate", token=old_token,
+            body={"new_token": new_token},
+        )
+        assert status == 200
+        assert payload == {"success": True, "token_rotated": True}
+        assert _request(server, "GET", "/health", token=old_token)[0] == 401
+        assert _request(server, "GET", "/health", token=new_token)[0] == 200
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
+
+
+def test_http_context_manager_can_close_before_server_is_started():
+    server = ControlHttpServer(
+        _FakeControlApi(),
+        BearerTokenAuthenticator("x" * 40, actor="local-user"),
+    )
+    with server:
+        assert server.address[0] == "127.0.0.1"
