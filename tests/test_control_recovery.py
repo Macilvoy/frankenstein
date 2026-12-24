@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from contextlib import contextmanager
 from threading import Event, Lock, Thread
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 
 import pytest
 
@@ -240,7 +240,7 @@ def test_reconciliation_resolution_freezes_nested_result_data():
         resolution.result["service"]["ready"] = False
 
 
-class _NoOffsetResolutionTimezone:
+class _NoOffsetResolutionTimezone(tzinfo):
     def utcoffset(self, dt):
         return None
 
