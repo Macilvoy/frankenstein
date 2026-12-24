@@ -94,6 +94,7 @@ class TaskEvaluationMetrics:
     task_id: str
     run_id: str
     workload_id: str
+    dataset_version: str
     variant: str
     outcome: str
     measured_at: datetime
@@ -121,7 +122,7 @@ class TaskEvaluationMetrics:
     failure_category: str | None = None
 
     def __post_init__(self) -> None:
-        for name in ("task_id", "run_id", "workload_id", "variant"):
+        for name in ("task_id", "run_id", "workload_id", "dataset_version", "variant"):
             _identifier(getattr(self, name), name)
         _optional_identifier(self.model_id, "model_id")
         _optional_identifier(self.harness_id, "harness_id")
@@ -280,7 +281,7 @@ class EvaluationExperiment:
     comparison_variants: tuple[str, ...]
     variable_under_test: str
     control_conditions: tuple[str, ...]
-    workload_ids: tuple[str, ...]
+    workload_versions: tuple[tuple[str, str], ...]
     metric_names: tuple[str, ...]
     max_runs: int
     rollback_strategy: str
@@ -299,20 +300,33 @@ class EvaluationExperiment:
             raise ValueError("comparison_variants must be a non-empty tuple.")
         if not isinstance(self.control_conditions, tuple) or not self.control_conditions:
             raise ValueError("control_conditions must be a non-empty tuple.")
-        if not isinstance(self.workload_ids, tuple) or not self.workload_ids:
-            raise ValueError("workload_ids must be a non-empty tuple.")
+        if (
+            not isinstance(self.workload_versions, tuple)
+            or not self.workload_versions
+        ):
+            raise ValueError("workload_versions must be a non-empty tuple.")
         if not isinstance(self.metric_names, tuple) or not self.metric_names:
             raise ValueError("metric_names must be a non-empty tuple.")
         for field_name, values in (
             ("comparison_variants", self.comparison_variants),
             ("control_conditions", self.control_conditions),
-            ("workload_ids", self.workload_ids),
             ("metric_names", self.metric_names),
         ):
             for index, value in enumerate(values):
                 _identifier(value, f"{field_name}[{index}]")
             if len(set(values)) != len(values):
                 raise ValueError(f"{field_name} must not contain duplicates.")
+        normalized_workload_versions = []
+        for index, reference in enumerate(self.workload_versions):
+            if not isinstance(reference, tuple) or len(reference) != 2:
+                raise ValueError(
+                    f"workload_versions[{index}] must be a (workload_id, dataset_version) tuple."
+                )
+            _identifier(reference[0], f"workload_versions[{index}].workload_id")
+            _identifier(reference[1], f"workload_versions[{index}].dataset_version")
+            normalized_workload_versions.append(reference)
+        if len(set(normalized_workload_versions)) != len(normalized_workload_versions):
+            raise ValueError("workload_versions must not contain duplicates.")
         if self.baseline_variant in self.comparison_variants:
             raise ValueError("baseline_variant cannot also be a comparison variant.")
         if isinstance(self.max_runs, bool) or not isinstance(self.max_runs, int) or self.max_runs <= 0:
@@ -370,7 +384,7 @@ def compare_workflow_evaluation_variants(
     from collections import Counter
 
     def key(item: TaskEvaluationMetrics) -> tuple[str, str]:
-        return item.workload_id, item.task_id
+        return item.workload_id, item.dataset_version, item.task_id
 
     baseline_counts = Counter(key(item) for item in baseline_items)
     comparison_counts = Counter(key(item) for item in comparison_items)
