@@ -562,3 +562,8 @@ Reconciled the architecture's purpose, logical diagram, principles, and interfac
 ### M33.54 — common session-token and process-environment aliases
 
 Extended the shared sensitive-field detector to cover session, identity, bearer, and JWT token fields, plus process-scoped environment aliases. The detector continues to distinguish operational token metrics and environment status metadata from credential-bearing values. Added focused regression cases. Verification remains pending.
+
+
+### M33.55 — Explicit Control command policy and fresh identity assertions
+
+Added a reusable explicit command allowlist constrained by trusted principal issuer and provider provenance, with an optional exact subject allowlist. Empty allowlists deny by construction; mutations are never implicitly enabled. The authenticated authorizer also rejects principal assertions older than its configurable five-minute default, in addition to future, expired, mismatched, or untrusted assertions. This strengthens policy composition without inventing an OS identity provider or treating a process username/environment variable as authentication. Regression coverage covers command allowlisting, issuer/provider/subject mismatch, stale identity, and invalid freshness configuration. Verification remains pending.
