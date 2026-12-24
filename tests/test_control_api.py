@@ -1722,3 +1722,11 @@ def test_control_api_plain_normalizes_frozen_capability_sets():
     assert ControlApi._plain(frozenset({"verified_text", "verified_code"})) == [
         "verified_code", "verified_text",
     ]
+
+
+def test_control_api_plain_normalizes_registered_project_location_uuids():
+    from uuid import uuid4
+    identifier = uuid4()
+    assert ControlApi._plain({"active_location_id": identifier}) == {
+        "active_location_id": str(identifier),
+    }
