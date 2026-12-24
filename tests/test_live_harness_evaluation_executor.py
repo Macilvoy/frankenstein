@@ -153,3 +153,53 @@ def test_live_harness_executor_blocks_private_trendscope_fixtures_on_cloud_route
         assert "only be sent to a local" in str(exc)
     else:
         raise AssertionError("Private local repository fixtures must not be sent to cloud routes.")
+
+
+
+def test_live_harness_executor_rejects_route_configuration_drift():
+    from core.evaluation.contracts import EvaluationExperiment
+
+    workload = EvaluationWorkload(
+        workload_id="smoke", dataset_version="v1", category="implementation",
+        expected_outcome="A native adapter returns a result.",
+        acceptance_criteria=("Produces a result",),
+        evaluation_method="deterministic", privacy_classification="synthetic",
+    )
+    fixtures = EvaluationFixtureRegistry(
+        (workload,),
+        (EvaluationFixture("fixture-1", "smoke", "v1", "Prompt"),),
+    )
+    baseline = EvaluationRoute("hermes", "local/model")
+    candidate = EvaluationRoute("omp", "local/other-model")
+    executor = LiveHarnessEvaluationExecutor(
+        fixtures=fixtures,
+        harness_registry=_Registry(),
+        routes={"baseline": baseline, "candidate": candidate},
+    )
+    experiment = EvaluationExperiment(
+        experiment_id="exp-route-drift",
+        objective="Verify route pinning.",
+        hypothesis="Only the pinned native route can run.",
+        baseline_variant="baseline",
+        comparison_variants=("candidate",),
+        variant_fingerprints=(
+            ("baseline", baseline.fingerprint),
+            ("candidate", "b" * 64),
+        ),
+        variable_under_test="model",
+        control_conditions=("Same fixture",),
+        workload_versions=(("smoke", "v1"),),
+        metric_names=("duration_ms",),
+        success_criteria=("Execution succeeds",),
+        regression_criteria=("No execution failure",),
+        max_runs=10,
+        rollback_strategy="Keep the baseline route.",
+        created_at=datetime.now(timezone.utc),
+        fixture_fingerprints=fixtures.fingerprints,
+    )
+    try:
+        executor.validate_experiment(experiment)
+    except ValueError as exc:
+        assert "route fingerprints" in str(exc)
+    else:
+        raise AssertionError("A route that differs from the experiment pin must be rejected.")
