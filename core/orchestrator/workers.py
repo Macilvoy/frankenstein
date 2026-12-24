@@ -603,7 +603,10 @@ class WorkerCoordinator:
                                       AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
                                   )
                                   OR (
                                       NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
@@ -624,7 +627,10 @@ class WorkerCoordinator:
                                       AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
                                   )
                                   OR (
                                       NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
@@ -715,7 +721,10 @@ class WorkerCoordinator:
                                       AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
                                   ))
                           )
                           OR (
@@ -725,7 +734,10 @@ class WorkerCoordinator:
                                       AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
-                                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
                                   ))
                           )
                       )
@@ -818,8 +830,13 @@ class WorkerCoordinator:
                     and "execution_recovery_capabilities" not in metadata
                     and all(
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
-                        for key in (
-                            "native_process_id", "native_manifest_path", "native_session_id",
+                        for key in ("native_process_id", "native_manifest_path")
+                    )
+                    and (
+                        str(metadata.get("native_session_id_required", "false")).lower() != "true"
+                        or (
+                            isinstance(metadata.get("native_session_id"), str)
+                            and bool(metadata["native_session_id"].strip())
                         )
                     )
                 )
