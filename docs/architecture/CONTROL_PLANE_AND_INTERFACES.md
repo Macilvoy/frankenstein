@@ -604,3 +604,6 @@ M33.60 adds a dedicated operator guide at `docs/CONTROL_CLI_OPERATIONS.md`, link
 
 
 M33.61 hardens native identity resource handling: failure to release the converted SID allocation or close the process-token handle now fails closed. The original native-operation exception is preserved while token cleanup is attempted on failure paths. Regression coverage exercises both cleanup-failure branches.
+
+
+M33.62 also rejects a nominally successful OpenProcessToken call that returns a null handle, before attempting any TokenUser query. A regression verifies that no later native API is invoked for this invalid handle state.
