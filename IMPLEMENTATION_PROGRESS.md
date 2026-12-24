@@ -1040,3 +1040,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Covers Windows/PostgreSQL prerequisites, list/get/events/reconnect/cancel/reconcile syntax, exclusive event cursors, queued-only cancellation, evidence-only reconciliation, supported resolver types, process-token identity and freshness, immutable command allowlists, and output redaction.
 - Explicitly records HTTP transport and dashboard as deferred and requires future interfaces to reuse the shared Control API.
 - README now links the operator guide. No tests run.
+
+## M33.61 — Fail-closed native identity cleanup (implementation added; verification pending, 2026-12-24)
+
+- Native Windows SID resolution now fails closed if LocalFree cannot release the converted SID string or CloseHandle cannot close the process-token handle.
+- On earlier native failures, the process-token handle is still closed while preserving the original exception.
+- Added mocked tests for LocalFree failure, CloseHandle failure, and cleanup invocation counts.
+- Tests remain unrun pending the consolidated verification pass.
