@@ -5,7 +5,6 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from math import fsum, isfinite
-from statistics import fmean
 from typing import Iterable
 
 
@@ -48,6 +47,12 @@ def _measurement(value: float | None, name: str) -> None:
         finite = False
     if not finite:
         raise ValueError(f"{name} must be finite, non-negative, or None.")
+
+
+def _mean(values: list[float]) -> float | None:
+    if not values:
+        return None
+    return fsum(value / len(values) for value in values)
 
 
 def _aware_datetime(value: datetime, name: str) -> None:
@@ -236,7 +241,10 @@ def summarize_workflow_evaluations(
     ]
 
     total_tokens = sum(token_samples)
-    total_cost = fsum(cost_samples)
+    try:
+        total_cost = fsum(cost_samples)
+    except OverflowError as exc:
+        raise ValueError("Aggregate measured cost exceeds the supported numeric range.") from exc
     return WorkflowEvaluationSummary(
         variant=variant,
         sample_count=len(selected),
@@ -260,11 +268,11 @@ def summarize_workflow_evaluations(
             else None
         ),
         average_duration_ms=(
-            fmean(duration_samples) if duration_samples else None
+            _mean(duration_samples)
         ),
         duration_measurement_sample_count=len(duration_samples),
         average_quality_score=(
-            fmean(quality_samples) if quality_samples else None
+            _mean(quality_samples)
         ),
         quality_measurement_sample_count=len(quality_samples),
         total_retries=sum(item.retries or 0 for item in selected),
@@ -448,7 +456,7 @@ def compare_workflow_evaluation_variants(
             new_value = getter(comparison_by_key[item_key])
             if old_value is not None and new_value is not None:
                 deltas.append(float(new_value) - float(old_value))
-        return len(deltas), fmean(deltas) if deltas else None
+        return len(deltas), _mean(deltas)
 
     def success(item: TaskEvaluationMetrics) -> float:
         return float(item.outcome == "succeeded")
