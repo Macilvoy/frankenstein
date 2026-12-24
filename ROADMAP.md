@@ -3102,3 +3102,5 @@ Verification remains pending; activation and rollback have not been exercised on
 Verification remains pending; tests have been added but not executed.
 
 - Human quality review commands derive reviewer identity from the Windows process-token SID; caller-supplied reviewer labels are no longer accepted. Interactive presence/re-authentication remains outside this identity assertion.
+
+- Added Windows CI matrix coverage for Python 3.12/3.13 to run the complete non-PostgreSQL pytest suite. Local PostgreSQL and real Hermes/OMP acceptance remain separate requirements.
