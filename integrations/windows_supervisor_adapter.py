@@ -260,6 +260,9 @@ class DetachedSupervisorAdapterBridge:
                 "supervisor_pid": str(launch.supervisor_pid),
                 "endpoint_id": launch.endpoint_id,
                 "root_id": launch.root_id,
+                "native_session_id_required": (
+                    "true" if request.metadata.get("native_session_id_required") is True else "false"
+                ),
                 "capture_sequence": str(next_sequence),
             },
         )
@@ -379,6 +382,7 @@ class DetachedSupervisorAdapterBridge:
             ("root_id", "native_root_id"),
             ("endpoint_id", "native_endpoint_id"),
             ("supervisor_pid", "native_process_id"),
+            ("native_session_id_required", "native_session_id_required"),
         ):
             value = values.get(source)
             if isinstance(value, str) and value.strip():
