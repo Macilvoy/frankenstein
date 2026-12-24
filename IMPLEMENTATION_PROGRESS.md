@@ -1432,3 +1432,5 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Human review CLI provenance is now derived from the trusted Windows process-token SID rather than a caller-supplied reviewer label. This identifies the Windows account launching the command; it does not claim interactive-user reauthentication.
 
 - Added a Windows GitHub Actions regression workflow for Python 3.12 and 3.13. It runs the complete pytest suite with PostgreSQL integration explicitly disabled; this is automated Windows CI, not a substitute for the user's local PostgreSQL/real-harness acceptance.
+
+- Added a parser regression test proving the human-review CLI rejects `--reviewer-id` spoofing.
