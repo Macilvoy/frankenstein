@@ -372,7 +372,7 @@ def test_dashboard_dom_ids_and_navigation_targets_are_unique_and_resolvable():
     import re
     from core.control.dashboard import DASHBOARD_HTML
 
-    identifiers = re.findall(r'\\bid="([^"]+)"', DASHBOARD_HTML)
+    identifiers = re.findall(r'\bid="([^"]+)"', DASHBOARD_HTML)
     targets = re.findall(r'data-target="([^"]+)"', DASHBOARD_HTML)
     assert len(identifiers) == len(set(identifiers))
     assert set(targets) <= set(identifiers)
