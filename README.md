@@ -31,8 +31,8 @@ manage the system. Future interfaces must reuse the transport-neutral
 Control API and authoritative application state rather than introduce
 parallel business logic.
 
-Background execution is independent of either interface. Closing a
-terminal or dashboard must not implicitly stop running tasks.
+Background execution is independent of either interface. Closing the
+CLI terminal must not implicitly stop running tasks.
 
 ## Automatic environment management
 
