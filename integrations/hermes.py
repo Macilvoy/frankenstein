@@ -100,11 +100,13 @@ class HermesAdapter(ProcessHarnessAdapter):
         return self._execution_provider.start(prepared)
 
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
-        if self._execution_provider is None:
+        if self._execution_provider is None and self._detached_bridge is None:
             raise HarnessExecutionError("Execution restoration is not configured.")
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
         prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
+        if self._detached_bridge is not None:
+            return self._detached_bridge.restore_existing(prepared)
         restore = getattr(self._execution_provider, "restore_existing", None)
         if not callable(restore):
             raise HarnessExecutionError("Execution provider does not support restoration.")
