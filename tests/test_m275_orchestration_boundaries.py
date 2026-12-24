@@ -217,7 +217,7 @@ def test_expired_executing_lease_is_retained_and_audited():
     }
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata, "codex"),
     )
     coordinator = make_worker_coordinator(cursor)
 
