@@ -46,7 +46,7 @@ frank control operations cancel OPERATION_ID --confirm
 frank control operations reconcile OPERATION_ID --confirm
 ```
 
-Both state-changing commands require the explicit `--confirm` flag. They are
+The CLI help distinguishes queued-only cancellation from evidence-based reconciliation of running operations. Both state-changing commands require the explicit `--confirm` flag. They are
 also added to the per-invocation command allowlist only when that flag is
 present. All commands are authorized through the shared Control API.
 
