@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from dataclasses import replace
 from contextlib import contextmanager
 from threading import Event, Lock, Thread
@@ -169,12 +169,16 @@ def test_control_api_rejects_duplicate_integration_selectors() -> None:
 def test_control_api_redacts_path_objects_even_outside_known_path_fields() -> None:
     result = ControlApi._plain({
         "log_file": Path("C:/Users/operator/private/runtime.log"),
-        "nested": [Path("C:/Users/operator/private/config.json")],
+        "nested": [
+            Path("C:/Users/operator/private/config.json"),
+            PurePosixPath("/home/operator/private/state.json"),
+            PureWindowsPath("C:/Users/operator/private/secrets.json"),
+        ],
     })
 
     assert result == {
         "log_file": "[redacted]",
-        "nested": ["[redacted]"],
+        "nested": ["[redacted]", "[redacted]", "[redacted]"],
     }
 
 
