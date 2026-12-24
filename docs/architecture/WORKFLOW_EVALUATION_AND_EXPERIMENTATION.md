@@ -987,7 +987,7 @@ The native executor validates the complete per-variant route, not merely the var
 frank evaluation routes fingerprints --routes .\evaluation-routes.json
 ```
 
-Copy the resulting variant fingerprints into `variant_fingerprints` in the experiment definition. Any harness, model, or execution-mode drift rejects the run before the first native dispatch. This keeps benchmark comparisons tied to the exact route configuration that was reviewed.
+Copy the resulting variant fingerprints into `variant_fingerprints` in the experiment definition. Any harness, model, execution-mode, or per-run cost-estimate drift rejects the run before the first native dispatch. Add `estimated_cost_usd_per_run` to every route if the experiment is intended to produce an eligible routing feedback profile; no default cost is assumed. This keeps benchmark comparisons tied to the exact route configuration that was reviewed.
 
 
 ## 36. Evidence-gated routing feedback
