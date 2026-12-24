@@ -136,14 +136,12 @@ def test_store_rehydrates_experiment_and_metrics():
     sample = _sample()
     factory.responses.extend([
         [(_experiment_json(experiment),)],
-        [(_experiment_json(experiment),)],
-        [(0,)],
-        [(sample.run_id,)],
+        [(_experiment_json(experiment),), (0,), (sample.run_id,)],
     ])
 
     assert store.get_experiment(experiment.experiment_id) == experiment
     assert store.record_sample(experiment.experiment_id, sample) == sample
-    assert factory.calls == ["orchestration"] * 4
+    assert factory.calls == ["orchestration"] * 2
 
 
 def test_store_rejects_samples_outside_pinned_workload_or_variant():
@@ -161,10 +159,7 @@ def test_store_enforces_run_budget_and_duplicate_run_ids():
     store, factory = _store()
     experiment = _experiment(max_runs=1)
     sample = _sample()
-    factory.responses.extend([
-        [(_experiment_json(experiment),)],
-        [(1,)],
-    ])
+    factory.responses.append([(_experiment_json(experiment),), (1,)])
 
     with pytest.raises(EvaluationRecordConflict, match="max_runs"):
         store.record_sample(experiment.experiment_id, sample)
