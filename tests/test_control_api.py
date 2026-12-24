@@ -1118,3 +1118,35 @@ def test_control_api_preserves_token_metrics_and_environment_status_metadata():
         "token_countdown_label": "refresh window",
         "environment_status_code": "ready",
     }
+
+
+
+def test_control_api_redacts_path_fields_with_dot_and_hyphen_namespaces():
+    class Application:
+        def inspect_environment(self):
+            return {
+                "environment.path": "C:/private/environment",
+                "data-path": "C:/private/data",
+                "nested": {
+                    "interpreter.path": "C:/private/python.exe",
+                    "executable-path": "C:/private/frank.exe",
+                    "wheelhouse.path": "C:/private/wheels",
+                    "service.name": "postgresql",
+                },
+            }
+
+    result = ControlApi(
+        Application(), authorizer=lambda command: True,
+    ).dispatch(_command("environment.inspect", {}))
+
+    assert result.success is True
+    assert result.data == {
+        "environment.path": "[redacted]",
+        "data-path": "[redacted]",
+        "nested": {
+            "interpreter.path": "[redacted]",
+            "executable-path": "[redacted]",
+            "wheelhouse.path": "[redacted]",
+            "service.name": "postgresql",
+        },
+    }
