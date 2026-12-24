@@ -26,12 +26,17 @@ class EvaluationExperimentResult:
 
     experiment_id: str
     samples: tuple[TaskEvaluationMetrics, ...]
-    comparison: WorkflowEvaluationComparison | None
+    comparisons: tuple[WorkflowEvaluationComparison, ...]
     planned_run_count: int
     completed_run_count: int
     stop_reason: str | None
     started_at: datetime
     completed_at: datetime
+
+    @property
+    def comparison(self) -> WorkflowEvaluationComparison | None:
+        """Backward-compatible first comparison, when one is available."""
+        return self.comparisons[0] if self.comparisons else None
 
     @property
     def complete(self) -> bool:
@@ -152,23 +157,24 @@ class EvaluationExperimentRunner:
                     stop_reason = "duration_budget_exceeded"
                     break
 
-        comparison = None
+        comparisons = []
         if samples:
-            try:
-                comparison = compare_workflow_evaluation_variants(
-                    samples,
-                    baseline_variant=experiment.baseline_variant,
-                    comparison_variant=experiment.comparison_variants[0],
-                )
-            except ValueError:
-                # A budget stop can leave one variant without any completed run.
-                comparison = None
+            for comparison_variant in experiment.comparison_variants:
+                try:
+                    comparisons.append(compare_workflow_evaluation_variants(
+                        samples,
+                        baseline_variant=experiment.baseline_variant,
+                        comparison_variant=comparison_variant,
+                    ))
+                except ValueError:
+                    # A budget stop can leave a variant without any completed run.
+                    continue
 
         completed_at = datetime.now(timezone.utc)
         return EvaluationExperimentResult(
             experiment_id=experiment.experiment_id,
             samples=tuple(samples),
-            comparison=comparison,
+            comparisons=tuple(comparisons),
             planned_run_count=planned,
             completed_run_count=len(samples),
             stop_reason=stop_reason,
