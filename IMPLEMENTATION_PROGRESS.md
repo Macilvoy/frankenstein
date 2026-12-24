@@ -1384,3 +1384,6 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added shared Control API `tasks.approvals.list`, `tasks.approve`, and `tasks.reject`. Approval identity is the trusted Control command actor, and decisions require explicit confirmation plus version/policy evidence.
 - Added dashboard approval queue and approve/reject flows; opening or refreshing the queue never performs a decision.
 - Verification remains pending. The native command has not yet been run against the user's configured Windows Hermes/OMP processes or model endpoint. Adapter-provided token/cost/resource telemetry remains optional and is not fabricated.
+
+- Native variant route configurations are now SHA-256 pinned independently of fixture content. Offline route fingerprinting produces the exact values required in experiment definitions, and execution rejects route drift before dispatch.
+- Privacy preflight checks all workloads before reserving runs: TrendScope local repository/test/documentation/operational metadata is permitted only when every route is local; cloud routes accept synthetic/public fixtures only.
