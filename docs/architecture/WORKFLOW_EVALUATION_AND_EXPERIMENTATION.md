@@ -829,6 +829,7 @@ frank evaluation experiments list
 frank evaluation experiments get EXPERIMENT_ID
 frank evaluation experiments samples EXPERIMENT_ID --variant candidate
 frank evaluation experiments reviews EXPERIMENT_ID --run-id RUN_ID
+frank evaluation experiments review EXPERIMENT_ID RUN_ID --reviewer-id reviewer-1 --criteria-file review.json --confirm
 frank evaluation experiments compare EXPERIMENT_ID --variant candidate
 frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate
 ```
@@ -950,3 +951,6 @@ A fixture JSON document has this exact shape (replace the example prompt and rel
 ```
 
 An experiment using this fixture must include the fixture ID and the computed SHA-256 fingerprint in fixture_fingerprints. This makes prompt/context changes explicit and invalidates execution against an old experiment definition.
+
+
+A human review file is a bounded JSON array in the exact acceptance-criteria order. Each entry has criterion, passed (true/false/null), and evidence_reference (a bounded string or null). A pass requires an evidence reference; an unknown result cannot claim evidence. The CLI requires explicit confirmation, matches the completed run to the built-in TrendScope workload version, and stores only the reviewer identity, decisions, evidence references, and score—not the prompt or execution output.
