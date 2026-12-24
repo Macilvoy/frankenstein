@@ -613,6 +613,8 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             fixtures=fixtures, harness_registry=application.harness_registry,
             routes=routes, poll_interval_seconds=args.poll_interval,
             timeout_seconds=args.timeout,
+            database_runtime=application.database_runtime,
+            experiment_id=args.experiment_id,
         )
         service = EvaluationService(store, executor)
         result = service.run_experiment(
