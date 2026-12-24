@@ -221,6 +221,8 @@ frank evaluation experiments compare EXPERIMENT_ID --variant candidate --quality
 frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate --quality-source latest-human
 frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes .\\evaluation-routes.json --quality-source latest-human
 frank evaluation experiments runs EXPERIMENT_ID
+frank evaluation experiments native-attempt EXPERIMENT_ID RUN_ID
+frank evaluation experiments reconcile-run EXPERIMENT_ID RUN_ID --confirm
 frank evaluation experiments uncertainty EXPERIMENT_ID --variant candidate
 frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --variant candidate
 frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regression observed"
@@ -228,7 +230,7 @@ frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regre
 
 Experiment definitions, run reservations, terminal run states, decision records,
 promotion/rollback audit, and structured metric samples are stored in PostgreSQL
-after migrations 017–019 are applied. Runs are reserved before execution;
+after migrations 017–020 are applied. Runs are reserved before execution;
 interrupted runs remain visible and consume the run budget. Paired-bootstrap
 uncertainty reports are deterministic and descriptive, not proof of causality.
 Promotion records require an accepted decision and the exact pinned variant
@@ -243,8 +245,9 @@ Hermes/OMP executor. Native routes and fixture contents are SHA-256 pinned;
 route drift is rejected before dispatch. Local TrendScope repository metadata
 can only be sent to local routes. Human reviews are append-only, and comparisons
 can explicitly select the latest review without silently falling back to
-automated scores. The live executor records duration and outcome; token, cost,
+automated scores. The live executor records durable native execution identity, duration, and outcome; token, cost,
 resource, and TTFT values remain unknown until adapters provide verified
-measurements. No test or native benchmark result is claimed until it is run.
+measurements. An unresolved prior run blocks further dispatch; inspect it and
+only reconcile after independently confirming that its native process has stopped. No test or native benchmark result is claimed until it is run.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
