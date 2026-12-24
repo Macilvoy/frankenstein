@@ -14,7 +14,12 @@ from core.evaluation.decision import (
     EvaluationDecisionPolicy,
     evaluate_workflow_comparison,
 )
-from core.evaluation.quality import RuleBasedQualityEvaluator, apply_quality_assessment
+from core.evaluation.quality import (
+    AcceptanceCriterionResult,
+    RuleBasedQualityEvaluator,
+    apply_quality_assessment,
+    create_human_quality_assessment,
+)
 from core.evaluation.runner import EvaluationExperimentResult, EvaluationExperimentRunner
 from core.evaluation.store import EvaluationRecordConflict, PostgresEvaluationStore
 from core.evaluation.statistics import EvaluationUncertaintyReport, paired_bootstrap_uncertainty
@@ -162,6 +167,24 @@ class EvaluationService:
         return self._store.compare_variants(
             experiment_id, comparison_variant=comparison_variant,
         )
+
+    def record_human_review(
+        self,
+        experiment_id: str,
+        workload: EvaluationWorkload,
+        sample: TaskEvaluationMetrics,
+        *,
+        reviewer_id: str,
+        criteria: tuple[AcceptanceCriterionResult, ...],
+    ) -> str:
+        """Capture append-only human assessment evidence for a completed run."""
+        experiment = self._store.get_experiment(experiment_id)
+        if (workload.workload_id, workload.dataset_version) not in set(experiment.workload_versions):
+            raise ValueError("The reviewed workload version is not pinned by the experiment.")
+        assessment = create_human_quality_assessment(
+            workload, sample, reviewer_id=reviewer_id, criteria=criteria,
+        )
+        return self._store.record_quality_review(experiment_id, workload, assessment)
 
     def uncertainty(
         self,
