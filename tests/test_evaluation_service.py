@@ -12,6 +12,24 @@ class _MemoryStore(PostgresEvaluationStore):
     def __init__(self, experiment, samples=()):
         self.experiment = experiment
         self.samples = list(samples)
+        self.runs = {}
+
+    def begin_run(self, experiment_id, *, run_id, task_id, workload_id, dataset_version, variant):
+        assert experiment_id == self.experiment.experiment_id
+        self.runs[run_id] = {"state": "running", "task_id": task_id, "variant": variant}
+
+    def complete_run(self, experiment_id, sample):
+        assert self.runs[sample.run_id]["state"] == "running"
+        self.runs[sample.run_id]["state"] = "completed"
+        self.samples.append(sample)
+        return sample
+
+    def fail_run(self, experiment_id, run_id, *, failure_category):
+        if self.runs.get(run_id, {}).get("state") != "running":
+            return False
+        self.runs[run_id]["state"] = "failed"
+        self.runs[run_id]["failure_category"] = failure_category
+        return True
 
     def get_experiment(self, experiment_id):
         assert experiment_id == self.experiment.experiment_id
@@ -142,3 +160,20 @@ def test_evaluation_service_applies_quality_checks_before_persisting_metrics():
     assert all(sample.quality_evaluator_id == "acceptance-checks-v1" for sample in store.samples)
     assert all(sample.quality_evidence_references == ("test:acceptance",) for sample in store.samples)
     assert all(sample.quality_assessed_at is not None for sample in store.samples)
+
+
+
+def test_evaluation_service_reserves_runs_and_records_executor_failures():
+    store = _MemoryStore(_experiment())
+    def fail(workload, variant, task_id, run_id):
+        raise RuntimeError("sensitive executor detail")
+
+    service = EvaluationService(store, fail)
+    with pytest.raises(RuntimeError, match="sensitive executor detail"):
+        service.run_experiment("service-experiment", (_workload(),))
+
+    assert len(store.runs) == 1
+    run = next(iter(store.runs.values()))
+    assert run["state"] == "failed"
+    assert run["failure_category"] == "executor_or_evaluation_error"
+    assert store.samples == []
