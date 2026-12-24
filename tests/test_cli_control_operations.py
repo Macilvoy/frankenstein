@@ -150,3 +150,4 @@ def test_control_cli_fails_closed_for_all_identity_provider_failures(monkeypatch
     with pytest.raises(RuntimeError, match="identity could not be established") as error:
         _dispatch_control_operation(args, application)
     assert str(failure) not in str(error.value)
+    assert "command" not in captured
