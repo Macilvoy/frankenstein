@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from core.evaluation import (
+    EvaluationExperiment,
     EvaluationWorkload,
     TaskEvaluationMetrics,
     summarize_workflow_evaluations,
@@ -172,3 +173,54 @@ def test_successful_task_cost_and_token_rates_require_complete_measurement_cover
     assert summary.cost_measurement_sample_count == 1
     assert summary.tokens_per_successful_task is None
     assert summary.cost_per_successful_task_usd is None
+
+
+def _experiment(**overrides) -> EvaluationExperiment:
+    values = {
+        "experiment_id": "context-optimization-01",
+        "objective": "Reduce context preparation and total task cost",
+        "hypothesis": "Selective retrieval lowers total tokens without reducing quality",
+        "baseline_variant": "baseline",
+        "comparison_variants": ("optimized",),
+        "variable_under_test": "retrieval_strategy",
+        "control_conditions": ("same workload version", "same model and harness"),
+        "workload_ids": ("repo-change-01", "debugging-02"),
+        "metric_names": ("task_success_rate", "total_tokens", "duration_ms"),
+        "max_runs": 20,
+        "rollback_strategy": "restore baseline retrieval configuration",
+        "created_at": datetime.now(timezone.utc),
+        "max_cost_usd": 2.0,
+        "max_duration_ms": 600000,
+    }
+    values.update(overrides)
+    return EvaluationExperiment(**values)
+
+
+def test_experiment_contract_captures_reproducible_controls_and_budgets():
+    experiment = _experiment()
+    assert experiment.baseline_variant == "baseline"
+    assert experiment.comparison_variants == ("optimized",)
+    assert experiment.max_runs == 20
+    assert experiment.max_cost_usd == 2.0
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"comparison_variants": ()},
+        {"comparison_variants": ("baseline",)},
+        {"comparison_variants": ("optimized", "optimized")},
+        {"control_conditions": ()},
+        {"workload_ids": ()},
+        {"metric_names": ()},
+        {"max_runs": 0},
+        {"max_runs": True},
+        {"max_cost_usd": float("inf")},
+        {"max_duration_ms": -1},
+        {"created_at": datetime(2026, 1, 1)},
+        {"rollback_strategy": "bad\\nstrategy"},
+    ],
+)
+def test_experiment_contract_rejects_unsafe_or_unbounded_definitions(kwargs):
+    with pytest.raises(ValueError):
+        _experiment(**kwargs)
