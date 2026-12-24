@@ -1132,16 +1132,21 @@ def _dispatch(
         if action == "start":
             if application is not None:
                 starter = getattr(application, "start_managed_service", None)
-                if not callable(starter):
-                    print("Managed service application boundary is unavailable.", file=sys.stderr)
-                    return 1
-                result, inspection = starter(args.identifier)
+                if callable(starter):
+                    result, inspection = starter(args.identifier)
+                else:
+                    result = environment.services.start(args.identifier)
+                    inspection = environment.services.health_check(args.identifier)
             else:
                 result = environment.services.start(args.identifier)
                 inspection = environment.services.health_check(args.identifier)
+            observed_health = getattr(inspection, "healthy", None)
+            observed_state = str(getattr(inspection, "state", "")).lower()
             health = (
-                "healthy" if inspection.healthy is True
-                else "unhealthy" if inspection.healthy is False
+                "healthy" if observed_health is True or (
+                    observed_health is None and observed_state in {"healthy", "ready"}
+                )
+                else "unhealthy" if observed_health is False
                 else "health=unknown"
             )
             print(f"{result.identifier}: {result.state} ({health})")
