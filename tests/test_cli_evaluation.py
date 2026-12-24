@@ -117,3 +117,14 @@ def test_evaluation_cli_parser_exposes_human_review_retrieval():
     assert reviews.evaluation_action == "reviews"
     assert reviews.run_id == "run-1"
     assert reviews.limit == 20
+
+
+
+def test_evaluation_experiment_json_rehydrates_fixture_fingerprint_pairs(tmp_path):
+    payload = asdict(_experiment())
+    payload["created_at"] = payload["created_at"].isoformat()
+    payload["fixture_fingerprints"] = [["fixture-a", "c" * 64]]
+    path = tmp_path / "experiment.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    loaded = _evaluation_experiment_from_file(path)
+    assert loaded.fixture_fingerprints == (("fixture-a", "c" * 64),)
