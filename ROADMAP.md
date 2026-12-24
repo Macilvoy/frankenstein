@@ -2507,3 +2507,7 @@ Source review found that M33.37's requirement for succeeded ControlOperation sna
 ### M33.42 — Immutable lifecycle transition metadata snapshot (implementation added; verification pending, 2026-12-24)
 
 Closed the remaining validation-to-persistence mutation window in transition_operation. Reconciliation/lifecycle event metadata is now recursively normalized and detached before database connection acquisition, and the exact snapshot validated at the boundary is merged into the persisted lifecycle event. This mirrors the immutable pre-connection snapshot already used by generic event append. Added a regression that mutates nested caller-owned metadata as the connection is acquired and verifies the persisted event retains the validated snapshot. Tests remain unrun pending consolidated verification.
+
+### M33.43 — Execute the persisted default integration target snapshot (implementation added; verification pending, 2026-12-24)
+
+Tracked integration installation now rebuilds its internal dispatch command with the exact validated selector list persisted in the operation request context. Previously, omitted selectors were snapshotted for recovery but the original command still passed None to the installer, allowing the Environment Manager to resolve a changed default catalog and execute a different target set. Updated the regression to mutate the default catalog after its first read and assert the installer receives the original snapshot with no second catalog lookup. Tests remain unrun pending consolidated verification.
