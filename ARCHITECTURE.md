@@ -373,3 +373,8 @@ The process-token adapter validates the SID as a user identity, not merely as a 
 
 
 The generic path-field matcher also treats exact `directory` and `dir` keys as path-bearing values. This complements suffix matching for names such as `cache_directory` and `project_dir`, while avoiding unrelated keys such as `service_directory_count`.
+
+
+## Control Principal Freshness Ceiling
+
+The shared authenticated Control authorizer accepts only positive authentication-age windows of at most five minutes. A caller cannot weaken freshness enforcement by configuring a longer maximum age; the principal must also remain unexpired and its authentication timestamp cannot be in the future. Identity providers may issue shorter-lived assertions, and expiry is always checked independently of the age ceiling.
