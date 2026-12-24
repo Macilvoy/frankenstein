@@ -214,6 +214,30 @@ def test_control_store_append_event_returns_the_same_normalized_payload_it_persi
     }
 
 
+def test_control_store_append_event_uses_immutable_preconnection_payload_snapshot():
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-created")
+    payload = {"status": "validated"}
+    database = store.database
+
+    class MutatingDatabase:
+        settings = database.settings
+
+        def connect(self, *, purpose):
+            payload["status"] = object()
+            return database.connect(purpose=purpose)
+
+    store.database = MutatingDatabase()
+    event = store.append_event(
+        "operation-1", event_id="event-snapshot",
+        event_type="operation.observation", payload=payload,
+    )
+
+    assert event.payload == {"status": "validated"}
+    import json
+    assert json.loads(cursor.events[-1][4]) == {"status": "validated"}
+
+
 def test_control_store_transitions_atomically_and_replays_ordered_events() -> None:
     store, cursor = make_store()
     store.create_operation(operation(), event_id="event-1")
