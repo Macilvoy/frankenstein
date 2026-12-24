@@ -505,7 +505,8 @@ class PostgresControlStore:
         event_payload = {} if payload is None else payload
         if not isinstance(event_payload, Mapping):
             raise TypeError("Event payload must be a mapping.")
-        json.dumps(_json_value(event_payload), allow_nan=False)
+        normalized_event_payload = _json_value(event_payload)
+        json.dumps(normalized_event_payload, allow_nan=False)
         with self.database.connect(purpose="control.event.append") as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -520,7 +521,7 @@ class PostgresControlStore:
                         raise ControlOperationConflict("Terminal operations cannot receive new events.")
                     return self._append_event(
                         cursor, self._events, operation_id, event_id,
-                        event_type, event_payload,
+                        event_type, normalized_event_payload,
                     )
 
     def list_events(
