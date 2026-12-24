@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
@@ -279,6 +280,7 @@ class EvaluationExperiment:
     hypothesis: str
     baseline_variant: str
     comparison_variants: tuple[str, ...]
+    variant_fingerprints: tuple[tuple[str, str], ...]
     variable_under_test: str
     control_conditions: tuple[str, ...]
     workload_versions: tuple[tuple[str, str], ...]
@@ -298,6 +300,8 @@ class EvaluationExperiment:
         _aware_datetime(self.created_at, "created_at")
         if not isinstance(self.comparison_variants, tuple) or not self.comparison_variants:
             raise ValueError("comparison_variants must be a non-empty tuple.")
+        if not isinstance(self.variant_fingerprints, tuple) or not self.variant_fingerprints:
+            raise ValueError("variant_fingerprints must be a non-empty tuple.")
         if not isinstance(self.control_conditions, tuple) or not self.control_conditions:
             raise ValueError("control_conditions must be a non-empty tuple.")
         if (
@@ -316,6 +320,26 @@ class EvaluationExperiment:
                 _identifier(value, f"{field_name}[{index}]")
             if len(set(values)) != len(values):
                 raise ValueError(f"{field_name} must not contain duplicates.")
+        expected_variants = {self.baseline_variant, *self.comparison_variants}
+        fingerprint_variants = set()
+        for index, reference in enumerate(self.variant_fingerprints):
+            if not isinstance(reference, tuple) or len(reference) != 2:
+                raise ValueError(
+                    f"variant_fingerprints[{index}] must be a (variant, sha256) tuple."
+                )
+            variant, fingerprint = reference
+            _identifier(variant, f"variant_fingerprints[{index}].variant")
+            if not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None:
+                raise ValueError(
+                    f"variant_fingerprints[{index}].sha256 must be a lowercase SHA-256 hex digest."
+                )
+            if variant in fingerprint_variants:
+                raise ValueError("variant_fingerprints must not repeat variants.")
+            fingerprint_variants.add(variant)
+        if fingerprint_variants != expected_variants:
+            raise ValueError(
+                "variant_fingerprints must cover the baseline and every comparison variant exactly."
+            )
         normalized_workload_versions = []
         for index, reference in enumerate(self.workload_versions):
             if not isinstance(reference, tuple) or len(reference) != 2:
