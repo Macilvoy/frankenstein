@@ -73,6 +73,8 @@ def build_evaluation_routing_feedback(
         profile = {
             "harness_id": route.harness_id,
             "model_id": route.model_id,
+            "execution_mode": route.execution_mode,
+            "route_fingerprint": route.fingerprint,
             "quality_score": summary.average_quality_score,
             "latency_seconds": summary.average_duration_ms / 1000.0,
             "estimated_cost": summary.cost_per_successful_task_usd,
