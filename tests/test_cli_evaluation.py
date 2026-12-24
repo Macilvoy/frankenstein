@@ -136,7 +136,6 @@ def test_evaluation_cli_parser_requires_confirmation_for_human_review_capture(tm
     criteria_file.write_text("[]", encoding="utf-8")
     args = _build_parser().parse_args([
         "evaluation", "experiments", "review", "exp-1", "run-1",
-        "--reviewer-id", "reviewer-1",
         "--criteria-file", str(criteria_file),
         "--confirm",
     ])
