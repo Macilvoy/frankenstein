@@ -1015,3 +1015,5 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - The test is platform-independent; actual Windows API execution remains unverified until the consolidated Windows pass.
 
 - CLI hardening: interactive help now advertises Control operations, and native process-token acquisition errors are converted to a concise denial message at the CLI boundary.
+
+- Additional identity coverage: non-Windows calls fail closed, and the process token handle is verified to close when TokenUser retrieval fails.
