@@ -128,14 +128,18 @@ class PostgresControlStore:
         )
         sequence = cursor.fetchone()[0]
         occurred_at = datetime.now(timezone.utc)
+        normalized_payload = _json_value(payload)
+        serialized_payload = json.dumps(normalized_payload, allow_nan=False)
         cursor.execute(
             f"""INSERT INTO {events}
                 (event_id, operation_id, sequence, event_type, occurred_at, payload)
                 VALUES (%s, %s, %s, %s, %s, %s::jsonb)""",
             (event_id, operation_id, sequence, event_type, occurred_at,
-             json.dumps(_json_value(payload), allow_nan=False)),
+             serialized_payload),
         )
-        return ControlEvent(event_id, sequence, event_type, occurred_at, payload)
+        return ControlEvent(
+            event_id, sequence, event_type, occurred_at, normalized_payload,
+        )
 
     def create_operation(self, operation: ControlOperation, *, event_id: str) -> ControlOperation:
         if not isinstance(operation, ControlOperation):
