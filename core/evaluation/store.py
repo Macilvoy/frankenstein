@@ -240,7 +240,7 @@ class PostgresEvaluationStore:
     ) -> tuple[TaskEvaluationMetrics, ...]:
         self._validate_experiment_id(experiment_id)
         self.get_experiment(experiment_id)
-        if quality_source not in {"deterministic", "latest-human"}:
+        if not isinstance(quality_source, str) or quality_source not in {"deterministic", "latest-human"}:
             raise ValueError("quality_source must be deterministic or latest-human.")
         if variant is not None and (
             not isinstance(variant, str) or not variant.strip() or variant != variant.strip()
