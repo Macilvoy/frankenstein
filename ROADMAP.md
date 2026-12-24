@@ -2483,3 +2483,7 @@ The Control API now redacts all pathlib Path values, not only values under known
 ### M33.36 — Pre-connection request-context serialization (implementation added; verification pending, 2026-12-24)
 
 Operation creation now serializes request_context before opening a database connection in both queued and atomic-running paths. Regression coverage asserts invalid JSON values fail without opening a connection. Tests remain unrun.
+
+### M33.37 — Successful-operation completion invariant (implementation added; verification pending, 2026-12-24)
+
+Succeeded operation snapshots now require progress_percent=100, and migration 016 enforces the same invariant in PostgreSQL, including rejecting NULL. Added contract and migration regression coverage. Tests remain unrun.
