@@ -216,9 +216,9 @@ class LiveHarnessEvaluationExecutor:
     """Execute real native harnesses through HarnessExecutionCoordinator.
 
     Routes are supplied explicitly per experiment variant. No routing policy is
-    mutated and no automatic retry is attempted. Every run has a fresh ephemeral
-    durable native attempt identity when a database runtime is supplied and is
-    bounded by a hard wall-clock timeout.
+    mutated and no automatic retry is attempted. Every run has a fresh attempt
+    identity, persisted when a database runtime is supplied, and is bounded by
+    a hard wall-clock timeout.
     """
 
     def __init__(
