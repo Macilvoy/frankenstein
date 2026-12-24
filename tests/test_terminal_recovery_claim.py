@@ -53,7 +53,7 @@ class FakeCursor:
                 if candidate is not None else None
             )
 
-        elif "SELECT id, status, metadata, harness_id" in normalized:
+        elif "SELECT id, status, metadata" in normalized:
             candidate = self.candidate
             self.results.append(
                 (candidate[1], candidate[3], candidate[4], candidate[6] if len(candidate) > 6 else "codex")
