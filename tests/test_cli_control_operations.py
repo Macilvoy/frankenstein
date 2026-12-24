@@ -6,9 +6,7 @@ from types import SimpleNamespace
 from core.policies.authorization import AuthenticatedPrincipal
 from core.cli import _build_parser, _dispatch_control_operation
 
-
 def _install_control_fakes(monkeypatch, captured):
-    import os
     import core.cli as cli
     import core.control as control
     import core.control.recovery as recovery
