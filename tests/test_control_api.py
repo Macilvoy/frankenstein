@@ -844,3 +844,38 @@ def test_control_operation_rejects_nonfinite_progress(progress):
             submitted_at=datetime.now(timezone.utc),
             progress_percent=progress,
         )
+
+
+@pytest.mark.parametrize("state", ["queued", "running", "failed", "cancelled"])
+def test_control_operation_rejects_result_data_outside_succeeded_state(state):
+    error = (
+        ControlError("operation_failed", "Operation failed.")
+        if state == "failed" else None
+    )
+    with pytest.raises(ValueError, match="Only succeeded operations"):
+        ControlOperation(
+            operation_id=f"op-result-{state}",
+            operation_type="services.start",
+            state=state,
+            submitted_at=datetime.now(timezone.utc),
+            result={"unexpected": True},
+            error=error,
+        )
+
+
+def test_control_operation_allows_empty_result_for_non_success_terminal_states():
+    failed = ControlOperation(
+        operation_id="op-failed-empty-result",
+        operation_type="services.start",
+        state="failed",
+        submitted_at=datetime.now(timezone.utc),
+        error=ControlError("operation_failed", "Operation failed."),
+    )
+    cancelled = ControlOperation(
+        operation_id="op-cancelled-empty-result",
+        operation_type="services.start",
+        state="cancelled",
+        submitted_at=datetime.now(timezone.utc),
+    )
+    assert failed.result == {}
+    assert cancelled.result == {}
