@@ -2535,3 +2535,7 @@ Extended the single-pass Control contract snapshotter to accept tuples as JSON a
 ### M33.49 — Canonical UTC reconciliation evidence timestamps (implementation added; verification pending, 2026-12-24)
 
 Reconciliation evidence observations now normalize valid timezone-aware timestamps to UTC at the resolution contract boundary. The persisted lifecycle event therefore uses a canonical timestamp representation regardless of the resolver's local offset, while naive or invalid-offset timestamps remain rejected. Added a non-UTC offset normalization regression. Tests remain unrun pending consolidated verification.
+
+### M33.50 — Explicit queued-operation cancellation (implementation added; verification pending, 2026-12-24)
+
+Added an authorized `operations.cancel` command and a store-level cancellation boundary for queued operations. Cancellation takes the same per-operation exclusive lock used by tracked execution and recovery, re-reads the operation under that lock, and persists the `cancelled` state with its lifecycle event and an operator-requested audit marker. Running operations are intentionally not marked cancelled: the generic Control store has no signal to interrupt the owning service safely, so such requests return an operation conflict and leave the operation running for its domain owner/reconciler. Added store and API regressions for successful queued cancellation, authorization denial, and fail-closed running cancellation. Tests remain unrun pending consolidated verification.
