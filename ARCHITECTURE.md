@@ -393,3 +393,8 @@ The authenticated Control authorizer is immutable after construction. Its truste
 ## Windows TokenUser Buffer Sizing Contract
 
 The native process-token adapter accepts the TokenUser buffer-sizing probe only when GetTokenInformation reports failure with ERROR_INSUFFICIENT_BUFFER and a positive required size. An unexpected successful return is rejected even if a size is populated; the adapter does not proceed to read or convert a buffer based on an inconsistent sizing result. The token handle is still closed on this failure path.
+
+
+## Immutable Windows Process-Token Identity Provider
+
+The Windows process-token principal provider is immutable after construction. Its SID resolver and assertion lifetime cannot be reassigned on the provider instance, preventing accidental replacement of the native identity source or extension of the assertion lifetime after the provider has been trusted by the Control authorizer. The provider remains a process-token identity assertion, not proof of interactive user presence.
