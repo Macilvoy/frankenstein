@@ -1,0 +1,72 @@
+from dataclasses import asdict
+from datetime import datetime, timezone
+import json
+
+import pytest
+
+from core.cli import _build_parser, _evaluation_experiment_from_file
+from core.evaluation import EvaluationExperiment
+
+
+def _experiment():
+    return EvaluationExperiment(
+        experiment_id="cli-experiment",
+        objective="Compare context strategies",
+        hypothesis="Candidate preserves quality with lower cost",
+        baseline_variant="baseline",
+        comparison_variants=("candidate",),
+        variant_fingerprints=(("baseline", "a" * 64), ("candidate", "b" * 64)),
+        variable_under_test="context_strategy",
+        control_conditions=("same workload version",),
+        workload_versions=(("workload-a", "v1"),),
+        metric_names=("quality_score", "estimated_cost_usd"),
+        success_criteria=("quality does not regress",),
+        regression_criteria=("cost does not increase",),
+        max_runs=2,
+        rollback_strategy="restore baseline",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def test_evaluation_cli_parser_exposes_experiment_operations():
+    listing = _build_parser().parse_args(["evaluation", "experiments", "list", "--limit", "20"])
+    assert listing.evaluation_action == "list"
+    assert listing.limit == 20
+
+    create = _build_parser().parse_args(["evaluation", "experiments", "create", "experiment.json"])
+    assert create.definition.name == "experiment.json"
+
+    samples = _build_parser().parse_args([
+        "evaluation", "experiments", "samples", "exp-1", "--variant", "candidate",
+    ])
+    assert samples.experiment_id == "exp-1"
+    assert samples.variant == "candidate"
+
+    compare = _build_parser().parse_args([
+        "evaluation", "experiments", "compare", "exp-1", "--variant", "candidate",
+    ])
+    assert compare.comparison_variant == "candidate"
+
+
+def test_evaluation_experiment_json_file_rehydrates_contract(tmp_path):
+    experiment = _experiment()
+    payload = asdict(experiment)
+    payload["created_at"] = experiment.created_at.isoformat()
+    path = tmp_path / "experiment.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert _evaluation_experiment_from_file(path) == experiment
+
+
+def test_evaluation_experiment_json_rejects_unknown_fields(tmp_path):
+    path = tmp_path / "experiment.json"
+    path.write_text('{"experiment_id":"x","unexpected":"private-context"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="unsupported fields"):
+        _evaluation_experiment_from_file(path)
+
+
+def test_evaluation_experiment_json_rejects_duplicate_keys(tmp_path):
+    path = tmp_path / "experiment.json"
+    path.write_text('{"experiment_id":"first","experiment_id":"second"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate JSON key"):
+        _evaluation_experiment_from_file(path)
