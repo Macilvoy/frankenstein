@@ -398,3 +398,8 @@ The native process-token adapter accepts the TokenUser buffer-sizing probe only 
 ## Immutable Windows Process-Token Identity Provider
 
 The Windows process-token principal provider is immutable after construction. Its SID resolver and assertion lifetime cannot be reassigned on the provider instance, preventing accidental replacement of the native identity source or extension of the assertion lifetime after the provider has been trusted by the Control authorizer. The provider remains a process-token identity assertion, not proof of interactive user presence.
+
+
+## Immutable Reconciliation Authority
+
+A configured `ControlOperationReconciler` is immutable after construction. Its operation store and authoritative outcome resolver cannot be replaced on the reconciler instance, preventing accidental runtime substitution of the persistence boundary or the domain observer used to settle uncertain operations. Resolver registration remains an explicit composition-time responsibility of the resolver registry.
