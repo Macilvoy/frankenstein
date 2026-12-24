@@ -56,7 +56,7 @@ deployment model.
 | 4 | Context Engine | Implementation complete; real-world validation outstanding |
 | 5 | Orchestration Engine | Operational baseline implemented; worker/harness path validated; broader production validation ongoing |
 | 6 | Harness integrations | Three adapters implemented and live-validated; remaining compatibility targets deferred |
-| 7 | Real-world validation | Versioned workload contracts, bounded runner, durable run ledger, quality assessment, paired bootstrap uncertainty, decision and promotion audit implemented; executable real-harness fixtures and measured baselines remain open |
+| 7 | Real-world validation | Versioned workloads, pinned executable fixture registry, durable run ledger, deterministic and human quality evidence, paired bootstrap uncertainty, decision and promotion audit implemented; real Hermes/OMP execution and measured baselines remain open |
 
 Statuses describe the current known project state. They do not imply that every acceptance criterion has passed.
 
