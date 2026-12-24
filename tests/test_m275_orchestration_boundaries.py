@@ -214,6 +214,7 @@ def test_expired_executing_lease_is_retained_and_audited():
         "native_process_id": "12345",
         "native_manifest_path": "C:/fake/manifest.json",
         "native_session_id": "session-1",
+        "native_recovery_enabled": True,
     }
     cursor = FakeCursor(
         expired_rows=[expired_row()],
