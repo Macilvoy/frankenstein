@@ -124,16 +124,38 @@ def _has_control_chars(value: str) -> bool:
     return any(ord(char) < 32 or ord(char) == 127 for char in value)
 
 
+def is_sensitive_field_name(key: Any) -> bool:
+    """Recognize exact and namespaced credential-bearing field names."""
+    normalized = str(key).strip().lower().replace("-", "_").replace(".", "_")
+    if normalized in FORBIDDEN_SENSITIVE_KEYS:
+        return True
+    parts = tuple(part for part in normalized.split("_") if part)
+    sensitive_components = {
+        "password", "secret", "token", "credential", "credentials",
+        "authorization", "bearer", "dsn", "environ", "environment",
+    }
+    if any(part in sensitive_components for part in parts):
+        return True
+    compound_names = {
+        ("api", "key"), ("private", "key"), ("connection", "string"),
+        ("access", "token"), ("refresh", "token"), ("client", "secret"),
+    }
+    return any(
+        parts[index:index + len(compound)] == compound
+        for compound in compound_names
+        for index in range(len(parts) - len(compound) + 1)
+    )
+
+
 def validate_no_sensitive_data(
     value: Any,
     *,
     context_label: str = "authorization payload",
 ) -> None:
-    """Reject credentials, secrets, tokens, or unrestricted environment data."""
+    """Reject credentials, secrets, tokens, or unrestricted env data."""
     if isinstance(value, Mapping):
         for key, child in value.items():
-            normalized = str(key).strip().lower().replace("-", "_")
-            if normalized in FORBIDDEN_SENSITIVE_KEYS:
+            if is_sensitive_field_name(key):
                 raise SensitiveDataError(
                     f"Sensitive key '{key}' is not permitted in {context_label}."
                 )
