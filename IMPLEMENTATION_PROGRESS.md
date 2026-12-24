@@ -1107,3 +1107,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - The authorizer continues to require an unexpired principal and rejects future authentication timestamps; callers can choose a stricter positive age window but cannot configure a weaker one.
 - Added a regression rejecting a six-minute configured age window.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.70 — Reject DEL in reconciliation evidence references (implementation added; verification pending, 2026-12-24)
+
+- Extended evidence-reference validation to reject ASCII DEL (0x7F), alongside the existing C0 control-character rejection.
+- Added a regression for a DEL-suffixed evidence reference.
+- Tests remain unrun pending the consolidated verification pass.
