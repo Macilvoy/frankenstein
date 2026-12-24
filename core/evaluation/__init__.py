@@ -31,6 +31,11 @@ from core.evaluation.decision import (
     evaluate_workflow_comparison,
 )
 from core.evaluation.service import EvaluationExecutionOutput, EvaluationService
+from core.evaluation.statistics import (
+    EvaluationUncertaintyReport,
+    PairedMetricInterval,
+    paired_bootstrap_uncertainty,
+)
 
 __all__ = [
     "EvaluationExperiment",
@@ -58,4 +63,7 @@ __all__ = [
     "evaluate_workflow_comparison",
     "EvaluationExecutionOutput",
     "EvaluationService",
+    "EvaluationUncertaintyReport",
+    "PairedMetricInterval",
+    "paired_bootstrap_uncertainty",
 ]
