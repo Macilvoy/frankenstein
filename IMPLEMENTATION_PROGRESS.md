@@ -1013,3 +1013,5 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 
 - Added a mocked native API test for the TokenUser resolver. It verifies that OpenProcessToken/GetTokenInformation are resolved from Advapi32 and that CloseHandle/LocalFree are called after successful SID extraction.
 - The test is platform-independent; actual Windows API execution remains unverified until the consolidated Windows pass.
+
+- CLI hardening: interactive help now advertises Control operations, and native process-token acquisition errors are converted to a concise denial message at the CLI boundary.
