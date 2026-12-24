@@ -32,6 +32,12 @@ from core.evaluation.decision import (
     evaluate_workflow_comparison,
 )
 from core.evaluation.service import EvaluationExecutionOutput, EvaluationService
+from core.evaluation.fixtures import (
+    EvaluationFixture,
+    EvaluationFixtureRegistry,
+    FixtureEvaluationExecutor,
+    load_evaluation_fixtures,
+)
 from core.evaluation.statistics import (
     EvaluationUncertaintyReport,
     PairedMetricInterval,
@@ -68,4 +74,8 @@ __all__ = [
     "EvaluationUncertaintyReport",
     "PairedMetricInterval",
     "paired_bootstrap_uncertainty",
+    "EvaluationFixture",
+    "EvaluationFixtureRegistry",
+    "FixtureEvaluationExecutor",
+    "load_evaluation_fixtures",
 ]
