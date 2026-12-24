@@ -2539,3 +2539,8 @@ Reconciliation evidence observations now normalize valid timezone-aware timestam
 ### M33.50 — Explicit queued-operation cancellation (implementation added; verification pending, 2026-12-24)
 
 Added an authorized `operations.cancel` command and a store-level cancellation boundary for queued operations. Cancellation takes the same per-operation exclusive lock used by tracked execution and recovery, re-reads the operation under that lock, and persists the `cancelled` state with its lifecycle event and an operator-requested audit marker. Running operations are intentionally not marked cancelled: the generic Control store has no signal to interrupt the owning service safely, so such requests return an operation conflict and leave the operation running for its domain owner/reconciler. Added store and API regressions for successful queued cancellation, authorization denial, and fail-closed running cancellation. Tests remain unrun pending consolidated verification.
+
+
+### Control Plane interface scope decision — 2026-12-24
+
+HTTP/network transport and the optional dashboard are deferred. They are not blockers or acceptance criteria for the current Control Plane milestone. Continue with the transport-neutral shared API, CLI integration, and explicit production composition of trusted identity plus command authorization. The CLI remains the complete standalone operator interface; later HTTP/dashboard work must reuse the same contracts and services.
