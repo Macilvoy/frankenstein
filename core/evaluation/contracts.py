@@ -384,8 +384,12 @@ class EvaluationExperiment:
             raise ValueError("workload_versions must not contain duplicates.")
         if self.baseline_variant in self.comparison_variants:
             raise ValueError("baseline_variant cannot also be a comparison variant.")
-        if isinstance(self.max_runs, bool) or not isinstance(self.max_runs, int) or self.max_runs <= 0:
-            raise ValueError("max_runs must be a positive integer.")
+        if (
+            isinstance(self.max_runs, bool)
+            or not isinstance(self.max_runs, int)
+            or not 1 <= self.max_runs <= 100000
+        ):
+            raise ValueError("max_runs must be an integer between 1 and 100000.")
         _measurement(self.max_cost_usd, "max_cost_usd")
         _measurement(self.max_duration_ms, "max_duration_ms")
 
