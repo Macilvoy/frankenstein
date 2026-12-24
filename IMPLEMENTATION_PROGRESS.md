@@ -959,3 +959,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Detects namespaced credential components across dotted, hyphenated, and underscored names, including API keys, passwords, tokens, client/private secrets, connection strings, and authorization values.
 - Added tests for both rejection and output redaction while preserving ordinary service metadata.
 - Tests not run; consolidated verification remains pending.
+
+
+### M33.53 — scope-consistent CLI-first architecture (implemented; unverified)
+
+- Reconciled architecture purpose, logical diagram, principles, and security wording with the explicit CLI-first scope decision.
+- HTTP transport and dashboard remain deferred and are not current acceptance criteria.
+- Future interfaces must reuse the transport-neutral Control API.
+- No tests run; consolidated verification remains pending.
