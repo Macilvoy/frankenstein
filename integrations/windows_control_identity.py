@@ -35,15 +35,15 @@ def _resolve_current_process_user_sid() -> str:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32.GetCurrentProcess.restype = ctypes.c_void_p
-    kernel32.OpenProcessToken.argtypes = (
+    advapi32.OpenProcessToken.argtypes = (
         ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p),
     )
-    kernel32.OpenProcessToken.restype = ctypes.c_int
-    kernel32.GetTokenInformation.argtypes = (
+    advapi32.OpenProcessToken.restype = ctypes.c_int
+    advapi32.GetTokenInformation.argtypes = (
         ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
         ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32),
     )
-    kernel32.GetTokenInformation.restype = ctypes.c_int
+    advapi32.GetTokenInformation.restype = ctypes.c_int
     kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
     kernel32.CloseHandle.restype = ctypes.c_int
     advapi32.ConvertSidToStringSidW.argtypes = (
@@ -54,21 +54,21 @@ def _resolve_current_process_user_sid() -> str:
     kernel32.LocalFree.restype = ctypes.c_void_p
 
     token = ctypes.c_void_p()
-    if not kernel32.OpenProcessToken(
+    if not advapi32.OpenProcessToken(
         kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token),
     ):
         raise OSError(ctypes.get_last_error(), "Could not open the current process token.")
 
     try:
         required = ctypes.c_uint32()
-        kernel32.GetTokenInformation(
+        advapi32.GetTokenInformation(
             token, _TOKEN_USER, None, 0, ctypes.byref(required),
         )
         error = ctypes.get_last_error()
         if required.value <= 0 or error != _ERROR_INSUFFICIENT_BUFFER:
             raise OSError(error, "Could not size the Windows TokenUser record.")
         buffer = ctypes.create_string_buffer(required.value)
-        if not kernel32.GetTokenInformation(
+        if not advapi32.GetTokenInformation(
             token, _TOKEN_USER, buffer, required.value, ctypes.byref(required),
         ):
             raise OSError(ctypes.get_last_error(), "Could not read the Windows TokenUser record.")
