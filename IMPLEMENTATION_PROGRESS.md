@@ -1171,3 +1171,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Frozen registries use an immutable mapping and reject later registrations.
 - Added regressions for registry freeze and resolver dependency reassignment.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.78 — Seal frozen recovery resolver registry state (implementation added; verification pending, 2026-12-24)
+
+- Restricted resolver registration keys to the canonical lowercase Control operation-name grammar.
+- Sealed registry attribute assignment after freeze, preventing callers from flipping the frozen flag or replacing the immutable resolver mapping through direct attribute assignment.
+- Added regressions for malformed operation identifiers and direct mutation attempts after freeze.
+- Tests remain unrun pending the consolidated verification pass.
