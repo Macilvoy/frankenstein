@@ -22,12 +22,13 @@ from core.control.contracts import (
 )
 
 
-def _command(name: str, payload=None, *, actor="operator") -> ControlCommand:
+def _command(name: str, payload=None, *, actor="operator", confirmed=True) -> ControlCommand:
     return ControlCommand(
         command_id="command-1",
         name=name,
         actor=actor,
         payload=payload or {},
+        confirmed=confirmed,
     )
 
 
@@ -1203,3 +1204,23 @@ def test_control_api_freezes_authorization_dependencies_and_handler_routing():
     with pytest.raises(AttributeError, match="configuration is immutable"):
         api._handlers = {}
     assert api.authorizer is authorizer
+
+
+
+def test_control_api_requires_explicit_confirmation_before_authorizing_mutations():
+    store = MemoryControlStore()
+    store.create_operation(
+        ControlOperation(
+            "op-confirmation", "services.start", "queued", datetime.now(timezone.utc),
+        ),
+        event_id="event-confirmation",
+    )
+    api = ControlApi(
+        SimpleNamespace(), authorizer=lambda command: True, operation_store=store,
+    )
+    result = api.dispatch(_command(
+        "operations.cancel", {"operation_id": "op-confirmation"}, confirmed=False,
+    ))
+    assert result.success is False
+    assert result.error.code == "confirmation_required"
+    assert store.get_operation("op-confirmation").state == "queued"
