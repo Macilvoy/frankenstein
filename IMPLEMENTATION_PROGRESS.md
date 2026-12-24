@@ -1395,3 +1395,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added `frank evaluation experiments feedback`; it persists the decision against a quiescent snapshot and emits a planning-profile candidate with decision/run evidence provenance.
 - The report does not mutate production routing. Activation/rollback still requires a separate explicit deployment-control path.
 - Added regression tests; verification remains pending.
+
+
+### M34.27 — Durable native evaluation attempt lifecycle
+
+- Added migration 020 and `PostgresEvaluationAttemptRepository`.
+- The native execution ID, harness/model assignment, attempt status, and adapter-approved metadata survive a CLI crash. Prompts, fixture context, and raw output are not persisted.
+- Evaluation runs are blocked while a prior reservation remains unresolved.
+- Added `native-attempt` inspection and `reconcile-run --confirm`. Reconciliation only closes a reservation after the operator independently confirms that the native process is no longer active; it never retries or cancels.
+- Added migration/store/CLI regression tests. No tests or Windows live-harness runs have been executed in this batch.
