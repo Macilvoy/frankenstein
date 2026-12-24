@@ -31,7 +31,7 @@ from core.evaluation.decision import (
     EvaluationDecisionPolicy,
     evaluate_workflow_comparison,
 )
-from core.evaluation.service import EvaluationExecutionOutput, EvaluationService
+from core.evaluation.service import EvaluationExecutionOutput, EvaluationService, NativeEvaluationUnresolvedError
 from core.evaluation.fixtures import (
     EvaluationFixture,
     EvaluationFixtureRegistry,
@@ -76,6 +76,7 @@ __all__ = [
     "evaluate_workflow_comparison",
     "EvaluationExecutionOutput",
     "EvaluationService",
+    "NativeEvaluationUnresolvedError",
     "EvaluationUncertaintyReport",
     "PairedMetricInterval",
     "paired_bootstrap_uncertainty",
