@@ -313,13 +313,20 @@ class ControlApi:
                 "executable_path",
                 "data_path",
                 "wheelhouse",
+                "path",
+                "cwd",
+                "working_directory",
             }
             normalized = {}
             for key, item in value.items():
                 normalized_key = str(key).strip().lower().replace("-", "_").replace(".", "_")
+                is_path_field = (
+                    normalized_key in redacted_fields
+                    or normalized_key.endswith(("_path", "_directory", "_dir"))
+                )
                 if (
                     is_sensitive_field_name(normalized_key)
-                    or normalized_key in redacted_fields
+                    or is_path_field
                 ) and item is not None:
                     normalized[key] = "[redacted]"
                 elif normalized_key == "diagnostic" and item:
