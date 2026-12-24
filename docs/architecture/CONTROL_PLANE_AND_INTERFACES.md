@@ -495,3 +495,7 @@ Both queued-only and atomic queued-to-running operation creation now recursively
 ### M33.37 — Successful-operation completion invariant (implementation added; verification pending, 2026-12-24)
 
 The immutable ControlOperation contract now requires every succeeded snapshot to have exactly 100 percent progress. Migration 016 adds the matching PostgreSQL CHECK constraint, explicitly rejecting NULL as well as partial progress for succeeded rows. This aligns snapshots, transition behavior (which sets success to 100%), and durable storage. Added contract and migration regression coverage. Tests remain unrun.
+
+### M33.38 — Cross-platform pure-path redaction (implementation added; verification pending, 2026-12-24)
+
+Control API serialization now redacts pathlib.PurePath values rather than only concrete pathlib.Path instances. This covers both concrete and pure POSIX/Windows path representations, including path values created for a non-host platform. Added regression coverage for Path, PurePosixPath, and PureWindowsPath. Tests remain unrun.
