@@ -591,6 +591,13 @@ class PostgresEvaluationStore:
                 if cursor.fetchone()[0] != 0:
                     raise EvaluationRecordConflict("A newer decision supersedes this promotion decision.")
                 cursor.execute(
+                    f"""SELECT COUNT(*) FROM {self._quality_reviews}
+                        WHERE experiment_id = %s AND assessed_at > %s""",
+                    (experiment_id, decision_created_at),
+                )
+                if cursor.fetchone()[0] != 0:
+                    raise EvaluationRecordConflict("New human reviews invalidate this promotion decision.")
+                cursor.execute(
                     f"""SELECT promotion_id FROM {self._promotions}
                         WHERE experiment_id = %s AND state = 'promoted' FOR UPDATE""",
                     (experiment_id,),
