@@ -177,6 +177,8 @@ class ControlOperation:
             or not 0 <= self.progress_percent <= 100
         ):
             raise ValueError("Operation progress must be between 0 and 100.")
+        if self.state == "succeeded" and self.progress_percent != 100:
+            raise ValueError("Succeeded operations must have 100 percent progress.")
         if self.state == "failed" and self.error is None:
             raise ValueError("Failed operations require a structured error.")
         if self.error is not None and (
