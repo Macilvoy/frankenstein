@@ -85,3 +85,21 @@ def test_authenticated_control_authorizer_fails_closed_on_sensitive_payload_or_p
 
     assert authorizer(sensitive) is False
     assert failing_policy(_command()) is False
+
+
+def test_sensitive_field_name_detects_namespaced_and_compound_credentials():
+    from core.policies.authorization import is_sensitive_field_name
+
+    for key in (
+        "openai_api_key",
+        "postgres-password",
+        "oauth.refresh_token",
+        "provider_client_secret",
+        "signing_private_key",
+        "database_connection_string",
+        "service_authorization_header",
+    ):
+        assert is_sensitive_field_name(key) is True
+
+    for key in ("service_name", "service_state", "token_countdown_label"):
+        assert is_sensitive_field_name(key) is False
