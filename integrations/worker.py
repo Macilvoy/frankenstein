@@ -150,6 +150,7 @@ class HarnessWorker:
         self._shutdown_requested = False
         self._active_sessions = {}
         self._terminal_ack_pending: set[tuple[str, str]] = set()
+        self._completion_ack_pending = self._terminal_ack_pending
         self._completion_affinity_finished: set[tuple[str, str]] = set()
 
     def _build_auth_context(
@@ -1014,8 +1015,9 @@ class HarnessWorker:
         """Renew the lease, then poll and reconcile native execution."""
         if not hasattr(self, "_terminal_ack_pending"):
             self._terminal_ack_pending = set(
-                getattr(self, "_terminal_ack_pending", set())
+                getattr(self, "_completion_ack_pending", set())
             )
+        self._completion_ack_pending = self._terminal_ack_pending
         if not hasattr(self, "_completion_affinity_finished"):
             self._completion_affinity_finished = set()
         retried = self._retry_completion_acknowledgement(session)
@@ -1377,13 +1379,16 @@ class HarnessWorker:
         self, session: HarnessWorkerSession
     ) -> None:
         """Complete an adapter-owned acknowledgement after task finalization."""
+        pending = getattr(self, "_terminal_ack_pending", None)
+        if pending is None:
+            pending = getattr(self, "_completion_ack_pending", set())
+        self._terminal_ack_pending = pending
+        self._completion_ack_pending = pending
         acknowledge = getattr(self._executions, "acknowledge_completion", None)
         if not callable(acknowledge):
             acknowledge = getattr(self._executions, "acknowledge_terminal", None)
         if not callable(acknowledge):
-            getattr(self, "_terminal_ack_pending", set()).discard(
-                (session.task_id, session.attempt_id)
-            )
+            pending.discard((session.task_id, session.attempt_id))
             getattr(self, "_completion_affinity_finished", set()).discard(
                 (session.task_id, session.attempt_id)
             )
@@ -1393,12 +1398,10 @@ class HarnessWorker:
         except Exception as exc:
             detail = " ".join(str(exc).split())[:600]
             raise HarnessWorkerError(
-                "Execution completion acknowledgement remains pending: "
+                "Execution completion acknowledgement failed and remains pending: "
                 f"{type(exc).__name__}: {detail}"
             ) from exc
-        getattr(self, "_terminal_ack_pending", set()).discard(
-            (session.task_id, session.attempt_id)
-        )
+        pending.discard((session.task_id, session.attempt_id))
         getattr(self, "_completion_affinity_finished", set()).discard(
             (session.task_id, session.attempt_id)
         )
