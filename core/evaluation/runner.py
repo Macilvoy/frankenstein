@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from math import fsum
-from time import monotonic
 from typing import Callable, Iterable
 from uuid import uuid4
 
@@ -40,6 +39,7 @@ class EvaluationExperimentResult:
         return self.stop_reason is None and self.completed_run_count == self.planned_run_count
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class EvaluationExperimentRunner:
     """Execute a reproducible variant schedule through an injected task executor.
 
@@ -49,12 +49,12 @@ class EvaluationExperimentRunner:
     are performed implicitly.
     """
 
-    __slots__ = ("_executor",)
+    _executor: EvaluationExecutor
 
     def __init__(self, executor: EvaluationExecutor) -> None:
         if not callable(executor):
             raise TypeError("An evaluation executor callback is required.")
-        self._executor = executor
+        object.__setattr__(self, "_executor", executor)
 
     def run(
         self,
@@ -104,7 +104,6 @@ class EvaluationExperimentRunner:
                     schedule.append((workload, variant, task_id))
 
         started_at = datetime.now(timezone.utc)
-        start_clock = monotonic()
         samples: list[TaskEvaluationMetrics] = []
         seen_run_ids: set[str] = set()
         stop_reason = None
@@ -167,9 +166,6 @@ class EvaluationExperimentRunner:
                 comparison = None
 
         completed_at = datetime.now(timezone.utc)
-        # Keep monotonic elapsed time observed for diagnostics without confusing
-        # it with the sum of task durations used for the declared budget.
-        _elapsed_ms = (monotonic() - start_clock) * 1000
         return EvaluationExperimentResult(
             experiment_id=experiment.experiment_id,
             samples=tuple(samples),
