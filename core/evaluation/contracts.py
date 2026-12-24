@@ -9,7 +9,7 @@ from typing import Iterable
 
 
 _OUTCOMES = frozenset({"succeeded", "failed", "partial", "cancelled"})
-_EXECUTION_MODES = frozenset({"local", "cloud", "mixed"})
+_EXECUTION_MODES = frozenset({"local", "cloud", "mixed", "unknown"})
 _DIFFICULTIES = frozenset({"simple", "moderate", "complex", "unknown"})
 
 
