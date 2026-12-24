@@ -114,3 +114,16 @@ def test_sensitive_field_name_redacts_token_namespaces_without_matching_token_me
     assert is_sensitive_field_name("token_count") is False
     assert is_sensitive_field_name("token_countdown_label") is False
     assert is_sensitive_field_name("environment_status_code") is False
+
+
+def test_sensitive_field_name_detects_common_session_and_identity_tokens():
+    from core.policies.authorization import is_sensitive_field_name
+
+    for key in (
+        "session_token",
+        "id_token",
+        "bearer_token",
+        "jwt_token",
+        "worker_process_env",
+    ):
+        assert is_sensitive_field_name(key) is True
