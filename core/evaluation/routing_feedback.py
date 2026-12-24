@@ -5,7 +5,8 @@ when quality, latency, cost, paired-sample, and decision evidence are complete.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
+from hashlib import sha256
 
 from core.evaluation.contracts import TaskEvaluationMetrics, summarize_workflow_evaluations
 from core.evaluation.decision import EvaluationDecision
@@ -51,6 +52,8 @@ def build_evaluation_routing_feedback(
     reasons = []
     if decision.status != "accepted":
         reasons.append("The paired regression decision is not accepted.")
+    if decision.decision_id is None:
+        reasons.append("A persisted evaluation decision ID is required.")
     if paired_count < minimum_samples:
         reasons.append("The paired sample count is below the routing feedback minimum.")
     if summary.quality_measurement_sample_count != summary.sample_count or summary.average_quality_score is None:
@@ -70,11 +73,13 @@ def build_evaluation_routing_feedback(
             "latency_seconds": summary.average_duration_ms / 1000.0,
             "estimated_cost": summary.cost_per_successful_task_usd,
             "local": route.execution_mode == "local",
-            "evidence": {
-                "paired_sample_count": paired_count,
-                "sample_count": summary.sample_count,
-                "run_ids": sorted(item.run_id for item in samples if item.variant == variant),
-                "decision_id": decision.decision_id,
+            "metadata": {
+                "evaluation_decision_id": decision.decision_id,
+                "paired_sample_count": str(paired_count),
+                "sample_count": str(summary.sample_count),
+                "evidence_run_ids_sha256": sha256(
+                    "\\n".join(sorted(item.run_id for item in samples if item.variant == variant)).encode("utf-8")
+                ).hexdigest(),
             },
         }
     return EvaluationRoutingFeedback(
