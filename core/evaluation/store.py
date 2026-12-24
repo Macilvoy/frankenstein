@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime, timezone
+from uuid import uuid4
 import json
 import re
 from typing import Any, Mapping
@@ -387,6 +388,137 @@ class PostgresEvaluationStore:
         names = ("run_id", "task_id", "workload_id", "dataset_version", "variant",
                  "state", "started_at", "finished_at", "failure_category")
         return tuple(dict(zip(names, row)) for row in rows)
+
+    def record_decision(self, experiment_id: str, *, comparison_variant: str, decision, policy) -> str:
+        """Persist the exact advisory gate result and thresholds used to derive it."""
+        from dataclasses import asdict
+        self._validate_experiment_id(experiment_id)
+        if not isinstance(comparison_variant, str) or not comparison_variant.strip():
+            raise ValueError("comparison_variant must be a non-empty string.")
+        if not hasattr(decision, "status") or not hasattr(policy, "__dataclass_fields__"):
+            raise TypeError("A validated evaluation decision and policy are required.")
+        decision_id = f"decision-{uuid4().hex}"
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s FOR UPDATE",
+                    (experiment_id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
+                experiment = _experiment_from_payload(row[0])
+                if comparison_variant not in experiment.comparison_variants:
+                    raise ValueError("comparison_variant is not part of the experiment.")
+                cursor.execute(
+                    f"""INSERT INTO {self._decisions}
+                        (decision_id, experiment_id, comparison_variant, status,
+                         paired_sample_count, policy, reasons, created_at)
+                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)""",
+                    (decision_id, experiment_id, comparison_variant, decision.status,
+                     decision.paired_sample_count, _json_text(asdict(policy)),
+                     _json_text({"items": list(decision.reasons)}),
+                     datetime.now(timezone.utc)),
+                )
+        return decision_id
+
+    def promote_variant(
+        self,
+        experiment_id: str,
+        *,
+        decision_id: str,
+        variant: str,
+        target_fingerprint: str,
+        previous_fingerprint: str | None = None,
+    ) -> str:
+        """Record an evidence-gated promotion; does not mutate routing configuration."""
+        self._validate_experiment_id(experiment_id)
+        if not isinstance(decision_id, str) or not re.fullmatch(r"decision-[0-9a-f]{32}", decision_id):
+            raise ValueError("Invalid evaluation decision identifier.")
+        if not isinstance(target_fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", target_fingerprint):
+            raise ValueError("Invalid target configuration fingerprint.")
+        if previous_fingerprint is not None and (
+            not isinstance(previous_fingerprint, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", previous_fingerprint)
+        ):
+            raise ValueError("Invalid previous configuration fingerprint.")
+        promotion_id = f"promotion-{uuid4().hex}"
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s FOR UPDATE",
+                    (experiment_id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
+                experiment = _experiment_from_payload(row[0])
+                fingerprints = dict(experiment.variant_fingerprints)
+                if variant not in experiment.comparison_variants or fingerprints.get(variant) != target_fingerprint:
+                    raise ValueError("Promotion target must match a pinned comparison variant fingerprint.")
+                cursor.execute(
+                    f"""SELECT status FROM {self._decisions}
+                        WHERE decision_id = %s AND experiment_id = %s AND comparison_variant = %s
+                        FOR UPDATE""",
+                    (decision_id, experiment_id, variant),
+                )
+                decision_row = cursor.fetchone()
+                if decision_row is None or decision_row[0] != "accepted":
+                    raise EvaluationRecordConflict("Promotion requires a persisted accepted decision for this variant.")
+                cursor.execute(
+                    f"""SELECT promotion_id FROM {self._promotions}
+                        WHERE experiment_id = %s AND state = 'promoted' FOR UPDATE""",
+                    (experiment_id,),
+                )
+                if cursor.fetchone() is not None:
+                    raise EvaluationRecordConflict("An active promotion must be rolled back before another promotion.")
+                now = datetime.now(timezone.utc)
+                cursor.execute(
+                    f"""INSERT INTO {self._promotions}
+                        (promotion_id, experiment_id, decision_id, variant, state,
+                         target_fingerprint, previous_fingerprint, rollback_reason, created_at, updated_at)
+                        VALUES (%s, %s, %s, %s, 'promoted', %s, %s, NULL, %s, %s)""",
+                    (promotion_id, experiment_id, decision_id, variant, target_fingerprint,
+                     previous_fingerprint, now, now),
+                )
+        return promotion_id
+
+    def rollback_promotion(self, experiment_id: str, promotion_id: str, *, reason: str) -> bool:
+        """Close an active promotion with an audited rollback reason."""
+        self._validate_experiment_id(experiment_id)
+        if (
+            not isinstance(promotion_id, str)
+            or not re.fullmatch(r"promotion-[0-9a-f]{32}", promotion_id)
+            or not isinstance(reason, str) or not reason.strip()
+            or reason != reason.strip() or len(reason) > 500
+            or any(ord(char) < 32 or ord(char) == 127 for char in reason)
+        ):
+            raise ValueError("Invalid promotion rollback metadata.")
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""UPDATE {self._promotions}
+                        SET state = 'rolled_back', rollback_reason = %s, updated_at = %s
+                        WHERE experiment_id = %s AND promotion_id = %s AND state = 'promoted'""",
+                    (reason, datetime.now(timezone.utc), experiment_id, promotion_id),
+                )
+                if cursor.rowcount == 1:
+                    return True
+                cursor.execute(
+                    f"SELECT 1 FROM {self._promotions} WHERE experiment_id = %s AND promotion_id = %s",
+                    (experiment_id, promotion_id),
+                )
+                if cursor.fetchone() is None:
+                    raise EvaluationExperimentNotFound("The promotion record was not found.")
+                return False
+
+    @property
+    def _decisions(self) -> str:
+        return f"{self._schema}.frank_evaluation_decisions"
+
+    @property
+    def _promotions(self) -> str:
+        return f"{self._schema}.frank_evaluation_promotions"
 
     @staticmethod
     def _validate_experiment_id(value: str) -> None:
