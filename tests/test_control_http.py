@@ -145,6 +145,7 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "Frankenstein Control" in page
         assert "localStorage" not in page
         assert "textContent" in page
+        assert "Stream live events" in page
         assert response.getheader("Content-Security-Policy") is not None
         connection.close()
     finally:
@@ -199,6 +200,35 @@ def test_http_streams_authorized_operation_events_and_closes_on_terminal_state()
         assert "event: operation" in body
         assert "operation.succeeded" in body
         connection.close()
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
+
+
+
+def test_bearer_authenticator_is_immutable_and_rejects_weak_tokens():
+    with pytest.raises(ValueError):
+        BearerTokenAuthenticator("short", actor="local-user")
+    authenticator = BearerTokenAuthenticator("i" * 40, actor="local-user")
+    with pytest.raises(AttributeError):
+        authenticator.actor = "attacker"
+
+
+def test_sse_rejects_invalid_replay_cursor_before_streaming():
+    token = "v" * 40
+    server, thread = _start(
+        _StreamingControlApi(),
+        BearerTokenAuthenticator(token, actor="stream-user"),
+    )
+    try:
+        status, payload = _request(
+            server, "GET",
+            "/v1/operations/op-1/events/stream?after_sequence=-1",
+            token=token,
+        )
+        assert status == 400
+        assert payload["error"] == "invalid_event_cursor"
     finally:
         server.shutdown()
         server.close()
