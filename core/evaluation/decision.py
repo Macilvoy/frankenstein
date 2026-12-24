@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
+import re
 
 from core.evaluation.contracts import WorkflowEvaluationComparison
 
@@ -69,7 +70,7 @@ class EvaluationDecision:
             raise ValueError("An evaluation decision requires explanatory reasons.")
         if self.decision_id is not None and (
             not isinstance(self.decision_id, str)
-            or not __import__("re").fullmatch(r"decision-[0-9a-f]{32}", self.decision_id)
+            or not re.fullmatch(r"decision-[0-9a-f]{32}", self.decision_id)
         ):
             raise ValueError("decision_id must be a valid persisted decision identifier or None.")
 
