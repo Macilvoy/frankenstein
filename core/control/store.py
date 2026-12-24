@@ -151,6 +151,9 @@ class PostgresControlStore:
             raise ValueError("New durable operations must start at version 1.")
         if operation.error is not None or operation.progress_percent is not None or operation.result:
             raise ValueError("New durable operations cannot contain completion data.")
+        serialized_request_context = json.dumps(
+            _json_value(operation.request_context), allow_nan=False,
+        )
         with self.database.connect(purpose="control.operation.create") as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -159,7 +162,7 @@ class PostgresControlStore:
                             (operation_id, operation_type, state, submitted_at, request_context)
                             VALUES (%s, %s, 'queued', %s, %s::jsonb)""",
                         (operation.operation_id, operation.operation_type, operation.submitted_at,
-                         json.dumps(_json_value(operation.request_context), allow_nan=False)),
+                         serialized_request_context),
                     )
                     self._append_event(
                         cursor, self._events, operation.operation_id, event_id,
@@ -192,6 +195,9 @@ class PostgresControlStore:
             raise ValueError("New durable operations must start at version 1.")
         if operation.error is not None or operation.progress_percent is not None or operation.result:
             raise ValueError("New durable operations cannot contain completion data.")
+        serialized_request_context = json.dumps(
+            _json_value(operation.request_context), allow_nan=False,
+        )
         with self.database.connect(purpose="control.operation.create_running") as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -201,8 +207,7 @@ class PostgresControlStore:
                              request_context, version)
                             VALUES (%s, %s, 'running', %s, %s::jsonb, 2)""",
                         (operation.operation_id, operation.operation_type,
-                         operation.submitted_at,
-                         json.dumps(_json_value(operation.request_context), allow_nan=False)),
+                         operation.submitted_at, serialized_request_context),
                     )
                     self._append_event(
                         cursor, self._events, operation.operation_id, queued_event_id,
