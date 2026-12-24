@@ -20,7 +20,7 @@ from pathlib import Path
 from core.application import ApplicationRuntime, create_application
 from core.environment import EnvironmentManager
 from core.orchestrator.models import TaskRequest, TaskStatus
-from core.orchestrator.planning import RoutingPolicy, assign_role, select_route
+from core.orchestrator.planning import RoutingCandidate, RoutingPolicy, assign_role, select_route
 from core.orchestrator.capability_routing import build_routing_candidates
 from core.orchestrator.planning_config import load_planning_configuration
 from core.orchestrator.task_analysis import (
@@ -318,6 +318,10 @@ def _build_parser() -> argparse.ArgumentParser:
     prepare.add_argument(
         "--config", dest="planning_config",
         help="Planning configuration JSON (defaults to config/orchestration-planning.json).",
+    )
+    prepare.add_argument(
+        "--use-promoted-routes", action="store_true",
+        help="Include explicitly activated evaluation promotion profiles in routing selection.",
     )
     cancel = task_actions.add_parser("cancel", help="Cancel a task that must not be dispatched.")
     cancel.add_argument("task_id", help="Task identifier.")
@@ -1585,6 +1589,29 @@ def _dispatch(
                 else Path(__file__).resolve().parents[1] / "config" / "orchestration-planning.json"
             )
             roles, profiles, context_tokens = load_planning_configuration(config_path)
+            if args.use_promoted_routes:
+                if application.database_runtime is None:
+                    raise RuntimeError("Promoted routing profiles require configured PostgreSQL.")
+                from core.evaluation import PostgresEvaluationStore
+                promoted_profiles = PostgresEvaluationStore(
+                    application.database_runtime,
+                ).list_active_routing_profiles()
+                merged_profiles = {
+                    (profile.harness_id.casefold(), profile.model_id.casefold()): profile
+                    for profile in profiles
+                }
+                for item in promoted_profiles:
+                    promoted = RoutingCandidate(
+                        harness_id=item["harness_id"],
+                        model_id=item["model_id"],
+                        local=item["local"],
+                        quality_score=float(item["quality_score"]),
+                        latency_seconds=float(item["latency_seconds"]),
+                        estimated_cost=float(item["estimated_cost"]),
+                        metadata=item.get("metadata", {}),
+                    )
+                    merged_profiles[(promoted.harness_id.casefold(), promoted.model_id.casefold())] = promoted
+                profiles = tuple(merged_profiles.values())
             task = orchestration.get_task(args.task_id)
             approved_by = validate_approver_identity(args.approved_by)
             if args.task_type is not None and not args.task_type.strip():
