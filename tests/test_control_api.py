@@ -1224,3 +1224,62 @@ def test_control_api_requires_explicit_confirmation_before_authorizing_mutations
     assert result.success is False
     assert result.error.code == "confirmation_required"
     assert store.get_operation("op-confirmation").state == "queued"
+
+
+
+def test_control_api_exposes_authorized_task_and_project_read_models():
+    task_calls = []
+    project_calls = []
+    task = SimpleNamespace(task_id="task-1", status="ready")
+
+    class Orchestration:
+        def get_task(self, task_id):
+            task_calls.append(("get", task_id))
+            return task
+
+        def get_task_progress(self, task_id, *, event_limit):
+            task_calls.append(("progress", task_id, event_limit))
+            return {"task_id": task_id, "events": ()}
+
+        def list_task_events(self, task_id, *, after_sequence, limit):
+            task_calls.append(("events", task_id, after_sequence, limit))
+            return ()
+
+    class Projects:
+        def list_projects(self):
+            project_calls.append("list")
+            return ()
+
+        def get(self, project_id):
+            project_calls.append(project_id)
+            return {"project_id": project_id}
+
+    api = ControlApi(SimpleNamespace(
+        orchestration=Orchestration(),
+        location_registry=Projects(),
+    ))
+    task_result = api.dispatch(_command("tasks.get", {"task_id": "task-1"}))
+    progress = api.dispatch(_command("tasks.progress", {"task_id": "task-1"}))
+    events = api.dispatch(_command("tasks.events", {"task_id": "task-1"}))
+    projects = api.dispatch(_command("projects.list"))
+    project = api.dispatch(_command("projects.get", {"project_id": "trendscope"}))
+
+    assert task_result.success is True
+    assert task_result.data["task"]["task_id"] == "task-1"
+    assert progress.success is True
+    assert events.success is True
+    assert projects.data["projects"] == []
+    assert project.data["project"]["project_id"] == "trendscope"
+    assert task_calls[0] == ("get", "task-1")
+    assert project_calls == ["list", "trendscope"]
+
+
+def test_control_api_rejects_invalid_task_history_bounds():
+    class Orchestration:
+        def get_task_progress(self, task_id, *, event_limit):
+            raise AssertionError("must not dispatch invalid limit")
+
+    api = ControlApi(SimpleNamespace(orchestration=Orchestration()))
+    result = api.dispatch(_command("tasks.progress", {"task_id": "task-1", "event_limit": 1000}))
+    assert result.success is False
+    assert result.error.code == "invalid_request"
