@@ -142,6 +142,38 @@ def operation():
     )
 
 
+@pytest.mark.parametrize("method", ["create_operation", "create_running_operation"])
+def test_control_store_validates_request_context_before_opening_database(method):
+    store, _ = make_store()
+
+    class TrackingDatabase:
+        def __init__(self, database):
+            self._database = database
+            self.settings = database.settings
+            self.connect_calls = 0
+
+        def connect(self, *, purpose):
+            self.connect_calls += 1
+            return self._database.connect(purpose=purpose)
+
+    database = TrackingDatabase(store.database)
+    store.database = database
+    invalid = ControlOperation(
+        "operation-1", "environment.install", "queued",
+        datetime.now(timezone.utc), request_context={"oversized": 10 ** 5000},
+    )
+
+    with pytest.raises(ValueError):
+        if method == "create_operation":
+            store.create_operation(invalid, event_id="event-1")
+        else:
+            store.create_running_operation(
+                invalid, queued_event_id="event-1", running_event_id="event-2",
+            )
+
+    assert database.connect_calls == 0
+
+
 def test_control_store_creates_operation_and_initial_event() -> None:
     store, cursor = make_store()
     created = store.create_operation(operation(), event_id="event-1")
