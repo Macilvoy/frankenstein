@@ -340,10 +340,10 @@ class ControlApi:
     @staticmethod
     def _plain(value: Any) -> Any:
         if is_dataclass(value):
-            return {
-                item.name: ControlApi._plain(getattr(value, item.name))
+            return ControlApi._plain({
+                item.name: getattr(value, item.name)
                 for item in fields(value)
-            }
+            })
         if isinstance(value, tuple):
             return [ControlApi._plain(item) for item in value]
         if isinstance(value, list):
