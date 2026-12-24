@@ -557,3 +557,8 @@ The current Control Plane milestone is intentionally CLI-first. The transport-ne
 - Optional web dashboard and browser-specific interaction/state management.
 
 The active milestone scope is to finish the shared Control API contract and its CLI integration, provide explicit production composition for authenticated identity and command policy, and ensure the CLI exposes the essential operation inspection, reconnect, cancellation, and recovery workflows without duplicating domain logic. The CLI must remain independently usable; no dashboard process or network listener is required. Deferred interfaces must consume the same Control API later rather than introduce parallel business logic.
+
+
+### M33.51 — recursive sensitive-result redaction
+
+The transport-neutral Control API recursively redacts credential-bearing result fields using the same normalized sensitive-key denylist as authorization payload validation. Redaction is case-insensitive and treats hyphens and underscores consistently, including nested mappings and arrays. This protects environment inspection and future domain results even when a subsystem returns a secret-bearing field that was not part of the command request. Null values remain null; non-null sensitive values are replaced before leaving the API boundary. Regression coverage exercises nested mappings, arrays, key normalization, and safe-field preservation. Verification remains pending.
