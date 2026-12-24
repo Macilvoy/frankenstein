@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Iterable
 
 from core.evaluation.contracts import (
@@ -169,7 +169,47 @@ class EvaluationService:
         comparison_variant: str | None = None,
         policy: EvaluationDecisionPolicy = EvaluationDecisionPolicy(),
     ) -> EvaluationDecision:
+        experiment = self._store.get_experiment(experiment_id)
+        selected_variant = comparison_variant or experiment.comparison_variants[0]
         comparison = self._store.compare_variants(
-            experiment_id, comparison_variant=comparison_variant,
+            experiment_id, comparison_variant=selected_variant,
         )
-        return evaluate_workflow_comparison(comparison, policy)
+        decision = evaluate_workflow_comparison(comparison, policy)
+        decision_id = self._store.record_decision(
+            experiment_id,
+            comparison_variant=selected_variant,
+            decision=decision,
+            policy=policy,
+        )
+        return replace(decision, decision_id=decision_id)
+
+    def promote(
+        self,
+        experiment_id: str,
+        *,
+        decision_id: str,
+        variant: str,
+        previous_fingerprint: str | None = None,
+    ) -> str:
+        experiment = self._store.get_experiment(experiment_id)
+        fingerprints = dict(experiment.variant_fingerprints)
+        if variant not in fingerprints:
+            raise ValueError("variant is not pinned by the experiment.")
+        return self._store.promote_variant(
+            experiment_id,
+            decision_id=decision_id,
+            variant=variant,
+            target_fingerprint=fingerprints[variant],
+            previous_fingerprint=previous_fingerprint,
+        )
+
+    def rollback(
+        self,
+        experiment_id: str,
+        promotion_id: str,
+        *,
+        reason: str,
+    ) -> bool:
+        return self._store.rollback_promotion(
+            experiment_id, promotion_id, reason=reason,
+        )
