@@ -1366,3 +1366,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Quality enrichment now preserves evaluator provenance even when some criteria remain unknown; unknown assessments still do not produce quality scores or acceptance counts.
 - PostgreSQL JSONB rehydration restores evidence references as tuples.
 - Added service assertions for provenance retention. Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.16 — Multi-variant paired experiment reports (implementation added; verification pending, 2026-12-24)
+
+- Changed `EvaluationExperimentResult` to retain a paired comparison for every declared comparison variant.
+- Kept a first-comparison convenience property for existing single-comparison callers.
+- Added regression coverage for experiments with multiple comparison variants. Tests remain unrun pending the consolidated verification pass.
