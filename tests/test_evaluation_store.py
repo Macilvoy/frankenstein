@@ -58,10 +58,13 @@ class _Factory:
     def __init__(self):
         self.responses = []
         self.calls = []
+        self.cursors = []
 
     def __call__(self, settings, *, purpose):
         self.calls.append(purpose)
-        return _Connection(_Cursor(self.responses.pop(0)))
+        cursor = _Cursor(self.responses.pop(0))
+        self.cursors.append(cursor)
+        return _Connection(cursor)
 
 
 def _store():
@@ -227,8 +230,9 @@ def test_store_persists_decision_policy_and_reason_array():
         policy=policy,
     )
     assert decision_id.startswith("decision-")
-    sql, params = factory.calls and (None, None) or (None, None)
-    # The fake DB records SQL on its cursor; verify the JSON payloads were passed as JSON.
+    _, params = factory.cursors[-1].calls[-1]
+    assert json.loads(params[5]) == asdict(policy)
+    assert json.loads(params[6]) == ["quality improved"]
     assert factory.calls == ["orchestration"]
 
 
