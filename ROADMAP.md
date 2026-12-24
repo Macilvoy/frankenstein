@@ -2700,3 +2700,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Freeze the SID resolver and assertion lifetime once the process-token identity provider is constructed.
 - Add regression coverage for attempts to replace the identity source or extend its lifetime. Verification pending.
+
+
+### M33.74 — Make reconciliation dependencies immutable
+
+- Freeze the operation store and authoritative outcome resolver on each configured reconciler instance.
+- Add regression coverage preventing runtime replacement of either dependency. Verification pending.
