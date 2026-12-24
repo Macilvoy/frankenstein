@@ -1162,3 +1162,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Extended the transport-neutral ControlCommand actor contract to reject the same controls before authorization or dispatch.
 - Added regressions for C1 controls, bidi override, directional isolates, and actor spoofing characters.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.77 — Freeze reconciliation resolver composition (implementation added; verification pending, 2026-12-24)
+
+- Made managed-service and managed-integration outcome resolver instances immutable after their domain-manager dependency is validated.
+- Added an explicit registry freeze boundary: resolver registration remains available during composition, then ControlOperationReconciler freezes the registry when accepting it as its authoritative resolver.
+- Frozen registries use an immutable mapping and reject later registrations.
+- Added regressions for registry freeze and resolver dependency reassignment.
+- Tests remain unrun pending the consolidated verification pass.
