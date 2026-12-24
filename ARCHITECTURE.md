@@ -378,3 +378,8 @@ The generic path-field matcher also treats exact `directory` and `dir` keys as p
 ## Control Principal Freshness Ceiling
 
 The shared authenticated Control authorizer accepts only positive authentication-age windows of at most five minutes. A caller cannot weaken freshness enforcement by configuring a longer maximum age; the principal must also remain unexpired and its authentication timestamp cannot be in the future. Identity providers may issue shorter-lived assertions, and expiry is always checked independently of the age ceiling.
+
+
+## Reconciliation Evidence Reference Validation
+
+Evidence references attached to reconciliation lifecycle events reject ASCII control characters, including DEL (0x7F), in addition to enforcing a trimmed non-empty value and a bounded length. This keeps externally supplied evidence identifiers safe for logs and operator inspection without changing their opaque-reference semantics.
