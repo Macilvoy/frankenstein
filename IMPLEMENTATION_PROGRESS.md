@@ -1308,3 +1308,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Preflight the remaining max_runs budget before execution; retain the store's independent transactional row-lock enforcement against concurrent overrun.
 - Exposed programmatic experiment create/read/list, execution, and persisted comparison methods. No automatic retries, production routing changes, or automatic quality judgments.
 - Added service tests for persistence, insufficient remaining budget, and executor identity mismatch. Tests remain unrun pending the consolidated verification pass.
+
+
+## M34.10 — Evaluation experiment CLI (implementation added; verification pending, 2026-12-24)
+
+- Added `frank evaluation experiments create|list|get|samples|compare` commands backed by `PostgresEvaluationStore`.
+- Added strict JSON definition loading with duplicate-key and unknown-field rejection, explicit array/pair shape checks, timezone-aware timestamp parsing, and full `EvaluationExperiment` contract validation.
+- Experiment creation persists metadata only; CLI does not execute tasks or mutate routing.
+- Added parser and definition-loading tests; updated README and evaluation specification. Tests remain unrun pending the consolidated verification pass.
