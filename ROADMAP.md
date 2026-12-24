@@ -2908,3 +2908,12 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Added regression-gate tests for accepted improvements, quality regressions, incomplete cost measurements, and non-improving variants.
 - Statistical uncertainty analysis, durable decision/promotion records, rollback tracking, and routing feedback remain outstanding.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.13 — Evaluation decision service and CLI report
+
+- Added `EvaluationService.evaluate()` to apply explicit decision policies to persisted paired comparisons.
+- Added `frank evaluation experiments evaluate ID --variant VARIANT` using conservative default thresholds.
+- Added CLI parser coverage and updated operator documentation.
+- Decision reports remain advisory; they do not promote configuration, change routing, or trigger rollback.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
