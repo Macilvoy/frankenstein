@@ -239,7 +239,7 @@ def test_experiment_contract_captures_reproducible_controls_and_budgets():
         {"max_cost_usd": float("inf")},
         {"max_duration_ms": -1},
         {"created_at": datetime(2026, 1, 1)},
-        {"rollback_strategy": "bad\nstrategy"},
+        {"rollback_strategy": "bad" + chr(10) + "strategy"},
     ],
 )
 def test_experiment_contract_rejects_unsafe_or_unbounded_definitions(kwargs):
