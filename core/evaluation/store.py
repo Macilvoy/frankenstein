@@ -485,6 +485,64 @@ class PostgresEvaluationStore:
                  "state", "started_at", "finished_at", "failure_category")
         return tuple(dict(zip(names, row)) for row in rows)
 
+    def reconcile_interrupted_run(self, experiment_id: str, run_id: str) -> bool:
+        """Close an abandoned run only after an operator confirms native termination."""
+        self._validate_experiment_id(experiment_id)
+        if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", run_id):
+            raise ValueError("Invalid evaluation run identifier.")
+        now = datetime.now(timezone.utc)
+        with self.database.connect(purpose="orchestration") as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"""SELECT state FROM {self._runs}
+                        WHERE experiment_id = %s AND run_id = %s FOR UPDATE""",
+                    (experiment_id, run_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise EvaluationRecordConflict("The evaluation run was not found.")
+                if row[0] != "running":
+                    return False
+                cursor.execute(
+                    f"""SELECT status, metadata FROM {self._native_attempts}
+                        WHERE experiment_id = %s AND run_id = %s FOR UPDATE""",
+                    (experiment_id, run_id),
+                )
+                attempt = cursor.fetchone()
+                if attempt is not None and attempt[0] not in {"succeeded", "failed", "interrupted", "cancelled"}:
+                    metadata = attempt[1]
+                    if isinstance(metadata, str):
+                        metadata = json.loads(metadata)
+                    if not isinstance(metadata, dict):
+                        raise EvaluationStoreError("Persisted native attempt metadata is invalid.")
+                    metadata = {
+                        **metadata,
+                        "operator_reconciled": True,
+                        "operator_reconciled_at": now.isoformat(),
+                    }
+                    cursor.execute(
+                        f"""UPDATE {self._native_attempts}
+                            SET status = 'interrupted', finished_at = %s,
+                                failure_category = 'operator_reconciled',
+                                metadata = %s::jsonb, updated_at = %s
+                            WHERE experiment_id = %s AND run_id = %s""",
+                        (now, _json_text(metadata), now, experiment_id, run_id),
+                    )
+                cursor.execute(
+                    f"""UPDATE {self._runs}
+                        SET state = 'failed', finished_at = %s,
+                            failure_category = 'operator_reconciled'
+                        WHERE experiment_id = %s AND run_id = %s AND state = 'running'""",
+                    (now, experiment_id, run_id),
+                )
+                if cursor.rowcount != 1:
+                    raise EvaluationRecordConflict("The evaluation run changed state during reconciliation.")
+        return True
+
+    @property
+    def _native_attempts(self) -> str:
+        return f"{self._schema}.frank_evaluation_native_attempts"
+
     def _read_snapshot_marker(self, cursor, experiment_id: str) -> tuple[int, int, datetime | None, int, datetime | None]:
         cursor.execute(
             f"""SELECT
