@@ -1350,3 +1350,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added `frank evaluation experiments evaluate ID --variant VARIANT` for an operator-readable conservative decision report.
 - Updated README and evaluation specification; added parser coverage. Tests remain unrun pending the consolidated verification pass.
 - Decisions remain advisory and do not promote variants or modify production routing.
+
+
+## M34.14 — Quality evaluator integration in durable experiment runs (implementation added; verification pending, 2026-12-24)
+
+- Added `EvaluationExecutionOutput` to pair structured metrics with an ephemeral result available to quality checkers.
+- Extended `EvaluationService` with optional immutable `RuleBasedQualityEvaluator` composition; apply assessment identity/criteria validation before persisting enriched metrics.
+- Persist structured metrics only; do not serialize raw execution output.
+- Added service integration test for criterion evaluation and metric enrichment. Tests remain unrun pending the consolidated verification pass.
