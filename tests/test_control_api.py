@@ -71,6 +71,30 @@ def test_control_command_freezes_and_validates_json_payload() -> None:
         _command("environment.inspect", {"path": object()})
 
 
+def test_control_operation_can_be_reconstructed_from_its_immutable_snapshot():
+    original = ControlOperation(
+        operation_id="op-snapshot-roundtrip",
+        operation_type="integrations.install",
+        state="running",
+        submitted_at=datetime.now(timezone.utc),
+        request_context={"integrations": ["hermes", "omp"]},
+    )
+
+    reconstructed = ControlOperation(
+        operation_id=original.operation_id,
+        operation_type=original.operation_type,
+        state=original.state,
+        submitted_at=original.submitted_at,
+        progress_percent=original.progress_percent,
+        result=original.result,
+        error=original.error,
+        version=original.version,
+        request_context=original.request_context,
+    )
+
+    assert reconstructed.request_context["integrations"] == ("hermes", "omp")
+
+
 def test_control_contracts_validate_event_sequence_and_operation_failure() -> None:
     now = datetime.now(timezone.utc)
 
