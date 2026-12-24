@@ -153,9 +153,13 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
         assert "tasks.prepare" in page
         assert "tasks.list" in page
         assert "tasks.cancel" in page
-        assert "Harness/model inventory is not yet exposed" in page
+        assert "capabilities.discover" in page
+        assert "Verified execution targets" in page
         assert "Evaluation and optimization" in page
-        assert "does not yet expose a dashboard read surface" in page
+        assert "evaluation.experiments.list" in page
+        assert "evaluation.experiments.get" in page
+        assert "Actionable warnings" in page
+        assert "does not yet expose a dashboard read surface" not in page
         assert page.count('id="operations"') == 1
         assert page.count('id="environment"') == 1
         assert 'data-target="operation-workspace"' in page
