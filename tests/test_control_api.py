@@ -1072,3 +1072,28 @@ def test_control_api_redacts_sensitive_values_without_changing_nulls():
 
     assert result.success is True
     assert result.data == {"token": None, "password": "[redacted]", "state": "ready"}
+
+
+def test_control_api_redacts_namespaced_credentials_from_nested_results():
+    class Application:
+        def inspect_environment(self):
+            return {
+                "openai_api_key": "secret-a",
+                "database": {"postgres-password": "secret-b"},
+                "oauth.refresh_token": "secret-c",
+                "service_name": "postgresql",
+                "service_state": "ready",
+            }
+
+    result = ControlApi(
+        Application(), authorizer=lambda command: True,
+    ).dispatch(_command("environment.inspect", {}))
+
+    assert result.success is True
+    assert result.data == {
+        "openai_api_key": "[redacted]",
+        "database": {"postgres-password": "[redacted]"},
+        "oauth.refresh_token": "[redacted]",
+        "service_name": "postgresql",
+        "service_state": "ready",
+    }
