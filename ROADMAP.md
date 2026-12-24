@@ -2688,3 +2688,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Freeze the trusted principal provider, authorization policy callback, and maximum authentication-age configuration after initialization.
 - Add mutation-rejection regression coverage. Verification pending.
+
+
+### M33.72 — Validate the TokenUser sizing probe result
+
+- Require the documented insufficient-buffer result from the initial TokenUser sizing call before allocating or reading the buffer.
+- Add coverage for unexpected success and verify cleanup. Verification pending.
