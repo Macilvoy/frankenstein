@@ -675,8 +675,8 @@ Reports should be concise by default, with detailed diagnostics available when n
 
 ## 18. Current implementation boundary
 
-The initial implementation provides immutable workload metadata and task-execution
-measurement contracts plus variant aggregation. Measurements distinguish unknown
+The initial implementation provides immutable workload metadata, bounded/reproducible
+experiment definitions, task-execution measurement contracts, and variant aggregation. Measurements distinguish unknown
 values from measured zeroes. Aggregation includes resource consumption from failed,
 partial, and cancelled runs; tokens/cost per successful task are emitted only when
 the corresponding resource measurements cover every included run.
