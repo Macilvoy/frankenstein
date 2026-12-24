@@ -1203,3 +1203,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Every freeze call now snapshots the current registrations into a fresh immutable mapping and sets the frozen state, preventing an early flag change from skipping the actual seal.
 - Added a regression that pre-sets the flag and proves freeze still seals the mapping.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.82 — Align Control concurrency regression with immutable composition (implementation added; verification pending, 2026-12-24)
+
+- Updated the tracked-execution/reconciliation concurrency regression to provide its application dependency at ControlApi construction time.
+- Removed the test's former post-construction application reassignment, which is intentionally prohibited by M33.79.
+- Added a global pytest import for the new parameterized CLI identity failure cases.
+- Tests remain unrun pending the consolidated verification pass.
