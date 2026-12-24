@@ -514,7 +514,7 @@ def _dispatch_control_server(args: argparse.Namespace, application: ApplicationR
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\\nStopping Frankenstein Control HTTP listener.")
+        print("\nStopping Frankenstein Control HTTP listener.")
     finally:
         server.close()
     return 0
