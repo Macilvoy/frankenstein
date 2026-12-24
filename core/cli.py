@@ -128,6 +128,14 @@ def _build_parser() -> argparse.ArgumentParser:
     compare.add_argument("experiment_id")
     compare.add_argument("--variant", dest="comparison_variant")
     compare.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
+    feedback = experiments.add_parser(
+        "feedback", help="Build an evidence-gated routing profile recommendation without activating it.",
+    )
+    feedback.add_argument("experiment_id")
+    feedback.add_argument("--variant", required=True)
+    feedback.add_argument("--routes", type=Path, required=True)
+    feedback.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="latest-human")
+    feedback.add_argument("--minimum-samples", type=int, default=5)
 
     evaluate = experiments.add_parser("evaluate", help="Apply conservative paired regression and improvement gates.")
     evaluate.add_argument("experiment_id")
@@ -682,6 +690,76 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             args.experiment_id, comparison_variant=args.comparison_variant,
             quality_source=args.quality_source,
         ))
+    elif action == "feedback":
+        from core.evaluation import (
+            EvaluationDecisionPolicy, EvaluationRoute,
+            build_evaluation_routing_feedback, evaluate_workflow_comparison,
+        )
+        experiment = store.get_experiment(args.experiment_id)
+        if args.variant not in experiment.comparison_variants:
+            raise ValueError("The feedback variant is not a declared comparison variant.")
+        if (
+            args.routes.is_symlink()
+            or (callable(getattr(args.routes, "is_junction", None)) and args.routes.is_junction())
+            or not args.routes.is_file()
+            or args.routes.stat().st_size > 1024 * 1024
+        ):
+            raise ValueError("The routes file must be a regular file no larger than 1 MiB.")
+        def reject_feedback_route_duplicates(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("Duplicate route JSON keys are not permitted.")
+                value[key] = item
+            return value
+        try:
+            route_payload = json.loads(
+                args.routes.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_feedback_route_duplicates,
+            )
+            if not isinstance(route_payload, dict):
+                raise ValueError("Routes must be a JSON object.")
+            routes = {
+                variant: EvaluationRoute(
+                    harness_id=item["harness_id"], model_id=item["model_id"],
+                    execution_mode=item.get("execution_mode", "local"),
+                )
+                for variant, item in route_payload.items()
+                if isinstance(item, dict)
+                and not (set(item) - {"harness_id", "model_id", "execution_mode"})
+                and {"harness_id", "model_id"} <= set(item)
+            }
+            if len(routes) != len(route_payload):
+                raise ValueError("Every route must define a valid harness and model.")
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+            raise ValueError("The routes file is unreadable or invalid.") from None
+        pinned = dict(experiment.variant_fingerprints)
+        if {name: route.fingerprint for name, route in routes.items()} != pinned:
+            raise ValueError("Route configuration fingerprints do not match the experiment pins.")
+        snapshot_marker = store.get_snapshot_marker(args.experiment_id)
+        if snapshot_marker[1] != 0:
+            raise ValueError("An evaluation run is active; wait for all runs to reach a terminal state.")
+        samples = store.list_samples(
+            args.experiment_id, limit=100000, quality_source=args.quality_source,
+        )
+        comparison = store.compare_variants(
+            args.experiment_id, comparison_variant=args.variant,
+            quality_source=args.quality_source,
+        )
+        policy = EvaluationDecisionPolicy()
+        decision = evaluate_workflow_comparison(comparison, policy)
+        decision_id = store.record_decision(
+            args.experiment_id, comparison_variant=args.variant,
+            decision=decision, policy=policy, snapshot_marker=snapshot_marker,
+            quality_source=args.quality_source,
+        )
+        report = build_evaluation_routing_feedback(
+            samples, baseline_variant=experiment.baseline_variant,
+            variant=args.variant, route=routes[args.variant],
+            decision=replace(decision, decision_id=decision_id),
+            minimum_samples=args.minimum_samples,
+        )
+        rendered = asdict(report)
     elif action == "evaluate":
         from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
         experiment = store.get_experiment(args.experiment_id)
