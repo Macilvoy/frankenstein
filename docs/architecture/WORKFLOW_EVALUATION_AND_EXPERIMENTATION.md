@@ -795,3 +795,24 @@ metrics contracts. They do not store prompts, raw project context, credentials,
 or generated task output. The store is non-owning: callers remain responsible
 for database connectivity and applying migrations. Comparison reports are
 reconstructed from persisted samples and the existing paired comparison logic.
+
+
+## 24. Evaluation service composition
+
+`EvaluationService` composes the PostgreSQL store and bounded runner around an
+injected executor. It exposes experiment create/read/list, bounded experiment
+execution, and persisted variant comparison. Each completed executor result
+is validated against the scheduled run identity before it is persisted, so a
+mismatched callback result cannot enter the experiment record set.
+
+Before execution, the service checks that the remaining experiment run budget
+can accommodate the requested balanced schedule. The store independently
+enforces the budget under a row lock during each sample write. This prevents
+over-budget persistence even if multiple local callers race; a concurrent
+caller may still have already performed some work before a later write is
+rejected, so experiments should not be launched concurrently against the same
+definition.
+
+This service is a programmatic application boundary. CLI and Control API
+commands for experiment management, background execution/recovery, automatic
+quality assessment, and routing feedback are still future integration work.
