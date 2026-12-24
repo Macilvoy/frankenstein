@@ -149,7 +149,7 @@ elsewhere in the roadmap.
 
 5. **Run real-world validation and release hardening.**
    - M34.1–M34.16 establish privacy-classified workload metadata, metric contracts, reproducible paired schedules, PostgreSQL experiment/sample persistence, service composition, CLI inspection, evidence-backed quality assessment, conservative decision gates, provenance, and multi-variant reports. M34.17 adds a durable per-run reservation/terminal ledger so in-flight and failed runs remain visible across crashes; migration 018 backfills existing completed samples. M34.18 adds deterministic paired-bootstrap confidence intervals and directional improvement probabilities for success, quality, cost, duration, and tokens. M34.19 adds persisted decision records plus fingerprint-pinned promotion and rollback audit operations; these records do not silently mutate production routing. M34.20 adds append-only human quality review evidence tied to completed runs and pinned workload criteria. M34.22 adds explicit latest-human quality overlays for comparisons and decisions, with source provenance persisted in decision policy JSON. M34.23 binds decisions to a quiescent store snapshot and rejects stale evidence before promotion. Remaining: real Hermes/OMP executor composition, explicit aggregation of human and deterministic assessments, measured baselines, and a separately authorized routing-activation adapter.
-   - Validate representative TrendScope, AxiomLab, and UEFN workflows.
+   - Validate Frankenstein's own documented workflows and core operator journeys.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
    - Resolve security, reliability, compatibility, documentation, and
@@ -696,13 +696,11 @@ Each adapter should define:
 
 **Objective:** Validate Frankenstein against real workloads, identify bottlenecks, and improve the complete user experience.
 
-### Initial validation environments
+### Initial validation scope
 
-- TrendScope.
-- AxiomLab.
-- UEFN development workflows.
+- Frankenstein's own core operator journeys and isolated, repository-contained fixtures.
 
-These environments provide different workloads for evaluating repository understanding, coding, research, orchestration, tool use, and iterative development.
+These workloads evaluate repository understanding, coding, research, orchestration, tool use, and iterative development without relying on any external project.
 
 ### Evaluation dimensions
 
@@ -740,11 +738,11 @@ These environments provide different workloads for evaluating repository underst
 
 ### Current implementation status — 2026-12-24
 
-The evaluation infrastructure now includes versioned TrendScope workload metadata, isolated executable fixture files, deterministic fixture and native-route fingerprints, durable experiment/run/sample/review/decision/promotion records, paired comparisons, bootstrap uncertainty, regression gates, and a foreground native Hermes/OMP executor. The local Control interface includes operation inspection, task/project/worker views, and an authenticated approval queue with explicit approve/reject actions.
+The evaluation infrastructure now includes versioned workload metadata, isolated executable fixture files, deterministic fixture and native-route fingerprints, durable experiment/run/sample/review/decision/promotion records, paired comparisons, bootstrap uncertainty, regression gates, and a foreground native Hermes/OMP executor. The local Control interface includes operation inspection, task/project/worker views, and an authenticated approval queue with explicit approve/reject actions.
 
 The native executor is wired to the configured application harness registry and the existing HarnessExecutionCoordinator. It requires exact route and fixture pins, blocks local TrendScope data from cloud routes, enforces a wall-clock limit, requests cancellation and waits for acknowledgement, and persists metrics rather than raw prompts/output. It does not change production routing.
 
-**Not yet verified:** no tests for the newest evaluation/Control changes have been run, and no new Windows live-harness benchmark has been executed. The route example is a configuration template, not evidence that the configured model endpoint is available. Token, CPU/GPU, memory, and TTFT metrics remain unknown unless the adapter supplies validated measurements; cost requires adapter telemetry or an explicitly pinned per-run estimate. TrendScope semantic acceptance remains human-reviewed; no automated semantic correctness checker is claimed.
+**Not yet verified:** no tests for the newest evaluation/Control changes have been run, and no new Windows live-harness benchmark has been executed. The route example is a configuration template, not evidence that the configured model endpoint is available. Token, CPU/GPU, memory, and TTFT metrics remain unknown unless the adapter supplies validated measurements; cost requires adapter telemetry or an explicitly pinned per-run estimate. Workload semantic acceptance remains human-reviewed; no automated semantic correctness checker is claimed.
 
 **Still required for Phase 7 completion:** run the consolidated Windows verification suite; run representative Hermes and OMP fixtures against the configured local model endpoint; capture human-reviewed quality and complete resource measurements; generate routing feedback from sufficient measured evidence; and execute Windows acceptance for the explicit routing activation/rollback path. Activation is implemented through the durable promotion ledger and is consumed only by task preparation with --use-promoted-routes; it has not yet been exercised on the local Windows runtime.
 
@@ -2842,7 +2840,7 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Implementation added; tests remain unrun pending the consolidated verification pass.
 
 
-### M34.6 — Versioned TrendScope baseline workload metadata
+### M34.6 — Versioned Versioned baseline workload metadata
 
 - Added dataset version `2026-12-24.v1` with metadata-only workloads for architecture review, regression triage, targeted implementation, test analysis, documentation synchronization, and Control operator workflows.
 - Each workload defines expected outcomes, acceptance criteria, evaluation method, privacy classification, difficulty, and environment constraints.
@@ -2906,7 +2904,7 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Added a deterministic checker registry adapter that evaluates declared workload criteria against ephemeral execution results without persisting raw outputs.
 - Added identity- and criterion-order-checked enrichment of task metrics; quality scores and acceptance counts remain unknown whenever any criterion is inconclusive.
 - Rejected duplicate workload acceptance criteria and added quality-evaluator regression tests.
-- TrendScope-specific checkers, human-review capture, executable fixtures, and measured baseline runs remain outstanding.
+- Workload-specific checkers, human-review capture, executable fixtures, and measured baseline runs remain outstanding.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
 
 
@@ -2935,7 +2933,7 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Optionally run the configured deterministic quality evaluator before persistence and enrich metrics only after assessment identity and acceptance-criterion coverage checks pass.
 - Persist only the resulting structured metric record; raw execution output remains in memory and is not serialized.
 - Added service-level tests for successful quality assessment and persistence.
-- TrendScope-specific criterion checkers and real execution integration remain outstanding; tests remain unrun pending the consolidated verification pass.
+- Workload-specific criterion checkers and real execution integration remain outstanding; tests remain unrun pending the consolidated verification pass.
 
 
 ### M34.15 — Quality assessment provenance in durable metrics
@@ -3001,7 +2999,7 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Add migration 019 for append-only quality review records linked to completed evaluation samples.
 - Enforce the experiment's pinned workload ID/version and persisted sample identity before accepting a review.
 - Persist reviewer ID, criteria decisions, evidence references, and derived score without copying raw execution output.
-- Expose programmatic capture through EvaluationService plus a confirmed TrendScope CLI review command and review retrieval; add contract/store/migration regressions. Verification remains pending; human review is retained separately and does not yet override deterministic metric scores.
+- Expose programmatic capture through EvaluationService plus a confirmed CLI review command and review retrieval; add contract/store/migration regressions. Verification remains pending; human review is retained separately and does not yet override deterministic metric scores.
 
 
 ### M34.21 — Isolated executable evaluation fixtures
