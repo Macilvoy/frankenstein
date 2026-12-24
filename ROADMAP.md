@@ -2467,3 +2467,7 @@ those packages are already installed.
 
 
 - **M33.32 — Pre-connection result JSON validation (implementation added; verification pending, 2026-12-24):** Normalize and serialize transition result data before database access; reject non-string keys and non-finite numbers at the boundary. Added no-connection regression coverage; tests remain unrun.
+
+### M33.33 — Returned event payload normalization (implementation added; verification pending, 2026-12-24)
+
+The append_event method now returns the same recursively normalized JSON snapshot that it persists. Aware datetimes are represented as UTC ISO-8601 strings in both the database payload and immutable ControlEvent, including nested values. Added a regression case for returned-versus-persisted payload equality. Tests remain unrun.
