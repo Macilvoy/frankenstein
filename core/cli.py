@@ -103,10 +103,12 @@ def _build_parser() -> argparse.ArgumentParser:
     compare = experiments.add_parser("compare", help="Compare persisted baseline and comparison samples.")
     compare.add_argument("experiment_id")
     compare.add_argument("--variant", dest="comparison_variant")
+    compare.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
 
     evaluate = experiments.add_parser("evaluate", help="Apply conservative paired regression and improvement gates.")
     evaluate.add_argument("experiment_id")
     evaluate.add_argument("--variant", dest="comparison_variant")
+    evaluate.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
 
     experiments.add_parser("runs", help="Inspect durable evaluation run reservations and terminal states.").add_argument(
         "experiment_id",
@@ -115,6 +117,7 @@ def _build_parser() -> argparse.ArgumentParser:
     uncertainty.add_argument("experiment_id")
     uncertainty.add_argument("--variant", dest="comparison_variant")
     uncertainty.add_argument("--iterations", type=int, default=5000)
+    uncertainty.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
     promote = experiments.add_parser("promote", help="Record an evidence-gated variant promotion; does not change routing.")
     promote.add_argument("experiment_id")
     promote.add_argument("--decision-id", required=True)
@@ -536,6 +539,7 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
     elif action == "compare":
         rendered = asdict(store.compare_variants(
             args.experiment_id, comparison_variant=args.comparison_variant,
+            quality_source=args.quality_source,
         ))
     elif action == "evaluate":
         from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
@@ -543,11 +547,13 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         selected_variant = args.comparison_variant or experiment.comparison_variants[0]
         comparison = store.compare_variants(
             args.experiment_id, comparison_variant=selected_variant,
+            quality_source=args.quality_source,
         )
         decision = evaluate_workflow_comparison(comparison, EvaluationDecisionPolicy())
         decision_id = store.record_decision(
             args.experiment_id, comparison_variant=selected_variant,
             decision=decision, policy=EvaluationDecisionPolicy(),
+            quality_source=args.quality_source,
         )
         rendered = asdict(replace(decision, decision_id=decision_id))
     elif action == "runs":
@@ -557,7 +563,9 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         experiment = store.get_experiment(args.experiment_id)
         selected_variant = args.comparison_variant or experiment.comparison_variants[0]
         rendered = asdict(paired_bootstrap_uncertainty(
-            store.list_samples(args.experiment_id, limit=100000),
+            store.list_samples(
+                args.experiment_id, limit=100000, quality_source=args.quality_source,
+            ),
             baseline_variant=experiment.baseline_variant,
             comparison_variant=selected_variant,
             experiment_id=args.experiment_id,
