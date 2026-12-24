@@ -537,9 +537,11 @@ class ControlApi:
 
     def _environment_plan(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, {"integrations"})
-        return {"plan": self._plain(
-            self.application.plan_environment_installation(self._identifiers(payload))
-        )}
+        identifiers = self._identifiers(payload)
+        planner = getattr(self.application, "plan_environment_installation", None)
+        if not callable(planner):
+            raise RuntimeError("Environment planning is not configured.")
+        return {"plan": self._plain(planner(identifiers))}
 
     def _services_list(self, payload: Mapping[str, Any]) -> dict:
         self._only(payload, set())
