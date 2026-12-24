@@ -91,6 +91,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     create_experiment = experiments.add_parser("create", help="Persist an experiment from a JSON definition.")
     create_experiment.add_argument("definition", type=Path)
+    run_experiment = experiments.add_parser(
+        "run", help="Run pinned local fixtures through explicitly selected Hermes/OMP adapters.",
+    )
+    run_experiment.add_argument("experiment_id")
+    run_experiment.add_argument("--fixtures", type=Path, required=True)
+    run_experiment.add_argument("--routes", type=Path, required=True,
+                                help="JSON mapping each experiment variant to harness_id, model_id, and optional execution_mode.")
+    run_experiment.add_argument("--runs-per-workload", type=int, default=1)
+    run_experiment.add_argument("--poll-interval", type=float, default=1.0)
+    run_experiment.add_argument("--timeout", type=float, default=1800.0)
     get_experiment = experiments.add_parser("get", help="Show one experiment definition.")
     get_experiment.add_argument("experiment_id")
     samples = experiments.add_parser("samples", help="List persisted task metric samples.")
@@ -490,6 +500,62 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
     if action == "create":
         experiment = _evaluation_experiment_from_file(args.definition)
         result = store.create_experiment(experiment)
+        rendered = asdict(result)
+    elif action == "run":
+        from core.evaluation import (
+            EvaluationRoute, EvaluationService, LiveHarnessEvaluationExecutor,
+            get_trendscope_baseline_workloads, load_evaluation_fixtures,
+        )
+        if application.harness_registry is None:
+            raise RuntimeError("The application has no configured native harness registry.")
+        experiment = store.get_experiment(args.experiment_id)
+        workloads_by_key = {
+            (item.workload_id, item.dataset_version): item
+            for item in get_trendscope_baseline_workloads()
+        }
+        try:
+            workloads = tuple(workloads_by_key[key] for key in experiment.workload_versions)
+        except KeyError:
+            raise ValueError("The experiment references a workload version not available in this TrendScope build.") from None
+        if args.routes.is_symlink() or not args.routes.is_file() or args.routes.stat().st_size > 1024 * 1024:
+            raise ValueError("The routes file must be a regular file no larger than 1 MiB.")
+        def reject_route_duplicates(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("Duplicate route JSON keys are not permitted.")
+                value[key] = item
+            return value
+        try:
+            route_payload = json.loads(
+                args.routes.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_route_duplicates,
+            )
+            if not isinstance(route_payload, dict) or any(
+                not isinstance(item, dict) or set(item) - {"harness_id", "model_id", "execution_mode"}
+                or not {"harness_id", "model_id"} <= set(item)
+                for item in route_payload.values()
+            ):
+                raise ValueError("Routes must map variant names to harness_id, model_id, and optional execution_mode.")
+            routes = {
+                variant: EvaluationRoute(
+                    harness_id=item["harness_id"], model_id=item["model_id"],
+                    execution_mode=item.get("execution_mode", "local"),
+                )
+                for variant, item in route_payload.items()
+            }
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+            raise ValueError("The routes file is unreadable or invalid.") from None
+        fixtures = load_evaluation_fixtures(args.fixtures, workloads)
+        executor = LiveHarnessEvaluationExecutor(
+            fixtures=fixtures, harness_registry=application.harness_registry,
+            routes=routes, poll_interval_seconds=args.poll_interval,
+            timeout_seconds=args.timeout,
+        )
+        service = EvaluationService(store, executor)
+        result = service.run_experiment(
+            args.experiment_id, workloads, runs_per_workload=args.runs_per_workload,
+        )
         rendered = asdict(result)
     elif action == "list":
         rendered = [asdict(item) for item in store.list_experiments(limit=args.limit)]
