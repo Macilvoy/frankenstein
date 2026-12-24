@@ -620,7 +620,8 @@ class WorkerCoordinator:
                                   AND (
                                   (a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation')
                                   OR (
-                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
@@ -710,7 +711,8 @@ class WorkerCoordinator:
                           (
                               a.status = 'running'
                               AND ((a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment') OR (
-                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
@@ -719,7 +721,8 @@ class WorkerCoordinator:
                           OR (
                               a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
                               AND ((a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation') OR (
-                                      NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
