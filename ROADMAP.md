@@ -2694,3 +2694,9 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 
 - Require the documented insufficient-buffer result from the initial TokenUser sizing call before allocating or reading the buffer.
 - Add coverage for unexpected success and verify cleanup. Verification pending.
+
+
+### M33.73 — Make the Windows process-token provider immutable
+
+- Freeze the SID resolver and assertion lifetime once the process-token identity provider is constructed.
+- Add regression coverage for attempts to replace the identity source or extend its lifetime. Verification pending.
