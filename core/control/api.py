@@ -11,7 +11,7 @@ from core.application import ApplicationRuntime
 from core.control.contracts import ControlCommand, ControlError, ControlOperation, ControlResult
 from core.control.store import ControlOperationConflict, ControlOperationNotFound, PostgresControlStore
 from core.control.recovery import ControlOperationReconciler
-from core.policies.authorization import FORBIDDEN_SENSITIVE_KEYS
+from core.policies.authorization import is_sensitive_field_name
 
 
 Authorizer = Callable[[ControlCommand], bool]
@@ -318,7 +318,7 @@ class ControlApi:
             for key, item in value.items():
                 normalized_key = str(key).strip().lower().replace("-", "_")
                 if (
-                    normalized_key in FORBIDDEN_SENSITIVE_KEYS
+                    is_sensitive_field_name(normalized_key)
                     or normalized_key in redacted_fields
                 ) and item is not None:
                     normalized[key] = "[redacted]"
