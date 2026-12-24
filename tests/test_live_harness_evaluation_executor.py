@@ -49,10 +49,11 @@ def test_live_harness_executor_runs_fixture_through_native_adapter_contract():
     workload = EvaluationWorkload(
         workload_id="smoke",
         dataset_version="v1",
-        title="Adapter smoke",
-        description="Verify the native harness boundary.",
-        task_type="implementation",
+        category="implementation",
+        expected_outcome="A native adapter returns a result.",
         acceptance_criteria=("Produces a result",),
+        evaluation_method="deterministic",
+        privacy_classification="synthetic",
     )
     fixture = EvaluationFixture(
         fixture_id="fixture-1",
@@ -85,9 +86,10 @@ def test_live_harness_executor_runs_fixture_through_native_adapter_contract():
 
 def test_live_harness_executor_requires_exact_variant_routes():
     workload = EvaluationWorkload(
-        workload_id="smoke", dataset_version="v1", title="Smoke",
-        description="Smoke workload.", task_type="implementation",
+        workload_id="smoke", dataset_version="v1", category="implementation",
+        expected_outcome="A native adapter returns a result.",
         acceptance_criteria=("Produces a result",),
+        evaluation_method="deterministic", privacy_classification="synthetic",
     )
     fixtures = EvaluationFixtureRegistry(
         (workload,),
