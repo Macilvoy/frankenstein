@@ -173,8 +173,8 @@ class ControlOperation:
         if self.progress_percent is not None and (
             isinstance(self.progress_percent, bool)
             or not isinstance(self.progress_percent, (int, float))
-            or not math.isfinite(self.progress_percent)
             or not 0 <= self.progress_percent <= 100
+            or (isinstance(self.progress_percent, float) and not math.isfinite(self.progress_percent))
         ):
             raise ValueError("Operation progress must be between 0 and 100.")
         if self.state == "succeeded" and self.progress_percent != 100:
