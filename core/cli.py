@@ -1619,6 +1619,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "evaluation" and args.evaluation_group == "fixtures":
+        try:
+            return _dispatch_evaluation(args, None)
+        except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
     if args.command == "worker" and args.worker_action in {
         "status", "stop", "install", "start", "scheduled-status", "uninstall",
     }:
