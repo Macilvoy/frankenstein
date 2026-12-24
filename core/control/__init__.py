@@ -7,7 +7,6 @@ from core.control.recovery import (
     create_environment_operation_resolver_registry,
 )
 from core.control.auth import AuthenticatedControlAuthorizer, ControlCommandPolicy
-from integrations.windows_control_identity import WindowsProcessTokenPrincipalProvider
 from core.control.api import ControlApi
 from core.control.store import (
     ControlOperationConflict,
@@ -32,7 +31,6 @@ __all__ = [
     "create_environment_operation_resolver_registry",
     "AuthenticatedControlAuthorizer",
     "ControlCommandPolicy",
-    "WindowsProcessTokenPrincipalProvider",
     "ControlApi",
     "ControlOperationConflict",
     "ControlOperationNotFound",
