@@ -15,6 +15,7 @@ class EvaluationDecisionPolicy:
     max_quality_regression: float = 0.0
     max_cost_increase_ratio: float | None = 0.05
     max_duration_increase_ratio: float | None = 0.10
+    min_success_rate_improvement: float = 0.01
     min_quality_improvement: float = 0.01
     min_cost_reduction_ratio: float = 0.01
     min_duration_reduction_ratio: float = 0.01
@@ -29,11 +30,11 @@ class EvaluationDecisionPolicy:
             raise ValueError("min_paired_samples must be between 1 and 100000.")
         for name in (
             "max_success_rate_regression", "max_quality_regression",
-            "min_quality_improvement", "min_cost_reduction_ratio",
+            "min_success_rate_improvement", "min_quality_improvement", "min_cost_reduction_ratio",
             "min_duration_reduction_ratio",
         ):
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not _is_finite(value) or value < 0:
                 raise ValueError(f"{name} must be a finite non-negative number.")
         for name in ("max_cost_increase_ratio", "max_duration_increase_ratio"):
             value = getattr(self, name)
@@ -44,7 +45,7 @@ class EvaluationDecisionPolicy:
                 raise ValueError(f"{name} must be a finite non-negative number or None.")
         if self.max_success_rate_regression > 1 or self.max_quality_regression > 1:
             raise ValueError("Rate and quality regression thresholds cannot exceed 1.")
-        if self.min_quality_improvement > 1:
+        if self.min_success_rate_improvement > 1 or self.min_quality_improvement > 1:
             raise ValueError("min_quality_improvement cannot exceed 1.")
         if not isinstance(self.require_improvement, bool):
             raise TypeError("require_improvement must be a boolean.")
@@ -65,6 +66,13 @@ class EvaluationDecision:
             not isinstance(item, str) or not item.strip() for item in self.reasons
         ):
             raise ValueError("An evaluation decision requires explanatory reasons.")
+
+
+def _is_finite(value: int | float) -> bool:
+    try:
+        return isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _relative_change(baseline: float, candidate: float) -> float:
