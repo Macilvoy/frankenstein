@@ -25,6 +25,10 @@ from core.evaluation.store import EvaluationRecordConflict, PostgresEvaluationSt
 from core.evaluation.statistics import EvaluationUncertaintyReport, paired_bootstrap_uncertainty
 
 
+class NativeEvaluationUnresolvedError(RuntimeError):
+    """Native dispatch or polling remains uncertain; preserve the running reservation."""
+
+
 @dataclass(frozen=True, slots=True)
 class EvaluationExecutionOutput:
     """Ephemeral executor output paired with its structured metric record."""
@@ -160,6 +164,10 @@ class EvaluationService:
                         "The executor returned metrics for a different scheduled run."
                     )
                 return self._store.complete_run(experiment_id, sample)
+            except NativeEvaluationUnresolvedError:
+                # The native process may still be active. Keep the reservation
+                # running so a subsequent invocation cannot duplicate dispatch.
+                raise
             except BaseException:
                 self._store.fail_run(
                     experiment_id, run_id, failure_category="executor_or_evaluation_error",
