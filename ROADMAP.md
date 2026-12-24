@@ -2783,7 +2783,7 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Added a self-contained local dashboard for operation list/detail/event inspection, queued cancellation, managed-service listing, and environment inspection. The token is held in page memory and is not persisted in browser storage.
 - Added `frank control serve` with explicit environment-token configuration and no automatic listener startup. The current CLI identity composition remains Windows-only.
 - Updated README, Control Plane architecture, and operator documentation. Tests were added but not run; consolidated verification remains pending.
-- Remaining interface work: bounded event streaming, broader task/project/worker/approval workflows, explicit confirmation UX for consequential actions, token rotation, lifecycle hardening, and Windows acceptance.
+- M33.86 adds bounded SSE replay with Last-Event-ID, in-memory bearer-token rotation, safe unopened-server context cleanup, and read-only task/project/worker status views through the shared Control API. Consequential approval actions remain intentionally unavailable until the dashboard can retrieve and display authoritative approval evidence; Windows acceptance and consolidated verification remain pending.
 
 
 ### M34.1 — Workflow evaluation workload and metric foundation
@@ -2971,3 +2971,15 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Expose runs, uncertainty, promote, and rollback operator commands.
 - Promotion/rollback records are evidence and audit state only; they do not alter live model routing or configuration without a future explicit activation adapter.
 - Verification remains pending.
+
+
+
+### M33.86 — Expand the local Control operator interface
+
+- Add task lookup, persisted progress, and bounded event-history reads through the shared Control API.
+- Add logical project listing and inspection through the registered project-location service; path-bearing values remain redacted.
+- Add worker health inspection through an injected platform adapter, keeping Windows-specific status storage out of the transport-neutral Control API.
+- Add in-memory bearer-token rotation authenticated by the current token; the previous token is invalidated immediately and the new secret is never returned.
+- Support SSE reconnect through Last-Event-ID, preserve loopback-only binding, and correct context-manager shutdown when the server was never started.
+- Require the configured trusted principal authorizer for every command, including read-only commands, when an authorizer is composed.
+- Add focused API, HTTP, dashboard, and lifecycle regression coverage. Verification remains pending; approval actions and target-Windows acceptance remain open.
