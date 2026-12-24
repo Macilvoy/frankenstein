@@ -350,3 +350,8 @@ New components and integrations must:
 10. Demonstrate measurable value before adding permanent complexity.
 
 The architecture should evolve toward maximum useful work per unit of resource and minimum unnecessary user involvement.
+
+
+## Windows Control Identity: Partial Native Handle Failures
+
+The Windows process-token identity adapter treats native handle acquisition as a strict resource boundary. A successful OpenProcessToken result must include a non-null handle. If the API reports failure but has nevertheless populated the output handle, the adapter makes a best-effort CloseHandle call before returning the original acquisition error. No TokenUser query or principal assertion is permitted after a failed acquisition. Cleanup failure does not replace the original acquisition failure; successful identity resolution still requires successful SID-string and token-handle cleanup.
