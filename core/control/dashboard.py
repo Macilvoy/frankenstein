@@ -1,0 +1,133 @@
+"""Self-contained, dependency-free local Control dashboard."""
+
+DASHBOARD_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frankenstein Control</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#10151d;color:#e8edf5}
+body{margin:0 auto;max-width:1120px;padding:24px}
+header,.toolbar,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:1.5rem;margin:0}h2{font-size:1.1rem}
+section{background:#192230;border:1px solid #344255;border-radius:10px;padding:16px;margin:16px 0}
+input,select,button{font:inherit;border-radius:6px;border:1px solid #52647b;padding:8px;background:#111a26;color:inherit}
+input[type=password]{min-width:min(420px,80vw)}button{cursor:pointer;background:#263b54}
+button:disabled{opacity:.5;cursor:wait}.muted{color:#aab7c8}.error{color:#ff9a9a}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c121a;padding:12px;border-radius:6px;max-height:420px;overflow:auto}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #344255;vertical-align:top}
+td button{padding:4px 8px}.status{font-weight:600}
+@media(max-width:650px){body{padding:12px}table{font-size:13px}th:nth-child(3),td:nth-child(3){display:none}}
+</style>
+</head>
+<body>
+<header><h1>Frankenstein Control</h1><span class="muted">Local-only operator dashboard</span></header>
+<section>
+<h2>Connection</h2>
+<div class="toolbar">
+<label for="token">Control bearer token</label>
+<input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste local Control token">
+<button id="connect">Connect</button>
+<span id="connection" class="muted" role="status">Not connected</span>
+</div>
+<p class="muted">The token is kept only in this page's memory and is not saved to browser storage.</p>
+</section>
+<section>
+<div class="toolbar"><h2>Operations</h2><select id="state"><option value="">All states</option><option>queued</option><option>running</option><option>succeeded</option><option>failed</option><option>cancelled</option></select><button id="refresh">Refresh</button></div>
+<div id="operations" class="muted">Connect to load operations.</div>
+</section>
+<section>
+<div class="toolbar"><h2>Managed services</h2><button id="services">Refresh services</button><button id="environment">Environment</button></div>
+<pre id="service-output" class="muted">No service data loaded.</pre>
+</section>
+<section>
+<h2>Operation details</h2>
+<div class="actions"><button id="events" disabled>Load events</button><button id="cancel" disabled>Cancel queued operation</button><button id="reconcile" disabled>Reconcile with evidence</button></div>
+<pre id="detail" class="muted">Select an operation to inspect it.</pre>
+</section>
+<script>
+"use strict";
+let bearerToken = "";
+let selectedOperation = "";
+const byId = id => document.getElementById(id);
+const show = (id, value) => { byId(id).textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2); };
+const command = async (name, payload = {}) => {
+  if (!bearerToken) throw new Error("Connect with a bearer token first.");
+  const response = await fetch("/v1/commands", {
+    method: "POST",
+    headers: {"Authorization": "Bearer " + bearerToken, "Content-Type": "application/json"},
+    body: JSON.stringify({command_id: crypto.randomUUID(), name, payload})
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || ("HTTP " + response.status));
+  if (!result.success) throw new Error(result.error?.message || "Control command failed.");
+  return result.data;
+};
+const guarded = async fn => {
+  try { await fn(); }
+  catch (error) { show("detail", error instanceof Error ? error.message : "Request failed."); }
+};
+const renderOperations = operations => {
+  const root = byId("operations");
+  root.replaceChildren();
+  if (!operations.length) { root.textContent = "No operations found."; return; }
+  const table = document.createElement("table");
+  const head = document.createElement("tr");
+  for (const label of ["ID", "Type", "Submitted", "State", "Inspect"]) {
+    const cell = document.createElement("th"); cell.textContent = label; head.appendChild(cell);
+  }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+  const body = document.createElement("tbody");
+  for (const operation of operations) {
+    const row = document.createElement("tr");
+    for (const value of [operation.operation_id, operation.operation_type, operation.submitted_at, operation.state]) {
+      const cell = document.createElement("td"); cell.textContent = String(value ?? ""); row.appendChild(cell);
+    }
+    const action = document.createElement("td");
+    const button = document.createElement("button"); button.textContent = "Inspect";
+    button.addEventListener("click", () => selectOperation(operation.operation_id, operation.state));
+    action.appendChild(button); row.appendChild(action); body.appendChild(row);
+  }
+  table.appendChild(body); root.appendChild(table);
+};
+const refreshOperations = async () => {
+  const state = byId("state").value;
+  const data = await command("operations.list", state ? {state, limit: 200} : {limit: 200});
+  renderOperations(data.operations || []);
+};
+const selectOperation = async (id, state) => {
+  selectedOperation = id;
+  byId("events").disabled = false;
+  byId("cancel").disabled = state !== "queued";
+  byId("reconcile").disabled = state !== "running";
+  const data = await command("operations.get", {operation_id: id});
+  show("detail", data.operation);
+};
+byId("connect").addEventListener("click", () => guarded(async () => {
+  bearerToken = byId("token").value;
+  const response = await fetch("/health", {headers: {"Authorization": "Bearer " + bearerToken}});
+  if (!response.ok) throw new Error("Authentication failed.");
+  show("connection", "Connected");
+  await refreshOperations();
+}));
+byId("refresh").addEventListener("click", () => guarded(refreshOperations));
+byId("state").addEventListener("change", () => guarded(refreshOperations));
+byId("services").addEventListener("click", () => guarded(async () => show("service-output", (await command("services.list")).services)));
+byId("environment").addEventListener("click", () => guarded(async () => show("service-output", await command("environment.inspect"))));
+byId("events").addEventListener("click", () => guarded(async () => {
+  if (selectedOperation) show("detail", await command("operations.events", {operation_id: selectedOperation, after_sequence: 0, limit: 500}));
+}));
+byId("cancel").addEventListener("click", () => guarded(async () => {
+  if (!selectedOperation || !confirm("Cancel this queued operation?")) return;
+  show("detail", await command("operations.cancel", {operation_id: selectedOperation}));
+  await refreshOperations();
+}));
+byId("reconcile").addEventListener("click", () => guarded(async () => {
+  if (!selectedOperation) return;
+  show("detail", "Reconciliation is evidence-gated. Use the CLI operator workflow to supply and verify authoritative evidence; the dashboard does not fabricate recovery evidence.");
+}));
+</script>
+</body>
+</html>
+"""
