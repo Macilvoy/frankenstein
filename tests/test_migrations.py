@@ -25,22 +25,24 @@ def test_control_operation_event_migration_is_discovered_in_order() -> None:
     directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
     migrations = _migration_files(directory)
 
-    assert migrations[-8][0] == 13
-    assert migrations[-8][1] == "control_operations_events"
-    assert migrations[-7][0] == 14
-    assert migrations[-7][1] == "control_operation_request_context"
-    assert migrations[-6][0] == 15
-    assert migrations[-6][1] == "control_operation_result_invariant"
-    assert migrations[-5][0] == 16
-    assert migrations[-5][1] == "control_operation_success_progress"
-    assert migrations[-4][0] == 17
-    assert migrations[-4][1] == "evaluation_experiments"
-    assert migrations[-3][0] == 18
-    assert migrations[-3][1] == "evaluation_run_lifecycle"
-    assert migrations[-2][0] == 19
-    assert migrations[-2][1] == "evaluation_quality_reviews"
-    assert migrations[-1][0] == 20
-    assert migrations[-1][1] == "evaluation_native_attempts"
+    assert migrations[-9][0] == 13
+    assert migrations[-9][1] == "control_operations_events"
+    assert migrations[-8][0] == 14
+    assert migrations[-8][1] == "control_operation_request_context"
+    assert migrations[-7][0] == 15
+    assert migrations[-7][1] == "control_operation_result_invariant"
+    assert migrations[-6][0] == 16
+    assert migrations[-6][1] == "control_operation_success_progress"
+    assert migrations[-5][0] == 17
+    assert migrations[-5][1] == "evaluation_experiments"
+    assert migrations[-4][0] == 18
+    assert migrations[-4][1] == "evaluation_run_lifecycle"
+    assert migrations[-3][0] == 19
+    assert migrations[-3][1] == "evaluation_quality_reviews"
+    assert migrations[-3][0] == 20
+    assert migrations[-3][1] == "evaluation_native_attempts"
+    assert migrations[-2][0] == 21
+    assert migrations[-2][1] == "evaluation_routing_activation"
 
 
 def test_control_operation_result_migration_enforces_success_only_object_results() -> None:
@@ -126,3 +128,11 @@ def test_evaluation_native_attempt_migration_persists_only_native_identity_and_s
     assert "metadata JSONB NOT NULL" in sql
     assert "prompt TEXT" not in sql
     assert "output TEXT" not in sql
+
+
+
+def test_evaluation_routing_activation_migration_adds_optional_profile_json():
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    sql = (directory / "021_evaluation_routing_activation.sql").read_text(encoding="utf-8")
+    assert "ADD COLUMN IF NOT EXISTS routing_profile JSONB" in sql
+    assert "jsonb_typeof(routing_profile) = 'object'" in sql
