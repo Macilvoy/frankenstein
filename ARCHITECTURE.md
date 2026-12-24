@@ -388,3 +388,8 @@ Evidence references attached to reconciliation lifecycle events reject ASCII con
 ## Immutable Authenticated Control Authorizer
 
 The authenticated Control authorizer is immutable after construction. Its trusted principal provider, policy callback, and maximum authentication age cannot be reassigned through the instance, preventing accidental runtime replacement of the trust anchor or freshness policy. The configured age is bounded to a positive value no greater than five minutes; principal expiry and future-authentication checks remain independent runtime gates.
+
+
+## Windows TokenUser Buffer Sizing Contract
+
+The native process-token adapter accepts the TokenUser buffer-sizing probe only when GetTokenInformation reports failure with ERROR_INSUFFICIENT_BUFFER and a positive required size. An unexpected successful return is rejected even if a size is populated; the adapter does not proceed to read or convert a buffer based on an inconsistent sizing result. The token handle is still closed on this failure path.
