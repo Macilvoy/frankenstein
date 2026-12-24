@@ -1265,7 +1265,7 @@ def test_cli_environment_install_returns_failure_for_partial_installation(capsys
         "environment", "install", "hindsight", "--offline",
     ])
     assert _dispatch(args, Environment()) == 1
-    assert calls == (["hindsight"], None, True)
+    assert calls == [(["hindsight"], None, True)]
     assert '"status": "failed"' in capsys.readouterr().out
 
 
@@ -1297,7 +1297,7 @@ def test_cli_environment_install_delegates_to_application_boundary(capsys):
 
     args = _build_parser().parse_args(["environment", "install", "hindsight"])
     assert _dispatch(args, SimpleNamespace(), application=Application()) == 0
-    assert calls == (["hindsight"], None, False)
+    assert calls == [(["hindsight"], None, False)]
     assert '"status": "ready"' in capsys.readouterr().out
 
 
