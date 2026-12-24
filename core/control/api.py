@@ -656,7 +656,11 @@ class ControlApi:
             raise ValueError("after_sequence must be a non-negative integer.")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000.")
-        events = self._operation_store().list_events(
+        store = self._operation_store()
+        # Validate existence before paging so an unknown operation is never
+        # confused with a valid operation that simply has no events yet.
+        store.get_operation(operation_id)
+        events = store.list_events(
             operation_id, after_sequence=after_sequence, limit=limit,
         )
         return {"events": self._plain(events)}
