@@ -343,9 +343,9 @@ def test_sse_reconnect_uses_last_event_id_when_query_cursor_is_absent():
 
 
 def test_dashboard_exposes_real_task_lifecycle_controls_and_no_mock_actions():
-    from core.control.dashboard import render_dashboard
+    from core.control.dashboard import DASHBOARD_HTML
 
-    page = render_dashboard()
+    page = DASHBOARD_HTML
     for marker in (
         "task-submit-form", "tasks.list", "tasks.submit", "tasks.prepare",
         "tasks.cancel", "tasks.progress", "tasks.events", "tasks.results",
