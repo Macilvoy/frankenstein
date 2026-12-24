@@ -164,7 +164,7 @@ def validate_no_sensitive_data(
             # authorization decision summary. Permit only its closed outcome
             # vocabulary; never exempt arbitrary authorization-prefixed keys.
             if context_label == "claim event" and str(key) == "authorization_outcome":
-                if child not in {"approved", "denied", "not_required"}:
+                if child not in {"satisfied", "requires_human_approval", "denied", "unknown"}:
                     raise SensitiveDataError(
                         "Invalid authorization outcome in claim event."
                     )
