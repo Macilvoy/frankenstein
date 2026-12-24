@@ -999,3 +999,22 @@ frank evaluation experiments feedback EXPERIMENT_ID --variant candidate --routes
 ```
 
 The command revalidates every route fingerprint against the experiment, captures a quiescent data snapshot, persists a fresh paired decision, and emits a candidate planning profile only if the decision is accepted and the configured minimum paired sample count, complete quality coverage, complete duration coverage, and complete cost-per-successful-task coverage are all satisfied. The report includes the exact decision ID and a digest of evidence run IDs. Missing measurements are never estimated or replaced with zeros. This is an operator-review artifact; it does not change active routing configuration. A separate explicitly authorized activation/rollback path remains a deployment control, not an automatic consequence of an evaluation result.
+
+
+## 37. Durable native-attempt identity and abandoned-run reconciliation
+
+The live executor persists the native attempt ID, harness/model assignment, status, native execution ID, and explicitly approved adapter metadata in `frank_evaluation_native_attempts` (migration 020). It does not persist prompts, fixture context, or raw output. A new evaluation run is blocked while any earlier run reservation remains `running`, preventing accidental duplicate dispatch after a CLI crash.
+
+Inspect the native identity with:
+
+```powershell
+frank evaluation experiments native-attempt EXPERIMENT_ID RUN_ID
+```
+
+If and only if the operator has independently confirmed that the native harness process is no longer active, close the abandoned reservation:
+
+```powershell
+frank evaluation experiments reconcile-run EXPERIMENT_ID RUN_ID --confirm
+```
+
+Reconciliation marks a nonterminal native attempt interrupted and the run reservation failed with `operator_reconciled`. It does not retry, restore, or cancel the native process. If the process is still active or its state is uncertain, do not reconcile or rerun; inspect the native harness first. The durable identity is retained for diagnosis.
