@@ -519,3 +519,24 @@ def test_control_store_rejects_failed_result_before_database_access():
         )
     assert cursor.commits == 0
     assert cursor.operations == {}
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {1: "invalid-key"},
+        {"value": float("nan")},
+        {"value": float("inf")},
+    ],
+)
+def test_control_store_rejects_invalid_result_json_before_database_access(result):
+    store, cursor = make_store()
+    with pytest.raises((TypeError, ValueError)):
+        store.transition_operation(
+            "operation-1",
+            target_state="succeeded",
+            event_id="event-invalid-result",
+            result=result,
+        )
+    assert cursor.commits == 0
+    assert cursor.operations == {}
