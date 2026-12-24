@@ -214,8 +214,8 @@ frank evaluation experiments get EXPERIMENT_ID
 frank evaluation experiments samples EXPERIMENT_ID --variant candidate
 frank evaluation experiments reviews EXPERIMENT_ID --run-id RUN_ID
 frank evaluation experiments review EXPERIMENT_ID RUN_ID --reviewer-id reviewer-1 --criteria-file review.json --confirm
-frank evaluation experiments compare EXPERIMENT_ID --variant candidate
-frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate
+frank evaluation experiments compare EXPERIMENT_ID --variant candidate --quality-source latest-human
+frank evaluation experiments evaluate EXPERIMENT_ID --variant candidate --quality-source latest-human
 frank evaluation experiments runs EXPERIMENT_ID
 frank evaluation experiments uncertainty EXPERIMENT_ID --variant candidate
 frank evaluation experiments promote EXPERIMENT_ID --decision-id DECISION_ID --variant candidate
