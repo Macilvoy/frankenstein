@@ -199,6 +199,10 @@ class DetachedSupervisorAdapterBridge:
             launch = self._launch(request, command, cwd)
             if not isinstance(launch, DetachedSupervisorLaunch):
                 raise TypeError("launch provider returned an invalid detached launch")
+            if self._reconnect_provider is not None and not launch.root_id:
+                raise DetachedSupervisorAdapterError(
+                    "Restart recovery requires a trusted supervision-root identity."
+                )
             persistence = self._persistence_factory(launch.execution_id)
             return self._register_record(request, launch, persistence)
         except DetachedSupervisorAdapterError:
