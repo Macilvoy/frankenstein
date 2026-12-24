@@ -1122,3 +1122,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Prevented reassignment of the principal provider, authorization policy callback, and maximum authentication age after construction.
 - Added regression coverage proving all three trust-configuration fields reject mutation while normal authorization remains available.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.72 — Enforce the TokenUser sizing API contract (implementation added; verification pending, 2026-12-24)
+
+- Require the initial GetTokenInformation sizing probe to return failure with ERROR_INSUFFICIENT_BUFFER and a positive required buffer size.
+- Reject an unexpected successful sizing return rather than trusting a possibly stale last-error value or inconsistent output.
+- Added regression coverage proving no second query or SID conversion occurs and the token handle is closed.
+- Tests remain unrun pending the consolidated verification pass.
