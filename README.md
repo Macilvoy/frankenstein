@@ -186,4 +186,20 @@ state and never replays the original side effect. The process-token identity
 represents the current Windows process account, not interactive
 re-authentication.
 
+An optional local HTTP interface and browser dashboard are also available.
+Start them explicitly from PowerShell with a locally generated URL-safe
+bearer token:
+
+```powershell
+$env:FRANKENSTEIN_CONTROL_HTTP_TOKEN = "<local-secret>"
+frank control serve --port 8765
+```
+
+Open `http://127.0.0.1:8765/`. The listener binds only to IPv4 loopback,
+does not start automatically, and reuses the shared Control API and Windows
+process-token authorization. The initial dashboard supports durable operation
+inspection, event history/live streaming, queued cancellation, service listing,
+and environment inspection. See
+[`CONTROL_CLI_OPERATIONS.md`](docs/CONTROL_CLI_OPERATIONS.md).
+
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
