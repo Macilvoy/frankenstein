@@ -966,3 +966,14 @@ The compare, uncertainty, and evaluate CLI commands accept --quality-source dete
 ## 34. Quiescent decision snapshots
 
 A decision is not persisted from a moving evaluation dataset. Before comparing, the service captures a compact store snapshot marker covering run reservations, active-run count, completed-run timestamps, and human-review count/timestamps. Decision recording locks the experiment row and verifies that the marker is unchanged and no run is active. If a run or review changes during comparison, the decision is rejected and must be recomputed. New runs, in-flight runs, newer decisions, or newer human reviews also invalidate a promotion audit. This keeps decisions and promotion records bound to a stable evidence set without storing raw prompts or outputs.
+
+
+## 35. Foreground native Hermes/OMP evaluation runs
+
+The evaluation CLI now has a concrete native-adapter execution path:
+
+```powershell
+frank evaluation experiments run EXPERIMENT_ID --fixtures .\evaluation-fixtures --routes .\evaluation-routes.json --runs-per-workload 1
+```
+
+The routes file explicitly maps every experiment variant to a configured `hermes` or `omp` adapter, model ID, and optional execution mode. The fixture registry must exactly match the experiment's workload versions and SHA-256 fixture pins. Each scheduled sample is dispatched through `HarnessExecutionCoordinator` and the configured native adapter; the evaluator polls the adapter's native execution result to a terminal state. A hard timeout requests native cancellation and marks the durable run reservation failed rather than silently retrying. There is no worker autostart, no production routing mutation, and no hidden retry. Prompts/context and raw outputs remain ephemeral; only bounded metrics are stored. Resource, token, cost, and TTFT metrics remain unknown unless the adapter supplies separately verified measurements. The live command requires a configured application database, configured native harness registry, and locally available model endpoints.
