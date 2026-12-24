@@ -479,7 +479,6 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
     }
     factory.responses.extend([
         [(_experiment_json(experiment),)],
-        [(_experiment_json(experiment),)],
         [(_sample_json(item),) for item in baseline_samples + samples],
         [
             (_experiment_json(experiment),),
@@ -496,7 +495,7 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
         routing_profile=profile,
     )
     assert promotion_id.startswith("promotion-")
-    insert_sql, params = factory.cursors[0].calls[-1]
+    insert_sql, params = factory.cursors[2].calls[-1]
     assert "routing_profile" in insert_sql
     assert json.loads(params[6]) == profile
 
