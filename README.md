@@ -222,11 +222,13 @@ frank evaluation experiments rollback EXPERIMENT_ID PROMOTION_ID --reason "Regre
 
 Experiment definitions, run reservations, terminal run states, decision records,
 promotion/rollback audit, and structured metric samples are stored in PostgreSQL
-after migrations 017 and 018 are applied. Runs are reserved before execution;
+after migrations 017–019 are applied. Runs are reserved before execution;
 interrupted runs remain visible and consume the run budget. Paired-bootstrap
 uncertainty reports are deterministic and descriptive, not proof of causality.
 Promotion records require an accepted decision and the exact pinned variant
-fingerprint, but they do not mutate live routing. The programmatic
+fingerprint, but they do not mutate live routing. Append-only human quality
+reviews can be recorded against completed runs and their pinned workload
+criteria without copying raw execution output. The programmatic
 `EvaluationService` accepts injected executors; the production Hermes/OMP
 executor, isolated fixtures, human-review capture, and measured baselines are
 still outstanding.
