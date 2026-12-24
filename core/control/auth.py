@@ -97,8 +97,12 @@ class AuthenticatedControlAuthorizer:
             raise TypeError("A trusted authenticated-principal provider is required.")
         if not callable(policy):
             raise TypeError("A Control command policy callback is required.")
-        if not isinstance(max_authentication_age, timedelta) or max_authentication_age <= timedelta(0):
-            raise ValueError("max_authentication_age must be a positive timedelta.")
+        if (
+            not isinstance(max_authentication_age, timedelta)
+            or max_authentication_age <= timedelta(0)
+            or max_authentication_age > timedelta(minutes=5)
+        ):
+            raise ValueError("max_authentication_age must be positive and no longer than five minutes.")
         self.principal_provider = principal_provider
         self.policy = policy
         self.max_authentication_age = max_authentication_age
