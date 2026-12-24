@@ -50,6 +50,7 @@ See the architecture documents:
 - `docs/architecture/CONTROL_PLANE_AND_INTERFACES.md`
 - `docs/CONTROL_CLI_OPERATIONS.md`
 - `docs/architecture/ENVIRONMENT_AND_RUNTIME_MANAGEMENT.md`
+- `docs/architecture/WORKFLOW_EVALUATION_AND_EXPERIMENTATION.md`
 
 
 ## Core principles
@@ -88,7 +89,7 @@ The active harness integrations are:
 
 Claude Code, Pi, Antigravity, and Mistral Vibe are deferred compatibility targets, not active implementation work. ChatGPT is not an active adapter target. OpenCode is excluded.
 
-The default Hermes and OMP adapters use one-shot native CLI processes; their normal local execution does not depend on detached supervision. An optional, explicitly composed execution provider can support durable process recovery. The Windows detached-supervisor provider is experimental: Hermes worker-restart reattachment passed target-machine acceptance; OMP launch, completion, durable output, and terminal acknowledgement passed, but OMP restart reattachment has not been verified. Recovery is never inferred for adapters that do not declare the required capability.
+The default Hermes and OMP adapters use one-shot native CLI processes; their normal local execution does not depend on detached supervision. An optional, explicitly composed execution provider can support durable process recovery. The optional Windows detached-supervisor provider remains opt-in, but its native worker-kill/replacement acceptance passed on the target machine for both Hermes/Qwen4 and OMP/Qwen4, including reattachment, durable output continuity, terminal task/attempt finalization, terminal acknowledgement, and no redispatch. Recovery is never inferred for adapters that do not declare the required capability.
 
 The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, TokenSave, Hindsight, OpenWiki, BMAD-METHOD, Instructify, OpenSpec, and shared agent skills. Their roles, overlap, activation policy, security implications, and operational status are documented separately.
 
