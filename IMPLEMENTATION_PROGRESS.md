@@ -1299,3 +1299,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Reused the existing local orchestration database authorization purpose; no new credential allowlist entries or raw secrets were introduced.
 - Added persistence boundary tests. Tests remain unrun pending the consolidated verification pass.
 - Executable benchmark fixtures, actual measured baselines, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding.
+
+
+## M34.9 — Durable evaluation service composition (implementation added; verification pending, 2026-12-24)
+
+- Added `EvaluationService` to join the bounded paired runner with PostgreSQL experiment/sample persistence.
+- Persist each completed metric record immediately after validating exact scheduled task, run, workload, dataset-version, and variant identity.
+- Preflight the remaining max_runs budget before execution; retain the store's independent transactional row-lock enforcement against concurrent overrun.
+- Exposed programmatic experiment create/read/list, execution, and persisted comparison methods. No automatic retries, production routing changes, or automatic quality judgments.
+- Added service tests for persistence, insufficient remaining budget, and executor identity mismatch. Tests remain unrun pending the consolidated verification pass.
