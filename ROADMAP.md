@@ -2787,3 +2787,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Keep experiment definitions metadata-only. They do not store prompts, credentials, raw project context, or outputs and do not launch work.
 - Add validation regressions for missing controls, invalid budgets, duplicate variants, baseline collisions, and invalid timestamps.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.3 — Paired workflow variant comparison
+
+- Add a generic baseline-versus-comparison report for task success, quality score, tokens, duration, and cost.
+- Pair only unique `(workload_id, task_id)` identities across variants; duplicate or unmatched records remain explicitly unmatched and make the comparison non-comparable.
+- Calculate each metric delta only from paired samples that contain both measurements; preserve independent sample counts for every metric.
+- Include failed-run resource consumption in variant summaries and comparisons; do not imply quality improvement from an unpaired sample.
+- Add regressions for paired deltas, missing metrics, duplicate workload/task identities, unmatched samples, and identical variant rejection.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
