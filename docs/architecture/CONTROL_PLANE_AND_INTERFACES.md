@@ -523,3 +523,7 @@ Tracked integration installation now rebuilds its internal dispatch command with
 ### M33.44 — Fail closed when integration recovery lacks persisted selectors (implementation added; verification pending, 2026-12-24)
 
 Integration outcome reconciliation no longer substitutes the current default-install catalog when a durable operation lacks its original selector snapshot. Missing or empty persisted targets now remain unresolved, preventing a recovery decision from inspecting integrations that may not have been part of the interrupted operation. The resolver no longer requires catalog access; target selection belongs to tracked submission, and recovery inspects only the persisted set. Updated regression coverage to assert missing selectors cause no integration inspection. Tests remain unrun pending consolidated verification.
+
+### M33.45 — JSON-compatible tracked selector reconstruction (implementation added; verification pending, 2026-12-24)
+
+Adjusted the reconstructed tracked-install command to use a JSON-compatible list when copying persisted selector values back into the immutable ControlCommand contract. The durable request-context snapshot is recursively frozen to tuples, while ControlCommand payload validation intentionally accepts JSON arrays as lists; converting back to a list preserves the exact selector values without violating the command contract. Existing tracked-default regression coverage exercises this reconstruction. Tests remain unrun pending consolidated verification.
