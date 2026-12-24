@@ -450,13 +450,16 @@ class ControlApi:
         request_text = payload.get("request")
         if not isinstance(request_text, str) or not request_text.strip():
             raise ValueError("request must be a non-empty string.")
-        for name in ("intended_outcome", "project_id", "checkout_id"):
+        intended_outcome = payload.get("intended_outcome", "")
+        if not isinstance(intended_outcome, str):
+            raise ValueError("intended_outcome must be a string.")
+        for name in ("project_id", "checkout_id"):
             value = payload.get(name)
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"{name} must be a string or null.")
         request = TaskRequest(
             request=request_text,
-            intended_outcome=payload.get("intended_outcome", ""),
+            intended_outcome=intended_outcome,
             explicit_requirements=strings("explicit_requirements"),
             acceptance_criteria=strings("acceptance_criteria"),
             user_constraints=strings("user_constraints"),
