@@ -149,7 +149,7 @@ class LiveHarnessEvaluationExecutor:
             time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
         else:
             try:
-                coordinator.cancel(task_id, attempt_id, actor="evaluation")
+                coordinator.cancel(task_id, attempt_id)
             except Exception:
                 pass
             raise TimeoutError("Native evaluation execution exceeded its wall-clock budget.")
