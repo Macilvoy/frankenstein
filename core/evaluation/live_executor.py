@@ -144,6 +144,25 @@ class LiveHarnessEvaluationExecutor:
         if tuple(sorted(self._fixtures.workload_versions)) != tuple(sorted(experiment.workload_versions)):
             raise ValueError("Local fixture workload versions do not match the experiment.")
 
+    def validate_workloads(self, workloads) -> None:
+        """Preflight every workload/route privacy pairing before dispatch begins."""
+        allowed_local_classes = {
+            "synthetic", "public", "local_repository_metadata",
+            "test_metadata_only", "documentation_metadata_only",
+            "local_operational_metadata",
+        }
+        for workload in workloads:
+            if workload.privacy_classification not in allowed_local_classes:
+                raise ValueError("A workload privacy classification is not approved for native evaluation.")
+            # This also confirms the exact workload object/version is pinned by
+            # the fixture registry and that at least one fixture is available.
+            self._fixtures.select(workload, "evaluation-preflight")
+            if any(
+                route.execution_mode != "local"
+                for route in self._routes.values()
+            ) and workload.privacy_classification not in {"synthetic", "public"}:
+                raise ValueError("Private/local TrendScope fixtures require local-only routes for every variant.")
+
     def __call__(
         self, workload: EvaluationWorkload, variant: str, task_id: str, run_id: str,
     ) -> EvaluationExecutionOutput:
