@@ -1306,3 +1306,21 @@ def test_control_api_rejects_worker_status_without_provider():
     )
     assert result.success is False
     assert result.error.code == "operation_failed"
+
+
+
+def test_control_api_authorizes_read_commands_when_trusted_authorizer_is_configured():
+    calls = []
+    class Orchestration:
+        def get_task(self, task_id):
+            calls.append(task_id)
+            return SimpleNamespace(id=task_id)
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: False,
+    )
+    result = api.dispatch(_command("tasks.get", {"task_id": "task-1"}))
+    assert result.success is False
+    assert result.error.code == "forbidden"
+    assert calls == []
