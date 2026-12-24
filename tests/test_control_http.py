@@ -340,3 +340,18 @@ def test_sse_reconnect_uses_last_event_id_when_query_cursor_is_absent():
         server.shutdown()
         server.close()
         thread.join(timeout=2)
+
+
+def test_dashboard_exposes_real_task_lifecycle_controls_and_no_mock_actions():
+    from core.control.dashboard import render_dashboard
+
+    page = render_dashboard()
+    for marker in (
+        "task-submit-form", "tasks.list", "tasks.submit", "tasks.prepare",
+        "tasks.cancel", "tasks.progress", "tasks.events", "tasks.results",
+        "recent-tasks", "task-status-filter", "expected_version",
+    ):
+        assert marker in page
+    assert "Task creation and preparation are not yet exposed" not in page
+    assert "localStorage" not in page
+    assert "sessionStorage" not in page
