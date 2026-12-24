@@ -23,7 +23,7 @@ def test_windows_process_token_provider_mints_short_lived_sid_principal():
     assert timedelta(0) < principal.expires_at - principal.authenticated_at <= timedelta(seconds=30)
 
 
-@pytest.mark.parametrize("sid", ["", "operator", "S-2-5-18", "S-1-" + "1" * 200])
+@pytest.mark.parametrize("sid", ["", "operator", "S-2-5-18", "S-1-not-a-sid", "S-1-" + "1" * 200])
 def test_windows_process_token_provider_rejects_invalid_sid(sid):
     provider = WindowsProcessTokenPrincipalProvider(sid_resolver=lambda: sid)
     with pytest.raises(ValueError):
