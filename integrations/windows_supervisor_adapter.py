@@ -387,6 +387,9 @@ class DetachedSupervisorAdapterBridge:
             value = values.get(source)
             if isinstance(value, str) and value.strip():
                 result[target] = value.strip()
+        native_session_id = getattr(execution, "native_session_id", None)
+        if isinstance(native_session_id, str) and native_session_id.strip():
+            result["native_session_id"] = native_session_id.strip()
         return result
 
     def acknowledge_terminal(self, execution_id: str) -> None:
