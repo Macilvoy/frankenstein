@@ -1084,3 +1084,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Retained the explicit environment/interpreter/executable/data/wheelhouse fields and PurePath value redaction.
 - Added nested tests for generic path and directory aliases while preserving non-path metadata such as `service_directory_count`.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.67 — Require a user subauthority in TokenUser SID (implementation added; verification pending, 2026-12-24)
+
+- Tightened process-token SID validation to reject authority-only forms such as `S-1-5`, which do not identify a Windows account user.
+- Retained canonical encoding, authority/subauthority bounds, and the 15-subauthority maximum.
+- Added the authority-only SID to invalid-principal regression cases.
+- Tests remain unrun pending the consolidated verification pass.
