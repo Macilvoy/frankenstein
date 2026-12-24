@@ -967,3 +967,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - HTTP transport and dashboard remain deferred and are not current acceptance criteria.
 - Future interfaces must reuse the transport-neutral Control API.
 - No tests run; consolidated verification remains pending.
+
+
+### M33.54 — common session-token and process-environment aliases (implemented; unverified)
+
+- Extended namespaced detection to session, identity, bearer, and JWT tokens.
+- Added process-environment aliases.
+- Kept token-count metrics and environment status fields visible.
+- Added regression coverage. No tests run.
