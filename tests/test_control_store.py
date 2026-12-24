@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -152,6 +152,34 @@ def test_control_store_creates_operation_and_initial_event() -> None:
     assert snapshot.request_context == {"identifier": "postgresql"}
     assert cursor.operations["operation-1"]["state"] == "queued"
     assert cursor.events[0][1:3] == (1, "operation.queued")
+
+
+def test_control_store_append_event_returns_the_same_normalized_payload_it_persists() -> None:
+    store, cursor = make_store()
+    store.create_operation(operation(), event_id="event-1")
+    observed_at = datetime(
+        2026, 12, 24, 12, 30, tzinfo=timezone(timedelta(hours=2)),
+    )
+
+    event = store.append_event(
+        "operation-1",
+        event_id="event-observation",
+        event_type="operation.observation",
+        payload={
+            "observed_at": observed_at,
+            "nested": ({"observed_at": observed_at},),
+        },
+    )
+
+    expected = "2026-12-24T10:30:00+00:00"
+    assert event.payload["observed_at"] == expected
+    assert event.payload["nested"][0]["observed_at"] == expected
+    import json
+    persisted = json.loads(cursor.events[-1][4])
+    assert persisted == {
+        "observed_at": expected,
+        "nested": [{"observed_at": expected}],
+    }
 
 
 def test_control_store_transitions_atomically_and_replays_ordered_events() -> None:
