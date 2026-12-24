@@ -349,10 +349,43 @@ const refreshTasks = async () => {
   renderTaskList(data.tasks || []); renderRecentTasks((data.tasks || []).slice(0, 8));
   return data.tasks || [];
 };
+const renderTaskDetail = task => {
+  const root = byId("task-output"); root.replaceChildren();
+  const heading = document.createElement("h3"); heading.textContent = "Task " + String(task.id); root.appendChild(heading);
+  const fields = [["State", task.status], ["Version", task.version], ["Created", task.created_at], ["Updated", task.updated_at], ["Attempts", task.attempt_count], ["Current attempt", task.current_attempt_id], ["Project", task.request?.project_id], ["Checkout", task.request?.checkout_id]];
+  const list = document.createElement("dl");
+  for (const [label, value] of fields) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = label; dd.textContent = value === null || value === undefined ? "Unknown / not set" : String(value); list.append(dt, dd); }
+  root.appendChild(list);
+  const requestHeading = document.createElement("h4"); requestHeading.textContent = "Request"; root.appendChild(requestHeading);
+  const request = document.createElement("p"); request.textContent = task.request?.request || "No request text available."; root.appendChild(request);
+  const details = document.createElement("details"), summary = document.createElement("summary"), raw = document.createElement("pre");
+  summary.textContent = "Raw task record"; raw.textContent = JSON.stringify(task, null, 2); details.append(summary, raw); root.appendChild(details);
+};
+const renderTaskProgress = progress => {
+  const root = byId("task-output"); root.replaceChildren();
+  const heading = document.createElement("h3"); heading.textContent = "Execution progress"; root.appendChild(heading);
+  const summary = document.createElement("p"); summary.textContent = "Attempts: " + progress.attempts.length + " · queued: " + progress.queued_attempts + " · running: " + progress.running_attempts + " · succeeded: " + progress.succeeded_attempts + " · failed: " + progress.failed_attempts + " · events: " + progress.event_count; root.appendChild(summary);
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Attempt", "State", "Role", "Harness", "Model", "Started", "Finished"]) { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead); const body = document.createElement("tbody");
+  for (const attempt of progress.attempts) { const row = document.createElement("tr"); for (const value of [attempt.id, attempt.status, attempt.role_id, attempt.harness_id, attempt.model_id, attempt.started_at, attempt.finished_at]) { const td = document.createElement("td"); td.textContent = String(value ?? "Unknown"); row.appendChild(td); } body.appendChild(row); }
+  table.appendChild(body); root.appendChild(table);
+  const details = document.createElement("details"), summaryRaw = document.createElement("summary"), raw = document.createElement("pre"); summaryRaw.textContent = "Full progress snapshot"; raw.textContent = JSON.stringify(progress, null, 2); details.append(summaryRaw, raw); root.appendChild(details);
+};
+const renderTaskEvents = events => {
+  const root = byId("task-output"); root.replaceChildren();
+  const heading = document.createElement("h3"); heading.textContent = "Task event timeline"; root.appendChild(heading);
+  if (!events.length) { root.append("No events recorded."); return; }
+  const table = document.createElement("table"), head = document.createElement("tr");
+  for (const label of ["Sequence", "Time", "Event", "Actor", "State change", "Payload"]) { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); }
+  const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead); const body = document.createElement("tbody");
+  for (const event of events) { const row = document.createElement("tr"), change = [event.from_status, event.to_status].filter(Boolean).join(" → "); for (const value of [event.sequence, event.occurred_at, event.event_type, event.actor, change, JSON.stringify(event.payload || {})]) { const td = document.createElement("td"); td.textContent = String(value ?? ""); row.appendChild(td); } body.appendChild(row); }
+  table.appendChild(body); root.appendChild(table);
+};
 const selectTask = async id => {
   byId("task-id").value = id;
   const data = await command("tasks.get", {task_id: id}); selectedTask = data.task;
-  show("task-output", data.task);
+  renderTaskDetail(data.task);
   byId("task-prepare").disabled = !["created", "planning"].includes(data.task.status);
   byId("task-cancel").disabled = ["completed", "failed", "cancelled"].includes(data.task.status);
 };
@@ -375,8 +408,8 @@ byId("task-submit-form").addEventListener("submit", event => guarded(async () =>
   byId("task-submit-form").reset(); await refreshTasks(); await refreshOverview(); await selectTask(data.task.id);
 }));
 byId("task-get").addEventListener("click", () => guarded(async () => selectTask(taskId())));
-byId("task-progress").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.progress", {task_id: taskId(), event_limit: 50}))));
-byId("task-events").addEventListener("click", () => guarded(async () => show("task-output", await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}))));
+byId("task-progress").addEventListener("click", () => guarded(async () => { const data = await command("tasks.progress", {task_id: taskId(), event_limit: 100}); renderTaskProgress(data.progress); }));
+byId("task-events").addEventListener("click", () => guarded(async () => { const data = await command("tasks.events", {task_id: taskId(), after_sequence: 0, limit: 200}); renderTaskEvents(data.events || []); }));
 byId("task-results").addEventListener("click", () => guarded(async () => {
   const id = taskId();
   const [results, progress] = await Promise.all([
@@ -392,8 +425,8 @@ byId("task-results").addEventListener("click", () => guarded(async () => {
 }));
 byId("task-prepare").addEventListener("click", () => guarded(async () => {
   const task = selectedTask || (await command("tasks.get", {task_id: taskId()})).task;
-  if (task.status !== "created") throw new Error("Only CREATED tasks can be prepared.");
-  if (!confirm("Analyze this task, approve the supplied planning constraints, and queue a verified execution attempt? No harness will be dispatched.")) return;
+  if (!["created", "planning"].includes(task.status)) throw new Error("Only CREATED or resumable PLANNING tasks can be prepared.");
+  if (!confirm("Analyze or resume this task, approve the supplied planning constraints, and queue a verified execution attempt? No harness will be dispatched.")) return;
   const data = await command("tasks.prepare", {
     task_id: task.id, expected_version: task.version,
     task_type: byId("prepare-task-type").value.trim() || null,
