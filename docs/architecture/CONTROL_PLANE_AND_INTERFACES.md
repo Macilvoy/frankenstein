@@ -470,3 +470,8 @@ The immutable `ControlOperation` contract now rejects non-empty result data for 
 ### M33.31 — Store boundary result-state validation (implementation added; verification pending, 2026-12-24)
 
 Aligned PostgreSQL transition validation with the M33.30 snapshot contract. Failed operations can no longer accept non-empty result data that would later make snapshot reconstruction invalid; the store rejects the contradiction before opening a database connection. Added a regression asserting zero database commits and no operation creation. Tests remain unrun.
+
+
+### M33.32 — Pre-connection result JSON validation (implementation added; verification pending, 2026-12-24)
+
+The PostgreSQL transition path now recursively normalizes and serializes result data before opening a database connection. Non-string object keys and non-finite numbers are rejected at the store boundary without acquiring a connection or beginning a transaction. This matches the existing pre-connection validation of event metadata and progress values. Added regression cases for invalid keys, NaN, and infinity. Tests remain unrun.
