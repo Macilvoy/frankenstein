@@ -6,7 +6,13 @@ import json
 import re
 from typing import Any, Mapping
 
-from core.evaluation.contracts import (\n    EvaluationExperiment,\n    TaskEvaluationMetrics,\n    WorkflowEvaluationComparison,\n    compare_workflow_evaluation_variants,\n)\nfrom core.orchestrator.database import DatabaseRuntime
+from core.evaluation.contracts import (
+    EvaluationExperiment,
+    TaskEvaluationMetrics,
+    WorkflowEvaluationComparison,
+    compare_workflow_evaluation_variants,
+)
+from core.orchestrator.database import DatabaseRuntime
 
 
 class EvaluationStoreError(RuntimeError):
@@ -142,7 +148,14 @@ class PostgresEvaluationStore:
         self._validate_experiment_id(experiment_id)
         if not isinstance(sample, TaskEvaluationMetrics):
             raise TypeError("A TaskEvaluationMetrics record is required.")
-        storage_limits = {\n            "run_id": 128, "task_id": 512, "workload_id": 256,\n            "dataset_version": 128, "variant": 128,\n        }\n        for field_name, maximum in storage_limits.items():\n            if len(getattr(sample, field_name)) > maximum:\n                raise ValueError(f"{field_name} exceeds the durable storage limit.")\n        payload = _json_text(_sample_payload(sample))
+        storage_limits = {
+            "run_id": 128, "task_id": 512, "workload_id": 256,
+            "dataset_version": 128, "variant": 128,
+        }
+        for field_name, maximum in storage_limits.items():
+            if len(getattr(sample, field_name)) > maximum:
+                raise ValueError(f"{field_name} exceeds the durable storage limit.")
+        payload = _json_text(_sample_payload(sample))
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
                 # Serialize writes per experiment so max_runs and pinned variant
