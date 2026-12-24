@@ -101,10 +101,12 @@ class EvaluationExperimentRunner:
             )
 
         schedule = []
+        # Each invocation gets its own pairing namespace. Variants within this
+        # batch share task IDs; later invocations cannot collide with old pairs.
+        batch_id = uuid4().hex[:12]
         for workload in sorted(materialized, key=lambda item: item.workload_id):
             for repetition in range(1, runs_per_workload + 1):
-                # The same task identity across variants enables paired comparison.
-                task_id = f"{workload.workload_id}.rep-{repetition}"
+                task_id = f"{workload.workload_id}.rep-{repetition}.{batch_id}"
                 for variant in variants:
                     schedule.append((workload, variant, task_id))
 
