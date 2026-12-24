@@ -301,7 +301,7 @@ class LiveHarnessEvaluationExecutor:
     def _cancel_and_wait(self, coordinator, task_id: str, attempt_id: str):
         try:
             coordinator.cancel(task_id, attempt_id)
-        except Exception as exc:
+        except BaseException as exc:
             raise NativeEvaluationUnresolvedError(
                 "Native evaluation cancellation could not be confirmed; inspect the native harness before retry."
             ) from exc
@@ -314,7 +314,7 @@ class LiveHarnessEvaluationExecutor:
             while time.monotonic() < deadline:
                 try:
                     result = coordinator.poll(task_id, attempt_id, actor="evaluation")
-                except Exception as exc:
+                except BaseException as exc:
                     raise NativeEvaluationUnresolvedError(
                         "Native evaluation state could not be polled after cancellation; do not retry until inspected."
                     ) from exc
@@ -379,10 +379,10 @@ class LiveHarnessEvaluationExecutor:
         started = time.monotonic()
         try:
             coordinator.start(request, actor="evaluation")
-        except Exception as exc:
+        except BaseException as exc:
             try:
                 current_attempts = repository.get_attempts(task_id)
-            except Exception as inspect_exc:
+            except BaseException as inspect_exc:
                 raise NativeEvaluationUnresolvedError(
                     "Native dispatch failed and its persisted state cannot be inspected."
                 ) from inspect_exc
