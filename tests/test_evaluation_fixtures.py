@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from core.evaluation.contracts import EvaluationWorkload, TaskEvaluationMetrics
+from core.evaluation.contracts import EvaluationWorkload
 from core.evaluation.fixtures import (
     EvaluationFixture,
     EvaluationFixtureRegistry,
