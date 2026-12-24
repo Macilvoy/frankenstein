@@ -2487,3 +2487,7 @@ Operation creation now serializes request_context before opening a database conn
 ### M33.37 — Successful-operation completion invariant (implementation added; verification pending, 2026-12-24)
 
 Succeeded operation snapshots now require progress_percent=100, and migration 016 enforces the same invariant in PostgreSQL, including rejecting NULL. Added contract and migration regression coverage. Tests remain unrun.
+
+### M33.38 — Cross-platform pure-path redaction (implementation added; verification pending, 2026-12-24)
+
+Expanded filesystem-path redaction to pathlib.PurePath so both POSIX and Windows pure path values are redacted consistently. Added coverage for concrete and pure path types. Tests remain unrun.
