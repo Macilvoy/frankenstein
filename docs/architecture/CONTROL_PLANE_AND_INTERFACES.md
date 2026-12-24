@@ -487,3 +487,7 @@ Migration 015 adds a PostgreSQL CHECK constraint requiring every operation resul
 ### M33.35 — Generic filesystem path redaction (implementation added; verification pending, 2026-12-24)
 
 Control result normalization now redacts every pathlib Path value, including paths nested in collections or exposed under fields not covered by the existing named-field redaction list. This closes a leak where an unrecognized path-bearing field could serialize a local filesystem location. Added regression coverage for top-level and nested Path objects. Tests remain unrun.
+
+### M33.36 — Pre-connection request-context serialization (implementation added; verification pending, 2026-12-24)
+
+Both queued-only and atomic queued-to-running operation creation now recursively normalize and serialize the immutable request-context snapshot before opening a database connection. This keeps malformed or non-serializable context failures outside database access, matching the existing pre-connection validation of operation results and appended event payloads. Added regression coverage for both creation paths using an integer beyond Python's JSON integer conversion limit and a tracking database that asserts no connection is opened. Tests remain unrun.
