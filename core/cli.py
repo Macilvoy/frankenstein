@@ -494,6 +494,12 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
                     raise ValueError("Duplicate quality review JSON key.")
                 result[key] = value
             return result
+        if (
+            args.criteria_file.is_symlink()
+            or not args.criteria_file.is_file()
+            or args.criteria_file.stat().st_size > 1024 * 1024
+        ):
+            raise ValueError("The quality review file must be a regular file no larger than 1 MiB.")
         try:
             review_payload = json.loads(
                 args.criteria_file.read_text(encoding="utf-8"),
