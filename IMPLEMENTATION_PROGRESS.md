@@ -1404,3 +1404,13 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Evaluation runs are blocked while a prior reservation remains unresolved.
 - Added `native-attempt` inspection and `reconcile-run --confirm`. Reconciliation only closes a reservation after the operator independently confirms that the native process is no longer active; it never retries or cancels.
 - Added migration/store/CLI regression tests. No tests or Windows live-harness runs have been executed in this batch.
+
+
+### M34.28 — Explicit production routing activation and rollback
+
+- Added migration 021 to persist optional activated routing profiles in evaluation promotion records.
+- Promotion validates canonical route fingerprint, accepted persisted decision, minimum paired sample provenance, and complete quality/latency/cost profile fields. Duplicate active profiles for the same native target are rejected.
+- Added `feedback --write-profile`, `promote --activate-routing --profile-file --confirm`, and `rollback --confirm`.
+- Task preparation consumes active profiles only with explicit `--use-promoted-routes`; current capability discovery and authorization remain in force. Rollback removes the profile from subsequent opted-in preparations.
+- No configuration file is silently rewritten and no evaluation result auto-activates routing.
+- Verification remains pending; no Windows acceptance or test execution has been performed.
