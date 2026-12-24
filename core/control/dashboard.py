@@ -57,8 +57,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <div class="toolbar"><h2>System overview</h2><button id="overview-refresh">Refresh overview</button><span id="overview-updated" class="muted" role="status">Not refreshed</span></div>
 <div class="metrics" aria-live="polite">
 <div class="metric"><span>Tasks (latest 200)</span><strong id="metric-tasks">—</strong><em id="metric-task-detail">Connect to load</em></div>
-<div class="metric"><span>Operations</span><strong id="metric-operations">—</strong><em id="metric-operation-detail">Connect to load</em></div>
-<div class="metric"><span>Pending approvals</span><strong id="metric-approvals">—</strong><em>Authorization queue</em></div>
+<div class="metric"><span>Operations (latest 200)</span><strong id="metric-operations">—</strong><em id="metric-operation-detail">Connect to load</em></div>
+<div class="metric"><span>Pending approvals (up to 200)</span><strong id="metric-approvals">—</strong><em>Authorization queue</em></div>
 <div class="metric"><span>Projects</span><strong id="metric-projects">—</strong><em>Registered projects</em></div>
 <div class="metric"><span>Managed services</span><strong id="metric-services">—</strong><em id="metric-service-detail">Status not loaded</em></div>
 <div class="metric"><span>Worker</span><strong id="metric-worker">Unknown</strong><em>Enter worker ID below</em></div>
