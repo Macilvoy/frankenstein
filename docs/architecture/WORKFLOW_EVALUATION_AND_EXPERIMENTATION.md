@@ -935,3 +935,18 @@ Human reviews are retained as auditable evidence separate from the original immu
 Evaluation fixtures are loaded from an explicitly selected local directory. Each bounded JSON fixture pins a fixture ID to a workload ID/dataset version and contains the prompt plus relative context-file references. The loader rejects duplicate JSON keys, unknown workload versions, path traversal, symlinks, non-UTF-8 context, oversized files, and duplicate fixture identifiers. It snapshots context text in memory and computes a SHA-256 fixture fingerprint over the exact prompt/context contents.
 
 Fixture prompts and context remain local fixture material; they are not written to experiment definitions, run ledgers, metric samples, or review records. Experiment definitions pin each fixture ID and SHA-256 fingerprint in fixture_fingerprints. Before execution, FixtureEvaluationExecutor requires exact equality between the experiment's pinned workload versions/fixture fingerprints and the loaded registry. It deterministically selects the same fixture for a paired task identity across variants and passes it to an injected executor. The injected callback remains responsible for native harness launch, safe timeouts/cancellation, output redaction, and structured metric capture. This creates the executable fixture boundary without pretending that a real Hermes/OMP run or baseline has been captured.
+
+
+A fixture JSON document has this exact shape (replace the example prompt and relative file references with approved local benchmark material):
+
+```json
+{
+  "fixture_id": "architecture-audit-case-001",
+  "workload_id": "trendscope.repo.architecture-audit",
+  "dataset_version": "2026-12-24.v1",
+  "prompt": "[approved benchmark prompt]",
+  "context_files": ["cases/architecture-audit/repository-snapshot.md"]
+}
+```
+
+An experiment using this fixture must include the fixture ID and the computed SHA-256 fingerprint in fixture_fingerprints. This makes prompt/context changes explicit and invalidates execution against an old experiment definition.
