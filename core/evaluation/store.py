@@ -14,6 +14,7 @@ from core.evaluation.contracts import (
     TaskEvaluationMetrics,
     WorkflowEvaluationComparison,
     compare_workflow_evaluation_variants,
+    summarize_workflow_evaluations,
 )
 from core.orchestrator.database import DatabaseRuntime
 
@@ -698,10 +699,34 @@ class PostgresEvaluationStore:
                 raise ValueError("routing_profile sample provenance is invalid.") from None
             if (
                 metadata.get("evaluation_decision_id") != decision_id
+                or metadata.get("quality_source") not in {"deterministic", "latest-human"}
                 or paired_count < 5 or sample_count < paired_count
                 or re.fullmatch(r"[0-9a-f]{64}", metadata.get("evidence_run_ids_sha256", "")) is None
             ):
                 raise ValueError("routing_profile is missing sufficient persisted decision/sample provenance.")
+            quality_source = metadata["quality_source"]
+            profile_samples = self.list_samples(
+                experiment_id, variant=variant, limit=100000,
+                quality_source=quality_source,
+            )
+            summary = summarize_workflow_evaluations(profile_samples, variant=variant)
+            expected_digest = sha256(
+                "\\n".join(sorted(item.run_id for item in profile_samples)).encode("utf-8")
+            ).hexdigest()
+            if (
+                summary.sample_count != sample_count
+                or summary.quality_measurement_sample_count != sample_count
+                or summary.duration_measurement_sample_count != sample_count
+                or summary.cost_measurement_sample_count != sample_count
+                or summary.average_quality_score is None
+                or summary.average_duration_ms is None
+                or summary.cost_per_successful_task_usd is None
+                or abs(float(routing_profile["quality_score"]) - summary.average_quality_score) > 1e-9
+                or abs(float(routing_profile["latency_seconds"]) - summary.average_duration_ms / 1000.0) > 1e-9
+                or abs(float(routing_profile["estimated_cost"]) - summary.cost_per_successful_task_usd) > 1e-9
+                or metadata.get("evidence_run_ids_sha256") != expected_digest
+            ):
+                raise ValueError("routing_profile metrics or evidence digest do not match persisted evaluation samples.")
             profile_json = _json_text(routing_profile)
             if len(profile_json.encode("utf-8")) > 16 * 1024:
                 raise ValueError("routing_profile exceeds the 16 KiB storage limit.")
@@ -726,7 +751,7 @@ class PostgresEvaluationStore:
                 elif previous_fingerprint != baseline_fingerprint:
                     raise ValueError("The rollback fingerprint must match the experiment's pinned baseline.")
                 cursor.execute(
-                    f"""SELECT status, created_at FROM {self._decisions}
+                    f"""SELECT status, created_at, paired_sample_count, policy FROM {self._decisions}
                         WHERE decision_id = %s AND experiment_id = %s AND comparison_variant = %s
                         FOR UPDATE""",
                     (decision_id, experiment_id, variant),
@@ -735,6 +760,13 @@ class PostgresEvaluationStore:
                 if decision_row is None or decision_row[0] != "accepted":
                     raise EvaluationRecordConflict("Promotion requires a persisted accepted decision for this variant.")
                 decision_created_at = decision_row[1]
+                if routing_profile is not None:
+                    decision_policy = _json_object(decision_row[3])
+                    if (
+                        decision_row[2] != paired_count
+                        or decision_policy.get("quality_source") != routing_profile["metadata"]["quality_source"]
+                    ):
+                        raise EvaluationRecordConflict("Routing profile provenance does not match the persisted decision.")
                 cursor.execute(
                     f"""SELECT COUNT(*) FROM {self._runs}
                         WHERE experiment_id = %s
