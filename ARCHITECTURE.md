@@ -408,3 +408,8 @@ A configured `ControlOperationReconciler` is immutable after construction. Its o
 ## Unicode-Safe Control Policy and Reconciliation Metadata
 
 Control command policy identifiers and reconciliation evidence references reject Unicode control (Cc) and format (Cf) characters, not only ASCII C0/DEL bytes. This includes C1 controls and invisible bidi/format controls that can make operator-visible identities or audit references misleading. The values remain otherwise opaque and retain their existing length and trimming constraints.
+
+
+## Unicode-Safe Authenticated Principal and Command Actor Contracts
+
+The shared authenticated-principal validator rejects Unicode Cc control and Cf format characters across issuer, provider, authentication metadata, and human subject identity. The transport-neutral ControlCommand contract applies the same rule to actor values before authorization or dispatch. This keeps the trust boundary consistent across Windows identity, future identity providers, approval identities, and every Control interface.
