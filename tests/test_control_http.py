@@ -161,9 +161,13 @@ def test_dashboard_is_served_without_external_assets_and_without_auth():
 
 
 class _StreamingControlApi:
+    def __init__(self):
+        self.cursors = []
+
     def dispatch(self, command):
         assert command.name == "operations.reconnect"
         assert command.actor == "stream-user"
+        self.cursors.append(command.payload["after_sequence"])
         return ControlResult(
             command.command_id,
             True,
@@ -292,3 +296,30 @@ def test_http_context_manager_can_close_before_server_is_started():
     )
     with server:
         assert server.address[0] == "127.0.0.1"
+
+
+
+def test_sse_reconnect_uses_last_event_id_when_query_cursor_is_absent():
+    token = "l" * 40
+    api = _StreamingControlApi()
+    server, thread = _start(api, BearerTokenAuthenticator(token, actor="stream-user"))
+    try:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=3)
+        connection.request(
+            "GET", "/v1/operations/op-1/events/stream",
+            headers={
+                "Host": f"{host}:{port}",
+                "Authorization": f"Bearer {token}",
+                "Last-Event-ID": "7",
+            },
+        )
+        response = connection.getresponse()
+        response.read()
+        assert response.status == 200
+        assert api.cursors[0] == 7
+        connection.close()
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
