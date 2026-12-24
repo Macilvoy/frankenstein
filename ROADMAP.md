@@ -56,7 +56,7 @@ deployment model.
 | 4 | Context Engine | Implementation complete; real-world validation outstanding |
 | 5 | Orchestration Engine | Operational baseline implemented; worker/harness path validated; broader production validation ongoing |
 | 6 | Harness integrations | Three adapters implemented and live-validated; remaining compatibility targets deferred |
-| 7 | Real-world validation | Outstanding |
+| 7 | Real-world validation | Initial workload/metric contracts implemented; experiment execution and real-world baselines outstanding |
 
 Statuses describe the current known project state. They do not imply that every acceptance criterion has passed.
 
@@ -142,6 +142,7 @@ elsewhere in the roadmap.
      and execution lifecycles are interface-independent.
 
 5. **Run real-world validation and release hardening.**
+   - M34.1 establishes privacy-classified workload metadata, per-run task outcome/resource measurements, and variant aggregation. Next: define and capture representative TrendScope baseline workloads before changing routing or optimization defaults.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
@@ -2767,3 +2768,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Confirmed the current delivery boundary: Windows CLI only; no HTTP listener, network transport, or dashboard. Future interfaces must reuse the shared Control API.
 - Aligned architecture and operator documentation with the implemented scope and removed stale statements that CLI integration remained outstanding.
 - Implementation scope is complete. Consolidated regression verification remains intentionally pending; do not treat the milestone as verified until that pass is run.
+
+
+### M34.1 — Workflow evaluation workload and metric foundation
+
+- Add immutable, privacy-classified workload metadata with stable IDs, versioning, explicit acceptance criteria, evaluation method, and environment constraints; keep raw project prompts/context out of this metadata contract.
+- Add immutable per-run task outcome and resource metrics for execution mode, model/harness identity, tokens, latency, cost, compute, tool use, retries/rework, approvals, user intervention, acceptance criteria, and quality score. Unknown measurements remain explicitly unknown.
+- Add variant aggregation that includes resource consumption from failed, partial, and cancelled runs. Tokens/cost per successful task are withheld unless all included runs have complete measurements for that resource.
+- Add validation regressions for malformed identifiers, control/format characters, invalid outcome/measurement values, incomplete metric coverage, and failed-work accounting.
+- Update the evaluation specification and platform status to distinguish implemented contracts from the still-missing experiment runner, durable evaluation store, benchmark datasets, automated evaluator, regression detection, and routing feedback.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
