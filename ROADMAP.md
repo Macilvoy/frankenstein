@@ -2806,3 +2806,11 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Pair comparison samples by workload ID, dataset version, and task ID; version mismatches remain unmatched.
 - Add regressions for dataset-version mismatches and exact variant fingerprint coverage.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.5 — Explicit experiment success and regression gates
+
+- Require each experiment to define non-empty success criteria and regression criteria alongside its hypothesis, controls, budget, and rollback strategy.
+- Keep criteria human-readable metadata at this stage; do not imply automated promotion or regression detection before an evaluator exists.
+- Add regressions rejecting missing success or regression gates.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
