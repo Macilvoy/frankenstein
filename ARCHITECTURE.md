@@ -383,3 +383,8 @@ The shared authenticated Control authorizer accepts only positive authentication
 ## Reconciliation Evidence Reference Validation
 
 Evidence references attached to reconciliation lifecycle events reject ASCII control characters, including DEL (0x7F), in addition to enforcing a trimmed non-empty value and a bounded length. This keeps externally supplied evidence identifiers safe for logs and operator inspection without changing their opaque-reference semantics.
+
+
+## Immutable Authenticated Control Authorizer
+
+The authenticated Control authorizer is immutable after construction. Its trusted principal provider, policy callback, and maximum authentication age cannot be reassigned through the instance, preventing accidental runtime replacement of the trust anchor or freshness policy. The configured age is bounded to a positive value no greater than five minutes; principal expiry and future-authentication checks remain independent runtime gates.
