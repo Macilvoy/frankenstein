@@ -1406,3 +1406,20 @@ def test_control_api_lists_only_the_bounded_pending_approval_queue():
     assert result.success is True
     assert result.data["approvals"][0]["id"] == "task-pending"
     assert calls == [25]
+
+
+
+def test_control_api_requires_trusted_authorization_for_approval_queue():
+    calls = []
+
+    class Orchestration:
+        def list_pending_approvals(self, *, limit):
+            calls.append(limit)
+            return ()
+
+    result = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+    ).dispatch(_command("tasks.approvals.list", {"limit": 10}))
+    assert result.success is False
+    assert result.error.code == "forbidden"
+    assert calls == []
