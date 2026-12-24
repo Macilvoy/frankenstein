@@ -399,8 +399,9 @@ class PostgresEvaluationStore:
         self._validate_experiment_id(experiment_id)
         if not isinstance(comparison_variant, str) or not comparison_variant.strip():
             raise ValueError("comparison_variant must be a non-empty string.")
-        if not hasattr(decision, "status") or not hasattr(policy, "__dataclass_fields__"):
-            raise TypeError("A validated evaluation decision and policy are required.")
+        from core.evaluation.decision import EvaluationDecision, EvaluationDecisionPolicy
+        if not isinstance(decision, EvaluationDecision) or not isinstance(policy, EvaluationDecisionPolicy):
+            raise TypeError("Validated EvaluationDecision and EvaluationDecisionPolicy values are required.")
         decision_id = f"decision-{uuid4().hex}"
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
@@ -421,7 +422,7 @@ class PostgresEvaluationStore:
                         VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)""",
                     (decision_id, experiment_id, comparison_variant, decision.status,
                      decision.paired_sample_count, _json_text(asdict(policy)),
-                     _json_text({"items": list(decision.reasons)}),
+                     json.dumps(list(decision.reasons), ensure_ascii=False, separators=(",", ":"), allow_nan=False),
                      datetime.now(timezone.utc)),
                 )
         return decision_id
