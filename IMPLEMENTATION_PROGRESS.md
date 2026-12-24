@@ -858,3 +858,8 @@ Aligned the immutable operation contract with durable lifecycle semantics: non-e
 ## M33.31 — Store boundary result-state validation (implementation added; verification pending, 2026-12-24)
 
 Aligned PostgreSQL transition validation with the immutable operation contract: only succeeded operations may carry non-empty result data. Failed transitions with result payloads are rejected before database access, with regression coverage for the no-write boundary. Tests remain unrun pending consolidated verification.
+
+
+## M33.32 — Pre-connection result JSON validation (implementation added; verification pending, 2026-12-24)
+
+Transition result mappings are now normalized and serialized before the PostgreSQL connection is opened. Invalid JSON object keys and NaN/infinite values fail at the API boundary rather than during a transaction. Added regression coverage; tests remain unrun pending consolidated verification.
