@@ -54,7 +54,8 @@ def _experiment_from_payload(value: Any) -> EvaluationExperiment:
     ):
         payload[name] = tuple(payload[name])
     for name in ("variant_fingerprints", "workload_versions", "fixture_fingerprints"):
-        payload[name] = tuple(tuple(item) for item in payload[name])
+        if name in payload:
+            payload[name] = tuple(tuple(item) for item in payload[name])
     payload["created_at"] = datetime.fromisoformat(payload["created_at"])
     return EvaluationExperiment(**payload)
 
