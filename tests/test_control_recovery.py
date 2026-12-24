@@ -308,13 +308,16 @@ def test_reconciler_freezes_resolver_registry_at_authority_composition():
 
     resolver = lambda operation: pytest.fail("unexpected resolution")
     registry = ControlOperationResolverRegistry({"services.start": resolver})
+    registry.register("services.stop", resolver)
     store = MemoryOperationStore(running_operation())
 
     ControlOperationReconciler(store, outcome_resolver=registry)
 
     with pytest.raises(RuntimeError, match="registry is frozen"):
-        registry.register("services.stop", resolver)
-    assert registry.operation_types == ("services.start",)
+        registry.register("services.recover", resolver)
+    with pytest.raises(TypeError):
+        registry._resolvers["services.recover"] = resolver
+    assert registry.operation_types == ("services.start", "services.stop")
 
 
 def test_managed_recovery_resolvers_freeze_their_domain_manager_reference():
