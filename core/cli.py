@@ -90,6 +90,10 @@ def _build_parser() -> argparse.ArgumentParser:
     samples.add_argument("experiment_id")
     samples.add_argument("--variant")
     samples.add_argument("--limit", type=int, default=1000)
+    reviews = experiments.add_parser("reviews", help="List append-only human quality reviews.")
+    reviews.add_argument("experiment_id")
+    reviews.add_argument("--run-id")
+    reviews.add_argument("--limit", type=int, default=1000)
     compare = experiments.add_parser("compare", help="Compare persisted baseline and comparison samples.")
     compare.add_argument("experiment_id")
     compare.add_argument("--variant", dest="comparison_variant")
@@ -467,6 +471,10 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
                 args.experiment_id, variant=args.variant, limit=args.limit,
             )
         ]
+    elif action == "reviews":
+        rendered = list(store.list_quality_reviews(
+            args.experiment_id, run_id=args.run_id, limit=args.limit,
+        ))
     elif action == "compare":
         rendered = asdict(store.compare_variants(
             args.experiment_id, comparison_variant=args.comparison_variant,
