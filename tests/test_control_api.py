@@ -1283,3 +1283,26 @@ def test_control_api_rejects_invalid_task_history_bounds():
     result = api.dispatch(_command("tasks.progress", {"task_id": "task-1", "event_limit": 1000}))
     assert result.success is False
     assert result.error.code == "invalid_request"
+
+
+
+def test_control_api_uses_injected_worker_status_provider():
+    calls = []
+    api = ControlApi(
+        SimpleNamespace(),
+        worker_status_provider=lambda worker_id: calls.append(worker_id) or {
+            "worker_id": worker_id, "process_alive": True,
+        },
+    )
+    result = api.dispatch(_command("workers.status", {"worker_id": "worker-local"}))
+    assert result.success is True
+    assert result.data["worker"]["process_alive"] is True
+    assert calls == ["worker-local"]
+
+
+def test_control_api_rejects_worker_status_without_provider():
+    result = ControlApi(SimpleNamespace()).dispatch(
+        _command("workers.status", {"worker_id": "worker-local"}),
+    )
+    assert result.success is False
+    assert result.error.code == "operation_failed"
