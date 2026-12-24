@@ -2479,3 +2479,7 @@ Migration 015 adds a database CHECK constraint requiring object-shaped operation
 ### M33.35 — Generic filesystem path redaction (implementation added; verification pending, 2026-12-24)
 
 The Control API now redacts all pathlib Path values, not only values under known path-field names. Added regression coverage for arbitrary and nested path-bearing fields. Tests remain unrun.
+
+### M33.36 — Pre-connection request-context serialization (implementation added; verification pending, 2026-12-24)
+
+Operation creation now serializes request_context before opening a database connection in both queued and atomic-running paths. Regression coverage asserts invalid JSON values fail without opening a connection. Tests remain unrun.
