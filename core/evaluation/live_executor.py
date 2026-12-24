@@ -122,8 +122,15 @@ class LiveHarnessEvaluationExecutor:
         route = self._routes.get(variant)
         if route is None:
             raise ValueError("No explicit native harness route exists for this variant.")
-        if workload.privacy_classification not in {"synthetic", "public"}:
-            raise ValueError("Live native evaluation accepts only synthetic or public workload fixtures.")
+        allowed_local_classes = {
+            "synthetic", "public", "local_repository_metadata",
+            "test_metadata_only", "documentation_metadata_only",
+            "local_operational_metadata",
+        }
+        if workload.privacy_classification not in allowed_local_classes:
+            raise ValueError("The workload privacy classification is not approved for native evaluation.")
+        if route.execution_mode != "local" and workload.privacy_classification not in {"synthetic", "public"}:
+            raise ValueError("Private/local TrendScope fixtures may only be sent to a local native harness.")
         fixture = self._fixtures.select(workload, task_id)
         attempt_id = f"eval-{run_id}"
         attempt = ExecutionAttempt(
