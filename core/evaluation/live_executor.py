@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import time
+from math import isfinite
+from types import MappingProxyType
 from typing import Mapping
 
 from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload, TaskEvaluationMetrics
@@ -26,7 +28,7 @@ class EvaluationRoute:
     execution_mode: str = "local"
 
     def __post_init__(self) -> None:
-        if self.harness_id not in {"hermes", "omp"}:
+        if not isinstance(self.harness_id, str) or self.harness_id not in {"hermes", "omp"}:
             raise ValueError("Evaluation routes support only configured Hermes or OMP adapters.")
         if not isinstance(self.model_id, str) or not self.model_id.strip():
             raise ValueError("An explicit model_id is required.")
@@ -87,13 +89,21 @@ class LiveHarnessEvaluationExecutor:
             raise ValueError("routes must map variant names to EvaluationRoute values.")
         if set(routes) != set(routes.keys()):
             raise ValueError("Route variants must be unique.")
-        if isinstance(poll_interval_seconds, bool) or not isinstance(poll_interval_seconds, (int, float)) or poll_interval_seconds <= 0:
-            raise ValueError("poll_interval_seconds must be positive.")
-        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be positive.")
+        if (
+            isinstance(poll_interval_seconds, bool)
+            or not isinstance(poll_interval_seconds, (int, float))
+            or not isfinite(poll_interval_seconds) or poll_interval_seconds <= 0
+        ):
+            raise ValueError("poll_interval_seconds must be finite and positive.")
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not isfinite(timeout_seconds) or timeout_seconds <= 0
+        ):
+            raise ValueError("timeout_seconds must be finite and positive.")
         self._fixtures = fixtures
         self._registry = harness_registry
-        self._routes = dict(routes)
+        self._routes = MappingProxyType(dict(routes))
         self._poll_interval = float(poll_interval_seconds)
         self._timeout = float(timeout_seconds)
 
@@ -159,7 +169,7 @@ class LiveHarnessEvaluationExecutor:
             outcome, failure = "succeeded", None
         elif raw_status in {"failed", "error"}:
             outcome = "failed"
-            failure = getattr(result, "error_category", None) or "harness_execution_failed"
+            failure = "harness_execution_failed"
         else:
             outcome, failure = "cancelled", None
         metrics = TaskEvaluationMetrics(
