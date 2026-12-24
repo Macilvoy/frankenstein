@@ -83,7 +83,7 @@ class FakeCursor:
         if "SELECT status FROM" in sql and "FOR UPDATE" in sql:
             return (self.task_status,)
 
-        if "SELECT id, status, harness_id, metadata" in sql:
+        if "SELECT id, status, metadata" in sql:
             return self.attempt_row
 
         if (
@@ -217,7 +217,7 @@ def test_expired_executing_lease_is_retained_and_audited():
     }
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "codex", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata),
     )
     coordinator = make_worker_coordinator(cursor)
 
@@ -241,7 +241,7 @@ def test_expired_executing_lease_with_ambiguous_dispatch_is_retained():
     metadata = {"dispatch_state": "ambiguous"}
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "other-harness", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata),
     )
     coordinator = make_worker_coordinator(cursor)
 
@@ -287,7 +287,7 @@ def test_expired_executing_detection_event_is_deduplicated():
     metadata = {"dispatch_state": "ambiguous"}
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "other", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata),
         event_exists=True,
     )
     coordinator = make_worker_coordinator(cursor)
