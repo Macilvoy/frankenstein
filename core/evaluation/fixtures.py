@@ -7,7 +7,6 @@ from pathlib import Path, PurePosixPath
 import re
 from types import MappingProxyType
 from typing import Callable, Iterable
-from uuid import uuid4
 
 from core.evaluation.contracts import EvaluationWorkload
 
@@ -87,6 +86,9 @@ class EvaluationFixtureRegistry:
 
     __slots__ = ("_workloads", "_fixtures", "_by_workload")
 
+    def __setattr__(self, name, value):
+        raise AttributeError("Evaluation fixture registry is immutable.")
+
     def __init__(
         self,
         workloads: Iterable[EvaluationWorkload],
@@ -114,12 +116,12 @@ class EvaluationFixtureRegistry:
             grouped.setdefault(key, []).append(fixture)
         if not fixture_map:
             raise ValueError("At least one executable evaluation fixture is required.")
-        self._workloads = MappingProxyType(workload_map)
-        self._fixtures = MappingProxyType(fixture_map)
-        self._by_workload = MappingProxyType({
+        object.__setattr__(self, "_workloads", MappingProxyType(workload_map))
+        object.__setattr__(self, "_fixtures", MappingProxyType(fixture_map))
+        object.__setattr__(self, "_by_workload", MappingProxyType({
             key: tuple(sorted(items, key=lambda item: item.fixture_id))
             for key, items in grouped.items()
-        })
+        }))
 
     def get(self, fixture_id: str) -> EvaluationFixture:
         try:
@@ -223,6 +225,9 @@ class FixtureEvaluationExecutor:
 
     __slots__ = ("_registry", "_executor")
 
+    def __setattr__(self, name, value):
+        raise AttributeError("Fixture evaluation executor is immutable.")
+
     def __init__(
         self,
         registry: EvaluationFixtureRegistry,
@@ -232,8 +237,8 @@ class FixtureEvaluationExecutor:
             raise TypeError("registry must be an EvaluationFixtureRegistry.")
         if not callable(executor):
             raise TypeError("executor must be callable.")
-        self._registry = registry
-        self._executor = executor
+        object.__setattr__(self, "_registry", registry)
+        object.__setattr__(self, "_executor", executor)
 
     def __call__(
         self,
