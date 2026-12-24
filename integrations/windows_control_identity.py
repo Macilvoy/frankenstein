@@ -93,11 +93,11 @@ def _resolve_current_process_user_sid() -> str:
 
     try:
         required = ctypes.c_uint32()
-        advapi32.GetTokenInformation(
+        sized = bool(advapi32.GetTokenInformation(
             token, _TOKEN_USER, None, 0, ctypes.byref(required),
-        )
+        ))
         error = ctypes.get_last_error()
-        if required.value <= 0 or error != _ERROR_INSUFFICIENT_BUFFER:
+        if sized or required.value <= 0 or error != _ERROR_INSUFFICIENT_BUFFER:
             raise OSError(error, "Could not size the Windows TokenUser record.")
         buffer = ctypes.create_string_buffer(required.value)
         if not advapi32.GetTokenInformation(
