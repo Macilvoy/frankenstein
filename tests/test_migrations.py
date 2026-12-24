@@ -25,7 +25,18 @@ def test_control_operation_event_migration_is_discovered_in_order() -> None:
     directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
     migrations = _migration_files(directory)
 
-    assert migrations[-2][0] == 13
-    assert migrations[-2][1] == "control_operations_events"
-    assert migrations[-1][0] == 14
-    assert migrations[-1][1] == "control_operation_request_context"
+    assert migrations[-3][0] == 13
+    assert migrations[-3][1] == "control_operations_events"
+    assert migrations[-2][0] == 14
+    assert migrations[-2][1] == "control_operation_request_context"
+    assert migrations[-1][0] == 15
+    assert migrations[-1][1] == "control_operation_result_invariant"
+
+
+def test_control_operation_result_migration_enforces_success_only_object_results() -> None:
+    directory = Path(__file__).resolve().parents[1] / "core" / "orchestrator" / "migrations"
+    migration = directory / "015_control_operation_result_invariant.sql"
+    sql = migration.read_text(encoding="utf-8")
+
+    assert "jsonb_typeof(result) = 'object'" in sql
+    assert "state = 'succeeded' OR result = '{}'::jsonb" in sql
