@@ -134,6 +134,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <script>
 "use strict";
 let bearerToken = "";
+let overviewTimer = null;
 let selectedOperation = "";
 let streamCursor = 0;
 const byId = id => document.getElementById(id);
@@ -196,8 +197,14 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   const response = await fetch("/health", {headers: {"Authorization": "Bearer " + bearerToken}});
   if (!response.ok) throw new Error("Authentication failed.");
   show("connection", "Connected");
+  if (overviewTimer === null) {
+    overviewTimer = setInterval(() => {
+      if (bearerToken) refreshOverview().catch(() => {});
+    }, 30000);
+  }
   const initialLoads = await Promise.allSettled([
-    refreshTasks(), refreshOperations(), refreshApprovals(), refreshOverview()
+    refreshTasks(), refreshOperations(), refreshApprovals(),
+    refreshProjects(), refreshEvaluation(), refreshOverview()
   ]);
   if (initialLoads.every(item => item.status === "rejected")) {
     show("connection", "Authenticated, but dashboard data sources are unavailable");
