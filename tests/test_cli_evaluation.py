@@ -172,3 +172,19 @@ def test_evaluation_cli_parser_exposes_offline_fixture_fingerprinting(tmp_path):
     assert args.evaluation_group == "fixtures"
     assert args.fixture_action == "fingerprints"
     assert args.directory == tmp_path
+
+
+
+def test_evaluation_cli_parser_exposes_real_native_harness_run():
+    args = _build_parser().parse_args([
+        "evaluation", "experiments", "run", "exp-1",
+        "--fixtures", "fixtures",
+        "--routes", "routes.json",
+        "--runs-per-workload", "2",
+        "--timeout", "900",
+    ])
+    assert args.evaluation_action == "run"
+    assert str(args.fixtures) == "fixtures"
+    assert str(args.routes) == "routes.json"
+    assert args.runs_per_workload == 2
+    assert args.timeout == 900
