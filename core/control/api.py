@@ -21,6 +21,11 @@ from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
 Authorizer = Callable[[ControlCommand], bool]
 
 
+class _TaskVersionConflict(RuntimeError):
+    """A task changed after the operator's versioned snapshot."""
+
+
+
 class ControlApi:
     """Transport-neutral dispatcher over shared ApplicationRuntime services.
 
@@ -179,6 +184,8 @@ class ControlApi:
                     ),
                 )
             return ControlResult(command.command_id, True, data=data)
+        except _TaskVersionConflict:
+            return self._failure(command, "task_conflict", "The task changed since it was loaded. Refresh it and review the current state before retrying.")
         except ControlOperationNotFound:
             return self._failure(command, "not_found", "The control operation was not found.")
         except ControlOperationConflict:
@@ -486,7 +493,7 @@ class ControlApi:
         task_id = self._task_id(payload)
         task = self._task_service().get_task(task_id)
         if task.version != version:
-            raise ValueError(
+            raise _TaskVersionConflict(
                 f"Task version changed: expected {version}, found {task.version}."
             )
         if task.status != TaskStatus.CREATED:
@@ -533,13 +540,18 @@ class ControlApi:
             raise ValueError("expected_version must be a non-negative integer.")
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("reason must be a non-empty string.")
-        task = self._task_service().transition_task(
-            self._task_id(payload),
-            TaskStatus.CANCELLED,
-            expected_version=version,
-            reason=reason,
-            actor=actor,
-        )
+        try:
+            task = self._task_service().transition_task(
+                self._task_id(payload),
+                TaskStatus.CANCELLED,
+                expected_version=version,
+                reason=reason,
+                actor=actor,
+            )
+        except Exception as exc:
+            if "version changed" in str(exc).casefold():
+                raise _TaskVersionConflict("Task version changed during cancellation.") from exc
+            raise
         return {"task": self._plain(task)}
 
     def _tasks_results(self, payload: Mapping[str, Any]) -> dict:
