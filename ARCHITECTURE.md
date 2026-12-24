@@ -413,3 +413,8 @@ Control command policy identifiers and reconciliation evidence references reject
 ## Unicode-Safe Authenticated Principal and Command Actor Contracts
 
 The shared authenticated-principal validator rejects Unicode Cc control and Cf format characters across issuer, provider, authentication metadata, and human subject identity. The transport-neutral ControlCommand contract applies the same rule to actor values before authorization or dispatch. This keeps the trust boundary consistent across Windows identity, future identity providers, approval identities, and every Control interface.
+
+
+## Immutable Reconciliation Resolver Composition
+
+Managed service and integration outcome resolvers freeze their domain-manager references after construction. A ControlOperationResolverRegistry remains explicitly registerable while it is being composed, but the ControlOperationReconciler freezes the registry when it is installed as an authority. The frozen registry uses an immutable resolver mapping, preventing runtime registration or replacement of the operation-specific recovery authority after composition.
