@@ -29,6 +29,8 @@ td button{padding:4px 8px}.status{font-weight:600}
 <label for="token">Control bearer token</label>
 <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste local Control token">
 <button id="connect">Connect</button>
+<input id="new-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="New 32–512 character token">
+<button id="rotate-token">Rotate token</button>
 <span id="connection" class="muted" role="status">Not connected</span>
 </div>
 <p class="muted">The token is kept only in this page's memory and is not saved to browser storage.</p>
@@ -110,6 +112,24 @@ byId("connect").addEventListener("click", () => guarded(async () => {
   if (!response.ok) throw new Error("Authentication failed.");
   show("connection", "Connected");
   await refreshOperations();
+}));
+byId("rotate-token").addEventListener("click", () => guarded(async () => {
+  const nextToken = byId("new-token").value;
+  if (!bearerToken || !/^[A-Za-z0-9._~-]{32,512}$/.test(nextToken)) {
+    throw new Error("Connect first and enter a new 32–512 character URL-safe token.");
+  }
+  if (!confirm("Rotate the in-memory Control bearer token? The previous token will stop working immediately.")) return;
+  const response = await fetch("/v1/auth/rotate", {
+    method: "POST",
+    headers: {"Authorization": "Bearer " + bearerToken, "Content-Type": "application/json"},
+    body: JSON.stringify({new_token: nextToken})
+  });
+  const result = await response.json();
+  if (!response.ok || result.success !== true) throw new Error(result.error || "Token rotation failed.");
+  bearerToken = nextToken;
+  byId("token").value = nextToken;
+  byId("new-token").value = "";
+  show("connection", "Connected — token rotated in memory");
 }));
 byId("refresh").addEventListener("click", () => guarded(refreshOperations));
 byId("state").addEventListener("change", () => guarded(refreshOperations));
