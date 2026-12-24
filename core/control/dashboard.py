@@ -320,8 +320,8 @@ const selectTask = async id => {
   byId("task-id").value = id;
   const data = await command("tasks.get", {task_id: id}); selectedTask = data.task;
   show("task-output", data.task);
-  byId("task-prepare").disabled = data.task.status !== "created";
-  byId("task-cancel").disabled = ["succeeded", "failed", "cancelled"].includes(data.task.status);
+  byId("task-prepare").disabled = !["created", "planning"].includes(data.task.status);
+  byId("task-cancel").disabled = ["completed", "failed", "cancelled"].includes(data.task.status);
 };
 byId("tasks-refresh").addEventListener("click", () => guarded(async () => { await refreshTasks(); await refreshOverview(); }));
 byId("task-status-filter").addEventListener("change", () => guarded(refreshTasks));
@@ -371,7 +371,7 @@ byId("task-prepare").addEventListener("click", () => guarded(async () => {
 }));
 byId("task-cancel").addEventListener("click", () => guarded(async () => {
   const task = selectedTask || (await command("tasks.get", {task_id: taskId()})).task;
-  if (["succeeded", "failed", "cancelled"].includes(task.status)) throw new Error("This task is already terminal.");
+  if (["completed", "failed", "cancelled"].includes(task.status)) throw new Error("This task is already terminal.");
   const reason = prompt("Audited cancellation reason:");
   if (!reason || !reason.trim()) return;
   if (!confirm("Cancel task " + task.id + " at version " + task.version + "?")) return;
