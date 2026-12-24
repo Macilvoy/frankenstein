@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 import pytest
 
 from core.evaluation.contracts import EvaluationExperiment, EvaluationWorkload, TaskEvaluationMetrics
-from core.evaluation.service import EvaluationService
+from core.evaluation.service import EvaluationExecutionOutput, EvaluationService
+from core.evaluation.quality import RuleBasedQualityEvaluator
 from core.evaluation.store import EvaluationRecordConflict, PostgresEvaluationStore
 
 
@@ -113,3 +114,28 @@ def test_evaluation_service_does_not_persist_mismatched_executor_identity():
     with pytest.raises(ValueError, match="different scheduled run"):
         service.run_experiment("service-experiment", (_workload(),))
     assert store.samples == []
+
+
+
+def test_evaluation_service_applies_quality_checks_before_persisting_metrics():
+    store = _MemoryStore(_experiment())
+    workload = _workload()
+    evaluator = RuleBasedQualityEvaluator(
+        "acceptance-checks-v1",
+        {"Acceptance checks pass": lambda workload, criterion, result: (True, "test:acceptance")},
+    )
+
+    def execute(workload, variant, task_id, run_id):
+        return EvaluationExecutionOutput(
+            _sample(workload, variant, task_id, run_id),
+            execution_result={"ephemeral": "output"},
+        )
+
+    service = EvaluationService(store, execute, quality_evaluator=evaluator)
+    result = service.run_experiment("service-experiment", (workload,))
+
+    assert result.complete is True
+    assert len(store.samples) == 2
+    assert all(sample.acceptance_criteria_total == 1 for sample in store.samples)
+    assert all(sample.acceptance_criteria_passed == 1 for sample in store.samples)
+    assert all(sample.quality_score == 1.0 for sample in store.samples)
