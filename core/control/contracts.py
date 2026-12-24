@@ -68,7 +68,11 @@ class ControlCommand:
             raise ValueError("Invalid control command identifier.")
         if not isinstance(self.name, str) or not _NAME.fullmatch(self.name):
             raise ValueError("Invalid control command name.")
-        if (\n            not isinstance(self.actor, str) or not self.actor.strip()\n            or self.actor != self.actor.strip()\n            or any(unicodedata.category(char) in {"Cc", "Cf"} for char in self.actor)\n        ):
+        if (
+            not isinstance(self.actor, str) or not self.actor.strip()
+            or self.actor != self.actor.strip()
+            or any(unicodedata.category(char) in {"Cc", "Cf"} for char in self.actor)
+        ):
             raise ValueError("Control command actor must be non-empty and trimmed.")
         if not _is_aware_datetime(self.submitted_at):
             raise ValueError("Control command timestamp must be timezone-aware.")
