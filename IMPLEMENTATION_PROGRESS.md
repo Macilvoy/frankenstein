@@ -1026,3 +1026,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Enforces revision 1, numeric identifier authority within 48 bits, subauthorities within 32 bits, at most 15 subauthorities, ASCII decimal components, no leading-zero aliases, and bounded total length.
 - Added regressions for authority overflow, subauthority overflow, leading-zero components, excessive subauthority count, and malformed values.
 - Tests remain unrun pending consolidated verification.
+
+## M33.59 — Immutable Control command policy (implementation added; verification pending, 2026-12-24)
+
+- Converted ControlCommandPolicy into a frozen, slotted dataclass with explicit constructor validation.
+- Command, issuer, provider, and optional subject collections are copied into immutable frozensets at construction.
+- Added regressions proving post-construction caller mutations do not expand permissions and policy attributes cannot be reassigned.
+- Tests remain unrun pending the consolidated verification pass.
