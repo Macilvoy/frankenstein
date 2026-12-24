@@ -1324,3 +1324,64 @@ def test_control_api_authorizes_read_commands_when_trusted_authorizer_is_configu
     assert result.success is False
     assert result.error.code == "forbidden"
     assert calls == []
+
+
+
+def test_control_approval_decision_uses_authenticated_command_actor():
+    calls = []
+
+    class Orchestration:
+        def approve_task(self, task_id, **kwargs):
+            calls.append((task_id, kwargs))
+            return {"id": task_id, "status": "ready"}
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: command.actor == "trusted-operator",
+    )
+    result = api.dispatch(_command(
+        "tasks.approve",
+        {
+            "task_id": "task-1",
+            "expected_version": 7,
+            "requirements_covered": ["No secrets"],
+            "policy_reference": "local-policy-v2",
+            "policy_context_fingerprint": "a" * 64,
+            "expected_policy_context_fingerprint": "a" * 64,
+            "reason": "Evidence reviewed.",
+        },
+        actor="trusted-operator",
+        confirmed=True,
+    ))
+    assert result.success is True
+    assert calls[0][0] == "task-1"
+    assert calls[0][1]["approver_id"] == "trusted-operator"
+    assert calls[0][1]["expected_version"] == 7
+
+
+def test_control_approval_decision_requires_explicit_confirmation():
+    calls = []
+
+    class Orchestration:
+        def approve_task(self, task_id, **kwargs):
+            calls.append(task_id)
+            return {"id": task_id}
+
+    api = ControlApi(
+        SimpleNamespace(orchestration=Orchestration()),
+        authorizer=lambda command: True,
+    )
+    result = api.dispatch(_command(
+        "tasks.approve",
+        {
+            "task_id": "task-1",
+            "expected_version": 7,
+            "requirements_covered": ["No secrets"],
+            "policy_reference": "local-policy-v2",
+            "policy_context_fingerprint": "a" * 64,
+        },
+        confirmed=False,
+    ))
+    assert result.success is False
+    assert result.error.code == "confirmation_required"
+    assert calls == []
