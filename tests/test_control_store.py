@@ -23,6 +23,7 @@ class Cursor:
         self.operations = {}
         self.events = []
         self.lock_acquired = False
+        self.last_lock_acquired = False
         self.commits = 0
         self.lock_keys = []
         self.fail_unlock = False
@@ -35,6 +36,7 @@ class Cursor:
             self.lock_keys.append(params[0])
             acquired = not self.lock_acquired
             self.row = (acquired,)
+            self.last_lock_acquired = acquired
             if acquired:
                 self.lock_acquired = True
         elif statement.startswith("SELECT pg_advisory_unlock"):
@@ -120,8 +122,10 @@ class Connection:
     def __enter__(self):
         return self
     def __exit__(self, *args):
-        # Closing the fake connection releases its session-level lock.
-        self._cursor.lock_acquired = False
+        # Closing the fake connection releases only a lock this connection
+        # actually acquired; a pre-existing lock belongs to another session.
+        if self._cursor.last_lock_acquired:
+            self._cursor.lock_acquired = False
         return False
     def transaction(self):
         return self
