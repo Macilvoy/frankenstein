@@ -111,6 +111,10 @@ class EvaluationService:
             * runs_per_workload
         )
         existing_runs = self._store.list_runs(experiment_id, limit=100000)
+        if any(item["state"] == "running" for item in existing_runs):
+            raise EvaluationRecordConflict(
+                "An earlier evaluation run is still marked running. Inspect its native attempt and reconcile it only after confirming the native process is no longer active."
+            )
         if len(existing_runs) + planned > experiment.max_runs:
             raise EvaluationRecordConflict(
                 "The remaining experiment max_runs budget is insufficient."
