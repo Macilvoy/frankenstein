@@ -33,6 +33,13 @@ wildcard address. All interfaces reuse the transport-neutral Control API,
 trusted process identity, and authoritative application state rather than
 introducing parallel business logic.
 
+The dashboard supports bounded task discovery, task submission, explicit
+analysis/approval/preparation, task inspection, progress and event history,
+persisted results and artifact metadata, and version-checked cancellation.
+Task creation persists intent only; preparation queues a verified attempt but
+does not dispatch a harness. All mutations pass through the authenticated
+Control API and require explicit confirmation.
+
 Background execution is independent of either interface. Closing the
 CLI terminal must not implicitly stop running tasks.
 
