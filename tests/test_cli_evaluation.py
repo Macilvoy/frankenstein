@@ -80,3 +80,29 @@ def test_evaluation_cli_parser_exposes_paired_decision_report():
     assert evaluate.evaluation_action == "evaluate"
     assert evaluate.experiment_id == "exp-1"
     assert evaluate.comparison_variant == "candidate"
+
+
+
+def test_evaluation_cli_parser_exposes_run_uncertainty_and_promotion_lifecycle():
+    runs = _build_parser().parse_args(["evaluation", "experiments", "runs", "exp-1"])
+    assert runs.evaluation_action == "runs"
+
+    uncertainty = _build_parser().parse_args([
+        "evaluation", "experiments", "uncertainty", "exp-1",
+        "--variant", "candidate", "--iterations", "1000",
+    ])
+    assert uncertainty.iterations == 1000
+    assert uncertainty.comparison_variant == "candidate"
+
+    promote = _build_parser().parse_args([
+        "evaluation", "experiments", "promote", "exp-1",
+        "--decision-id", "decision-" + "a" * 32,
+        "--variant", "candidate", "--confirm",
+    ])
+    assert promote.confirm is True
+
+    rollback = _build_parser().parse_args([
+        "evaluation", "experiments", "rollback", "exp-1",
+        "promotion-" + "b" * 32, "--reason", "Regression", "--confirm",
+    ])
+    assert rollback.confirm is True
