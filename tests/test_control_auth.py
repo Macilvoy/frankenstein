@@ -254,3 +254,37 @@ def test_control_command_policy_rejects_unicode_control_and_format_characters():
                 trusted_issuers={value},
                 trusted_provider_ids={"provider"},
             )
+
+
+def test_authenticated_principal_rejects_unicode_controls_and_format_characters():
+    import pytest
+    from core.policies.authorization import AuthenticatedPrincipal, InvalidApproverError
+
+    now = datetime.now(timezone.utc)
+    for field, value in (
+        ("issuer", "issuer\\x85name"),
+        ("provider_id", "provider\\u202e-id"),
+        ("authentication_method", "method\\u2066"),
+        ("assurance_level", "level\\x9f"),
+        ("subject", "operator\\u202e"),
+    ):
+        values = {
+            "issuer": "issuer",
+            "subject": "operator",
+            "provider_id": "provider",
+            "authenticated_at": now,
+            "expires_at": now + timedelta(minutes=1),
+            "authentication_method": "test",
+            "assurance_level": "test",
+        }
+        values[field] = value
+        with pytest.raises(InvalidApproverError):
+            AuthenticatedPrincipal(**values)
+
+
+def test_control_command_rejects_unicode_controls_in_actor():
+    import pytest
+
+    for actor in ("operator\\x85", "operator\\u202e"):
+        with pytest.raises(ValueError, match="actor"):
+            _command(actor=actor)
