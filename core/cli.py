@@ -369,6 +369,75 @@ def _write_artifact_export(destination: Path, content: bytes) -> Path:
 
 
 
+
+def _evaluation_experiment_from_file(path: Path):
+    from core.evaluation import EvaluationExperiment
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError("The evaluation experiment definition could not be read as valid JSON.") from None
+    if not isinstance(payload, dict):
+        raise ValueError("The evaluation experiment definition must be a JSON object.")
+    tuple_fields = {
+        "comparison_variants", "control_conditions", "metric_names",
+        "success_criteria", "regression_criteria",
+    }
+    pair_fields = {"variant_fingerprints", "workload_versions"}
+    allowed = {
+        "experiment_id", "objective", "hypothesis", "baseline_variant",
+        "comparison_variants", "variant_fingerprints", "variable_under_test",
+        "control_conditions", "workload_versions", "metric_names",
+        "success_criteria", "regression_criteria", "max_runs",
+        "rollback_strategy", "created_at", "max_cost_usd", "max_duration_ms",
+    }
+    if set(payload) - allowed:
+        raise ValueError("The evaluation experiment definition contains unsupported fields.")
+    try:
+        for name in tuple_fields:
+            if name in payload:
+                payload[name] = tuple(payload[name])
+        for name in pair_fields:
+            if name in payload:
+                payload[name] = tuple(tuple(item) for item in payload[name])
+        if isinstance(payload.get("created_at"), str):
+            payload["created_at"] = datetime.fromisoformat(payload["created_at"])
+        return EvaluationExperiment(**payload)
+    except (TypeError, ValueError, KeyError):
+        raise ValueError("The evaluation experiment definition failed contract validation.") from None
+
+
+def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRuntime) -> int:
+    if application is None or application.database_runtime is None:
+        raise RuntimeError("Evaluation operations require configured PostgreSQL.")
+    from core.evaluation import PostgresEvaluationStore
+
+    store = PostgresEvaluationStore(application.database_runtime)
+    action = args.evaluation_action
+    if action == "create":
+        experiment = _evaluation_experiment_from_file(args.definition)
+        result = store.create_experiment(experiment)
+        rendered = asdict(result)
+    elif action == "list":
+        rendered = [asdict(item) for item in store.list_experiments(limit=args.limit)]
+    elif action == "get":
+        rendered = asdict(store.get_experiment(args.experiment_id))
+    elif action == "samples":
+        rendered = [
+            asdict(item) for item in store.list_samples(
+                args.experiment_id, variant=args.variant, limit=args.limit,
+            )
+        ]
+    elif action == "compare":
+        rendered = asdict(store.compare_variants(
+            args.experiment_id, comparison_variant=args.comparison_variant,
+        ))
+    else:
+        raise ValueError("Unsupported evaluation command.")
+    print(json.dumps(rendered, indent=2, sort_keys=True, default=str))
+    return 0
+
+
 def _dispatch_control_server(args: argparse.Namespace, application: ApplicationRuntime) -> int:
     """Run the explicitly requested loopback HTTP API and operator dashboard."""
     if application is None or application.database_runtime is None:
@@ -510,6 +579,9 @@ def _dispatch(
     orchestration=None,
     application: ApplicationRuntime | None = None,
 ) -> int:
+    if args.command == "evaluation":
+        return _dispatch_evaluation(args, application)
+
     if args.command == "control":
         if args.control_action == "serve":
             return _dispatch_control_server(args, application)
