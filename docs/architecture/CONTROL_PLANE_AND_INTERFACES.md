@@ -479,3 +479,7 @@ The PostgreSQL transition path now recursively normalizes and serializes result 
 ### M33.33 — Returned event payload normalization (implementation added; verification pending, 2026-12-24)
 
 Generic event append now creates one recursively normalized JSON snapshot and uses it for both PostgreSQL persistence and the returned immutable ControlEvent. This keeps timezone-aware datetimes consistently converted to UTC ISO-8601 strings in the caller-visible event, including nested mappings and sequences, rather than persisting a normalized payload and then failing while constructing a return value from the original datetime objects. Added regression coverage comparing the returned event payload with the exact JSON persisted. Tests remain unrun pending consolidated verification.
+
+### M33.34 — Database-enforced operation result invariant (implementation added; verification pending, 2026-12-24)
+
+Migration 015 adds a PostgreSQL CHECK constraint requiring every operation result to be a JSON object and requiring non-succeeded operations to retain an empty result object. This makes the result/state contract durable at the database boundary as well as in the immutable Python contract and transition method. Migration discovery and SQL-invariant regression coverage were added. Tests remain unrun pending consolidated verification.
