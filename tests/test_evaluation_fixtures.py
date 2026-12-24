@@ -34,8 +34,9 @@ def test_fixture_registry_pins_workload_and_selects_same_fixture_for_paired_vari
         EvaluationFixture("fixture-b", workload.workload_id, "v1", "Prompt B"),
     )
     registry = EvaluationFixtureRegistry((workload,), fixtures)
-    assert registry.select(workload, "same-task").fixture_id == registry.select(workload, "same-task").fixture_id
-    assert registry.select(workload, "same-task").fingerprint in {
+    selected = registry.select(workload, "same-task")
+    assert selected == registry.select(workload, "same-task")
+    assert selected.fingerprint in {
         fixture.fingerprint for fixture in fixtures
     }
     with pytest.raises(AttributeError):
