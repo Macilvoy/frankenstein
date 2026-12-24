@@ -2778,3 +2778,12 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Add validation regressions for malformed identifiers, control/format characters, invalid outcome/measurement values, incomplete metric coverage, and failed-work accounting.
 - Update the evaluation specification and platform status to distinguish implemented contracts from the still-missing experiment runner, durable evaluation store, benchmark datasets, automated evaluator, regression detection, and routing feedback.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.2 — Reproducible and bounded experiment definitions
+
+- Add an immutable experiment contract capturing objective, hypothesis, baseline and comparison variants, one declared variable, control conditions, workload IDs, metric names, and rollback strategy.
+- Require an explicit positive run budget and optional finite cost/time budgets; reject duplicate or contradictory variants and incomplete experimental controls.
+- Keep experiment definitions metadata-only. They do not store prompts, credentials, raw project context, or outputs and do not launch work.
+- Add validation regressions for missing controls, invalid budgets, duplicate variants, baseline collisions, and invalid timestamps.
+- Implementation added; tests remain unrun pending the consolidated verification pass.
