@@ -2554,3 +2554,8 @@ Implemented recursive redaction at the Control API output boundary. Credential-b
 ### M33.52 — centralized namespaced sensitive-field detection
 
 Implemented `is_sensitive_field_name` in the authorization policy module and reused it for Control API output redaction. Detection covers namespaced API keys, passwords, OAuth tokens, client secrets, private keys, connection strings, authorization fields, and environment/credential components across dotted, hyphenated, and underscored names. Authorization input validation and API output redaction now share the same rule. Regression tests added in authorization and Control API suites. Verification remains pending.
+
+
+### M33.53 — scope-consistent CLI-first architecture
+
+Updated the Control Plane architecture to make the CLI the only current operator interface and explicitly defer HTTP transport and the dashboard. Future interfaces must reuse the shared Control API. No network listener or browser work is in scope.
