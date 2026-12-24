@@ -599,7 +599,7 @@ class WorkerCoordinator:
                                   AND (
                                   (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
                                   OR (
-                                      a.harness_id = 'codex'
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
                                       AND NOT (a.metadata ? 'execution_recovery_capabilities')
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
@@ -610,7 +610,8 @@ class WorkerCoordinator:
                                       AND NULLIF(a.metadata->>'native_root_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_endpoint_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
-                                      AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
+                                      AND (COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                                   )
                               )
                               )
@@ -629,7 +630,8 @@ class WorkerCoordinator:
                                       AND NULLIF(a.metadata->>'native_root_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_endpoint_id', '') IS NOT NULL
                                       AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
-                                      AND (a.harness_id <> 'omp' OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
+                                      AND (COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
                                   )
                               )
                               )
@@ -776,7 +778,7 @@ class WorkerCoordinator:
                 attempt_id = UUID(str(current_attempt_id))
                 cursor.execute(
                     f"""
-                    SELECT id, status, metadata, harness_id
+                    SELECT id, status, metadata
                     FROM {attempts}
                     WHERE id = %s AND task_id = %s
                     FOR UPDATE
@@ -801,7 +803,6 @@ class WorkerCoordinator:
 
                 terminal_statuses = {"succeeded", "failed", "cancelled", "interrupted"}
                 is_terminal = attempt_status in terminal_statuses
-                harness_id = str(attempt_row[3]) if len(attempt_row) > 3 else ""
                 capabilities = metadata.get("execution_recovery_capabilities", ())
                 if not isinstance(capabilities, (list, tuple, set, frozenset)):
                     return None
@@ -810,7 +811,7 @@ class WorkerCoordinator:
                     if is_terminal else "live_process_reattachment"
                 )
                 legacy_process_identity = (
-                    harness_id == "codex"
+                    metadata.get("native_recovery_enabled") is True
                     and "execution_recovery_capabilities" not in metadata
                     and all(
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
@@ -825,7 +826,10 @@ class WorkerCoordinator:
                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                         for key in ("native_root_id", "native_endpoint_id", "native_process_id")
                     )
-                    and (harness_id != "omp" or bool(metadata.get("native_session_id")))
+                    and (
+                        metadata.get("native_session_id_required") is not True
+                        or bool(metadata.get("native_session_id"))
+                    )
                 )
                 execution_identity_complete = (
                     isinstance(metadata.get("harness_execution_id"), str)
@@ -1090,7 +1094,6 @@ class WorkerCoordinator:
                         if attempt is not None:
                             attempt_id = str(attempt[0])
                             attempt_status = str(attempt[1])
-                            attempt_harness_id = str(attempt[3]) if len(attempt) > 3 else ""
                             metadata = (
                                 attempt[2]
                                 if isinstance(attempt[2], dict)
@@ -1120,7 +1123,7 @@ class WorkerCoordinator:
                         if not isinstance(capabilities, (list, tuple, set, frozenset)):
                             capabilities = ()
                         legacy_process_identity = (
-                            attempt_harness_id == "codex"
+                            metadata.get("native_recovery_enabled") is True
                             and "execution_recovery_capabilities" not in metadata
                             and all(
                                 isinstance(metadata.get(key), str)
@@ -1147,7 +1150,10 @@ class WorkerCoordinator:
                                         isinstance(metadata.get(key), str) and bool(metadata[key].strip())
                                         for key in ("native_root_id", "native_endpoint_id", "native_process_id")
                                     )
-                                    and (attempt_harness_id != "omp" or bool(metadata.get("native_session_id")))
+                                    and (
+                                        metadata.get("native_session_id_required") is not True
+                                        or bool(metadata.get("native_session_id"))
+                                    )
                                 )
                             )
                             and isinstance(metadata.get("harness_execution_id"), str)
