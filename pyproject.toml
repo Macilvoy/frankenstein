@@ -23,7 +23,8 @@ frankenstein-credentials = "core.credentials.cli:main"
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0,<10"
+    "pytest>=8.0,<10",
+    "playwright>=1.50,<2"
 ]
 postgres = [
     "psycopg[binary]>=3.2,<4"
