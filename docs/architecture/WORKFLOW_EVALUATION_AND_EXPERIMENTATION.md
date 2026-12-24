@@ -859,3 +859,24 @@ or agent outputs. TrendScope-specific deterministic checkers and human-review
 capture still need to be implemented and validated against real workload
 fixtures. Raw execution output is passed to checkers ephemerally and is not
 stored in the assessment or metric record.
+
+
+## 27. Paired regression and improvement gates
+
+`EvaluationDecisionPolicy` supplies explicit thresholds for minimum paired
+sample count, tolerated task-success/quality regression, allowed relative cost
+and duration increases, and minimum measurable improvement. The
+`evaluate_workflow_comparison` function returns one of:
+
+- `insufficient_data`: pairing, sample count, quality coverage, or required
+  resource measurement coverage is inadequate.
+- `rejected`: one or more configured regression thresholds were exceeded.
+- `no_improvement`: regression gates passed, but no configured improvement
+  threshold was met.
+- `accepted`: the comparison met the configured evidence and improvement
+  gates.
+
+This is a deterministic decision aid, not a statistical significance test and
+not a promotion action. It does not infer confidence from small samples,
+estimate variance, write a promotion record, change routing, or roll back
+configuration. Promotion must remain a separate, explicit workflow.
