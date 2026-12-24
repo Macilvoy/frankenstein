@@ -32,7 +32,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <header><div><h1>Frankenstein</h1><span class="muted">Local orchestration control center</span></div><span class="muted">Private to this machine · Authenticated</span></header>
 <nav aria-label="Dashboard sections">
 <button type="button" data-target="overview" aria-current="page">Overview</button>
-<button type="button" data-target="operations">Operations</button>
+<button type="button" data-target="operation-workspace">Operations</button>
 <button type="button" data-target="task-workspace">Tasks</button>
 <button type="button" data-target="approvals">Approvals</button>
 <button type="button" data-target="projects">Projects</button>
@@ -64,7 +64,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 </div>
 <p class="muted">Counts and health are shown only when the Control API returns them. A dash or Unknown means the information has not been loaded or is unavailable; it does not mean zero or healthy.</p>
 </section>
-<section id="operations">
+<section id="operation-workspace">
 <div class="toolbar"><h2>Operations</h2><select id="state"><option value="">All states</option><option>queued</option><option>running</option><option>succeeded</option><option>failed</option><option>cancelled</option></select><button id="refresh">Refresh</button></div>
 <div id="operations" class="muted">Connect to load operations.</div>
 </section>
