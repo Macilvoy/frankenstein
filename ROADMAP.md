@@ -2527,3 +2527,7 @@ Managed-service and integration outcome resolvers now independently enforce the 
 ### M33.47 — Single-pass immutable Control contract snapshots (implementation added; verification pending, 2026-12-24)
 
 Replaced the previous validate-then-freeze traversal in Control contract mapping snapshots with one recursive operation that validates each value as it copies it into immutable mappings/tuples. This closes a time-of-check/time-of-use gap for nested custom Mapping implementations whose contents change between traversals. Non-string keys, non-finite floats, and non-JSON values are still rejected, while caller-owned nested structures remain detached. Added a regression mapping that changes its value on a second read and verified the contract boundary reads it only once. Tests remain unrun pending consolidated verification.
+
+### M33.48 — Rehydrate immutable JSON arrays safely (implementation added; verification pending, 2026-12-24)
+
+Extended the single-pass Control contract snapshotter to accept tuples as JSON arrays as well as lists. Control snapshots intentionally freeze arrays into tuples; durable store paths and recovery code can legitimately reconstruct a contract from an existing immutable snapshot. Rejecting those tuples made such round-trips fail despite the data already satisfying the JSON array contract. Added a reconstruction regression for an operation with frozen integration selectors. Tests remain unrun pending consolidated verification.
