@@ -455,6 +455,10 @@ def test_store_activates_only_a_route_profile_pinned_to_an_accepted_decision():
         variant_fingerprints=(("baseline", "a" * 64), ("candidate", route.fingerprint)),
     )
     decision_id = "decision-" + "d" * 32
+    baseline_samples = tuple(
+        replace(_sample(variant="baseline", run_id=f"baseline-{index}"), task_id=f"task-{index}", estimated_cost_usd=0.01)
+        for index in range(5)
+    )
     samples = tuple(
         replace(_sample(variant="candidate", run_id=f"candidate-{index}"), task_id=f"task-{index}", estimated_cost_usd=0.01)
         for index in range(5)
