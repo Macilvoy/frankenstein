@@ -589,3 +589,6 @@ CLI integration follow-up: interactive help now advertises the Control operation
 
 
 The Windows identity tests now also cover non-Windows fail-closed behavior and verify that the process-token handle is closed when TokenUser retrieval fails, not only on the successful SID-conversion path.
+
+
+Additional CLI regression coverage verifies that missing PostgreSQL configuration is rejected before identity setup and that native process-token acquisition failures become explicit fail-closed command errors.
