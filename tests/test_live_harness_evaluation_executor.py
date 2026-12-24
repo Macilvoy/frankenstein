@@ -241,3 +241,16 @@ def test_live_harness_executor_preserves_ambiguous_native_dispatch_for_operator_
         assert "outcome is uncertain" in str(exc)
     else:
         raise AssertionError("Ambiguous native dispatch must remain unresolved, not be marked safely failed.")
+
+
+
+def test_native_route_fingerprint_includes_explicit_cost_estimate():
+    import pytest
+
+    without_cost = EvaluationRoute("hermes", "local/model")
+    with_cost = EvaluationRoute(
+        "hermes", "local/model", estimated_cost_usd_per_run=0.0025,
+    )
+    assert without_cost.fingerprint != with_cost.fingerprint
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        EvaluationRoute("hermes", "local/model", estimated_cost_usd_per_run=-0.01)
