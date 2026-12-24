@@ -91,6 +91,8 @@ class EvaluationService:
     ) -> EvaluationExperimentResult:
         experiment = self._store.get_experiment(experiment_id)
         validate_executor = getattr(self._executor, "validate_experiment", None)
+        if experiment.fixture_fingerprints and not callable(validate_executor):
+            raise ValueError("This experiment pins executable fixtures but the configured executor cannot validate them.")
         if callable(validate_executor):
             validate_executor(experiment)
         workload_snapshot = tuple(workloads)
