@@ -38,6 +38,10 @@ class ControlApi:
         "services.recover",
         "integrations.install",
     })
+    _CONFIRMATION_REQUIRED = _MUTATING | frozenset({
+        "operations.cancel",
+        "operations.reconcile",
+    })
 
     def __init__(
         self,
@@ -83,6 +87,8 @@ class ControlApi:
     def _authorize(self, command: ControlCommand) -> ControlResult | None:
         if command.name not in self._MUTATING and not command.name.startswith("operations."):
             return None
+        if command.name in self._CONFIRMATION_REQUIRED and command.confirmed is not True:
+            return self._failure(command, "confirmation_required", "Explicit confirmation is required for this state-changing command.")
         if self.authorizer is None:
             return self._failure(command, "forbidden", "A configured authorization policy is required.")
         try:
