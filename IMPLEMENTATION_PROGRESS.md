@@ -1264,3 +1264,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added invalid-definition regressions for absent acceptance and regression gates.
 - Updated the evaluation specification and roadmap. These criteria are recorded as experiment metadata; automated promotion and regression detection remain future work.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.84 — Initial authenticated local HTTP transport and dashboard (implementation added; verification pending, 2026-12-24)
+
+- Added `core.control.http`: an explicitly started HTTP server restricted to IPv4 loopback, with immutable deployment-provided bearer authentication, actor derivation, strict JSON command envelopes, duplicate-key rejection, request-size limits, and sanitized error handling.
+- Added `core.control.dashboard`: a self-contained browser UI for operation listing/inspection/event history, queued cancellation, managed-service listing, and environment inspection. It uses the shared Control API and does not persist the bearer token in browser storage.
+- Added `frank control serve`, requiring configured PostgreSQL, the current Windows process-token identity adapter, and `FRANKENSTEIN_CONTROL_HTTP_TOKEN`. Listener startup is explicit; it never runs automatically and cannot bind to a LAN or wildcard address.
+- Added HTTP and dashboard regression tests. Tests were not run, preserving the planned consolidated verification pass.
+- Updated README, Control Plane architecture, operator guide, and roadmap. Bounded event streaming, broader task/project/worker/approval dashboard workflows, explicit consequential-action confirmation UX, token rotation, and target-Windows acceptance remain outstanding.
