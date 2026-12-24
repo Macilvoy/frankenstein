@@ -77,11 +77,12 @@ def test_http_command_derives_actor_from_authenticated_token():
     try:
         status, payload = _request(
             server, "POST", "/v1/commands", token=token,
-            body={"command_id": "cmd-1", "name": "services.list", "payload": {}},
+            body={"command_id": "cmd-1", "name": "services.list", "payload": {}, "confirmed": True},
         )
         assert status == 200
         assert payload["success"] is True
         assert api.commands[0].actor == "trusted-user"
+        assert api.commands[0].confirmed is True
     finally:
         server.shutdown()
         server.close()
@@ -229,6 +230,30 @@ def test_sse_rejects_invalid_replay_cursor_before_streaming():
         )
         assert status == 400
         assert payload["error"] == "invalid_event_cursor"
+    finally:
+        server.shutdown()
+        server.close()
+        thread.join(timeout=2)
+
+
+
+def test_http_rejects_non_boolean_confirmation_flag():
+    api = _FakeControlApi()
+    token = "c" * 40
+    server, thread = _start(api, BearerTokenAuthenticator(token, actor="local-user"))
+    try:
+        status, payload = _request(
+            server, "POST", "/v1/commands", token=token,
+            body={
+                "command_id": "cmd-confirm",
+                "name": "operations.cancel",
+                "payload": {"operation_id": "op-1"},
+                "confirmed": "yes",
+            },
+        )
+        assert status == 400
+        assert payload["error"] == "invalid_command_envelope"
+        assert api.commands == []
     finally:
         server.shutdown()
         server.close()
