@@ -402,6 +402,7 @@ class ControlHttpServer:
             self._server.shutdown()
 
     def close(self) -> None:
+        self.shutdown()
         self._server.server_close()
 
     def __enter__(self) -> "ControlHttpServer":
