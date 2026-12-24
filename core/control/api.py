@@ -306,7 +306,7 @@ class ControlApi:
                     normalized[key] = ControlApi._plain(item)
             return normalized
         if isinstance(value, Path):
-            return str(value)
+            return "[redacted]"
         if isinstance(value, datetime):
             return value.isoformat()
         return value
