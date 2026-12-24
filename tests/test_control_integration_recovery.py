@@ -68,7 +68,7 @@ def test_install_resolver_rejects_mismatched_observation_identity():
         ManagedIntegrationInstallOutcomeResolver(environment)(_operation())
 
 
-def test_install_resolver_uses_default_install_set_when_selector_is_null():
+def test_install_resolver_does_not_infer_missing_targets_from_current_defaults():
     environment = Environment({
         "llmlingua": IntegrationStatus("llmlingua", True, installed=True),
         "rtk": IntegrationStatus("rtk", True, installed=None),
@@ -77,9 +77,9 @@ def test_install_resolver_uses_default_install_set_when_selector_is_null():
         "op-install-default", "integrations.install", "running",
         datetime.now(timezone.utc), request_context={"integrations": None},
     )
-    with pytest.raises(RuntimeError, match="no authoritative installed-state"):
+    with pytest.raises(RuntimeError, match="no persisted integration selectors"):
         ManagedIntegrationInstallOutcomeResolver(environment)(operation)
-    assert environment.calls == ["llmlingua", "rtk"]
+    assert environment.calls == []
 
 
 def test_install_resolver_rejects_non_boolean_installed_observation():
