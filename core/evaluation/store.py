@@ -553,7 +553,7 @@ class PostgresEvaluationStore:
         if not isinstance(assessment, TaskQualityAssessment):
             raise TypeError("A TaskQualityAssessment is required.")
         if tuple(item.criterion for item in assessment.criteria) != workload.acceptance_criteria:
-            raise ValueError("Human review criteria must match the pinned workload definition.");
+            raise ValueError("Human review criteria must match the pinned workload definition.")
         if not assessment.evaluator_id.startswith("human:"):
             raise ValueError("Only explicitly identified human assessments use this record path.")
         reviewer_id = assessment.evaluator_id.removeprefix("human:")
@@ -579,6 +579,16 @@ class PostgresEvaluationStore:
         review_id = f"review-{uuid4().hex}"
         with self.database.connect(purpose="orchestration") as connection:
             with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT definition FROM {self._experiments} WHERE experiment_id = %s",
+                    (experiment_id,),
+                )
+                experiment_row = cursor.fetchone()
+                if experiment_row is None:
+                    raise EvaluationExperimentNotFound("The evaluation experiment was not found.")
+                experiment = _experiment_from_payload(experiment_row[0])
+                if (workload.workload_id, workload.dataset_version) not in set(experiment.workload_versions):
+                    raise ValueError("The human review workload version is not pinned by the experiment.")
                 cursor.execute(
                     f"SELECT metrics FROM {self._samples} WHERE experiment_id = %s AND run_id = %s",
                     (experiment_id, assessment.run_id),
