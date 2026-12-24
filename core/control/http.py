@@ -291,9 +291,13 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             if self.path == "/v1/auth/rotate":
                 if not isinstance(body, dict) or set(body) != {"new_token"}:
                     raise ValueError("A new_token field is required.")
-                self.control_server.rotate_token(
-                    self.headers.get("Authorization"), body["new_token"],
-                )
+                try:
+                    self.control_server.rotate_token(
+                        self.headers.get("Authorization"), body["new_token"],
+                    )
+                except PermissionError:
+                    self._send_json(401, {"error": "unauthorized"})
+                    return
                 self._send_json(200, {"success": True, "token_rotated": True})
                 return
             if not isinstance(body, dict) or set(body) - {"command_id", "name", "payload", "confirmed"}:
