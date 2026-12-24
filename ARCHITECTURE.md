@@ -428,3 +428,8 @@ The recovery resolver registry accepts only canonical lowercase operation identi
 ## Immutable Control API Security Configuration
 
 A constructed ControlApi now seals its application reference, authorizer, durable operation store, reconciler, and command-handler routing. The handler table is exposed internally as an immutable mapping. This prevents post-construction reassignment of the authorization callback or substitution of a handler after the API has become an execution boundary. Compose a new API instance when configuration must change.
+
+
+## Fail-Closed CLI Identity Acquisition
+
+The Windows Control CLI converts every ordinary exception from process-token identity acquisition into the same concise authorization denial. This includes native API failures and malformed identity-provider output. The underlying exception is not exposed in terminal output, and no Control command is dispatched when identity establishment fails.
