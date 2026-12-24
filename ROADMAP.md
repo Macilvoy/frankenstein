@@ -2475,3 +2475,7 @@ The append_event method now returns the same recursively normalized JSON snapsho
 ### M33.34 — Database-enforced operation result invariant (implementation added; verification pending, 2026-12-24)
 
 Migration 015 adds a database CHECK constraint requiring object-shaped operation results and an empty result for every state other than succeeded. Added migration-order and constraint regression coverage. Tests remain unrun.
+
+### M33.35 — Generic filesystem path redaction (implementation added; verification pending, 2026-12-24)
+
+The Control API now redacts all pathlib Path values, not only values under known path-field names. Added regression coverage for arbitrary and nested path-bearing fields. Tests remain unrun.
