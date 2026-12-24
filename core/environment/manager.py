@@ -145,14 +145,20 @@ class EnvironmentManager:
                 raise TypeError(f'Runtime adapter for {identifier} lacks deactivate().')
             self._runtime_adapters[spec.identifier] = adapter
         resolved_service_adapters = dict(service_adapters or {})
-        if service_registry is None and os.name == "nt" and "postgresql" not in resolved_service_adapters:
-            resolved_service_adapters["postgresql"] = WindowsPostgreSQLAdapter()
+        resolved_service_registry = (
+            service_registry
+            if service_registry is not None
+            else create_default_service_registry()
+        )
+        if os.name == "nt" and "postgresql" not in resolved_service_adapters:
+            try:
+                resolved_service_registry.get("postgresql")
+            except KeyError:
+                pass
+            else:
+                resolved_service_adapters["postgresql"] = WindowsPostgreSQLAdapter()
         self.services = ServiceManager(
-            registry=(
-                service_registry
-                if service_registry is not None
-                else create_default_service_registry()
-            ),
+            registry=resolved_service_registry,
             adapters=resolved_service_adapters,
         )
         self._integration_policy_path = (
