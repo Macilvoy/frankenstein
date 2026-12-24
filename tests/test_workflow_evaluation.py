@@ -353,3 +353,10 @@ def test_variant_comparison_does_not_pair_different_dataset_versions():
 
 def test_unknown_execution_mode_is_explicitly_representable():
     assert _sample(execution_mode="unknown").execution_mode == "unknown"
+
+
+
+@pytest.mark.parametrize("max_runs", [0, -1, 100001, True])
+def test_experiment_run_budget_is_finite_and_positive(max_runs):
+    with pytest.raises(ValueError, match="max_runs"):
+        _experiment(max_runs=max_runs)
