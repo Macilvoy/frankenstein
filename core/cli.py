@@ -786,6 +786,7 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
             variant=args.variant, route=routes[args.variant],
             decision=replace(decision, decision_id=decision_id),
             minimum_samples=args.minimum_samples,
+            quality_source=args.quality_source,
         )
         rendered = asdict(report)
         if args.write_profile is not None:
