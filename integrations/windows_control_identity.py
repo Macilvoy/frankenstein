@@ -103,8 +103,11 @@ def _resolve_current_process_user_sid() -> str:
         if not _is_valid_sid_text(sid):
             raise OSError("The current process token returned an invalid user SID.")
     except BaseException:
-        # Preserve the original failure while still releasing the process token.
-        kernel32.CloseHandle(token)
+        # Preserve the original failure while still attempting token cleanup.
+        try:
+            kernel32.CloseHandle(token)
+        except Exception:
+            pass
         raise
     if not kernel32.CloseHandle(token):
         raise OSError(ctypes.get_last_error(), "Could not close the Windows process token.")
