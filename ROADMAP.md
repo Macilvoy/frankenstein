@@ -148,7 +148,7 @@ elsewhere in the roadmap.
      acceptance. Keep the CLI fully usable without the listener or browser.
 
 5. **Run real-world validation and release hardening.**
-   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. M34.7 adds a bounded paired experiment runner with exact workload-version pinning and fail-closed cost/duration measurement gates. Next: durable experiment/result storage, isolated executable fixtures, and measured baselines before changing routing or optimization defaults.
+   - M34.1–M34.5 establish privacy-classified workload metadata, per-run task outcome/resource measurements, bounded reproducible experiment definitions, paired variant comparison, version-pinned workload/configuration provenance, and explicit success/regression/rollback criteria. M34.6 adds a versioned metadata-only TrendScope workload set. M34.7 adds a bounded paired experiment runner with exact workload-version pinning and fail-closed cost/duration measurement gates. M34.8 adds PostgreSQL persistence for immutable experiment definitions and validated task metrics. Next: isolated executable fixtures and measured baselines before changing routing or optimization defaults.
    - Validate representative TrendScope, AxiomLab, and UEFN workflows.
    - Measure quality, task success, latency, tokens, compute, cost, retries,
      recovery, and user effort against explicit baselines.
@@ -2850,3 +2850,13 @@ M33.63 — Corrected CLI help to distinguish queued-only cancellation from evide
 - Return in-memory metrics and paired comparison evidence when both variants have samples.
 - Added runner regression tests and documented that in-flight task cancellation and durable result persistence remain separate work.
 - Implementation added; tests remain unrun pending the consolidated verification pass.
+
+
+### M34.8 — Durable experiment and task-metric persistence
+
+- Added migration 017 for immutable experiment definitions and per-run task metric records, with foreign-key ownership, outcome checks, JSON-object constraints, and retrieval indexes.
+- Added non-owning `PostgresEvaluationStore` for create/get/list experiments, validated sample recording, sample retrieval, and persisted paired comparisons.
+- Enforced exact experiment variant and workload-version membership, per-experiment unique run IDs, and the declared max_runs budget under an experiment-row lock.
+- Persist only structured experiment metadata and metrics; raw prompts, private project context, credentials, and generated output are excluded.
+- Added store boundary regression tests. Tests remain unrun pending the consolidated verification pass.
+- Executable benchmark fixtures, actual baseline capture, automated quality evaluation, regression detection, promotion, and routing feedback remain outstanding.
