@@ -121,7 +121,6 @@ def _build_parser() -> argparse.ArgumentParser:
     review = experiments.add_parser("review", help="Record a human quality review against a completed TrendScope sample.")
     review.add_argument("experiment_id")
     review.add_argument("run_id")
-    review.add_argument("--reviewer-id", required=True)
     review.add_argument("--criteria-file", type=Path, required=True)
     review.add_argument("--confirm", action="store_true", required=True)
     compare = experiments.add_parser("compare", help="Compare persisted baseline and comparison samples.")
@@ -707,8 +706,12 @@ def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRunti
         ), None)
         if workload is None:
             raise ValueError("No built-in TrendScope workload definition matches this sample.")
+        if os.name != "nt":
+            raise RuntimeError("Human quality reviews through the CLI currently require a Windows process-token identity.")
+        from integrations.windows_control_identity import WindowsProcessTokenPrincipalProvider
+        reviewer = WindowsProcessTokenPrincipalProvider().resolve_current_principal()
         assessment = create_human_quality_assessment(
-            workload, sample, reviewer_id=args.reviewer_id, criteria=tuple(criteria),
+            workload, sample, reviewer_id=reviewer.subject, criteria=tuple(criteria),
         )
         rendered = {"review_id": store.record_quality_review(
             args.experiment_id, workload, assessment,
