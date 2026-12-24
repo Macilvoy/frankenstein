@@ -71,7 +71,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 9px
 <div id="operations" class="muted">Connect to load operations.</div>
 </section>
 <section id="task-workspace">
-<div class="toolbar"><h2>Task workspace</h2><label for="task-status-filter">State</label><select id="task-status-filter"><option value="">All states</option><option>created</option><option>validating</option><option>planning</option><option>ready</option><option>queued</option><option>running</option><option>waiting_for_approval</option><option>succeeded</option><option>failed</option><option>cancelled</option></select><button id="tasks-refresh">Refresh tasks</button></div>
+<div class="toolbar"><h2>Task workspace</h2><label for="task-status-filter">State</label><select id="task-status-filter"><option value="">All states</option><option>created</option><option>validating</option><option>context_resolution</option><option>planning</option><option>ready</option><option>executing</option><option>waiting</option><option>review</option><option>escalation</option><option>waiting_for_approval</option><option>completed</option><option>failed</option><option>cancelled</option></select><button id="tasks-refresh">Refresh tasks</button></div>
 <form id="task-submit-form">
 <h3>Submit a task</h3>
 <label for="task-request">Task request</label>
