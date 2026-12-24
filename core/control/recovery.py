@@ -59,6 +59,7 @@ class ControlOperationResolution:
             raise ValueError("A failed reconciliation cannot contain success result data.")
         if not isinstance(self.observed_at, datetime) or self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("Reconciliation observation time must be timezone-aware.")
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(timezone.utc))
 
 
 OutcomeResolver = Callable[[ControlOperation], ControlOperationResolution]
