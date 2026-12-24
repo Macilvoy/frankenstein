@@ -2491,3 +2491,7 @@ Succeeded operation snapshots now require progress_percent=100, and migration 01
 ### M33.38 — Cross-platform pure-path redaction (implementation added; verification pending, 2026-12-24)
 
 Expanded filesystem-path redaction to pathlib.PurePath so both POSIX and Windows pure path values are redacted consistently. Added coverage for concrete and pure path types. Tests remain unrun.
+
+### M33.39 — Overflow-safe progress validation (implementation added; verification pending, 2026-12-24)
+
+Progress validation now rejects out-of-range integers before float finiteness checks and avoids converting arbitrary-size integers to float. Added regression coverage for oversized integers, NaN, and infinities at both contract and store boundaries. Tests remain unrun.
