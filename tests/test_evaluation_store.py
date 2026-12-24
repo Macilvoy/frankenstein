@@ -354,3 +354,43 @@ def test_store_rehydrates_quality_review_provenance_timestamps():
         [(_sample_json(sample),)],
     ])
     assert store.list_samples(experiment.experiment_id) == (sample,)
+
+
+
+def test_store_latest_human_quality_source_overlays_latest_review_without_mutating_sample():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample()
+    reviewed_at = datetime.now(timezone.utc)
+    criteria = [
+        {"criterion": "Tests pass", "passed": True, "evidence_reference": "review:evidence-1"},
+        {"criterion": "No unrelated changes", "passed": False, "evidence_reference": None},
+    ]
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [(_sample_json(sample), "reviewer-1", reviewed_at, criteria, ["review:evidence-1"], 0.5)],
+    ])
+    reviewed = store.list_samples(
+        experiment.experiment_id, quality_source="latest-human",
+    )
+    assert reviewed[0].quality_score == 0.5
+    assert reviewed[0].acceptance_criteria_total == 2
+    assert reviewed[0].acceptance_criteria_passed == 1
+    assert reviewed[0].quality_evaluator_id == "human:reviewer-1"
+    assert reviewed[0].quality_evidence_references == ("review:evidence-1",)
+    assert reviewed[0].quality_assessed_at == reviewed_at
+
+
+def test_store_latest_human_quality_source_keeps_unreviewed_scores_unknown():
+    store, factory = _store()
+    experiment = _experiment()
+    sample = _sample()
+    factory.responses.extend([
+        [(_experiment_json(experiment),)],
+        [( _sample_json(sample), None, None, None, None, None)],
+    ])
+    reviewed = store.list_samples(
+        experiment.experiment_id, quality_source="latest-human",
+    )
+    assert reviewed[0].quality_score is None
+    assert reviewed[0].quality_evaluator_id is None
