@@ -15,7 +15,9 @@ from core.control.recovery import ControlOperationReconciler
 from core.policies.authorization import is_sensitive_field_name, validate_approver_identity
 from core.orchestrator.models import TaskRequest, TaskStatus
 from core.orchestrator.planning_config import load_planning_configuration
-from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
+from core.orchestrator.task_analysis import (
+    ApprovedTaskAnalysis, ExplicitTaskAnalyzer, TaskAnalysis, TaskEvidence,
+)
 
 
 Authorizer = Callable[[ControlCommand], bool]
@@ -499,8 +501,11 @@ class ControlApi:
             raise _TaskVersionConflict(
                 f"Task version changed: expected {version}, found {task.version}."
             )
-        if task.status != TaskStatus.CREATED:
-            raise ValueError(f"Task must be CREATED before preparation, found {task.status.value}.")
+        if task.status not in {TaskStatus.CREATED, TaskStatus.PLANNING}:
+            raise ValueError(
+                "Task preparation requires CREATED or an approved PLANNING task; "
+                f"found {task.status.value}."
+            )
         roles, profiles, context_tokens = load_planning_configuration(
             Path(__file__).resolve().parents[2] / "config" / "orchestration-planning.json"
         )
@@ -510,24 +515,87 @@ class ControlApi:
             roles=roles,
             required_context_tokens=context_tokens,
         )
-        analyzed = coordinator.analyze(
-            task_id, expected_version=task.version, actor=approver,
-        )
-        approved = coordinator.approve(
-            task_id,
-            analyzed.analysis,
-            expected_version=analyzed.task.version,
-            approved_by=approver,
-            task_type=task_type,
-            required_capabilities=capabilities,
-            acceptance_criteria=criteria,
-        )
+        if task.status == TaskStatus.CREATED:
+            analyzed = coordinator.analyze(
+                task_id, expected_version=task.version, actor=approver,
+            )
+            approved = coordinator.approve(
+                task_id,
+                analyzed.analysis,
+                expected_version=analyzed.task.version,
+                approved_by=approver,
+                task_type=task_type,
+                required_capabilities=capabilities,
+                acceptance_criteria=criteria,
+            )
+            analysis = analyzed.analysis
+            approval = approved.approval
+            expected_version = approved.task.version
+        else:
+            history = []
+            after_sequence = 0
+            while True:
+                page = self._task_service().list_task_events(
+                    task_id, after_sequence=after_sequence, limit=1000,
+                )
+                history.extend(page)
+                if len(page) < 1000:
+                    break
+                after_sequence = page[-1].sequence
+            proposals = [event for event in history if event.event_type == "task_analysis.proposed"]
+            approvals = [event for event in history if event.event_type == "task_analysis.approved"]
+            if (
+                len(proposals) != 1 or len(approvals) != 1
+                or approvals[0].sequence <= proposals[0].sequence
+            ):
+                raise ValueError(
+                    "PLANNING task must have exactly one ordered durable analysis proposal "
+                    "and approval; ambiguous evidence cannot be resumed safely."
+                )
+            proposal = proposals[0].payload
+            approval_event = approvals[0]
+            approval_payload = approval_event.payload
+            evidence_payload = proposal.get("evidence") if isinstance(proposal, Mapping) else None
+            if not isinstance(evidence_payload, (list, tuple)):
+                raise ValueError("Persisted task-analysis evidence excerpts are malformed.")
+            try:
+                analysis = TaskAnalysis(
+                    suggested_task_type=proposal.get("suggested_task_type"),
+                    suggested_capabilities=tuple(proposal.get("suggested_capabilities", ())),
+                    acceptance_criteria=tuple(proposal.get("acceptance_criteria", ())),
+                    evidence=tuple(TaskEvidence(**item) for item in evidence_payload),
+                    confidence=proposal["confidence"],
+                    analyzer_id=proposal["analyzer_id"],
+                )
+                approval = ApprovedTaskAnalysis(
+                    task_type=approval_payload["task_type"],
+                    required_capabilities=tuple(approval_payload["required_capabilities"]),
+                    acceptance_criteria=tuple(approval_payload["acceptance_criteria"]),
+                    approved_by=approval_event.actor,
+                    analyzer_id=approval_payload["analyzer_id"],
+                    request_fingerprint=approval_payload["request_fingerprint"],
+                    analysis_fingerprint=approval_payload["analysis_fingerprint"],
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Persisted task-analysis approval evidence is invalid.") from exc
+            if (
+                proposal.get("schema_version") != 1
+                or approval_payload.get("schema_version") != 1
+                or proposal.get("analysis_fingerprint") != approval.analysis_fingerprint
+                or proposal.get("request_fingerprint") != approval.request_fingerprint
+                or proposal.get("analyzer_id") != approval.analyzer_id
+            ):
+                raise ValueError("Persisted task-analysis fingerprints or schema versions do not match.")
+            if (
+                (task_type is not None and task_type != approval.task_type)
+                or (capabilities and capabilities != approval.required_capabilities)
+                or (criteria and criteria != approval.acceptance_criteria)
+            ):
+                raise ValueError("Resume options conflict with the persisted human approval.")
+            expected_version = task.version
         submission = coordinator.prepare(
-            task_id,
-            analyzed.analysis,
-            approved.approval,
-            expected_version=approved.task.version,
-            actor=approver,
+            task_id, analysis, approval,
+            expected_version=expected_version, actor=approver,
         )
         return {
             "task": self._plain(submission.task),
