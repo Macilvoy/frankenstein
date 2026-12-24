@@ -97,8 +97,8 @@ class EvaluationService:
             * (1 + len(experiment.comparison_variants))
             * runs_per_workload
         )
-        existing = self._store.list_samples(experiment_id, limit=100000)
-        if len(existing) + planned > experiment.max_runs:
+        existing_runs = self._store.list_runs(experiment_id, limit=100000)
+        if len(existing_runs) + planned > experiment.max_runs:
             raise EvaluationRecordConflict(
                 "The remaining experiment max_runs budget is insufficient."
             )
