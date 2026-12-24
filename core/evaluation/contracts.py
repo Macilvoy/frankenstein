@@ -5,6 +5,7 @@ from datetime import datetime
 from math import fsum, isfinite
 from statistics import fmean
 from typing import Iterable
+import unicodedata
 
 
 _OUTCOMES = frozenset({"succeeded", "failed", "partial", "cancelled"})
@@ -15,8 +16,10 @@ _DIFFICULTIES = frozenset({"simple", "moderate", "complex", "unknown"})
 def _identifier(value: str, name: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be a non-empty string.")
-    if value != value.strip() or any(ord(char) < 32 or ord(char) == 127 for char in value):
-        raise ValueError(f"{name} must be trimmed and contain no control characters.")
+    if value != value.strip() or any(
+        unicodedata.category(char) in {"Cc", "Cf"} for char in value
+    ):
+        raise ValueError(f"{name} must be trimmed and contain no control or format characters.")
 
 
 def _optional_identifier(value: str | None, name: str) -> None:
@@ -70,7 +73,7 @@ class EvaluationWorkload:
             "privacy_classification", "dataset_version",
         ):
             _identifier(getattr(self, name), name)
-        if self.difficulty not in _DIFFICULTIES:
+        if not isinstance(self.difficulty, str) or self.difficulty not in _DIFFICULTIES:
             raise ValueError("difficulty must be simple, moderate, complex, or unknown.")
         if not isinstance(self.acceptance_criteria, tuple) or not self.acceptance_criteria:
             raise ValueError("acceptance_criteria must be a non-empty tuple.")
@@ -122,9 +125,12 @@ class TaskEvaluationMetrics:
         _optional_identifier(self.harness_id, "harness_id")
         _optional_identifier(self.failure_category, "failure_category")
         _aware_datetime(self.measured_at, "measured_at")
-        if self.outcome not in _OUTCOMES:
+        if not isinstance(self.outcome, str) or self.outcome not in _OUTCOMES:
             raise ValueError(f"outcome must be one of {sorted(_OUTCOMES)}.")
-        if self.execution_mode not in _EXECUTION_MODES:
+        if (
+            not isinstance(self.execution_mode, str)
+            or self.execution_mode not in _EXECUTION_MODES
+        ):
             raise ValueError(f"execution_mode must be one of {sorted(_EXECUTION_MODES)}.")
 
         for name in (
@@ -235,12 +241,16 @@ def summarize_workflow_evaluations(
         total_measured_tokens=total_tokens,
         token_measurement_sample_count=len(token_samples),
         tokens_per_successful_task=(
-            total_tokens / succeeded if succeeded else None
+            total_tokens / succeeded
+            if succeeded and len(token_samples) == len(selected)
+            else None
         ),
         total_measured_cost_usd=total_cost,
         cost_measurement_sample_count=len(cost_samples),
         cost_per_successful_task_usd=(
-            total_cost / succeeded if succeeded else None
+            total_cost / succeeded
+            if succeeded and len(cost_samples) == len(selected)
+            else None
         ),
         average_duration_ms=(
             fmean(duration_samples) if duration_samples else None
