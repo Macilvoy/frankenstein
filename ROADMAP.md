@@ -2580,3 +2580,11 @@ Expanded namespaced credential detection to cover session/id/bearer/JWT tokens a
 - Provider assertions are short-lived (60 seconds by default, hard maximum five minutes) and identify the process security principal; they do not claim interactive re-authentication.
 - Native token handles and allocated SID strings are released on failure and success paths.
 - Injected-resolver tests added; Windows-native API verification remains pending.
+
+
+### M33.57 — CLI durable Control operation workflows
+
+- Added frank control operations list/get/events/reconnect/cancel/reconcile, all routed through the transport-neutral Control API.
+- Wired the Windows process-token principal provider, explicit trusted issuer/provider policy, PostgreSQL operation store, and environment-backed evidence resolver registry.
+- Cancellation and reconciliation require explicit --confirm and are allowlisted only for that invocation. The store/reconciler retain their queued-only cancellation and evidence-only recovery boundaries.
+- Added parser and explicit-confirmation regression coverage. Verification pending.
