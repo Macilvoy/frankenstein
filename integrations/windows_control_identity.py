@@ -7,9 +7,10 @@ person; callers must combine it with an explicit command policy.
 from __future__ import annotations
 
 import ctypes
+from dataclasses import dataclass
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Callable
+from typing import Callable, ClassVar
 
 from core.policies.authorization import AuthenticatedPrincipal
 
@@ -127,11 +128,15 @@ def _resolve_current_process_user_sid() -> str:
     return sid
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class WindowsProcessTokenPrincipalProvider:
     """Mint a short-lived principal from the current process's Windows user SID."""
 
-    issuer = "windows-local-process-token"
-    provider_id = "windows-process-token"
+    issuer: ClassVar[str] = "windows-local-process-token"
+    provider_id: ClassVar[str] = "windows-process-token"
+
+    _sid_resolver: Callable[[], str]
+    _assertion_lifetime: timedelta
 
     def __init__(
         self,
@@ -147,10 +152,11 @@ class WindowsProcessTokenPrincipalProvider:
             raise ValueError("assertion_lifetime must be positive and no longer than five minutes.")
         if sid_resolver is not None and not callable(sid_resolver):
             raise TypeError("sid_resolver must be callable.")
-        self._sid_resolver = (
-            _resolve_current_process_user_sid if sid_resolver is None else sid_resolver
+        object.__setattr__(
+            self, "_sid_resolver",
+            _resolve_current_process_user_sid if sid_resolver is None else sid_resolver,
         )
-        self._assertion_lifetime = assertion_lifetime
+        object.__setattr__(self, "_assertion_lifetime", assertion_lifetime)
 
     def resolve_current_principal(self) -> AuthenticatedPrincipal:
         sid = self._sid_resolver()
