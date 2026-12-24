@@ -1076,3 +1076,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - This closes alternate-key spellings such as `environment.path`, `interpreter.path`, `executable-path`, and `wheelhouse.path` while retaining original response keys.
 - Added nested regression coverage and confirmed ordinary metadata such as `service.name` remains visible.
 - Tests remain unrun pending the consolidated verification pass.
+
+
+## M33.66 — Redact generic filesystem path fields (implementation added; verification pending, 2026-12-24)
+
+- Extended recursive Control API output redaction beyond a fixed set of path names to generic path-bearing keys: `path`, `cwd`, `working_directory`, and normalized names ending in `_path`, `_directory`, or `_dir`.
+- Retained the explicit environment/interpreter/executable/data/wheelhouse fields and PurePath value redaction.
+- Added nested tests for generic path and directory aliases while preserving non-path metadata such as `service_directory_count`.
+- Tests remain unrun pending the consolidated verification pass.
