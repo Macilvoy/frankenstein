@@ -2638,3 +2638,10 @@ M33.57 follow-up: CLI dispatch tests now cover missing PostgreSQL configuration 
 
 
 M33.63 — Corrected CLI help to distinguish queued-only cancellation from evidence-based reconciliation of running operations.
+
+
+### M33.64 — Defensive cleanup after failed Windows token acquisition
+
+- If OpenProcessToken returns failure with a non-null output handle, attempt CloseHandle before returning the captured native error.
+- Preserve the primary acquisition failure if cleanup also fails; do not query or trust a token after failed acquisition.
+- Add regression coverage for partial native output and ensure no later token APIs are called. Verification pending.
