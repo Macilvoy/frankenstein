@@ -77,3 +77,6 @@ present. All commands are authorized through the shared Control API.
 HTTP transport and the optional web dashboard are deferred. Future interfaces
 must consume the same Control API and authorization boundary rather than
 creating parallel operation or lifecycle logic.
+
+
+Identity acquisition is fail-closed: native token errors, malformed SID/provider output, and adapter failures all produce the same concise denial. No command is dispatched when the current process identity cannot be established.
