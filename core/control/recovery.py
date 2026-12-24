@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 from uuid import uuid4
@@ -34,7 +35,7 @@ class ControlOperationResolution:
             or not self.evidence_reference.strip()
             or self.evidence_reference != self.evidence_reference.strip()
             or len(self.evidence_reference) > 512
-            or any(ord(character) < 32 or ord(character) == 127 for character in self.evidence_reference)
+            or any(unicodedata.category(character) in {"Cc", "Cf"} for character in self.evidence_reference)
         ):
             raise ValueError("A valid evidence reference of at most 512 characters is required.")
         if not isinstance(self.result, Mapping):
