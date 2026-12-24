@@ -2461,3 +2461,6 @@ those packages are already installed.
 
 
 - **M33.30 — Control operation result/state invariant (implementation added; verification pending, 2026-12-24):** Restrict non-empty operation result data to succeeded snapshots, matching store transitions and reconciliation semantics. Added regression coverage for queued, running, failed, and cancelled states; tests remain unrun.
+
+
+- **M33.31 — Store boundary result-state validation (implementation added; verification pending, 2026-12-24):** Reject non-empty results for failed transitions before database access, matching the operation snapshot contract. Added pre-persistence regression coverage; tests remain unrun.
