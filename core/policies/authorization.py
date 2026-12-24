@@ -138,7 +138,10 @@ def is_sensitive_field_name(key: Any) -> bool:
         ("access", "token"), ("refresh", "token"), ("oauth", "token"),
         ("client", "secret"), ("api", "token"), ("auth", "token"),
         ("token", "value"), ("token", "secret"),
-        ("process", "environment"), ("environment", "variables"),
+        ("session", "token"), ("id", "token"), ("bearer", "token"),
+        ("jwt", "token"),
+        ("process", "env"), ("process", "environment"),
+        ("environment", "variables"),
         ("environment", "vars"), ("env", "vars"),
     }
     return any(
