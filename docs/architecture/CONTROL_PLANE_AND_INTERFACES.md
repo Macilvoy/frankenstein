@@ -1,6 +1,6 @@
 ﻿# Control Plane and User Interfaces
 
-**Status:** Shared application/runtime foundations, a transport-neutral Control API dispatcher, PostgreSQL-backed operation/event persistence, authorized reconnect reads, opt-in tracked mutation execution, and queued-operation cancellation exist; production identity-provider/policy composition and CLI integration remain active work; HTTP transport and dashboard are explicitly deferred
+**Status:** Shared application/runtime foundations, transport-neutral Control API, PostgreSQL-backed operation/event persistence, authenticated Windows process identity and explicit command policy, durable operation inspection/reconnect/cancellation/reconciliation, and standalone CLI integration are implemented; consolidated regression verification remains pending; HTTP transport and dashboard are explicitly deferred
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
@@ -47,7 +47,7 @@ The current supported operator interface is a standalone command-line interface 
 
 The diagram represents logical responsibilities, not a requirement that every component run in a separate process.
 
-The CLI and dashboard are clients. Application services own business logic and state transitions.
+The CLI is the only current client. HTTP transport and the dashboard are deferred. Future clients must reuse the same Control API contracts. Application services own business logic and state transitions.
 
 ## 4. Control API responsibilities
 
@@ -215,7 +215,7 @@ It must support:
 - Long-running operation inspection.
 - Reconnection to existing background execution.
 
-The CLI must use the same application services and operation semantics as the dashboard.
+The CLI uses shared application services and the transport-neutral Control API. Any future dashboard or remote client must reuse these same contracts and operation semantics; no second lifecycle path is permitted.
 
 ## 11. Dashboard architecture
 
