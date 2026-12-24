@@ -63,7 +63,7 @@ def _row(status="created"):
     now = datetime.now(timezone.utc)
     return (
         str(uuid4()),
-        {"request": "Inspect the task workspace"},
+        {"request": "Inspect the task workspace", "intended_outcome": ""},
         status,
         now,
         now,
