@@ -2594,3 +2594,6 @@ M33.57 follow-up: added dispatch-level CLI tests verifying the trusted actor is 
 
 
 M33.56 follow-up: added a mocked Win32 boundary regression verifying Advapi32 TokenUser calls and cleanup of the process token handle and allocated SID string. Actual Windows execution remains pending.
+
+
+M33.57 follow-up: added the Control command family to interactive help and converted Windows process-token acquisition failures into an explicit fail-closed CLI error.
