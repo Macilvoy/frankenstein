@@ -747,7 +747,7 @@ def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="terminal execution recovery could not safely finalize",
+        match="existing execution recovery could not safely reattach",
     ):
         worker.poll(session)
 
@@ -755,3 +755,80 @@ def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
     assert ack_calls == [session]
     assert worker.shutdown_snapshot()["active_session_count"] == 1
     assert executions.start_calls == []
+
+def test_lost_worker_lease_reattaches_live_execution_without_redispatch():
+    (
+        worker, repository, orchestration, coordinator, executions, old_lease,
+    ) = make_worker()
+    session = worker.recover_next_execution()
+    assert session is not None
+    worker._terminal_ack_pending.clear()
+
+    fresh_lease = SimpleNamespace(
+        task_id=old_lease.task_id,
+        worker_id=old_lease.worker_id,
+        token="fresh-recovery-lease-token",
+    )
+    original_recover = worker.recover_next_execution
+    recovery_calls = []
+
+    def recover_same_execution(*, task_id=None):
+        recovery_calls.append(task_id)
+        orchestration.lease = fresh_lease
+        return original_recover(task_id=task_id)
+
+    heartbeat_calls = []
+
+    def lose_old_lease_then_continue(current):
+        heartbeat_calls.append(current)
+        if current is session:
+            raise HarnessWorkerError("lease expired")
+        return current
+
+    worker.recover_next_execution = recover_same_execution
+    worker.heartbeat = lose_old_lease_then_continue
+    intent_calls = []
+    executions.persist_completion_ack_intent = (
+        lambda *args: intent_calls.append(args)
+    )
+
+    latest, result = worker.poll(session)
+
+    assert recovery_calls == [TASK_ID]
+    assert latest.lease is fresh_lease
+    assert latest.task_id == TASK_ID
+    assert latest.attempt_id == ATTEMPT_ID
+    assert result.status == "running"
+    assert heartbeat_calls[0] is session
+    assert heartbeat_calls[1] is latest
+    assert intent_calls == []
+    assert executions.start_calls == []
+    assert executions.poll_calls[-1] == (
+        TASK_ID, ATTEMPT_ID, "recovery-test-worker"
+    )
+    assert worker.shutdown_snapshot()["active_session_count"] == 1
+
+
+def test_lost_worker_lease_rejects_recovery_of_a_different_attempt():
+    (
+        worker, repository, orchestration, coordinator, executions, lease,
+    ) = make_worker()
+    session = worker.recover_next_execution()
+    assert session is not None
+    worker._terminal_ack_pending.clear()
+
+    worker.heartbeat = lambda _session: (_ for _ in ()).throw(
+        HarnessWorkerError("lease expired")
+    )
+    wrong_attempt = replace(session, attempt_id="another-attempt")
+    worker.recover_next_execution = lambda *, task_id=None: wrong_attempt
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="existing execution recovery could not safely reattach",
+    ):
+        worker.poll(session)
+
+    assert executions.start_calls == []
+    assert worker.shutdown_snapshot()["active_session_count"] == 1
+

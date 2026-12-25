@@ -1033,14 +1033,30 @@ class HarnessWorker:
             return session, retried
         try:
             renewed = self.heartbeat(session)
-        except HarnessWorkerError as heartbeat_error:
-            # A native adapter may have durably recorded terminal state just as
-            # the ordinary lease expires. Reclaim only this exact task through
-            # the normal authorization/recovery path; never reuse the stale lease.
+        except HarnessWorkerError:
+            # Reclaim only this exact task through the normal authorization and
+            # adapter-identity recovery path. A live native execution must be
+            # reattached under a fresh lease; it must never be redispatched.
             try:
-                self._persist_execution_completion_intent(session)
                 recovered = self.recover_next_execution(task_id=session.task_id)
-                if recovered is not None or not self._task_attempt_is_finalized(
+                if recovered is not None:
+                    if (
+                        recovered.task_id != session.task_id
+                        or recovered.attempt_id != session.attempt_id
+                    ):
+                        raise HarnessWorkerError(
+                            "Lost-lease recovery returned a different task or attempt."
+                        )
+                    # The replacement session owns the fresh lease and the
+                    # existing native execution. Continue through the ordinary
+                    # heartbeat/control/poll path using that session.
+                    return self.poll(recovered)
+
+                # A None result is valid only when recovery reconciled and
+                # finalized this exact terminal attempt. Persist/complete the
+                # adapter ACK only after that terminal state is confirmed.
+                self._persist_execution_completion_intent(session)
+                if not self._task_attempt_is_finalized(
                     session.task_id, session.attempt_id,
                 ):
                     raise HarnessWorkerError(
@@ -1058,8 +1074,8 @@ class HarnessWorker:
                 return session, result
             except Exception as recovery_error:
                 raise HarnessWorkerError(
-                    "Worker lease renewal failed and terminal execution recovery "
-                    "could not safely finalize and acknowledge the existing attempt."
+                    "Worker lease renewal failed and existing execution recovery "
+                    "could not safely reattach, finalize, and acknowledge the attempt."
                 ) from recovery_error
 
         # The independent WorkerService drives this poll method directly.
