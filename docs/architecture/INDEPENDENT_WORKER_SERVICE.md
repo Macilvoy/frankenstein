@@ -611,8 +611,10 @@ PID-reuse checks. Native target-Windows restart acceptance now passes for
 Hermes: the worker is terminated while the detached execution remains active,
 and a replacement worker reconnects to the same supervisor and durable output
 cursor without redispatch, then completes task finalization and terminal ACK.
-OMP's restart scenario was not exercised. This does not block local execution:
-the detached Windows provider remains optional and is not planned as the
+At the time of this earlier M31 note, OMP's restart scenario had not yet
+been exercised. Subsequent M35.6 target-Windows acceptance passed the
+worker-kill/replacement recovery scenario for both Hermes and OMP. This does
+not change the detached Windows provider's optional status or make it the
 default path. Do not add harness-specific acceptance behavior to the generic
 worker or coordinator.
 
@@ -658,11 +660,11 @@ acknowledgement. The test exposed missing `FILE_LIST_DIRECTORY` rights on
 trusted directory handles; the Windows handle adapter was corrected and its
 focused ACL/relative-open regression suite passed 70 tests in 0.68 seconds.
 
-OMP launch, completion, output persistence, and terminal acknowledgement
-were verified, but its restart scenario was not exercised. That scenario is
-deferred and is not a release gate. The entire detached Windows provider is
-optional; ordinary local execution continues to use the native process
-adapters. See `EXECUTION_PROVIDER_BOUNDARY.md`.
+The original OMP launch/completion check did not include a restart test.
+The later M35.6 target-Windows acceptance has since verified worker-kill/
+replacement recovery for both Hermes and OMP. The detached Windows provider
+remains optional; ordinary local execution continues to use the native
+process adapters. See `EXECUTION_PROVIDER_BOUNDARY.md`.
 
 
 ## Worker-service duplicate-session safety
