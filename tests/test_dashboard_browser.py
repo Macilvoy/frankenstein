@@ -282,7 +282,7 @@ def test_chromium_approval_flow_uses_policy_fingerprint_and_confirmation(browser
     assert approval.payload["expected_version"] == 7
     assert approval.payload["policy_context_fingerprint"] == "a" * 64
     assert approval.payload["expected_policy_context_fingerprint"] == "a" * 64
-    assert approval.payload["requirements_covered"] == ["project.read"]
+    assert tuple(approval.payload["requirements_covered"]) == ("project.read",)
 
 
 def test_chromium_token_rotation_replaces_in_memory_token(browser_dashboard):
