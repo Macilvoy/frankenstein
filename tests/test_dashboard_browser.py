@@ -9,7 +9,7 @@ import pytest
 playwright = pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import sync_playwright
 
-from core.control.contracts import ControlResult
+from core.control.contracts import ControlError, ControlResult
 from core.control.http import BearerTokenAuthenticator, ControlHttpServer
 
 
@@ -35,11 +35,17 @@ class BrowserControlApi:
 
     def __init__(self):
         self.commands = []
+        self.failures = set()
         self.task = dict(TASK)
 
     def dispatch(self, command):
         self.commands.append(command)
         name, payload = command.name, command.payload
+        if name in self.failures:
+            return ControlResult(
+                command.command_id, False,
+                error=ControlError("source_unavailable", "Fixture source unavailable."),
+            )
         data = {}
         if name == "tasks.list":
             data = {"tasks": [self.task]}
@@ -290,3 +296,41 @@ def test_chromium_token_rotation_replaces_in_memory_token(browser_dashboard):
     assert page.locator("#new-token").input_value() == ""
     assert "localStorage" not in page.content()
     assert "sessionStorage" not in page.content()
+
+
+
+def test_chromium_rejects_missing_credentials_without_dispatch(browser_dashboard):
+    page, api = browser_dashboard
+    page.locator("#tasks-refresh").click()
+    assert "Connect with a bearer token first" in page.locator("#detail").inner_text()
+    assert api.commands == []
+
+
+def test_chromium_partial_source_failure_is_visible_without_hiding_other_data(browser_dashboard):
+    page, api = browser_dashboard
+    connect(page)
+    api.failures.add("services.list")
+    page.locator("#overview-refresh").click()
+    assert page.locator("#overview-alerts").get_by_text(
+        "services.list is unavailable.", exact=True,
+    ).count() == 1
+    assert page.locator("#metric-tasks").inner_text() == "1"
+
+
+def test_chromium_declining_task_submission_does_not_mutate_state(browser_dashboard):
+    page, api = browser_dashboard
+    connect(page)
+    page.locator("#task-request").fill("Do not submit this task")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator("#task-submit-form button[type=submit]").click()
+    assert not any(item.name == "tasks.submit" for item in api.commands)
+
+
+def test_chromium_navigation_is_keyboard_operable_and_mobile_layout_stays_in_viewport(browser_dashboard):
+    page, _ = browser_dashboard
+    page.set_viewport_size({"width": 390, "height": 844})
+    target = page.locator('nav [data-target="projects"]')
+    target.focus()
+    page.keyboard.press("Enter")
+    assert target.get_attribute("aria-current") == "page"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
