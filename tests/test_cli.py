@@ -1063,6 +1063,76 @@ def test_worker_stop_refuses_stale_worker_without_control_request(monkeypatch, c
 
 
 
+def test_cli_parses_worker_start_wait_options():
+    args = _build_parser().parse_args([
+        "worker", "start", "--worker-id", "worker-a",
+        "--wait", "--timeout", "25", "--poll-interval", "0.2",
+    ])
+    assert args.wait is True
+    assert args.timeout == 25
+    assert args.poll_interval == 0.2
+
+
+def test_worker_start_wait_confirms_ready_without_runtime(monkeypatch, capsys):
+    from integrations.worker_startup import WorkerStartWaitResult
+    from integrations.windows_task_scheduler import WindowsTaskScheduler
+
+    starts = []
+    waited = []
+    monkeypatch.setattr(WindowsTaskScheduler, "start", lambda self: starts.append(self.worker_id))
+    def wait(worker_id, *, timeout_seconds, poll_interval_seconds):
+        waited.append((worker_id, timeout_seconds, poll_interval_seconds))
+        return WorkerStartWaitResult("ready", 1.25, "running")
+    monkeypatch.setattr("integrations.worker_startup.wait_for_worker_ready", wait)
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
+    )
+
+    assert main([
+        "worker", "start", "--worker-id", "worker-a",
+        "--wait", "--timeout", "25", "--poll-interval", "0.2",
+    ]) == 0
+    assert starts == ["worker-a"]
+    assert waited == [("worker-a", 25.0, 0.2)]
+    assert "ready after 1.2s" in capsys.readouterr().out
+
+
+def test_worker_start_wait_reports_timeout_without_stopping_scheduled_worker(monkeypatch, capsys):
+    from integrations.worker_startup import WorkerStartWaitResult
+    from integrations.windows_task_scheduler import WindowsTaskScheduler
+
+    starts = []
+    monkeypatch.setattr(WindowsTaskScheduler, "start", lambda self: starts.append(self.worker_id))
+    monkeypatch.setattr(
+        "integrations.worker_startup.wait_for_worker_ready",
+        lambda *args, **kwargs: WorkerStartWaitResult("timed_out", 60.0, "starting"),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
+    )
+
+    assert main(["worker", "start", "--worker-id", "worker-a", "--wait"]) == 1
+    assert starts == ["worker-a"]
+    captured = capsys.readouterr()
+    assert "timed_out" in captured.err
+    assert "not force-stopped" in captured.err
+
+
+def test_worker_start_validates_wait_bounds_before_scheduler_action(monkeypatch, capsys):
+    from integrations.windows_task_scheduler import WindowsTaskScheduler
+
+    starts = []
+    monkeypatch.setattr(WindowsTaskScheduler, "start", lambda self: starts.append(self.worker_id))
+    assert main([
+        "worker", "start", "--worker-id", "worker-a",
+        "--wait", "--timeout", "0",
+    ]) == 1
+    assert starts == []
+    assert "--timeout must be positive and finite" in capsys.readouterr().err
+
+
 def test_cli_parses_scheduled_worker_lifecycle_commands():
     install = _build_parser().parse_args([
         "worker", "install", "--worker-id", "worker-a",
