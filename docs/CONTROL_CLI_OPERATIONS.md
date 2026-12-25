@@ -213,3 +213,24 @@ and task-scoped recovery outcomes. The text output includes a conservative
 recommended action; JSON is intended for scripts. A warning or degraded
 diagnostic returns a nonzero exit code. These are advisory observations, not
 authority to stop native processes, release leases, or redispatch tasks.
+
+
+## Waiting for graceful worker shutdown
+
+The default stop command remains non-blocking and only requests a graceful
+shutdown. Add `--wait` when the calling script or operator needs confirmation
+that the worker has actually drained and exited:
+
+```powershell
+frank worker stop --worker-id frankenstein-worker-01 --wait
+frank worker stop --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
+```
+
+The default wait deadline is 60 seconds and the polling interval is 0.5
+seconds. A successful result requires all three facts from the status channel:
+the service published `stopped`, `can_exit=true`, and the worker process is
+no longer alive. A failed service, stale/missing/invalid status, unclean
+process exit, or timeout returns a nonzero exit code. Timeout does not kill
+the worker; it may still be draining native executions. Inspect
+`frank worker diagnose` and preserve task/attempt evidence before taking
+further action.
