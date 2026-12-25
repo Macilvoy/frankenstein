@@ -1268,6 +1268,9 @@ def _dispatch(
                     ):
                         if not math.isfinite(option_value) or option_value <= 0:
                             raise ValueError(f"{option_name} must be positive and finite")
+                previous_status = (
+                    WorkerStatusStore.read(args.worker_id) if args.wait else None
+                )
                 manager.start()
                 if not args.wait:
                     print(f"Worker {args.worker_id}: scheduled task start requested.")
@@ -1277,6 +1280,10 @@ def _dispatch(
                     args.worker_id,
                     timeout_seconds=args.timeout,
                     poll_interval_seconds=args.poll_interval,
+                    previous_pid=previous_status.get("pid") if previous_status else None,
+                    previous_started_at=(
+                        previous_status.get("started_at") if previous_status else None
+                    ),
                 )
                 if outcome.status == "ready":
                     print(
