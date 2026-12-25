@@ -217,9 +217,9 @@ class WorkerService:
                 key = (session.task_id, session.attempt_id)
                 with self._lock:
                     if key in self._sessions:
-                        raise WorkerServiceError(
+                        raise HarnessWorkerError(
                             "Recovery returned an execution that is already supervised; "
-                            "refusing to replace its active session."
+                            "the existing session was retained."
                         )
                     self._sessions[key] = session
                     # A successful reattachment supersedes the previous
