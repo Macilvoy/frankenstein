@@ -12,10 +12,9 @@ The shared worker and execution coordinator use platform-neutral contracts.
 Optional execution providers are injected behind `HarnessExecutionProvider`;
 platform-specific process management stays outside the worker and harness
 adapters. The detached Windows supervisor is an experimental opt-in provider,
-not the default execution path. Hermes restart acceptance was verified on the
-target Windows machine; OMP launch/completion/acknowledgement worked, but its
-restart scenario was not exercised and is deferred. See
-`EXECUTION_PROVIDER_BOUNDARY.md` and `ROADMAP.md`.
+not the default execution path. Target-Windows worker-kill/replacement
+acceptance has passed for both Hermes and OMP; see the acceptance record below.
+See `EXECUTION_PROVIDER_BOUNDARY.md` and `ROADMAP.md`.
 
 `WorkerService` is the long-lived process boundary for executing prepared tasks independently of a CLI or dashboard session.
 
@@ -23,12 +22,11 @@ restart scenario was not exercised and is deferred. See
 
 The real PostgreSQL worker-to-native-harness path has been verified for both
 Hermes and Oh My Pi. The ordinary local path remains process-local and does
-not require the optional detached Windows supervisor. The M31 supervisor is
-experimental infrastructure: Hermes worker-restart reattachment was verified
-on the target Windows machine; OMP launch, completion, durable output, and
-terminal acknowledgement were verified, but its restart scenario was not
-exercised. Neither result changes the default execution path or creates a
-release gate for OMP restart acceptance.
+not require the optional detached Windows supervisor. The M31 detached
+Windows supervisor remains experimental opt-in infrastructure; worker-kill/
+replacement reattachment acceptance has passed on the target machine for both
+Hermes and OMP. These results do not make the supervisor a normal-execution
+dependency or change the default process-local path.
 
 The worker and execution coordinator persist and consume adapter-declared
 recovery capabilities through a platform-neutral contract. Shared recovery
@@ -665,3 +663,15 @@ were verified, but its restart scenario was not exercised. That scenario is
 deferred and is not a release gate. The entire detached Windows provider is
 optional; ordinary local execution continues to use the native process
 adapters. See `EXECUTION_PROVIDER_BOUNDARY.md`.
+
+
+## Worker-service duplicate-session safety
+
+Each active task/attempt pair may have only one supervised session. If recovery
+or dispatch returns an identity already present in the active-session registry,
+the service now fails the cycle closed instead of silently overwriting the
+existing session. Dispatch attempts are bounded by the capacity available at
+the start of the dispatch phase, so a faulty worker cannot spin indefinitely by
+repeatedly returning the same identity. Recovery and dispatch counters are
+updated at the moment each session is registered; a later poll or dispatch
+failure cannot erase evidence of work already accepted in that cycle.
