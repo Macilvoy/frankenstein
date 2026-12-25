@@ -3251,6 +3251,7 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
   `state=running`, and `ready=true`. Missing status is allowed during the
   startup window; malformed/unreadable status, stale heartbeat, failed
   service, and premature process exit are non-success outcomes.
+- A dead PID paired with a non-terminal prior status is treated as a possible previous worker instance while Task Scheduler launches asynchronously; the observer waits for a replacement snapshot rather than reporting a false immediate failure. A terminal stopped snapshot remains a process-exited failure.
 - The observer is platform-neutral and read-only. It does not retry scheduler
   launches, stop the task, terminate a process, or alter native executions.
 - Added deterministic observer and CLI tests, including argument validation
