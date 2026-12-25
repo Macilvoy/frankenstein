@@ -676,7 +676,7 @@ class HarnessWorker:
                 "The lease is retained for reconciliation."
             ) from exc
 
-    def recover_next_execution(self) -> HarnessWorkerSession | None:
+    def recover_next_execution(self, *, task_id: str | None = None) -> HarnessWorkerSession | None:
         """Reauthorize before claiming and reattaching to an existing execution."""
         context_result = None
         events = None
@@ -684,7 +684,7 @@ class HarnessWorker:
             getattr(self, "_authorization_evaluator", None) is not None
         )
         if trusted:
-            candidate = self._orchestration.find_recoverable_task()
+            candidate = self._orchestration.find_recoverable_task(task_id=task_id)
             if candidate is None:
                 return None
             task_id = str(candidate.id)
@@ -748,6 +748,7 @@ class HarnessWorker:
             lease = self._orchestration.claim_recoverable_task(
                 worker_id=self._worker_id,
                 lease_seconds=self._lease_seconds,
+                task_id=task_id,
             )
         if lease is None:
             return None
@@ -832,6 +833,11 @@ class HarnessWorker:
                     )
 
                 try:
+                    persist_intent = getattr(
+                        self._executions, "persist_completion_ack_intent", None
+                    )
+                    if callable(persist_intent):
+                        persist_intent(task_id, attempt_id)
                     self._orchestration.finalize_execution(
                         lease,
                         attempt_id,
@@ -1023,7 +1029,36 @@ class HarnessWorker:
         retried = self._retry_completion_acknowledgement(session)
         if retried is not None:
             return session, retried
-        renewed = self.heartbeat(session)
+        try:
+            renewed = self.heartbeat(session)
+        except HarnessWorkerError as heartbeat_error:
+            # A native adapter may have durably recorded terminal state just as
+            # the ordinary lease expires. Reclaim only this exact task through
+            # the normal authorization/recovery path; never reuse the stale lease.
+            try:
+                self._persist_execution_completion_intent(session)
+                recovered = self.recover_next_execution(task_id=session.task_id)
+                if recovered is not None or not self._task_attempt_is_finalized(
+                    session.task_id, session.attempt_id,
+                ):
+                    raise HarnessWorkerError(
+                        "The lost lease could not be replaced by a finalized terminal recovery."
+                    )
+                key = (session.task_id, session.attempt_id)
+                self._terminal_ack_pending.add(key)
+                self._completion_affinity_finished.add(key)
+                result = self._retry_completion_acknowledgement(session)
+                if result is None:
+                    raise HarnessWorkerError(
+                        "Terminal recovery completed without a durable acknowledgement result."
+                    )
+                self._forget_session(session)
+                return session, result
+            except Exception as recovery_error:
+                raise HarnessWorkerError(
+                    "Worker lease renewal failed and terminal execution recovery "
+                    "could not safely finalize and acknowledge the existing attempt."
+                ) from recovery_error
 
         # The independent WorkerService drives this poll method directly.
         # Deliver pending cancellation before polling so cancellation does not
