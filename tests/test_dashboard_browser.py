@@ -167,6 +167,9 @@ def connect(page):
     page.locator("#connect").click()
     page.get_by_text("Connected", exact=True).wait_for()
     page.locator("#task-list").get_by_role("button", name="Inspect").wait_for()
+    page.locator("#projects-list").get_by_role("button", name="Inspect").wait_for()
+    page.locator("#evaluation-list").get_by_role("button", name="Inspect").wait_for()
+    page.locator("#approvals-output").get_by_role("button", name="Approve").wait_for()
 
 
 def accept_dialogs(page):
@@ -229,11 +232,11 @@ def test_chromium_task_inspection_progress_events_and_results(browser_dashboard)
     assert "Review the dashboard workflow" in page.locator("#task-output").inner_text()
     assert page.locator("#task-prepare").is_enabled()
     page.locator("#task-progress").click()
-    assert page.locator("#task-output").get_by_text("Full progress snapshot").count() == 1
+    page.locator("#task-output").get_by_text("Full progress snapshot").wait_for()
     page.locator("#task-events").click()
-    assert page.locator("#task-output").get_by_text("task.created").count() == 1
+    page.locator("#task-output").get_by_text("task.created").wait_for()
     page.locator("#task-results").click()
-    assert "verified result" in page.locator("#task-output").inner_text()
+    page.locator("#task-output").get_by_text("verified result").wait_for()
     assert any(item.name == "tasks.artifacts.list" for item in api.commands)
 
 
@@ -284,7 +287,8 @@ def test_chromium_approval_flow_uses_policy_fingerprint_and_confirmation(browser
     ])
     page.on("dialog", lambda dialog: dialog.accept(next(prompts, "accepted")))
 
-    page.locator("#approvals-output").get_by_role("button", name="Approve").click()
+    with page.expect_response(lambda response: response.url.endswith("/v1/commands") and response.request.method == "POST"):
+        page.locator("#approvals-output").get_by_role("button", name="Approve").click()
     approval = next(item for item in api.commands if item.name == "tasks.approve")
     assert approval.confirmed is True
     assert approval.actor == "browser-operator"
@@ -321,9 +325,9 @@ def test_chromium_partial_source_failure_is_visible_without_hiding_other_data(br
     connect(page)
     api.failures.add("services.list")
     page.locator("#overview-refresh").click()
-    assert page.locator("#overview-alerts").get_by_text(
+    page.locator("#overview-alerts").get_by_text(
         "services.list is unavailable.", exact=True,
-    ).count() == 1
+    ).wait_for()
     assert page.locator("#metric-tasks").inner_text() == "1"
 
 
