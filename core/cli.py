@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime
 from dataclasses import asdict, replace
 import json
+import math
 import os
 import shlex
 import sys
@@ -1258,6 +1259,16 @@ def _dispatch(
             print(f"Worker {args.worker_id}: scheduled task uninstalled.")
             return 0
         if args.worker_action == "stop":
+            if args.wait:
+                for option_name, option_value in (
+                    ("--timeout", args.timeout),
+                    ("--poll-interval", args.poll_interval),
+                ):
+                    if (
+                        not math.isfinite(option_value)
+                        or option_value <= 0
+                    ):
+                        raise ValueError(f"{option_name} must be positive and finite")
             from integrations.worker_control import WorkerControlStore
             record = WorkerStatusStore.read(args.worker_id)
             if record is None:
