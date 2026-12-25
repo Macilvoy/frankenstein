@@ -1324,8 +1324,14 @@ def _dispatch(
             state = service.get("state", "unknown")
             already_stopping = state == "stopped"
             if already_stopping and record["process_alive"] is False:
-                print(f"Worker {args.worker_id}: already stopped; process exit confirmed.")
-                return 0
+                if service.get("can_exit") is True:
+                    print(f"Worker {args.worker_id}: already stopped; process exit confirmed.")
+                    return 0
+                print(
+                    f"Worker {args.worker_id}: process exited, but the service did not confirm a clean shutdown.",
+                    file=sys.stderr,
+                )
+                return 1
             if already_stopping and not args.wait:
                 print(
                     f"Worker {args.worker_id}: service reports stopped but its process is still alive; use --wait to confirm process exit.",
