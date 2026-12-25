@@ -3240,3 +3240,20 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
   condition, timeout behavior, and invalid timing inputs; added CLI tests for
   parsing and exit/output behavior.
 - Updated the README and operator guides. Final Windows CI [run #136](https://github.com/Macilvoy/frankenstein/actions/runs/51823253876) passed on Python 3.12 and 3.13 (2,727 passed, 55 skipped, 2 existing warnings per job); PowerShell acceptance-script syntax validation passed on both jobs. Detailed results are in `IMPLEMENTATION_PROGRESS.md`.
+
+
+## M36.6 — Bounded confirmation of scheduled worker readiness
+
+- Added opt-in `frank worker start --wait` with configurable positive finite
+  timeout and polling interval. Existing non-blocking startup remains the
+  default.
+- Readiness requires one fresh status snapshot showing a live process,
+  `state=running`, and `ready=true`. Missing status is allowed during the
+  startup window; malformed/unreadable status, stale heartbeat, failed
+  service, and premature process exit are non-success outcomes.
+- The CLI captures the prior worker PID/start timestamp before requesting launch. Polling does not misclassify that previous generation (including failed/stopped status) as the result of the new asynchronous launch; the observer waits for a changed generation before classifying startup failures. A healthy already-running generation may still satisfy readiness.
+- The observer is platform-neutral and read-only. It does not retry scheduler
+  launches, stop the task, terminate a process, or alter native executions.
+- Added deterministic observer and CLI tests, including argument validation
+  before scheduler side effects; updated operator documentation.
+- Final Windows CI [run #148](https://github.com/Macilvoy/frankenstein/actions/runs/51824676519) passed on Python 3.12 and 3.13: **2,746 passed, 55 skipped, 2 existing warnings per job**. PowerShell acceptance-script syntax validation passed on both jobs; detailed timing/results are in `IMPLEMENTATION_PROGRESS.md`.

@@ -90,3 +90,24 @@ terminating anything: graceful shutdown continues to drain active native
 executions. A nonzero result is not permission to kill a process, release a
 lease, or redispatch a task. Use the read-only diagnosis and authoritative
 task/attempt records to decide the next safe action.
+
+
+## Confirming scheduled worker startup
+
+Use `frank worker start --wait` when an operator or automation needs a
+readiness result instead of merely confirming that Task Scheduler accepted a
+launch request:
+
+```powershell
+frank worker start --worker-id frankenstein-worker-01 --wait
+frank worker start --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
+```
+
+The CLI captures the previous worker PID/start timestamp before requesting launch. A previous generation's failed, stopped, or stale snapshot is not mistaken for the new launch's outcome; polling waits for a new identity to publish. An already-live ready worker can satisfy the request.
+
+Readiness is deliberately strict: a fresh status heartbeat, live worker
+process, `running` service state, and `ready=true` must all be present in the
+same published snapshot. Failed, stale, invalid, and prematurely exited
+workers produce distinct non-success outcomes. Timeout does not cancel or
+terminate the scheduled task; it may still be initializing. Inspect the
+read-only worker diagnosis and Task Scheduler status before intervention.
