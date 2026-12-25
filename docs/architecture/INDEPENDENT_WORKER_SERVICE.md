@@ -677,3 +677,10 @@ the start of the dispatch phase, so a faulty worker cannot spin indefinitely by
 repeatedly returning the same identity. Recovery and dispatch counters are
 updated at the moment each session is registered; a later poll or dispatch
 failure cannot erase evidence of work already accepted in that cycle.
+
+
+A duplicate recovery result is classified as a task-scoped deferred recovery
+(`HarnessWorkerError`): the existing session is preserved, the recovery is
+counted in the deferred-recovery diagnostics, and the service continues polling
+already-supervised work. A duplicate result from new dispatch is a service
+coordination failure and is not accepted as another active session.
