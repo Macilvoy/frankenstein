@@ -1,6 +1,6 @@
 # M37 Phase 7 target-Windows native evaluation acceptance.
 # Run from the Frankenstein repository root:
-#   .\scripts\accept_m37_phase7_windows.ps1 -ExperimentId <id> -FixtureDirectory .\evaluation-fixtures -RoutesFile .\evaluation-routes.json -Variant candidate
+#   .\scripts\accept_m37_phase7_windows.ps1 -ExperimentId <id> -FixtureDirectory .\evaluation-fixtures -RoutesFile .\evaluation-routes.json
 #
 # This is an explicit foreground benchmark. It never changes production routing,
 # starts a worker, retries an uncertain native dispatch, or stores prompts/raw output.
@@ -10,7 +10,6 @@ param(
     [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string]$ExperimentId,
     [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string]$FixtureDirectory,
     [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string]$RoutesFile,
-    [Parameter(Mandatory = $true)][ValidateNotNullOrEmpty()][string]$Variant,
     [ValidateRange(1, 100)][int]$RunsPerWorkload = 1,
     [ValidateRange(1, 86400)][int]$TimeoutSeconds = 1800
 )
@@ -83,9 +82,8 @@ try {
         Invoke-FrankStage -Name "Inspect durable run reservations" -Arguments @(
             "evaluation", "experiments", "runs", $ExperimentId
         )
-        Invoke-FrankStage -Name "Inspect persisted samples for selected variant" -Arguments @(
-            "evaluation", "experiments", "samples", $ExperimentId,
-            "--variant", $Variant
+        Invoke-FrankStage -Name "Inspect all persisted experiment samples" -Arguments @(
+            "evaluation", "experiments", "samples", $ExperimentId
         )
     }
     finally {
