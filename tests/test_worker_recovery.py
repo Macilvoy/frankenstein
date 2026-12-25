@@ -777,7 +777,6 @@ def test_lost_worker_lease_reattaches_live_execution_without_redispatch():
         orchestration.lease = fresh_lease
         return original_recover(task_id=task_id)
 
-    original_heartbeat = worker.heartbeat
     heartbeat_calls = []
 
     def lose_old_lease_then_continue(current):
@@ -805,8 +804,6 @@ def test_lost_worker_lease_reattaches_live_execution_without_redispatch():
     assert intent_calls == []
     assert executions.start_calls == []
     assert executions.poll_calls[-1] == (
-        TASK_ID, ATTEMPT_ID, "recovery:recovery-test-worker"
-    ) or executions.poll_calls[-1] == (
         TASK_ID, ATTEMPT_ID, "recovery-test-worker"
     )
     assert worker.shutdown_snapshot()["active_session_count"] == 1
