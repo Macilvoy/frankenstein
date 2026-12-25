@@ -3220,4 +3220,6 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Show retained recovery reasons even when the latest scan reports no recoverable execution. Surface active-session classifications only from the published health snapshot.
 - Provide conservative, evidence-based next-step guidance and meaningful process exit codes for missing, stale, failed, or degraded workers.
 - Never turn a diagnostic into an intervention: no stop, process termination, lease release, redispatch, or recovery action. Do not expose native execution IDs or arbitrary health payload fields in CLI output.
-- Acceptance: focused diagnostics and CLI tests plus the full Windows Python 3.12/3.13 CI matrix.
+- Acceptance: focused diagnostics/CLI coverage and the full Windows Python 3.12/3.13 CI matrix passed. Run #129: **2,711 passed, 55 skipped, 2 warnings** on both Python versions; PowerShell acceptance-script syntax validation passed on both jobs.
+
+**Status: complete (2026-12-25).** [Windows CI run #129](https://github.com/Macilvoy/frankenstein/actions/runs/51821369776) passed on both supported Python versions.
