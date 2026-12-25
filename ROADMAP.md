@@ -3239,5 +3239,4 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Added deterministic tests for successful drain, every uncertain terminal
   condition, timeout behavior, and invalid timing inputs; added CLI tests for
   parsing and exit/output behavior.
-- Updated the README and operator guides. Windows CI verification and merge
-  evidence are recorded in `IMPLEMENTATION_PROGRESS.md` when complete.
+- Updated the README and operator guides. Final Windows CI [run #136](https://github.com/Macilvoy/frankenstein/actions/runs/51823253876) passed on Python 3.12 and 3.13 (2,727 passed, 55 skipped, 2 existing warnings per job); PowerShell acceptance-script syntax validation passed on both jobs. Detailed results are in `IMPLEMENTATION_PROGRESS.md`.
