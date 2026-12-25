@@ -1541,7 +1541,7 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added `scripts/accept_m37_phase7_windows.ps1` to run an explicitly selected,
   fingerprint-pinned local evaluation experiment through the configured
   foreground Hermes/OMP adapters and inspect the durable run ledger and
-  selected-variant samples.
+  all persisted samples.
 - Added `docs/operations/PHASE_7_WINDOWS_ACCEPTANCE.md` with local prerequisites,
   privacy/cancellation rules, human-review and metric-evidence steps, and
   explicit Phase 7 exit criteria.
