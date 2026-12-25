@@ -120,7 +120,8 @@ read-only worker diagnosis and Task Scheduler status before intervention.
 A published state=stopped is not sufficient when the worker PID is still
 alive. In that case frank worker stop returns nonzero and directs the operator
 to frank worker stop --wait; wait mode observes the existing shutdown and
-does not send a duplicate stop control. It succeeds only after the same worker
-status source confirms process exit with can_exit=true. Timeout or stale
-status remains a failure and never authorizes process termination. A stopped
+does not send a duplicate stop control. Each poll reads a fresh status
+snapshot; success requires service state stopped, can_exit=true, and process
+exit to be confirmed together. Timeout or stale status remains a failure and
+never authorizes process termination. A stopped
 snapshot with an exited process can be reported as already stopped immediately.
