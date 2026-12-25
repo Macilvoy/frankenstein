@@ -1514,3 +1514,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added regression cases for all four intermediate/inconsistent snapshots and retained coverage for a cleanly stopped, exited worker.
 - This is observational only: it does not alter dispatch, recovery, leases, native process lifecycle, or shutdown behavior.
 - Final exact-head Windows CI [run #152](https://github.com/Macilvoy/frankenstein/actions/runs/51826985766): Python 3.12 — **2,751 passed, 55 skipped, 2 warnings** in 57.51s; Python 3.13 — **2,751 passed, 55 skipped, 2 warnings** in 46.86s. PowerShell acceptance-script syntax validation passed on both jobs. The two pytest warnings are the existing project-registry backup-restoration warnings; no new warnings were introduced.
+
+
+## M36.8 — Require process-exit confirmation for repeated worker stop requests (implementation in progress)
+
+- Fixed the CLI's already-stopped fast path so a live worker process is never reported as successfully stopped.
+- Without --wait, a stopped-but-live snapshot returns nonzero and explains how to confirm exit.
+- With --wait, the CLI observes the existing shutdown without issuing duplicate stop control; success still requires state=stopped, can_exit=true, and confirmed process exit.
+- Added observer and CLI regressions for process-exit transition, timeout, stale heartbeat, already-stopped/live process, and cleanly exited process.
+- No process termination, redispatch, lease change, or native execution intervention was added. Final Windows CI acceptance is pending.
