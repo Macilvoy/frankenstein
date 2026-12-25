@@ -56,6 +56,12 @@ def build_worker_diagnostic(record: dict[str, Any]) -> dict[str, Any]:
                 "intervention": _bounded_text(item.get("intervention"), limit=64) or "none",
             })
 
+    service_error = _bounded_text(service.get("last_error"))
+    consecutive_failures = service.get("consecutive_failures", 0)
+    if not isinstance(consecutive_failures, int) or isinstance(consecutive_failures, bool):
+        consecutive_failures = 0
+    worker_health_state = _bounded_text(worker_health.get("health"), limit=64) or "unknown"
+
     severity = "healthy"
     summary = "Worker status is current; no recovery blocker is reported."
     action = "No intervention indicated. Continue normal monitoring."
@@ -77,9 +83,13 @@ def build_worker_diagnostic(record: dict[str, Any]) -> dict[str, Any]:
         severity = "warning"
         summary = "At least one task-scoped recovery remains deferred."
         action = "Use the recovery diagnostic and authoritative task/attempt plus adapter identity evidence to investigate. Do not redispatch, kill a native process, release a lease, or discard execution evidence solely because recovery was deferred."
-    elif any(item["classification"] in {"suspected_stuck", "terminal_pending_reconciliation", "unknown"} for item in active_sessions):
+    elif service_error or consecutive_failures > 0:
         severity = "warning"
-        summary = "An active execution needs closer inspection."
+        summary = "The worker service has a recorded error or consecutive failures."
+        action = "Review the service error and worker logs. Confirm persisted task/attempt and native execution identity before lifecycle intervention."
+    elif worker_health_state == "degraded" or any(item["classification"] in {"suspected_stuck", "terminal_pending_reconciliation", "unknown"} for item in active_sessions):
+        severity = "warning"
+        summary = "The execution health snapshot is degraded or an active execution needs closer inspection."
         action = "Inspect the listed task and attempt using persisted progress/events and adapter-specific execution identity. This health classification does not authorize process termination or redispatch."
     elif state == "stopped":
         summary = "Worker is cleanly stopped."
@@ -106,8 +116,13 @@ def build_worker_diagnostic(record: dict[str, Any]) -> dict[str, Any]:
             "ready": service.get("ready") is True,
             "active_execution_count": service.get("active_execution_count", 0),
             "consecutive_failures": service.get("consecutive_failures", 0),
-            "last_error": _bounded_text(service.get("last_error")),
+            "last_error": service_error,
             "can_exit": service.get("can_exit") is True,
+        },
+        "execution_health": {
+            "state": worker_health_state,
+            "checked_at": _bounded_text(worker_health.get("checked_at"), limit=64),
+            "stuck_after_seconds": worker_health.get("stuck_after_seconds"),
         },
         "recovery": {
             "outcome": recovery_outcome,
