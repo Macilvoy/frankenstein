@@ -3331,3 +3331,14 @@ telemetry; establish paired quality/reliability/efficiency baselines; exercise
 routing activation and rollback separately; complete operator-journey and
 clean-install/recovery acceptance. CI cannot substitute for these local
 dependencies or human review.
+
+
+## M38 — Phase 7 benchmark bootstrap
+
+The target-Windows preparation path now generates a pinned six-workload
+synthetic Hermes-versus-OMP comparison, with explicit user-supplied model IDs,
+local-only routes, fixture and route fingerprints, and a persisted experiment
+definition. It never copies repository content or secrets, guesses model
+identities, executes a model, or changes routing. The generated data is useful
+for adapter/operations comparison only; representative task quality, human
+review, resource telemetry, and release acceptance remain open.

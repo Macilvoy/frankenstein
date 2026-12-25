@@ -1559,3 +1559,13 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - M37 acceptance is not complete until its own exact-head CI passes and the
   target-Windows local evaluation, human review, measurement, routing rollback,
   and operator/release gates are exercised. No production route was activated.
+
+
+## M38 — Phase 7 benchmark workspace bootstrap
+
+- Added `scripts/prepare_m38_phase7_windows.ps1`: creates six bounded synthetic fixtures covering the versioned Frankenstein workload catalog, explicit local Hermes/OMP routes, computes immutable fixture/route fingerprints using the CLI, and creates the pinned PostgreSQL experiment.
+- Model IDs are mandatory operator inputs; no stale model IDs or endpoint assumptions are embedded. The script refuses to overwrite an existing workspace and writes strict UTF-8 JSON without a BOM for Python compatibility.
+- The bootstrap does not read/copy repository files, credentials, or private prompts; it does not execute a model, start the worker, retry native dispatch, or activate routing.
+- Updated `docs/operations/PHASE_7_WINDOWS_ACCEPTANCE.md` with exact preparation and execution commands and an explicit limitation: synthetic results are not representative quality evidence.
+- Added the script to Windows CI PowerShell parser validation for Python 3.12 and 3.13 jobs.
+- **Acceptance status:** implementation is in PR; target-Windows execution, live model calls, human review, and measured resource baselines remain unverified until run on the user's machine.

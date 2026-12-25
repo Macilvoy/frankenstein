@@ -96,3 +96,31 @@ automated test suite, and PowerShell parser acceptance for the target-Windows
 scripts. It does not run the user's local PostgreSQL integration suite, live
 Hermes/OMP model calls, human review, resource telemetry collection, or
 routing activation. Those are target-machine acceptance activities.
+
+
+## Prepare a pinned synthetic harness comparison
+
+M38 adds a bootstrap command for a safe first live run. It creates six
+synthetic fixtures mapped to the versioned Frankenstein workload catalog,
+writes explicit local Hermes/OMP routes, computes fixture and route
+fingerprints through the CLI, and persists a pinned experiment definition.
+It never copies repository files, reads credentials, guesses model IDs, runs
+a model, or activates routing. The output directory must not already exist.
+
+First confirm the currently discovered model IDs for both installed adapters.
+Then run from the repository root, replacing the model IDs with those exact
+discovery results:
+
+    .\scripts\prepare_m38_phase7_windows.ps1 -ExperimentId "phase7-hermes-omp-001" -HermesModelId "CURRENT_HERMES_MODEL_ID" -OmpModelId "CURRENT_OMP_MODEL_ID"
+
+The default output is .\phase7-evaluation. If the command succeeds, run:
+
+    .\scripts\accept_m37_phase7_windows.ps1 -ExperimentId "phase7-hermes-omp-001" -FixtureDirectory ".\phase7-evaluation\fixtures" -RoutesFile ".\phase7-evaluation\routes.json" -RunsPerWorkload 1 -TimeoutSeconds 1800
+
+The generated fixture set is deliberately synthetic. It validates that both
+native adapters can execute a stable, privacy-safe workload schedule and
+provides an initial paired operational comparison. It is not a substitute
+for representative real repository tasks, human quality reviews, or measured
+GPU/CPU/memory/token telemetry. Do not use its results alone to select a
+production route. The experiment ID and output directory must be unique for
+each immutable benchmark definition.
