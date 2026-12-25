@@ -69,13 +69,20 @@ def wait_for_worker_ready(
                 return WorkerStartWaitResult(
                     "failed", max(0.0, monotonic() - started), last_state,
                 )
-            if record.get("heartbeat_stale") is True:
-                return WorkerStartWaitResult(
-                    "stale", max(0.0, monotonic() - started), last_state,
-                )
-            if record.get("process_alive") is False and last_state not in {"stopped"}:
+            # A dead PID with a non-terminal snapshot can belong to the
+            # previous worker instance. Task Scheduler launches asynchronously;
+            # allow the replacement to publish its new PID/status before
+            # classifying startup as failed. A dead, terminal snapshot is final.
+            if last_state == "stopped" and record.get("process_alive") is False:
                 return WorkerStartWaitResult(
                     "process_exited", max(0.0, monotonic() - started), last_state,
+                )
+            if (
+                record.get("process_alive") is True
+                and record.get("heartbeat_stale") is True
+            ):
+                return WorkerStartWaitResult(
+                    "stale", max(0.0, monotonic() - started), last_state,
                 )
             if (
                 record.get("process_alive") is True
