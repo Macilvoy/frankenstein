@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from integrations.worker_diagnostics import (
     build_worker_diagnostic,
     render_worker_diagnostic,
