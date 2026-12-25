@@ -52,12 +52,17 @@ class WorkerService:
         ):
             if not callable(getattr(worker, name, None)):
                 raise TypeError(f"worker must provide {name}()")
+        try:
+            poll_interval_is_finite = math.isfinite(poll_interval_seconds)
+        except (OverflowError, TypeError):
+            poll_interval_is_finite = False
         if (
             isinstance(poll_interval_seconds, bool)
             or not isinstance(poll_interval_seconds, (int, float))
+            or not poll_interval_is_finite
             or poll_interval_seconds <= 0
         ):
-            raise ValueError("poll_interval_seconds must be positive")
+            raise ValueError("poll_interval_seconds must be positive and finite")
         for name, value in (
             ("max_active_executions", max_active_executions),
             ("max_recoveries_per_cycle", max_recoveries_per_cycle),
@@ -65,13 +70,18 @@ class WorkerService:
         ):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
+        try:
+            maximum_backoff_is_finite = math.isfinite(maximum_backoff_seconds)
+        except (OverflowError, TypeError):
+            maximum_backoff_is_finite = False
         if (
             isinstance(maximum_backoff_seconds, bool)
             or not isinstance(maximum_backoff_seconds, (int, float))
+            or not maximum_backoff_is_finite
             or maximum_backoff_seconds < poll_interval_seconds
         ):
             raise ValueError(
-                "maximum_backoff_seconds must be >= poll_interval_seconds"
+                "maximum_backoff_seconds must be finite and >= poll_interval_seconds"
             )
 
         if idle_timeout_seconds is not None and (
