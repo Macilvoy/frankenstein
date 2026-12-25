@@ -14,6 +14,17 @@ if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
     throw "Project virtual-environment Python was not found: $Python"
 }
 
+$script:OriginalEnvironment = @{}
+foreach ($Variable in @(
+    "FRANKENSTEIN_POSTGRES_INTEGRATION",
+    "FRANKENSTEIN_REAL_HARNESS_INTEGRATION",
+    "FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION",
+    "FRANKENSTEIN_REAL_HARNESS",
+    "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS"
+)) {
+    $script:OriginalEnvironment[$Variable] = [Environment]::GetEnvironmentVariable($Variable, "Process")
+}
+
 $script:FailedStage = $null
 $script:PassedStages = [System.Collections.Generic.List[string]]::new()
 
@@ -114,9 +125,7 @@ catch {
     exit 1
 }
 finally {
-    Remove-Item Env:FRANKENSTEIN_POSTGRES_INTEGRATION -ErrorAction SilentlyContinue
-    Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_INTEGRATION -ErrorAction SilentlyContinue
-    Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION -ErrorAction SilentlyContinue
-    Remove-Item Env:FRANKENSTEIN_REAL_HARNESS -ErrorAction SilentlyContinue
-    Remove-Item Env:FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS -ErrorAction SilentlyContinue
+    foreach ($Variable in $script:OriginalEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($Variable, $script:OriginalEnvironment[$Variable], "Process")
+    }
 }
