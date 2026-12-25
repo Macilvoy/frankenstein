@@ -1445,11 +1445,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Updated the roadmap, operator guide, dashboard specification, architecture overview, and README to distinguish automated CI evidence from target-machine evidence and to record the completed milestone.
 
 
-## M36.1 — Worker-service duplicate-session and bounded-dispatch hardening (implementation added; CI verification pending, 2026-12-25)
+## M36.1 — Worker-service duplicate-session and bounded-dispatch hardening (complete, 2026-12-25)
 
 - Recovery and dispatch now reject task/attempt identities that are already present in the active-session registry; the service no longer silently replaces an existing session.
 - New dispatch attempts are bounded by the number of free execution slots at the start of dispatch, preventing an unbounded loop if a faulty worker repeatedly returns the same task/attempt.
 - Recovered, dispatched, and completed counters are incremented at the point of successful registration/finalization in the in-memory service state. A later failure in the same cycle no longer loses those successful-action counts.
 - Added regression tests for duplicate recovery, duplicate dispatch, bounded claim attempts, preservation of the original active session, and counter accuracy after a later poll failure.
 - Corrected stale worker-service documentation: target-Windows detached-supervisor restart/replacement acceptance has passed for both Hermes and OMP.
-- Verification pending: focused `tests/test_worker_service.py` and full Windows CI matrix on Python 3.12/3.13.
+- Final Windows CI [run #114](https://github.com/Macilvoy/frankenstein/actions/runs/51816145862), attempt 3: Python 3.12 — **2,700 passed, 55 skipped, 2 warnings** in 45.63s; Python 3.13 — **2,700 passed, 55 skipped, 2 warnings** in 56.47s. Both PowerShell acceptance-script syntax checks passed. This closes M36.1.
