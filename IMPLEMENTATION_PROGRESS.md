@@ -1463,3 +1463,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Existing lifecycle guarantees remain in force and are covered by their established regressions: graceful shutdown closes the claim gate and drains active sessions; lease heartbeats renew only unexpired ownership; cancellation is repeatedly delivered to the native adapter and acknowledged only after terminal status; expired leases retain execution evidence and are reclaimed only through adapter-capability/identity-checked recovery. This milestone does not weaken those protections.
 - Final Windows CI [run #121](https://github.com/Macilvoy/frankenstein/actions/runs/51818302829): Python 3.12 — **2,702 passed, 55 skipped, 2 warnings** in 40.71s; Python 3.13 — **2,702 passed, 55 skipped, 2 warnings** in 49.85s. Both PowerShell acceptance-script syntax checks passed. The focused new recovery regressions are included in the full suite.
 - Existing separate target-machine evidence remains valid and unchanged: live PostgreSQL worker integration passed **30 tests, 3 skipped**; real Hermes execution and session reuse passed; detached worker-kill/replacement acceptance passed for both Hermes and OMP. No model-backed or live-database tests were silently counted as hosted CI.
+
+
+## M36.3 — Worker recovery observability and diagnostics (implementation submitted; CI pending)
+
+- The service snapshot now distinguishes deferred recovery, an empty recovery scan, and successful reattachment, with a UTC observation timestamp and separate exception category.
+- Preserve the bounded authored `HarnessWorkerError` message so operators can distinguish manual reconciliation, identity, and other task-scoped recovery blockers. An empty scan no longer erases the last actionable reason; successful reattachment clears it while the cumulative deferred counter remains intact.
+- Added regression coverage for message retention, clearing after successful reattachment, empty-scan semantics, timestamps, and bounded diagnostic text. Diagnostics do not change recovery, lease, dispatch, retry, or acknowledgement behaviour.
+- Added `docs/operations/WORKER_RECOVERY_DIAGNOSTICS.md` and linked it from the worker-service architecture document.
+- CI and target-Windows acceptance are pending; do not treat this milestone as complete until the Windows 3.12/3.13 regression workflow passes.
