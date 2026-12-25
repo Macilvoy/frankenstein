@@ -253,18 +253,23 @@ def test_transient_recovery_error_clears_after_successful_reattachment():
     assert deferred["recovery_deferred"] is True
     assert deferred["deferred_recoveries"] == 1
     assert deferred["recovered"] == 0
-    assert deferred["last_recovery_error"] == "HarnessWorkerError"
+    assert deferred["last_recovery_error"] == "temporary reattachment failure"
+    assert deferred["last_recovery_error_type"] == "HarnessWorkerError"
+    assert deferred["last_recovery_outcome"] == "deferred"
+    assert deferred["last_recovery_at"] is not None
 
     recovered_snapshot = service.run_once()
     assert recovered_snapshot["recovery_deferred"] is False
     assert recovered_snapshot["deferred_recoveries"] == 1
     assert recovered_snapshot["recovered"] == 1
     assert recovered_snapshot["last_recovery_error"] is None
+    assert recovered_snapshot["last_recovery_error_type"] is None
+    assert recovered_snapshot["last_recovery_outcome"] == "reattached"
     assert recovered_snapshot["active_execution_count"] == 1
     assert worker.polled == [recovered]
 
 
-def test_clean_recovery_scan_clears_stale_deferred_error():
+def test_empty_recovery_scan_preserves_last_actionable_error():
     class RecoveryThenNoWorkWorker(FakeWorker):
         def __init__(self):
             super().__init__()
@@ -281,12 +286,17 @@ def test_clean_recovery_scan_clears_stale_deferred_error():
     service.start()
 
     deferred = service.run_once()
-    assert deferred["last_recovery_error"] == "HarnessWorkerError"
+    assert deferred["last_recovery_error"] == "temporary reconciliation failure"
+    assert deferred["last_recovery_error_type"] == "HarnessWorkerError"
+    assert deferred["last_recovery_outcome"] == "deferred"
     assert deferred["deferred_recoveries"] == 1
 
     clean_scan = service.run_once()
     assert clean_scan["recovery_deferred"] is False
-    assert clean_scan["last_recovery_error"] is None
+    assert clean_scan["last_recovery_error"] == "temporary reconciliation failure"
+    assert clean_scan["last_recovery_error_type"] == "HarnessWorkerError"
+    assert clean_scan["last_recovery_outcome"] == "no_recoverable_execution"
+    assert clean_scan["last_recovery_at"] is not None
     assert clean_scan["deferred_recoveries"] == 1
 
 
@@ -309,7 +319,11 @@ def test_task_scoped_recovery_error_is_deferred_without_stopping_dispatch():
     assert snapshot["ready"] is True
     assert snapshot["recovery_deferred"] is True
     assert snapshot["deferred_recoveries"] == 1
-    assert snapshot["last_recovery_error"] == "HarnessWorkerError"
+    assert snapshot["last_recovery_error"] == (
+        "Persisted execution requires manual reconciliation."
+    )
+    assert snapshot["last_recovery_error_type"] == "HarnessWorkerError"
+    assert snapshot["last_recovery_outcome"] == "deferred"
     assert snapshot["consecutive_failures"] == 0
     assert snapshot["last_error"] is None
     assert snapshot["dispatched"] == 1
@@ -441,7 +455,12 @@ def test_duplicate_recovery_session_does_not_replace_active_session():
     snapshot = service.snapshot()
     assert duplicate_scan["recovery_deferred"] is True
     assert snapshot["deferred_recoveries"] == 1
-    assert snapshot["last_recovery_error"] == "HarnessWorkerError"
+    assert snapshot["last_recovery_error"] == (
+        "Recovery returned an execution that is already supervised; "
+        "the existing session was retained."
+    )
+    assert snapshot["last_recovery_error_type"] == "HarnessWorkerError"
+    assert snapshot["last_recovery_outcome"] == "deferred"
     assert snapshot["active_execution_count"] == 1
     assert snapshot["recovered"] == 1
     assert service._sessions[("task-recovered", "attempt-recovered")] is recovered
@@ -494,3 +513,22 @@ def test_successful_actions_are_counted_even_when_a_later_cycle_step_fails():
     snapshot = service.snapshot()
     assert snapshot["active_execution_count"] == 1
     assert snapshot["dispatched"] == 1
+
+
+
+def test_recovery_diagnostic_is_bounded_and_whitespace_normalized():
+    long_message = "safe diagnostic " * 100
+
+    class SafeDiagnosticWorker(FakeWorker):
+        def recover_next_execution(self):
+            raise HarnessWorkerError("  " + long_message)
+
+    service = WorkerService(SafeDiagnosticWorker())
+    service.start()
+    snapshot = service.run_once()
+
+    assert snapshot["last_recovery_error"] is not None
+    assert len(snapshot["last_recovery_error"]) <= 800
+    assert snapshot["last_recovery_error"].startswith("safe diagnostic")
+    assert snapshot["last_recovery_error_type"] == "HarnessWorkerError"
+    assert snapshot["last_recovery_outcome"] == "deferred"
