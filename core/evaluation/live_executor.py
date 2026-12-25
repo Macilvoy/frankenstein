@@ -309,7 +309,7 @@ class LiveHarnessEvaluationExecutor:
                 route.execution_mode != "local"
                 for route in self._routes.values()
             ) and workload.privacy_classification not in {"synthetic", "public"}:
-                raise ValueError("Private/local private/local fixtures require local-only routes for every variant.")
+                raise ValueError("Private/local workload fixtures require local-only routes for every variant.")
 
     def _cancel_and_wait(self, coordinator, task_id: str, attempt_id: str):
         try:
@@ -356,7 +356,7 @@ class LiveHarnessEvaluationExecutor:
         if workload.privacy_classification not in allowed_local_classes:
             raise ValueError("The workload privacy classification is not approved for native evaluation.")
         if route.execution_mode != "local" and workload.privacy_classification not in {"synthetic", "public"}:
-            raise ValueError("Private/local private/local fixtures may only be sent to a local native harness.")
+            raise ValueError("Private/local workload fixtures may only be sent to a local native harness.")
         fixture = self._fixtures.select(workload, task_id)
         attempt_id = f"eval-{run_id}"
         attempt = ExecutionAttempt(
