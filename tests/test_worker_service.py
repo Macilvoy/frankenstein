@@ -436,10 +436,12 @@ def test_duplicate_recovery_session_does_not_replace_active_session():
     assert first["recovered"] == 1
     assert first["active_execution_count"] == 1
 
-    with pytest.raises(WorkerServiceError, match="already supervised"):
-        service.run_once()
+    duplicate_scan = service.run_once()
 
     snapshot = service.snapshot()
+    assert duplicate_scan["recovery_deferred"] is True
+    assert snapshot["deferred_recoveries"] == 1
+    assert snapshot["last_recovery_error"] == "HarnessWorkerError"
     assert snapshot["active_execution_count"] == 1
     assert snapshot["recovered"] == 1
     assert service._sessions[("task-recovered", "attempt-recovered")] is recovered
