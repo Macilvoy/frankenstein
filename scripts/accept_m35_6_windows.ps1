@@ -20,7 +20,8 @@ foreach ($Variable in @(
     "FRANKENSTEIN_REAL_HARNESS_INTEGRATION",
     "FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION",
     "FRANKENSTEIN_REAL_HARNESS",
-    "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS"
+    "FRANKENSTEIN_REAL_HARNESS_TIMEOUT_SECONDS",
+    "FRANKENSTEIN_PLAYWRIGHT_EXECUTABLE_PATH"
 )) {
     $script:OriginalEnvironment[$Variable] = [Environment]::GetEnvironmentVariable($Variable, "Process")
 }
@@ -62,9 +63,21 @@ try {
         throw "Missing test dependencies. Run: .\.venv\Scripts\python.exe -m pip install -e '.[dev,postgres,windows-service]'"
     }
 
-    Invoke-Stage -Name "Install/check local Chromium runtime" -Arguments @(
-        "-m", "playwright", "install", "chromium"
+    $BraveCandidates = @(
+        (Join-Path $env:ProgramFiles "BraveSoftware\Brave-Browser\Application\brave.exe"),
+        (Join-Path ${env:ProgramFiles(x86)} "BraveSoftware\Brave-Browser\Application\brave.exe"),
+        (Join-Path $env:LOCALAPPDATA "BraveSoftware\Brave-Browser\Application\brave.exe")
     )
+    $BravePath = $BraveCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+    if ($BravePath) {
+        $env:FRANKENSTEIN_PLAYWRIGHT_EXECUTABLE_PATH = $BravePath
+        Write-Host ("Using installed Brave browser: " + $BravePath) -ForegroundColor Green
+    } else {
+        Write-Host "Brave was not found; installing Playwright Chromium fallback." -ForegroundColor Yellow
+        Invoke-Stage -Name "Install local Chromium runtime" -Arguments @(
+            "-m", "playwright", "install", "chromium"
+        )
+    }
 
     Invoke-Stage -Name "Browser and authenticated dashboard acceptance" -Arguments @(
         "-m", "pytest", "-vv", "-s", "--tb=short",
