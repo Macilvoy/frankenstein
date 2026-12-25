@@ -3256,5 +3256,4 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
   launches, stop the task, terminate a process, or alter native executions.
 - Added deterministic observer and CLI tests, including argument validation
   before scheduler side effects; updated operator documentation.
-- Windows CI verification is pending and will be recorded in
-  `IMPLEMENTATION_PROGRESS.md` before merge.
+- Final Windows CI [run #148](https://github.com/Macilvoy/frankenstein/actions/runs/51824676519) passed on Python 3.12 and 3.13: **2,746 passed, 55 skipped, 2 existing warnings per job**. PowerShell acceptance-script syntax validation passed on both jobs; detailed timing/results are in `IMPLEMENTATION_PROGRESS.md`.
