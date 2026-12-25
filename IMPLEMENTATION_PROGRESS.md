@@ -1501,7 +1501,7 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added `integrations/worker_startup.py`, a platform-neutral, injectable observer that waits for one coherent ready snapshot: fresh heartbeat, live process, service `running`, and `ready=true`.
 - Added opt-in `frank worker start --wait` with 60-second/0.5-second defaults and configurable timeout/poll interval. Non-blocking start behavior remains unchanged.
 - Missing status is tolerated while the worker initializes. Unreadable/invalid status, stale heartbeat, failed service, premature process exit, and timeout remain non-success outcomes.
-- Startup polling tolerates the previous instance's dead-PID/non-terminal snapshot while the scheduled replacement is launching; it still rejects terminal stopped/failed snapshots and live processes with stale heartbeats.
+- The CLI captures the previous worker PID/start timestamp before scheduler launch. Startup polling ignores failure/terminal/stale snapshots from that same previous generation until a new PID/start timestamp is published; a healthy already-running instance can satisfy readiness.
 - Wait mode never launches a second scheduler action, disables the task, stops a worker, kills a process, or changes native execution state. Timing arguments are validated before the scheduler start side effect.
 - Added deterministic observer tests and CLI tests for ready, timeout, and validation behavior. Updated README, Control CLI operations, worker recovery diagnostics, and roadmap.
 - Windows Python 3.12/3.13 CI verification is pending.
