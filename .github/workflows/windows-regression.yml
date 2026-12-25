@@ -41,17 +41,22 @@ jobs:
       - name: Validate target-Windows acceptance script syntax
         shell: pwsh
         run: |
-          $tokens = $null
-          $parseErrors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path "scripts/accept_m35_6_windows.ps1"),
-            [ref]$tokens,
-            [ref]$parseErrors
-          ) | Out-Null
-          if ($parseErrors.Count -gt 0) {
-            $parseErrors | Format-List *
-            throw "PowerShell parser rejected scripts/accept_m35_6_windows.ps1"
+          foreach ($scriptPath in @(
+            "scripts/accept_m35_6_windows.ps1",
+            "scripts/accept_m37_phase7_windows.ps1"
+          )) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $scriptPath),
+              [ref]$tokens,
+              [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              $parseErrors | Format-List *
+              throw "PowerShell parser rejected $scriptPath"
+            }
+            Write-Host ("PowerShell syntax: OK - " + $scriptPath)
           }
-          Write-Host "PowerShell syntax: OK"
       - name: Run complete regression suite
         run: python -m pytest -q --tb=short
