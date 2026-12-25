@@ -1505,3 +1505,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Wait mode never launches a second scheduler action, disables the task, stops a worker, kills a process, or changes native execution state. Timing arguments are validated before the scheduler start side effect.
 - Added deterministic observer tests and CLI tests for ready, timeout, and validation behavior. Updated README, Control CLI operations, worker recovery diagnostics, and roadmap.
 - Final Windows CI [run #148](https://github.com/Macilvoy/frankenstein/actions/runs/51824676519): Python 3.12 — **2,746 passed, 55 skipped, 2 warnings** in 45.24s; Python 3.13 — **2,746 passed, 55 skipped, 2 warnings** in 51.68s. The PowerShell acceptance-script syntax check passed on both jobs. The two pytest warnings are the existing project-registry backup restoration warnings; no new warnings were introduced.
+
+
+## M36.7 — Readiness-aware worker lifecycle diagnosis (complete, 2026-12-25)
+
+- Corrected the read-only worker diagnostic projection so process liveness is not confused with service readiness or confirmed shutdown.
+- Starting, stopping, running with ready=false, and stopped with a still-live process are warning states with specific safe next steps. A cleanly stopped worker remains healthy only after process exit is confirmed.
+- Added regression cases for all four intermediate/inconsistent snapshots and retained coverage for a cleanly stopped, exited worker.
+- This is observational only: it does not alter dispatch, recovery, leases, native process lifecycle, or shutdown behavior.
+- Final exact-head Windows CI [run #152](https://github.com/Macilvoy/frankenstein/actions/runs/51826985766): Python 3.12 — **2,751 passed, 55 skipped, 2 warnings** in 57.51s; Python 3.13 — **2,751 passed, 55 skipped, 2 warnings** in 46.86s. PowerShell acceptance-script syntax validation passed on both jobs. The two pytest warnings are the existing project-registry backup-restoration warnings; no new warnings were introduced.

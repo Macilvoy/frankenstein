@@ -65,6 +65,7 @@ def build_worker_diagnostic(record: dict[str, Any]) -> dict[str, Any]:
     severity = "healthy"
     summary = "Worker status is current; no recovery blocker is reported."
     action = "No intervention indicated. Continue normal monitoring."
+    ready = service.get("ready") is True
     if stale:
         severity = "critical" if not process_alive else "warning"
         summary = (
@@ -79,6 +80,22 @@ def build_worker_diagnostic(record: dict[str, Any]) -> dict[str, Any]:
         severity = "error"
         summary = "The worker service entered a failed state."
         action = "Review the reported service error and worker logs. Before restarting, verify any persisted active execution against its adapter identity; do not create a replacement task attempt manually."
+    elif state == "stopped" and process_alive:
+        severity = "warning"
+        summary = "The worker published a stopped state, but its process is still alive."
+        action = "Wait for process exit and confirm it with worker stop --wait before starting a replacement or uninstalling the scheduled task. Do not force-terminate active native executions."
+    elif state == "starting":
+        severity = "warning"
+        summary = "The worker process is alive, but startup readiness has not been confirmed."
+        action = "Wait for a fresh running, ready snapshot with worker start --wait. Inspect startup logs if readiness does not arrive; do not treat this snapshot as ready."
+    elif state == "stopping":
+        severity = "warning"
+        summary = "The worker is performing a graceful shutdown and has not confirmed process exit."
+        action = "Allow graceful shutdown to finish and confirm process exit with worker stop --wait. Do not force-terminate active native executions."
+    elif state == "running" and not ready:
+        severity = "warning"
+        summary = "The worker reports running, but its readiness flag is false."
+        action = "Do not dispatch work based on this snapshot. Wait for worker start --wait to confirm a fresh ready state and inspect startup diagnostics if it times out."
     elif recovery_outcome == "deferred" or recovery_error:
         severity = "warning"
         summary = "At least one task-scoped recovery remains deferred."
@@ -94,7 +111,7 @@ def build_worker_diagnostic(record: dict[str, Any]) -> dict[str, Any]:
     elif state == "stopped":
         summary = "Worker is cleanly stopped."
         action = "No action required unless more work needs to be processed."
-    elif state not in {"running", "starting"}:
+    elif state not in {"running"}:
         severity = "warning"
         summary = f"Worker lifecycle state is {state!r}; health cannot be confirmed."
         action = "Inspect worker logs and the persisted status record before taking lifecycle action."
