@@ -113,3 +113,17 @@ same published snapshot. Failed, stale, invalid, and prematurely exited
 workers produce distinct non-success outcomes. Timeout does not cancel or
 terminate the scheduled task; it may still be initializing. Inspect the
 read-only worker diagnosis and Task Scheduler status before intervention.
+
+
+### Already-stopped service with a live process
+
+A published state=stopped is not sufficient when the worker PID is still
+alive. In that case frank worker stop returns nonzero and directs the operator
+to frank worker stop --wait; wait mode observes the existing shutdown and
+does not send a duplicate stop control. Each poll reads a fresh status
+snapshot; success requires service state stopped, can_exit=true, and process
+exit to be confirmed together. Timeout or stale status remains a failure and
+never authorizes process termination. A stopped
+snapshot with an exited process can be reported as already stopped immediately.
+
+The CLI's already-stopped fast path also requires the service's explicit can_exit confirmation; process exit alone is not enough to claim a clean shutdown.

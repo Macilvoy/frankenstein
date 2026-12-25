@@ -1704,3 +1704,72 @@ def test_worker_diagnose_missing_record_gives_safe_next_step(monkeypatch, capsys
     diagnostic = json.loads(capsys.readouterr().out)
     assert diagnostic["status"] == "unknown"
     assert "not evidence that native executions stopped" in diagnostic["recommended_action"]
+
+
+def test_worker_stop_does_not_report_stopped_while_process_is_alive(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "stopped", "can_exit": True},
+            "process_alive": True, "heartbeat_stale": False,
+        }),
+    )
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 1
+    captured = capsys.readouterr()
+    assert "process is still alive" in captured.err
+    assert "use --wait" in captured.err
+
+
+def test_worker_stop_waits_for_exit_when_service_already_reports_stopped(monkeypatch, capsys):
+    from integrations.worker_lifecycle import WorkerStopWaitResult
+    from integrations.worker_status import WorkerStatusStore
+    from integrations.worker_control import WorkerControlStore
+    requested, waited = [], []
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "stopped", "can_exit": True},
+            "process_alive": True, "heartbeat_stale": False,
+        }),
+    )
+    monkeypatch.setattr(WorkerControlStore, "request_stop", lambda self: requested.append(self.worker_id))
+    def wait(worker_id, *, timeout_seconds, poll_interval_seconds):
+        waited.append((worker_id, timeout_seconds, poll_interval_seconds))
+        return WorkerStopWaitResult("stopped", 0.5, "stopped")
+    monkeypatch.setattr("integrations.worker_lifecycle.wait_for_worker_stop", wait)
+    assert main([
+        "worker", "stop", "--worker-id", "worker-main",
+        "--wait", "--timeout", "10", "--poll-interval", "0.1",
+    ]) == 0
+    assert requested == []
+    assert waited == [("worker-main", 10.0, 0.1)]
+    output = capsys.readouterr().out
+    assert "already reports stopped" in output
+    assert "stopped cleanly after 0.5s" in output
+
+
+def test_worker_stop_reports_already_stopped_only_after_process_exit(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "stopped", "can_exit": True},
+            "process_alive": False, "heartbeat_stale": False,
+        }),
+    )
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 0
+    assert "process exit confirmed" in capsys.readouterr().out
+
+
+def test_worker_stop_does_not_accept_process_exit_without_can_exit(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "stopped", "can_exit": False},
+            "process_alive": False, "heartbeat_stale": False,
+        }),
+    )
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 1
+    assert "did not confirm a clean shutdown" in capsys.readouterr().err
