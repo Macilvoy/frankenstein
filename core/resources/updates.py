@@ -520,6 +520,7 @@ class ResourceUpdateManager:
                 # contention. Retry non-blocking acquisition instead so
                 # concurrent callers serialize for as long as the owner
                 # legitimately holds the transition lock.
+                deadline = time.monotonic() + 60.0
                 while True:
                     lock_file.seek(0)
                     try:
@@ -528,6 +529,11 @@ class ResourceUpdateManager:
                         )
                         break
                     except PermissionError:
+                        if time.monotonic() >= deadline:
+                            raise ResourceUpdateError(
+                                "Timed out waiting for the resource "
+                                "transition lock after 60 seconds."
+                            )
                         time.sleep(0.05)
 
                 try:
