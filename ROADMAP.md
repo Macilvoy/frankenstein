@@ -3282,7 +3282,7 @@ Stale status and timeout remain failures. This is a read-only wait correction
 and must not terminate the process or change native execution state. Observer and CLI regressions passed. Final Windows CI [run #161](https://github.com/Macilvoy/frankenstein/actions/runs/51828805761): Python 3.12 — **2,758 passed, 55 skipped, 2 existing warnings**; Python 3.13 — **2,758 passed, 55 skipped, 2 existing warnings**. PowerShell acceptance-script syntax validation passed on both jobs.
 
 
-## M36.9 — Reject non-finite worker supervision intervals (implementation in progress)
+## M36.9 — Reject non-finite worker supervision intervals (complete, 2026-12-25)
 
 WorkerService previously accepted NaN and infinity for its poll interval and
 maximum backoff because positivity comparisons do not reject NaN and infinity.
@@ -3293,3 +3293,5 @@ maximum-backoff-at-least-poll-interval constraint. Add regression coverage for
 NaN, both infinities, and oversized integers. No lifecycle, dispatch, recovery,
 lease, or execution behavior changes. Acceptance: focused worker-service
 tests and full Windows Python 3.12/3.13 CI.
+
+Final Windows CI [run #164](https://github.com/Macilvoy/frankenstein/actions/runs/51829640885): Python 3.12 — **2,766 passed, 55 skipped, 2 existing warnings**; Python 3.13 — **2,766 passed, 55 skipped, 2 existing warnings**. PowerShell acceptance-script syntax validation passed on both jobs.
