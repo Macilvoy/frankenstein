@@ -72,7 +72,7 @@ class BrowserControlApi:
             self.task = {**self.task, "status": "cancelled", "version": 5}
             data = {"task": self.task}
         elif name == "tasks.progress":
-            data = {"progress": {"task_id": payload["task_id"], "attempts": []}}
+            data = {"progress": {"task_id": payload["task_id"], "attempts": [{"id": "attempt-1"}]}}
         elif name == "tasks.events":
             data = {"events": [{
                 "sequence": 1,
@@ -219,6 +219,7 @@ def test_chromium_task_submission_requires_confirmation_and_sends_explicit_paylo
     assert submitted.payload["project_id"] == "project-1"
     assert submitted.payload["checkout_id"] == "checkout-1"
     assert tuple(submitted.payload["explicit_requirements"]) == ("project.read", "code.modify")
+    page.wait_for_function("document.querySelector('#task-id').value === 'task-created'")
     assert page.locator("#task-id").input_value() == "task-created"
 
 
