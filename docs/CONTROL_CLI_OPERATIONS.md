@@ -156,8 +156,8 @@ acceptance script from the repository root:
 
 The script reports each stage and stops at the first failure:
 
-1. Verify the project Python environment and install/check the local Chromium
-   runtime used by the browser tests.
+1. Verify the project Python environment and locate a Chromium-compatible browser
+   (installed Brave is preferred; Chromium is the fallback).
 2. Exercise the authenticated loopback HTTP server and real Chromium dashboard
    interactions.
 3. Run live PostgreSQL worker, Control operation, and project-authorization
@@ -176,3 +176,22 @@ PostgreSQL or model calls; the final stages do.
 A successful run is the target-machine acceptance evidence for this milestone.
 GitHub Windows CI remains a separate cross-version regression gate and does not
 claim that the user's local database or configured harnesses were exercised.
+
+### Recorded M35.6 acceptance evidence (2026-12-25)
+
+The target-machine gates were executed as separate commands for this acceptance
+record; the consolidated script above was not run as one uninterrupted command:
+
+- Browser/API acceptance: **11 passed** with the installed Brave executable.
+- Live PostgreSQL worker, Control operation, and project-authorization modules:
+  **30 passed, 3 skipped**. The skipped opt-in cases were subsequently exercised
+  separately where required.
+- Real Hermes worker dispatch with a persisted PostgreSQL result: **1 passed**.
+- Sequential real Hermes session reuse: **1 passed**.
+- Detached-supervisor worker restart and recovery with real Hermes: **1 passed
+  in 192.89s**. The replacement worker reattached to the existing execution and
+  completed terminal reconciliation without duplicate dispatch.
+- Windows CI [run #100](https://github.com/Macilvoy/frankenstein/actions/runs/51800271803)
+  passed the complete regression suite and acceptance-script syntax validation
+  on Python 3.12 and 3.13. CI disables live PostgreSQL/model execution; it is not
+  represented as target-machine integration evidence.
