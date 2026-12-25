@@ -82,6 +82,12 @@ def wait_for_worker_stop(
             return WorkerStopWaitResult(
                 "failed", max(0.0, monotonic() - started), last_state,
             )
+        # A stopped service snapshot is not proof that its host process has
+        # exited. Keep observing that exact generation until exit or timeout.
+        if last_state == "stopped" and alive is True and record.get("heartbeat_stale") is True:
+            return WorkerStopWaitResult(
+                "stale", max(0.0, monotonic() - started), last_state,
+            )
         if alive is False:
             return WorkerStopWaitResult(
                 "process_exited_uncleanly",
