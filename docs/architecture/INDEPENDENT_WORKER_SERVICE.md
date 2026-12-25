@@ -721,3 +721,15 @@ successful reattachment clears that transient error. These fields are
 observational only and do not change lease, authorization, dispatch, or
 reconciliation policy. See `../operations/WORKER_RECOVERY_DIAGNOSTICS.md` for
 operator interpretation and safety guidance.
+
+
+## Worker timing configuration
+
+The supervision poll interval and maximum exponential-backoff interval must
+both be numeric, positive, and finite. The maximum backoff must be greater
+than or equal to the poll interval. NaN, positive/negative infinity, and
+numeric values too large to represent as finite runtime intervals are rejected
+during WorkerService construction, before the service can become ready or
+perform claims, recovery, or polling. The optional idle timeout follows the
+same positive-finite rule. Invalid timing is a configuration error, not a
+runtime supervision failure.
