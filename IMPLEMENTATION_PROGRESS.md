@@ -1472,3 +1472,15 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added regression coverage for message retention, clearing after successful reattachment, empty-scan semantics, timestamps, and bounded diagnostic text. Diagnostics do not change recovery, lease, dispatch, retry, or acknowledgement behaviour.
 - Added `docs/operations/WORKER_RECOVERY_DIAGNOSTICS.md` and linked it from the worker-service architecture document.
 - Final Windows CI [run #126](https://github.com/Macilvoy/frankenstein/actions/runs/51820065410): Python 3.12 — **2,703 passed, 55 skipped, 2 warnings** in 54.40s; Python 3.13 — **2,703 passed, 55 skipped, 2 warnings** in 49.52s. Both PowerShell acceptance-script syntax checks passed. The first 3.13 attempt encountered one unrelated intermittent Windows multiprocessing audit-storage failure; the failed job was rerun and passed in full. No model-backed or live-PostgreSQL tests were part of this hosted CI run.
+
+
+## M36.4 — Actionable worker CLI diagnosis (complete, 2026-12-25)
+
+- Added a pure read-only diagnostic projection and human-readable renderer in integrations/worker_diagnostics.py.
+- Updated worker status to show process liveness, heartbeat freshness, service lifecycle, active execution count, consecutive failures, recovery outcome/counters, retained recovery reason, active-session health classifications, severity, and conservative next steps.
+- Added frank worker diagnose and --json output for stable script consumption. Both commands bypass application startup and PostgreSQL access.
+- Missing, stale, failed, and warning/degraded snapshots return nonzero exit codes; cleanly stopped and healthy workers return zero.
+- The diagnostic projection bounds text, allowlists displayed fields, omits native execution IDs, and never performs a recovery or lifecycle action.
+- Added focused tests for deferred-recovery retention after empty scans, stale/dead process distinctions, suspected-stuck execution classification, bounded output, clean stop, JSON output, missing records, and application-startup bypass.
+- Updated README, Control CLI operations, and worker recovery operator documentation.
+- Final Windows CI [run #129](https://github.com/Macilvoy/frankenstein/actions/runs/51821369776): Python 3.12 — **2,711 passed, 55 skipped, 2 warnings** in 48.41s; Python 3.13 — **2,711 passed, 55 skipped, 2 warnings** in 46.98s. PowerShell acceptance-script syntax validation passed on both jobs. CI did not run live PostgreSQL or model-backed native-harness tests.

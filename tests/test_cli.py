@@ -807,6 +807,11 @@ def test_cli_parses_worker_status():
     assert args.command == "worker"
     assert args.worker_action == "status"
     assert args.worker_id == "worker-a"
+    diagnostic_args = _build_parser().parse_args([
+        "worker", "diagnose", "--worker-id", "worker-a", "--json",
+    ])
+    assert diagnostic_args.worker_action == "diagnose"
+    assert diagnostic_args.json is True
 
 
 def test_worker_status_is_read_without_starting_application(monkeypatch, capsys):
@@ -821,8 +826,12 @@ def test_worker_status_is_read_without_starting_application(monkeypatch, capsys)
             "heartbeat_age_seconds": 0.5,
             "heartbeat_stale": False,
             "process_alive": True,
-            "service": {"state": "running", "ready": True},
-            "health": {"worker": {"healthy": True}},
+            "service": {
+                "state": "running", "ready": True,
+                "last_recovery_outcome": "reattached",
+                "deferred_recoveries": 1,
+            },
+            "health": {"worker": {"health": "available", "active_sessions": []}},
         }),
     )
     monkeypatch.setattr(
@@ -832,9 +841,10 @@ def test_worker_status_is_read_without_starting_application(monkeypatch, capsys)
 
     assert main(["worker", "status", "--worker-id", "worker-a"]) == 0
     output = capsys.readouterr().out
-    assert "Status: running" in output
+    assert "Status: running (healthy)" in output
     assert "PID: 123" in output
-    assert "Health:" in output
+    assert "Recovery: reattached" in output
+    assert "Recommended action:" in output
 
 
 def test_worker_status_reports_cleanly_stopped_worker(monkeypatch, capsys):
@@ -1425,3 +1435,57 @@ def test_cli_task_events_uses_authorized_service_history(capsys):
     output = capsys.readouterr().out
     assert "authorization.approval_requested" in output
     assert "external.publish" in output
+
+
+def test_worker_diagnose_emits_structured_json_without_starting_application(monkeypatch, capsys):
+    import json
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 2.0,
+            "heartbeat_stale": False,
+            "process_alive": True,
+            "service": {
+                "state": "running", "ready": True,
+                "last_recovery_outcome": "deferred",
+                "last_recovery_error_type": "HarnessWorkerError",
+                "last_recovery_error": "Persisted execution requires manual reconciliation.",
+                "deferred_recoveries": 2,
+                "recovery_deferred": True,
+                "last_recovery_at": "2026-12-25T10:00:00+00:00",
+            },
+            "health": {"worker": {"active_sessions": []}},
+        }),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("application must not start")),
+    )
+
+    assert main(["worker", "diagnose", "--worker-id", "worker-a", "--json"]) == 1
+    diagnostic = json.loads(capsys.readouterr().out)
+    assert diagnostic["severity"] == "warning"
+    assert diagnostic["recovery"]["outcome"] == "deferred"
+    assert diagnostic["recovery"]["error_type"] == "HarnessWorkerError"
+    assert diagnostic["recovery"]["error"] == (
+        "Persisted execution requires manual reconciliation."
+    )
+
+
+def test_worker_diagnose_missing_record_gives_safe_next_step(monkeypatch, capsys):
+    import json
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: None),
+    )
+    assert main(["worker", "diagnose", "--worker-id", "worker-missing", "--json"]) == 1
+    diagnostic = json.loads(capsys.readouterr().out)
+    assert diagnostic["status"] == "unknown"
+    assert "not evidence that native executions stopped" in diagnostic["recommended_action"]

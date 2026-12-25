@@ -37,3 +37,35 @@ An operator should use the reported reason to select the documented reconciliati
 ## Behavioural guarantees
 
 These fields are observational. They do not change claim limits, retry budgets, backoff, authorization, lease ownership, native process lifecycle, terminal finalization, or completion acknowledgement. A deferred recovery continues to leave unrelated active sessions eligible for polling and does not by itself consume the service's consecutive infrastructure-failure budget.
+
+
+## CLI diagnosis
+
+The status reader is a local, read-only operation and does not start the
+application runtime or connect to PostgreSQL:
+
+```powershell
+frank worker status --worker-id frankenstein-worker-01
+frank worker diagnose --worker-id frankenstein-worker-01
+frank worker diagnose --worker-id frankenstein-worker-01 --json
+```
+
+The status and diagnose commands use the same diagnostic snapshot. Status is
+the concise daily view; diagnose makes the read-only diagnostic intent
+explicit. The JSON flag emits a stable structured record for scripts.
+
+The text view reports process liveness separately from service lifecycle,
+heartbeat age, active execution count, consecutive failures, recovery outcome,
+cumulative deferred count, last safe recovery reason, and active-session
+classifications when available. It ends with a severity, short explanation,
+and a conservative next step. Exit code is zero for healthy or cleanly stopped
+workers, and nonzero for missing, stale, failed, or warning/degraded records.
+This makes the command suitable for both interactive use and simple health
+checks.
+
+A no_recoverable_execution scan can coexist with a retained prior recovery
+error. The CLI shows both facts rather than implying the prior execution was
+reconciled. A suspected_stuck or terminal-pending classification is advisory;
+it never authorizes termination, lease release, or redispatch. The JSON output
+omits native execution IDs and arbitrary health payload fields; it includes
+only bounded identifiers and fields intended for operator diagnosis.

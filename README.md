@@ -275,3 +275,18 @@ measurements. Cost remains unknown unless an adapter provides it or a per-run es
 only reconcile after independently confirming that its native process has stopped. No test or native benchmark result is claimed until it is run.
 
 Run validation relevant to the files changed. Report actual command results; never infer or claim tests passed without executing them.
+
+
+Worker status and failure diagnosis are available without starting the
+application runtime:
+
+```powershell
+frank worker status --worker-id frankenstein-worker-01
+frank worker diagnose --worker-id frankenstein-worker-01
+frank worker diagnose --worker-id frankenstein-worker-01 --json
+```
+
+The status view separates worker-process liveness from service state and
+reports recovery outcomes, retained recovery reasons, and active-session
+health classifications when available. It gives a safe next-step suggestion;
+it never performs recovery or authorizes killing/redispatching native work.

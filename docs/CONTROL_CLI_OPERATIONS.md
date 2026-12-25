@@ -195,3 +195,21 @@ record; the consolidated script above was not run as one uninterrupted command:
   passed the complete regression suite and acceptance-script syntax validation
   on Python 3.12 and 3.13. CI disables live PostgreSQL/model execution; it is not
   represented as target-machine integration evidence.
+
+
+## Worker recovery diagnosis from the CLI
+
+Worker health can be inspected without starting the application runtime:
+
+```powershell
+frank worker status --worker-id frankenstein-worker-01
+frank worker diagnose --worker-id frankenstein-worker-01
+frank worker diagnose --worker-id frankenstein-worker-01 --json
+```
+
+The commands read the cross-process status snapshot only. They distinguish
+process liveness, stale heartbeat, service state, active-execution health,
+and task-scoped recovery outcomes. The text output includes a conservative
+recommended action; JSON is intended for scripts. A warning or degraded
+diagnostic returns a nonzero exit code. These are advisory observations, not
+authority to stop native processes, release leases, or redispatch tasks.
