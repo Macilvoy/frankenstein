@@ -671,12 +671,14 @@ process adapters. See `EXECUTION_PROVIDER_BOUNDARY.md`.
 
 Each active task/attempt pair may have only one supervised session. If recovery
 or dispatch returns an identity already present in the active-session registry,
-the service now fails the cycle closed instead of silently overwriting the
-existing session. Dispatch attempts are bounded by the capacity available at
-the start of the dispatch phase, so a faulty worker cannot spin indefinitely by
-repeatedly returning the same identity. Recovery and dispatch counters are
-updated at the moment each session is registered; a later poll or dispatch
-failure cannot erase evidence of work already accepted in that cycle.
+the service refuses to overwrite the existing session. Duplicate recovery is
+recorded as deferred while existing sessions continue to be polled; duplicate
+new dispatch fails the current supervision cycle. Dispatch attempts are bounded
+by the capacity available at the start of the dispatch phase, so a faulty
+worker cannot spin indefinitely by repeatedly returning the same identity.
+Recovery and dispatch counters are updated at the moment each session is
+registered; a later poll or dispatch failure cannot erase evidence of work
+already accepted in that cycle.
 
 
 A duplicate recovery result is classified as a task-scoped deferred recovery
