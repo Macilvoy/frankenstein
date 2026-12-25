@@ -8,7 +8,7 @@ from threading import Thread
 import pytest
 
 playwright = pytest.importorskip("playwright.sync_api")
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from core.control.contracts import ControlError, ControlResult
 from core.control.http import BearerTokenAuthenticator, ControlHttpServer
@@ -183,7 +183,7 @@ def test_chromium_connects_and_loads_all_dashboard_workspaces(browser_dashboard)
     page, api = browser_dashboard
     connect(page)
 
-    assert page.locator("#metric-services").inner_text() == "1"
+    expect(page.locator("#metric-services")).to_have_text("1")
     assert page.locator("#task-list").get_by_text("task-1").count() >= 1
     assert page.locator("#projects-list").get_by_text("Browser fixture").count() == 1
     assert page.locator("#evaluation-list").get_by_text("exp-1").count() == 1
@@ -222,7 +222,7 @@ def test_chromium_task_submission_requires_confirmation_and_sends_explicit_paylo
     assert submitted.payload["project_id"] == "project-1"
     assert submitted.payload["checkout_id"] == "checkout-1"
     assert tuple(submitted.payload["explicit_requirements"]) == ("project.read", "code.modify")
-    page.wait_for_function("document.querySelector('#task-id').value === 'task-created'")
+    expect(page.locator("#task-id")).to_have_value("task-created")
     assert page.locator("#task-id").input_value() == "task-created"
 
 
@@ -250,12 +250,17 @@ def test_chromium_preparation_and_cancellation_are_confirmed_and_versioned(brows
     accept_dialogs(page)
 
     page.locator("#task-list").get_by_role("button", name="Inspect").click()
-    page.locator("#task-prepare").click()
+    page.locator("#task-output").get_by_text("Task task-1").wait_for()
+    expect(page.locator("#task-prepare")).to_be_enabled()
+    with page.expect_response(lambda response: response.url.endswith("/v1/commands") and response.request.method == "POST" and response.request.post_data_json.get("name") == "tasks.prepare"):
+        page.locator("#task-prepare").click()
     prepared = next(item for item in api.commands if item.name == "tasks.prepare")
     assert prepared.confirmed is True
     assert prepared.payload["expected_version"] == 3
 
-    page.locator("#task-cancel").click()
+    expect(page.locator("#task-cancel")).to_be_enabled()
+    with page.expect_response(lambda response: response.url.endswith("/v1/commands") and response.request.method == "POST" and response.request.post_data_json.get("name") == "tasks.cancel"):
+        page.locator("#task-cancel").click()
     cancelled = next(item for item in api.commands if item.name == "tasks.cancel")
     assert cancelled.confirmed is True
     assert cancelled.payload["expected_version"] == 4
