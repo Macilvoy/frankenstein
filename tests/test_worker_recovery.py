@@ -747,7 +747,7 @@ def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="terminal execution recovery could not safely finalize",
+        match="existing execution recovery could not safely reattach",
     ):
         worker.poll(session)
 
