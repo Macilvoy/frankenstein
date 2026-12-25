@@ -43,7 +43,8 @@ jobs:
         run: |
           foreach ($scriptPath in @(
             "scripts/accept_m35_6_windows.ps1",
-            "scripts/accept_m37_phase7_windows.ps1"
+            "scripts/accept_m37_phase7_windows.ps1",
+            "scripts/prepare_m38_phase7_windows.ps1"
           )) {
             $tokens = $null
             $parseErrors = $null
