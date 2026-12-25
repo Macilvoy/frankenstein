@@ -263,6 +263,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "start", help="Start the installed Windows scheduled worker now."
     )
     worker_start.add_argument("--worker-id", required=True)
+    worker_start.add_argument(
+        "--wait", action="store_true",
+        help="Wait until the worker publishes a fresh ready status (never terminates it).",
+    )
+    worker_start.add_argument(
+        "--timeout", type=float, default=60.0,
+        help="Maximum seconds to wait for readiness (default: 60).",
+    )
+    worker_start.add_argument(
+        "--poll-interval", type=float, default=0.5,
+        help="Status polling interval while --wait is active (default: 0.5).",
+    )
     worker_status_task = worker_actions.add_parser(
         "scheduled-status", help="Show Windows Task Scheduler state for an installed worker."
     )
@@ -1249,9 +1261,36 @@ def _dispatch(
                 print("The task uses an interactive token; no password is stored.")
                 return 0
             if args.worker_action == "start":
+                if args.wait:
+                    for option_name, option_value in (
+                        ("--timeout", args.timeout),
+                        ("--poll-interval", args.poll_interval),
+                    ):
+                        if not math.isfinite(option_value) or option_value <= 0:
+                            raise ValueError(f"{option_name} must be positive and finite")
                 manager.start()
-                print(f"Worker {args.worker_id}: scheduled task start requested.")
-                return 0
+                if not args.wait:
+                    print(f"Worker {args.worker_id}: scheduled task start requested.")
+                    return 0
+                from integrations.worker_startup import wait_for_worker_ready
+                outcome = wait_for_worker_ready(
+                    args.worker_id,
+                    timeout_seconds=args.timeout,
+                    poll_interval_seconds=args.poll_interval,
+                )
+                if outcome.status == "ready":
+                    print(
+                        f"Worker {args.worker_id}: ready "
+                        f"after {outcome.elapsed_seconds:.1f}s."
+                    )
+                    return 0
+                print(
+                    f"Worker {args.worker_id}: startup {outcome.status} "
+                    f"after {outcome.elapsed_seconds:.1f}s (last state: "
+                    f"{outcome.last_state}); scheduled task was not force-stopped.",
+                    file=sys.stderr,
+                )
+                return 1
             if args.worker_action == "scheduled-status":
                 print(manager.status())
                 return 0
