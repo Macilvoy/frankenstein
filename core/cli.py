@@ -1322,24 +1322,43 @@ def _dispatch(
                 return 1
             service = record["service"]
             state = service.get("state", "unknown")
-            if state in {"stopped", "failed"} or not record["process_alive"]:
-                print(f"Worker {args.worker_id}: already {state}")
-                return 0 if state == "stopped" else 1
+            already_stopping = state == "stopped"
+            if already_stopping and record["process_alive"] is False:
+                print(f"Worker {args.worker_id}: already stopped; process exit confirmed.")
+                return 0
+            if already_stopping and not args.wait:
+                print(
+                    f"Worker {args.worker_id}: service reports stopped but its process is still alive; use --wait to confirm process exit.",
+                    file=sys.stderr,
+                )
+                return 1
+            if state == "failed" or not record["process_alive"]:
+                print(
+                    f"Worker {args.worker_id}: service state is {state!r}; refusing to claim a clean stop.",
+                    file=sys.stderr,
+                )
+                return 1
             if record["heartbeat_stale"]:
                 print(
                     f"Worker {args.worker_id}: stale heartbeat; refusing stop request.",
                     file=sys.stderr,
                 )
                 return 1
-            if os.name == "nt":
-                from integrations.windows_task_scheduler import WindowsTaskScheduler
-                scheduler = WindowsTaskScheduler(
-                    args.worker_id,
-                    policy_path=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
-                    working_directory=Path.cwd(),
+            if not already_stopping:
+                if os.name == "nt":
+                    from integrations.windows_task_scheduler import WindowsTaskScheduler
+                    scheduler = WindowsTaskScheduler(
+                        args.worker_id,
+                        policy_path=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+                        working_directory=Path.cwd(),
+                    )
+                    scheduler.disable()
+                WorkerControlStore(args.worker_id).request_stop()
+            else:
+                print(
+                    f"Worker {args.worker_id}: service already reports stopped; waiting for process exit.",
+                    flush=True,
                 )
-                scheduler.disable()
-            WorkerControlStore(args.worker_id).request_stop()
             if not args.wait:
                 print(f"Worker {args.worker_id}: graceful shutdown requested.")
                 return 0
