@@ -3269,3 +3269,15 @@ clean stopped state is healthy only after process exit is confirmed. This does
 not change worker lifecycle, recovery, dispatch, lease, or shutdown behavior.
 Regression coverage passes for each inconsistent snapshot. The exact PR head
 passed the full Windows Python 3.12/3.13 CI matrix in [run #152](https://github.com/Macilvoy/frankenstein/actions/runs/51826985766): **2,751 passed, 55 skipped, 2 existing warnings** on each version. PowerShell acceptance-script syntax validation passed on both jobs.
+
+
+## M36.8 — Require process-exit confirmation for repeated worker stop requests (implementation in progress)
+
+A service snapshot with state=stopped must not make the CLI report a
+successful stop while the worker host process is still alive. The default
+stop command returns nonzero with explicit --wait guidance; wait mode observes
+the in-progress shutdown without sending duplicate stop control. Only a stopped
+snapshot with confirmed process exit and can_exit=true counts as success.
+Stale status and timeout remain failures. This is a read-only wait correction
+and must not terminate the process or change native execution state. Acceptance:
+observer and CLI regressions plus full Windows Python 3.12/3.13 CI.
