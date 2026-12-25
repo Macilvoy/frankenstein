@@ -247,6 +247,8 @@ frank worker start --worker-id frankenstein-worker-01 --wait
 frank worker start --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
 ```
 
+If a previous worker left a dead-PID, non-terminal status snapshot, the wait allows the asynchronously launched replacement to publish its own status; it does not mistake that old snapshot for a fresh launch failure. A terminal stopped snapshot is unsuccessful.
+
 The wait deadline defaults to 60 seconds and polling to 0.5 seconds. Success
 requires a fresh status heartbeat, a live process, service state `running`,
 and `ready=true`. A failed service, stale or malformed status, early process
