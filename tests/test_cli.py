@@ -1435,3 +1435,57 @@ def test_cli_task_events_uses_authorized_service_history(capsys):
     output = capsys.readouterr().out
     assert "authorization.approval_requested" in output
     assert "external.publish" in output
+
+
+def test_worker_diagnose_emits_structured_json_without_starting_application(monkeypatch, capsys):
+    import json
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 2.0,
+            "heartbeat_stale": False,
+            "process_alive": True,
+            "service": {
+                "state": "running", "ready": True,
+                "last_recovery_outcome": "deferred",
+                "last_recovery_error_type": "HarnessWorkerError",
+                "last_recovery_error": "Persisted execution requires manual reconciliation.",
+                "deferred_recoveries": 2,
+                "recovery_deferred": True,
+                "last_recovery_at": "2026-12-25T10:00:00+00:00",
+            },
+            "health": {"worker": {"active_sessions": []}},
+        }),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("application must not start")),
+    )
+
+    assert main(["worker", "diagnose", "--worker-id", "worker-a", "--json"]) == 1
+    diagnostic = json.loads(capsys.readouterr().out)
+    assert diagnostic["severity"] == "warning"
+    assert diagnostic["recovery"]["outcome"] == "deferred"
+    assert diagnostic["recovery"]["error_type"] == "HarnessWorkerError"
+    assert diagnostic["recovery"]["error"] == (
+        "Persisted execution requires manual reconciliation."
+    )
+
+
+def test_worker_diagnose_missing_record_gives_safe_next_step(monkeypatch, capsys):
+    import json
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: None),
+    )
+    assert main(["worker", "diagnose", "--worker-id", "worker-missing", "--json"]) == 1
+    diagnostic = json.loads(capsys.readouterr().out)
+    assert diagnostic["status"] == "unknown"
+    assert "not evidence that native executions stopped" in diagnostic["recommended_action"]
