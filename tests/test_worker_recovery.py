@@ -708,9 +708,10 @@ def test_lost_worker_lease_reconciles_terminal_attempt_without_redispatch():
     )
     terminal_result = SimpleNamespace(status="succeeded")
     ack_calls = []
-    worker._retry_completion_acknowledgement = lambda current: (
-        ack_calls.append(current) or terminal_result
-    )
+    def retry_after_recovery(current):
+        ack_calls.append(current)
+        return None if len(ack_calls) == 1 else terminal_result
+    worker._retry_completion_acknowledgement = retry_after_recovery
 
     returned_session, result = worker.poll(session)
 
@@ -739,7 +740,7 @@ def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
     worker._task_attempt_is_finalized = lambda *_args: False
     ack_calls = []
     worker._retry_completion_acknowledgement = lambda current: (
-        ack_calls.append(current) or SimpleNamespace(status="succeeded")
+        ack_calls.append(current) or None
     )
 
     with pytest.raises(
