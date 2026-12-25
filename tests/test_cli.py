@@ -936,6 +936,32 @@ def test_cli_parses_worker_stop_wait_options():
     assert args.poll_interval == 0.2
 
 
+def test_worker_stop_validates_wait_bounds_before_requesting_stop(monkeypatch, capsys):
+    from integrations.worker_control import WorkerControlStore
+    from integrations.worker_status import WorkerStatusStore
+
+    requested = []
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("status must not be read before argument validation")
+        )),
+    )
+    monkeypatch.setattr(
+        WorkerControlStore,
+        "request_stop",
+        lambda self: requested.append(self.worker_id),
+    )
+
+    assert main([
+        "worker", "stop", "--worker-id", "worker-main",
+        "--wait", "--timeout", "0",
+    ]) == 1
+    assert requested == []
+    assert "--timeout must be positive and finite" in capsys.readouterr().err
+
+
 def test_worker_stop_wait_reports_confirmed_completion_without_runtime(monkeypatch, capsys):
     from integrations.worker_control import WorkerControlStore
     from integrations.worker_lifecycle import WorkerStopWaitResult
