@@ -25,6 +25,8 @@ def wait_for_worker_ready(
     timeout_seconds: float = 60.0,
     poll_interval_seconds: float = 0.5,
     read_status: Callable[[str], dict[str, Any] | None] | None = None,
+    previous_pid: int | None = None,
+    previous_started_at: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> WorkerStartWaitResult:
@@ -65,25 +67,35 @@ def wait_for_worker_ready(
                     "invalid_status", max(0.0, monotonic() - started), "unknown",
                 )
             last_state = str(service.get("state", "unknown"))
-            if last_state == "failed":
-                return WorkerStartWaitResult(
-                    "failed", max(0.0, monotonic() - started), last_state,
+            same_previous_instance = (
+                previous_pid is not None
+                and record.get("pid") == previous_pid
+                and (
+                    previous_started_at is None
+                    or record.get("started_at") == previous_started_at
                 )
-            # A dead PID with a non-terminal snapshot can belong to the
-            # previous worker instance. Task Scheduler launches asynchronously;
-            # allow the replacement to publish its new PID/status before
-            # classifying startup as failed. A dead, terminal snapshot is final.
-            if last_state == "stopped" and record.get("process_alive") is False:
-                return WorkerStartWaitResult(
-                    "process_exited", max(0.0, monotonic() - started), last_state,
-                )
-            if (
-                record.get("process_alive") is True
-                and record.get("heartbeat_stale") is True
-            ):
-                return WorkerStartWaitResult(
-                    "stale", max(0.0, monotonic() - started), last_state,
-                )
+            )
+            # Task Scheduler launches asynchronously. The status file may
+            # still describe the previous worker (including a failed/stopped
+            # one) until the replacement acquires its status lease and writes
+            # its new PID/start timestamp. Do not classify that old snapshot
+            # as the outcome of this launch request.
+            if not same_previous_instance:
+                if last_state == "failed":
+                    return WorkerStartWaitResult(
+                        "failed", max(0.0, monotonic() - started), last_state,
+                    )
+                if last_state == "stopped" and record.get("process_alive") is False:
+                    return WorkerStartWaitResult(
+                        "process_exited", max(0.0, monotonic() - started), last_state,
+                    )
+                if (
+                    record.get("process_alive") is True
+                    and record.get("heartbeat_stale") is True
+                ):
+                    return WorkerStartWaitResult(
+                        "stale", max(0.0, monotonic() - started), last_state,
+                    )
             if (
                 record.get("process_alive") is True
                 and record.get("heartbeat_stale") is False
