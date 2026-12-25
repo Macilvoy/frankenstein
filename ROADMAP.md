@@ -3187,4 +3187,4 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Correct the independent-worker documentation to reflect the completed target-Windows Hermes and OMP restart acceptance.
 - Acceptance: focused worker-service tests and the complete Windows regression matrix pass on Python 3.12 and 3.13.
 
-**Status:** implementation and regression coverage added; CI verification pending.
+**Status: complete (2026-12-25).** The focused worker-service regressions and full Windows CI matrix passed on the final implementation. [Run #114](https://github.com/Macilvoy/frankenstein/actions/runs/51816145862), attempt 3: Python 3.12 — **2,700 passed, 55 skipped, 2 warnings**; Python 3.13 — **2,700 passed, 55 skipped, 2 warnings**. Both PowerShell acceptance-script syntax checks passed.
