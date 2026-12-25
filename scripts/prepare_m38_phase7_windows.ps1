@@ -53,7 +53,9 @@ Push-Location $Root
 try{
  $FixturePins=Invoke-FrankJson @("evaluation","fixtures","fingerprints","--directory",$Fixtures)
  $RoutePins=Invoke-FrankJson @("evaluation","routes","fingerprints","--routes",$RoutesFile)
- $VariantPins=@(@("baseline",[string]$RoutePins.variant_fingerprints.baseline),@("candidate",[string]$RoutePins.variant_fingerprints.candidate))
+ $VariantPins=@()
+ $VariantPins+=,@("baseline",[string]$RoutePins.variant_fingerprints.baseline)
+ $VariantPins+=,@("candidate",[string]$RoutePins.variant_fingerprints.candidate)
  $FixturePinPairs=@();foreach($Pin in $FixturePins.fixture_fingerprints){$FixturePinPairs+=,@([string]$Pin[0],[string]$Pin[1])}
  $WorkloadPairs=@();foreach($Pair in $FixturePins.workload_versions){$WorkloadPairs+=,@([string]$Pair[0],[string]$Pair[1])}
  $Definition=[ordered]@{
