@@ -1486,10 +1486,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Final Windows CI [run #129](https://github.com/Macilvoy/frankenstein/actions/runs/51821369776): Python 3.12 — **2,711 passed, 55 skipped, 2 warnings** in 48.41s; Python 3.13 — **2,711 passed, 55 skipped, 2 warnings** in 46.98s. PowerShell acceptance-script syntax validation passed on both jobs. CI did not run live PostgreSQL or model-backed native-harness tests.
 
 
-## M36.5 — Bounded confirmation of graceful worker shutdown (implementation added; verification pending, 2026-12-25)
+## M36.5 — Bounded confirmation of graceful worker shutdown (complete, 2026-12-25)
 
 - Added `integrations/worker_lifecycle.py` with an injectable, platform-neutral observer for graceful shutdown completion. It requires the explicit terminal service snapshot (`stopped` and `can_exit=true`) plus confirmed process exit.
 - Added `frank worker stop --wait`, with a 60-second default timeout and 0.5-second polling interval; both are configurable. The existing non-blocking command remains unchanged unless `--wait` is supplied.
 - Missing/invalid status, stale heartbeat, failed service, unclean process exit, and timeout are reported as distinct failures. The wait path is observational only and never kills a worker or native harness process.
 - Added deterministic lifecycle tests and CLI coverage for option parsing, confirmed completion, and uncertain timeout outcomes.
-- Updated README, Control CLI operations, worker recovery diagnostics, and roadmap. Windows CI verification remains pending.
+- Updated README, Control CLI operations, worker recovery diagnostics, and roadmap.
+- Final Windows CI [run #136](https://github.com/Macilvoy/frankenstein/actions/runs/51823253876): Python 3.12 — **2,727 passed, 55 skipped, 2 warnings** in 56.86s; Python 3.13 — **2,727 passed, 55 skipped, 2 warnings** in 59.02s. The PowerShell acceptance-script syntax check passed on both jobs. The two pytest warnings are the existing project-registry backup restoration warnings; no new warnings were introduced.
