@@ -36,6 +36,7 @@ class BrowserControlApi:
     def __init__(self):
         self.commands = []
         self.failures = set()
+        self.browser_errors = []
         self.task = dict(TASK)
 
     def dispatch(self, command):
@@ -149,8 +150,11 @@ def browser_dashboard():
         with sync_playwright() as runtime:
             browser = runtime.chromium.launch()
             page = browser.new_page()
+            page.on("pageerror", lambda error: api.browser_errors.append(str(error)))
             page.goto(f"http://{host}:{port}/")
             yield page, api
+            if api.browser_errors:
+                pytest.fail("Dashboard JavaScript errors: " + " | ".join(api.browser_errors))
             browser.close()
     finally:
         server.shutdown()
@@ -162,6 +166,7 @@ def connect(page):
     page.locator("#token").fill(TOKEN)
     page.locator("#connect").click()
     page.get_by_text("Connected", exact=True).wait_for()
+    page.locator("#task-list").get_by_role("button", name="Inspect").wait_for()
 
 
 def accept_dialogs(page):
@@ -180,7 +185,8 @@ def test_chromium_connects_and_loads_all_dashboard_workspaces(browser_dashboard)
     page.locator('nav [data-target="evaluation"]').click()
     assert page.locator('nav [data-target="evaluation"]').get_attribute("aria-current") == "page"
     page.locator("#evaluation-list").get_by_role("button", name="Inspect").click()
-    assert page.locator("#evaluation-detail").get_by_text("Improve reliability").count() >= 1
+    page.locator("#evaluation-detail").get_by_text("Experiment exp-1").wait_for()
+    assert "Improve reliability" in page.locator("#evaluation-detail").inner_text()
 
     names = {item.name for item in api.commands}
     assert {
@@ -200,8 +206,9 @@ def test_chromium_task_submission_requires_confirmation_and_sends_explicit_paylo
     page.locator("#task-checkout").fill("checkout-1")
     page.locator("#task-requirements").fill("project.read\ncode.modify")
     page.locator("#task-criteria").fill("Tests pass")
-    page.locator("#task-submit-form button[type=submit]").click()
-
+    assert page.locator("#task-submit-form").evaluate("(form) => form.checkValidity()")
+    with page.expect_response(lambda response: response.url.endswith("/v1/commands") and response.request.method == "POST"):
+        page.locator("#task-submit-form button[type=submit]").click()
     submitted = next(item for item in api.commands if item.name == "tasks.submit")
     assert submitted.confirmed is True
     assert submitted.actor == "browser-operator"
@@ -218,7 +225,8 @@ def test_chromium_task_inspection_progress_events_and_results(browser_dashboard)
     accept_dialogs(page)
 
     page.locator("#task-list").get_by_role("button", name="Inspect").click()
-    assert page.locator("#task-output").get_by_text("Review the dashboard workflow").count() == 1
+    page.locator("#task-output").get_by_text("Task task-1").wait_for()
+    assert "Review the dashboard workflow" in page.locator("#task-output").inner_text()
     assert page.locator("#task-prepare").is_enabled()
     page.locator("#task-progress").click()
     assert page.locator("#task-output").get_by_text("Full progress snapshot").count() == 1
@@ -253,6 +261,7 @@ def test_chromium_renders_untrusted_project_data_as_text(browser_dashboard):
     page.locator("#projects-list").get_by_role("button", name="Inspect").click()
 
     output = page.locator("#projects-output")
+    output.get_by_role("button", name="Use project and active checkout for new task").wait_for()
     assert "<img src=x onerror=alert(1)>" in output.inner_text()
     assert output.locator("img").count() == 0
     assert page.locator("img").count() == 0
@@ -292,6 +301,7 @@ def test_chromium_token_rotation_replaces_in_memory_token(browser_dashboard):
     page.locator("#new-token").fill(new_token)
     page.once("dialog", lambda dialog: dialog.accept())
     page.locator("#rotate-token").click()
+    page.get_by_text("Connected — token rotated in memory", exact=True).wait_for()
     assert page.locator("#token").input_value() == new_token
     assert page.locator("#new-token").input_value() == ""
     assert "localStorage" not in page.content()
