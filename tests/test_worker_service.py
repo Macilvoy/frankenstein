@@ -148,10 +148,18 @@ def test_run_once_requires_started_service():
     "kwargs",
     [
         {"poll_interval_seconds": 0},
+        {"poll_interval_seconds": float("nan")},
+        {"poll_interval_seconds": float("inf")},
+        {"poll_interval_seconds": float("-inf")},
+        {"poll_interval_seconds": 10**1000},
         {"max_active_executions": 0},
         {"max_recoveries_per_cycle": 0},
         {"max_consecutive_failures": 0},
         {"maximum_backoff_seconds": 0.1},
+        {"maximum_backoff_seconds": float("nan")},
+        {"maximum_backoff_seconds": float("inf")},
+        {"maximum_backoff_seconds": float("-inf")},
+        {"maximum_backoff_seconds": 10**1000},
         {"idle_timeout_seconds": 0},
     ],
 )
