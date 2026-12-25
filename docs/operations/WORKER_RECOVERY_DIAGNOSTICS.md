@@ -125,3 +125,5 @@ snapshot; success requires service state stopped, can_exit=true, and process
 exit to be confirmed together. Timeout or stale status remains a failure and
 never authorizes process termination. A stopped
 snapshot with an exited process can be reported as already stopped immediately.
+
+The CLI's already-stopped fast path also requires the service's explicit can_exit confirmation; process exit alone is not enough to claim a clean shutdown.
