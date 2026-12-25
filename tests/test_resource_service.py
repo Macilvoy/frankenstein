@@ -22,7 +22,7 @@ from core.resources.service import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / "docs" / "examples" / "project-configs" / "trendscope"
+EXAMPLE = ROOT / "docs" / "examples" / "project-configs" / "sample-project"
 
 
 def make_project(tmp_path: Path, name: str = "checkout") -> Path:
@@ -70,11 +70,11 @@ def test_service_is_bound_to_verified_registered_checkout(tmp_path):
     global_root.mkdir()
 
     service = ProjectResourceService.for_registered_project(
-        "trendscope", builtin_root=ROOT / "resources",
+        "sample-project", builtin_root=ROOT / "resources",
         global_root=global_root, registry=registry,
         location_id=location.location_id,
     )
-    assert service.project_id == "trendscope"
+    assert service.project_id == "sample-project"
     assert service.location_id == location.location_id
     assert service.lock_path == checkout.resolve() / ".frankenstein" / "resource-lock.yaml"
 
@@ -85,7 +85,7 @@ def test_service_rejects_unregistered_project(tmp_path):
     global_root.mkdir()
     with pytest.raises(ProjectNotRegisteredError):
         ProjectResourceService.for_registered_project(
-            "trendscope", builtin_root=ROOT / "resources",
+            "sample-project", builtin_root=ROOT / "resources",
             global_root=global_root, registry=registry,
         )
 
@@ -98,7 +98,7 @@ def test_retention_inventory_includes_registered_checkout_and_never_prunes(tmp_p
     inventory = ProjectResourceService.retention_inventory(registry=registry)
 
     assert inventory.complete
-    assert inventory.inspected_locations == (("trendscope", location.location_id),)
+    assert inventory.inspected_locations == (("sample-project", location.location_id),)
     assert any(
         item.resource_id == "core.safety-baseline"
         and item.version == "1.0.0"
@@ -172,7 +172,7 @@ def test_direct_constructor_cannot_bypass_registered_checkout_boundary(tmp_path)
 
     with pytest.raises(ProjectResourceServiceError, match="does not match"):
         ProjectResourceService(
-            project_id="trendscope",
+            project_id="sample-project",
             location_id=location.location_id,
             checkout_root=unregistered,
             lock_path=unregistered / ".frankenstein" / "resource-lock.yaml",
@@ -190,17 +190,17 @@ def test_read_only_service_operations_do_not_update_registry_verification_time(t
     global_root.mkdir()
 
     service = ProjectResourceService.for_registered_project(
-        "trendscope",
+        "sample-project",
         builtin_root=ROOT / "resources",
         global_root=global_root,
         registry=registry,
         location_id=location.location_id,
     )
 
-    before = registry.get_location("trendscope", location.location_id).last_verified_at
+    before = registry.get_location("sample-project", location.location_id).last_verified_at
     service.list_history()
     service.inspect_recovery()
-    after = registry.get_location("trendscope", location.location_id).last_verified_at
+    after = registry.get_location("sample-project", location.location_id).last_verified_at
 
     assert after == before
 
@@ -600,8 +600,8 @@ def test_retention_inventory_inspects_other_checkout_when_one_lock_is_invalid(tm
     inventory = ProjectResourceService.retention_inventory(registry=registry)
 
     assert not inventory.complete
-    assert ("trendscope", first_location.location_id) in inventory.inspected_locations
-    assert ("trendscope", second_location.location_id) not in inventory.inspected_locations
+    assert ("sample-project", first_location.location_id) in inventory.inspected_locations
+    assert ("sample-project", second_location.location_id) not in inventory.inspected_locations
     assert inventory.safe_to_prune == ()
 
 

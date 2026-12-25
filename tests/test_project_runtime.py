@@ -39,8 +39,8 @@ def write_test_lock(project_dir):
 
 
 def test_project_runtime_resolves_real_builtin_resources(tmp_path):
-    project_dir = tmp_path / "trendscope"
-    shutil.copytree(EXAMPLES / "trendscope", project_dir)
+    project_dir = tmp_path / "sample-project"
+    shutil.copytree(EXAMPLES / "sample-project", project_dir)
 
     global_root = tmp_path / "global"
     global_root.mkdir()
@@ -52,7 +52,7 @@ def test_project_runtime_resolves_real_builtin_resources(tmp_path):
         global_root=global_root,
     )
 
-    assert runtime.id == "trendscope"
+    assert runtime.id == "sample-project"
     assert [
         resource.manifest["id"]
         for resource in runtime.resources.resources
@@ -65,8 +65,8 @@ def test_project_runtime_resolves_real_builtin_resources(tmp_path):
 
 
 def test_project_runtime_exposes_resource_selection(tmp_path):
-    project_dir = tmp_path / "trendscope"
-    shutil.copytree(EXAMPLES / "trendscope", project_dir)
+    project_dir = tmp_path / "sample-project"
+    shutil.copytree(EXAMPLES / "sample-project", project_dir)
 
     global_root = tmp_path / "global"
     global_root.mkdir()

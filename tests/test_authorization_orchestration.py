@@ -667,9 +667,9 @@ class MappingPolicyEvaluator:
         )
 
 
-def prepare_project(tmp_path: Path, name: str = "trendscope") -> Path:
+def prepare_project(tmp_path: Path, name: str = "sample-project") -> Path:
     project_dir = tmp_path / name
-    shutil.copytree(EXAMPLES / "trendscope", project_dir)
+    shutil.copytree(EXAMPLES / "sample-project", project_dir)
     lock = {
         "schema_version": 1,
         "lock_version": 1,
@@ -1115,7 +1115,7 @@ def test_project_and_checkout_identity_mismatch_and_context_failure_before_claim
         # 2. Unregistered/mismatched checkout fails in _build_context_result before claim
         db.tasks[tid1]["status"] = TaskStatus.CANCELLED.value
         tid2, _ = db.seed_ready_task(
-            project_id="trendscope",
+            project_id="sample-project",
             checkout_id=str(uuid4()),
             authorization_requirements=("req-1",),
         )
@@ -1127,14 +1127,14 @@ def test_project_and_checkout_identity_mismatch_and_context_failure_before_claim
         # 3. Valid registered project & checkout succeeds via _build_context_result
         db.tasks[tid2]["status"] = TaskStatus.CANCELLED.value
         tid3, _ = db.seed_ready_task(
-            project_id="trendscope",
+            project_id="sample-project",
             checkout_id=str(location.location_id),
             authorization_requirements=("req-1",),
         )
         session = worker.claim_and_dispatch()
         assert session is not None
         assert session.task_id == tid3
-        assert exec_coord.started_requests[0].context["project_id"] == "trendscope"
+        assert exec_coord.started_requests[0].context["project_id"] == "sample-project"
     finally:
         app.close()
 

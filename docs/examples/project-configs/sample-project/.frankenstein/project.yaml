@@ -1,0 +1,21 @@
+schema_version: 1
+id: sample-project
+name: Sample Project
+description: A generic example project for validating Frankenstein project configuration.
+project_type: python
+source_root: ..
+instructions:
+- AGENTS.md
+- README.md
+resource_lock: resource-lock.yaml
+roles_file: roles.yaml
+integrations:
+  hindsight:
+    enabled: true
+    config_ref: local:hindsight
+  openspec:
+    enabled: false
+settings:
+  execution_mode: manual
+  test_command: python -m pytest
+  preserve_existing_architecture: true

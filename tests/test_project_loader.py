@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "docs" / "examples" / "project-configs"
 
 
-def copy_project(tmp_path: Path, project_id: str = "trendscope") -> Path:
+def copy_project(tmp_path: Path, project_id: str = "sample-project") -> Path:
     source = EXAMPLES / project_id
     target = tmp_path / project_id
     shutil.copytree(source, target)
@@ -25,16 +25,16 @@ def config_dir(project_dir: Path) -> Path:
 
 
 def test_load_complete_project():
-    project = load_project(EXAMPLES / "trendscope")
-    assert project.id == "trendscope"
+    project = load_project(EXAMPLES / "sample-project")
+    assert project.id == "sample-project"
     assert "roles" in project.roles
     assert isinstance(project.resource_lock, dict)
 
 
-def test_load_axiomlab_project():
-    project = load_project(EXAMPLES / "axiomlab")
-    assert project.id == "axiomlab"
-    assert project.manifest["id"] == "axiomlab"
+def test_load_secondary_project():
+    project = load_project(EXAMPLES / "secondary-project")
+    assert project.id == "secondary-project"
+    assert project.manifest["id"] == "secondary-project"
 
 
 def test_missing_project_directory_is_rejected(tmp_path):
@@ -71,7 +71,7 @@ def test_project_id_is_independent_of_directory_name(tmp_path):
     renamed = tmp_path / "different-name"
     project_dir.rename(renamed)
 
-    assert load_project(renamed).id == "trendscope"
+    assert load_project(renamed).id == "sample-project"
 
 
 def test_config_path_cannot_escape_project_config_directory(tmp_path):
@@ -150,8 +150,8 @@ def test_load_project_runtime_resolves_locked_resources(tmp_path):
         global_root=global_root,
     )
 
-    assert runtime.id == "trendscope"
-    assert runtime.config.id == "trendscope"
+    assert runtime.id == "sample-project"
+    assert runtime.config.id == "sample-project"
     assert [
         resource.manifest["id"] for resource in runtime.resources.resources
     ] == [entry[0] for entry in entries]

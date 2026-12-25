@@ -20,7 +20,7 @@ class StubEnvironment:
 
 def prepare_project(tmp_path, name="project-one"):
     project_dir = tmp_path / name
-    shutil.copytree(EXAMPLES / "trendscope", project_dir)
+    shutil.copytree(EXAMPLES / "sample-project", project_dir)
 
     lock = {
         "schema_version": 1,
@@ -78,16 +78,16 @@ def test_application_builds_context_for_verified_checkout_with_metrics(tmp_path)
             ContextRequest(
                 task_id="context-app-001",
                 task_description="Update the project",
-                project_id="trendscope",
+                project_id="sample-project",
                 checkout_location_id=str(location.location_id),
             )
         )
 
         assert outcome.result.task_id == "context-app-001"
-        assert outcome.result.project_id == "trendscope"
+        assert outcome.result.project_id == "sample-project"
         assert outcome.result.checkout_location_id == str(location.location_id)
         assert outcome.metrics.task_id == "context-app-001"
-        assert outcome.metrics.project_id == "trendscope"
+        assert outcome.metrics.project_id == "sample-project"
         assert outcome.metrics.checkout_location_id == str(location.location_id)
         assert outcome.metrics.preparation_ms >= 0
     finally:
@@ -109,7 +109,7 @@ def test_application_rejects_conflicting_checkout_selection(tmp_path):
         request = ContextRequest(
             task_id="context-app-002",
             task_description="Update the project",
-            project_id="trendscope",
+            project_id="sample-project",
             checkout_location_id=str(first_location.location_id),
         )
 
