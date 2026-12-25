@@ -56,7 +56,7 @@ deployment model.
 | 4 | Context Engine | Implementation complete; real-world validation outstanding |
 | 5 | Orchestration Engine | Operational baseline implemented; worker/harness path validated; broader production validation ongoing |
 | 6 | Harness integrations | Three adapters implemented and live-validated; remaining compatibility targets deferred |
-| 7 | Real-world validation | Versioned workloads, pinned executable fixture registry, durable run ledger, deterministic and human quality evidence, paired bootstrap uncertainty, decision and promotion audit implemented; real Hermes/OMP execution and measured baselines remain open |
+| 7 | Real-world validation | Evaluation infrastructure and foreground Hermes/OMP executor implemented; automated regression CI passes. Target-Windows benchmark runs, human-reviewed quality evidence, complete measured baselines, routing activation/rollback acceptance, and release gates remain open |
 
 Statuses describe the current known project state. They do not imply that every acceptance criterion has passed.
 
@@ -3295,3 +3295,39 @@ lease, or execution behavior changes. Acceptance: focused worker-service
 tests and full Windows Python 3.12/3.13 CI.
 
 Final Windows CI [run #164](https://github.com/Macilvoy/frankenstein/actions/runs/51829640885): Python 3.12 — **2,766 passed, 55 skipped, 2 existing warnings**; Python 3.13 — **2,766 passed, 55 skipped, 2 existing warnings**. PowerShell acceptance-script syntax validation passed on both jobs.
+
+
+## M37 — Phase 7 target-Windows acceptance preparation (in progress)
+
+The foreground native Hermes/OMP evaluation executor, pinned fixture and route
+fingerprints, durable run ledger, native-attempt inspection, human review,
+paired uncertainty, evidence-gated feedback, and explicit promotion/rollback
+primitives already exist. M37 adds the missing repeatable target-Windows
+operator entrypoint rather than duplicating those subsystems:
+
+- `scripts/accept_m37_phase7_windows.ps1` fingerprints the selected local
+  fixtures and routes, runs one explicitly selected pinned experiment through
+  the foreground native adapters, then inspects durable run reservations and
+  samples. It stops on the first failed stage.
+- `docs/operations/PHASE_7_WINDOWS_ACCEPTANCE.md` defines prerequisites,
+  privacy and cancellation boundaries, post-run human-review steps, evidence
+  requirements, and Phase 7 exit criteria.
+- The script never starts a worker, retries an uncertain native dispatch,
+  persists prompts/raw output, or activates production routing.
+- The Windows regression workflow now parses both the existing M35.6
+  acceptance script and the new M37 script on Python 3.12 and 3.13 jobs.
+
+The exact M36.9 main-branch acceptance is confirmed: workflow run
+[\#165](https://github.com/Macilvoy/frankenstein/actions/runs/51829934984)
+completed successfully for head
+`5370a8f3376cd322ed31a7c911120db4032f06e2`; both Windows jobs and their
+PowerShell syntax and full-suite steps succeeded. This M37 branch still needs
+its own exact-head CI run.
+
+**Still requires the target Windows machine:** execute representative
+Frankenstein-owned workloads against the configured local Hermes and OMP
+endpoints; review every completed run; collect available token/resource/latency
+telemetry; establish paired quality/reliability/efficiency baselines; exercise
+routing activation and rollback separately; complete operator-journey and
+clean-install/recovery acceptance. CI cannot substitute for these local
+dependencies or human review.
