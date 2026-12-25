@@ -42,11 +42,11 @@ configured local model endpoint.
 
 From the repository root, run:
 
-    .\scripts\accept_m37_phase7_windows.ps1 -ExperimentId "YOUR_EXPERIMENT_ID" -FixtureDirectory ".\evaluation-fixtures" -RoutesFile ".\evaluation-routes.json" -Variant "candidate" -RunsPerWorkload 1 -TimeoutSeconds 1800
+    .\scripts\accept_m37_phase7_windows.ps1 -ExperimentId "YOUR_EXPERIMENT_ID" -FixtureDirectory ".\evaluation-fixtures" -RoutesFile ".\evaluation-routes.json" -RunsPerWorkload 1 -TimeoutSeconds 1800
 
 The script performs offline fixture and route fingerprint inspection first,
 then executes the pinned experiment through the configured native adapters,
-and finally prints the durable run ledger and samples for the selected variant.
+and finally prints the durable run ledger and all persisted samples.
 It stops at the first failure and preserves the earlier stage results.
 
 A successful script exit proves only that the requested native experiment ran
