@@ -108,15 +108,22 @@ API rejects unconfirmed mutations before authorization. The shared
 Control authorizer independently checks the actor against the current
 Windows process-token principal and its explicit allowlist.
 
-The dashboard supports operation listing/inspection, event history and bounded
-SSE streaming, queued cancellation, service listing, environment inspection,
-task lookup/progress/event history, project registry inspection,
-and read-only worker health snapshots. Worker health is injected by the
-Windows host adapter; the transport-neutral Control API does not import
-platform-specific worker status code. Task and project reads continue through
-the application authorization boundary and the Control API's path/secret
-redaction. Human approval actions are not exposed in this dashboard slice; no
-approval is inferred from task inspection.
+The dashboard supports bounded task discovery and submission, explicit
+planning/approval/preparation, task inspection and progress/event history,
+persisted results and artifact metadata, and version-checked cancellation.
+It also provides the pending-approval queue with policy-fingerprint and task-
+version checks, redacted project inspection and project-to-task context
+selection, on-demand verified harness/model capability discovery, worker
+health, managed-service/environment inspection, and read-only evaluation
+evidence (experiments, samples, paired comparisons, uncertainty, human reviews,
+decisions, and promotion/rollback audit). The overview refreshes every 30
+seconds and surfaces source failures, failed work, pending approvals, degraded
+services, and unknown worker health. Preparation queues a verified attempt but
+does not dispatch a harness. Evaluation remains read-only; the dashboard does
+not promote or roll back routes. Worker health is injected by the Windows host
+adapter; the transport-neutral Control API does not import platform-specific
+worker status code. Task and project reads continue through the application
+authorization boundary and the Control API's path/secret redaction.
 
 The dashboard includes token rotation at POST /v1/auth/rotate. It requires the
 currently authenticated token and a new 32–512 character URL-safe token. The
