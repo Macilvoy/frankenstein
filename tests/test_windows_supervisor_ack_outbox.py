@@ -17,6 +17,7 @@ class _Cursor:
         self.rowcount = 0
         self._one = None
         self._all = []
+        self.statements = []
 
     def __enter__(self):
         return self
@@ -25,6 +26,7 @@ class _Cursor:
         return None
 
     def execute(self, sql, params=()):
+        self.statements.append(" ".join(sql.split()).lower())
         normalized = " ".join(sql.split()).lower()
         if normalized.startswith("select t.status"):
             self._one = self.db.identity_row
@@ -62,13 +64,16 @@ class _Connection:
         return None
 
     def cursor(self):
-        return _Cursor(self.db)
+        cursor = _Cursor(self.db)
+        self.db.statements = cursor.statements
+        return cursor
 
 
 class _Database:
     def __init__(self, identity_row):
         self.identity_row = identity_row
         self.inserted = None
+        self.statements = []
         self.saved_row = (
             "execution-1", "00000000-0000-0000-0000-000000000001",
             "00000000-0000-0000-0000-000000000002", "hermes", "root-1",
@@ -110,6 +115,10 @@ def test_outbox_persists_only_verified_reconnect_identity():
         "00000000-0000-0000-0000-000000000002",
         "hermes", "root-1", "a" * 32, 1234,
     )
+    identity_query = next(sql for sql in db.statements if sql.startswith("select t.status"))
+    assert "native_root_id" in identity_query
+    assert "native_endpoint_id" in identity_query
+    assert "native_process_id" in identity_query
 
 
 @pytest.mark.parametrize(
@@ -158,7 +167,8 @@ def test_outbox_rechecks_terminal_task_attempt_and_all_reconnect_identity_fields
         "00000000-0000-0000-0000-000000000002",
         "succeeded", "hermes", "execution-1", "root-1", "a" * 32, "1234",
     )
-    store = PostgresSupervisorAckOutbox(_Database(identity).runtime)
+    database = _Database(identity)
+    store = PostgresSupervisorAckOutbox(database.runtime)
     item = PendingSupervisorAck(
         execution_id="execution-1",
         task_id="00000000-0000-0000-0000-000000000001",
@@ -172,6 +182,10 @@ def test_outbox_rechecks_terminal_task_attempt_and_all_reconnect_identity_fields
     )
 
     assert store.is_task_attempt_terminal(item) is True
+    identity_query = next(sql for sql in database.statements if sql.startswith("select t.status"))
+    assert "native_root_id" in identity_query
+    assert "native_endpoint_id" in identity_query
+    assert "native_process_id" in identity_query
 
 
 def test_outbox_does_not_allow_recovery_ack_before_task_finalization():
