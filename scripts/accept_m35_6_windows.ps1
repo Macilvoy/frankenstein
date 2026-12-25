@@ -54,7 +54,7 @@ function Invoke-Stage {
 }
 
 try {
-    Write-Host "Stage 0/4 — local prerequisites" -ForegroundColor Cyan
+    Write-Host "Stage 0/4 - local prerequisites" -ForegroundColor Cyan
     & $Python --version
     if ($LASTEXITCODE -ne 0) { throw "The project Python interpreter failed." }
 
@@ -86,7 +86,7 @@ try {
     )
 
     Write-Host ""
-    Write-Host "Stage 2/4 — isolated-schema PostgreSQL integration" -ForegroundColor Cyan
+    Write-Host "Stage 2/4 - isolated-schema PostgreSQL integration" -ForegroundColor Cyan
     $env:FRANKENSTEIN_POSTGRES_INTEGRATION = "1"
     $env:FRANKENSTEIN_REAL_HARNESS_INTEGRATION = "0"
     $env:FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION = "0"
@@ -99,7 +99,7 @@ try {
     )
 
     Write-Host ""
-    Write-Host "Stage 3/4 — real worker-dispatched native harness acceptance" -ForegroundColor Cyan
+    Write-Host "Stage 3/4 - real worker-dispatched native harness acceptance" -ForegroundColor Cyan
     foreach ($Harness in @("hermes", "omp")) {
         $env:FRANKENSTEIN_REAL_HARNESS_INTEGRATION = "1"
         $env:FRANKENSTEIN_REAL_HARNESS = $Harness
