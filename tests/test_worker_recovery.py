@@ -764,7 +764,11 @@ def test_lost_worker_lease_reattaches_live_execution_without_redispatch():
     assert session is not None
     worker._terminal_ack_pending.clear()
 
-    fresh_lease = replace(old_lease, token="fresh-recovery-lease-token")
+    fresh_lease = SimpleNamespace(
+        task_id=old_lease.task_id,
+        worker_id=old_lease.worker_id,
+        token="fresh-recovery-lease-token",
+    )
     original_recover = worker.recover_next_execution
     recovery_calls = []
 
