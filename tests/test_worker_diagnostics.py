@@ -112,3 +112,17 @@ def test_stopped_worker_is_healthy_and_human_output_is_concise():
     assert "Status: stopped (healthy)" in output
     assert "Recovery: reattached" in output
     assert "Recommended action:" in output
+
+
+def test_diagnostic_warns_for_service_failures_and_degraded_execution_health():
+    record = _record()
+    record["service"]["last_recovery_error"] = None
+    record["service"]["last_recovery_error_type"] = None
+    record["service"]["last_error"] = "HarnessWorkerError"
+    record["service"]["consecutive_failures"] = 2
+    record["health"]["worker"]["health"] = "degraded"
+
+    diagnostic = build_worker_diagnostic(record)
+    assert diagnostic["severity"] == "warning"
+    assert "consecutive failures" in diagnostic["summary"] or "recorded error" in diagnostic["summary"]
+    assert diagnostic["execution_health"]["state"] == "degraded"
