@@ -58,9 +58,9 @@ class PostgresSupervisorAckOutbox:
                 cursor.execute(
                     f"""SELECT t.status, t.current_attempt_id, a.status,
                                a.harness_id, a.metadata->>'harness_execution_id',
-                               a.metadata->>'supervisor_root_id',
-                               a.metadata->>'supervisor_endpoint_id',
-                               a.metadata->>'supervisor_pid'
+                               COALESCE(a.metadata->>'native_root_id', a.metadata->>'supervisor_root_id'),
+                               COALESCE(a.metadata->>'native_endpoint_id', a.metadata->>'supervisor_endpoint_id'),
+                               COALESCE(a.metadata->>'native_process_id', a.metadata->>'supervisor_pid')
                         FROM {tasks} t JOIN {attempts} a ON a.task_id=t.id
                         WHERE t.id=%s AND a.id=%s
                         FOR UPDATE OF t, a""",
@@ -116,9 +116,9 @@ class PostgresSupervisorAckOutbox:
                 cursor.execute(
                     f"""SELECT t.status, t.current_attempt_id, a.status,
                                a.harness_id, a.metadata->>'harness_execution_id',
-                               a.metadata->>'supervisor_root_id',
-                               a.metadata->>'supervisor_endpoint_id',
-                               a.metadata->>'supervisor_pid'
+                               COALESCE(a.metadata->>'native_root_id', a.metadata->>'supervisor_root_id'),
+                               COALESCE(a.metadata->>'native_endpoint_id', a.metadata->>'supervisor_endpoint_id'),
+                               COALESCE(a.metadata->>'native_process_id', a.metadata->>'supervisor_pid')
                         FROM {tasks} t JOIN {attempts} a ON a.task_id=t.id
                         WHERE t.id=%s AND a.id=%s""",
                     (item.task_id, item.attempt_id),
