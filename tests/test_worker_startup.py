@@ -47,7 +47,7 @@ def test_wait_for_worker_ready_requires_fresh_live_ready_snapshot():
         (
             {"service": {"state": "starting", "ready": False},
              "process_alive": False, "heartbeat_stale": False},
-            "process_exited",
+            "timed_out",
         ),
     ],
 )
@@ -61,6 +61,34 @@ def test_wait_for_worker_ready_does_not_misreport_startup(record, expected):
         monotonic=lambda: now[0],
     )
     assert result.status == expected
+
+
+def test_wait_for_worker_ready_allows_new_instance_to_replace_old_dead_snapshot():
+    records = iter([
+        {
+            "service": {"state": "running", "ready": True},
+            "process_alive": False, "heartbeat_stale": True,
+        },
+        {
+            "service": {"state": "starting", "ready": False},
+            "process_alive": True, "heartbeat_stale": False,
+        },
+        {
+            "service": {"state": "running", "ready": True},
+            "process_alive": True, "heartbeat_stale": False,
+        },
+    ])
+    now = [0.0]
+    def sleep(seconds):
+        now[0] += seconds
+    result = wait_for_worker_ready(
+        "worker-a", timeout_seconds=2, poll_interval_seconds=0.25,
+        read_status=lambda worker_id: next(records), sleep=sleep,
+        monotonic=lambda: now[0],
+    )
+    assert result.status == "ready"
+    assert result.last_state == "running"
+    assert now[0] == 0.5
 
 
 def test_wait_for_worker_ready_fails_closed_on_unreadable_status():
