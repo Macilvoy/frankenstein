@@ -234,3 +234,23 @@ process exit, or timeout returns a nonzero exit code. Timeout does not kill
 the worker; it may still be draining native executions. Inspect
 `frank worker diagnose` and preserve task/attempt evidence before taking
 further action.
+
+
+## Waiting for scheduled worker readiness
+
+The default `frank worker start` enables the owned scheduled task and requests
+an immediate launch, then returns. Add `--wait` when a script needs to know
+that the worker completed initialization:
+
+```powershell
+frank worker start --worker-id frankenstein-worker-01 --wait
+frank worker start --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
+```
+
+The wait deadline defaults to 60 seconds and polling to 0.5 seconds. Success
+requires a fresh status heartbeat, a live process, service state `running`,
+and `ready=true`. A failed service, stale or malformed status, early process
+exit, or timeout returns nonzero. The observer does not restart, stop, or
+terminate the scheduled task. A timeout means readiness was not confirmed
+within the deadline; inspect `frank worker diagnose` and
+`frank worker scheduled-status` before deciding what to do next.
