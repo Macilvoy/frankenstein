@@ -303,3 +303,16 @@ The wait mode succeeds only after the worker publishes `state=stopped`,
 `can_exit=true`, and its process is no longer alive. A timeout, stale record,
 missing record, failed service, or unclean process exit returns a failure.
 The command never force-kills the worker or native harness executions.
+
+
+Scheduled worker startup can optionally wait for actual readiness:
+
+```powershell
+frank worker start --worker-id frankenstein-worker-01 --wait
+frank worker start --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
+```
+
+The default start remains non-blocking. Wait mode succeeds only when the
+worker publishes a fresh heartbeat, a live process, service state `running`,
+and `ready=true`. Timeout or an unhealthy startup returns a nonzero exit
+code; it does not stop or kill the scheduled worker.
