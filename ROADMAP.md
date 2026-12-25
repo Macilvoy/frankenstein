@@ -3211,3 +3211,13 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Acceptance: focused worker-service tests and the full Windows Python 3.12/3.13 CI matrix passed. Run #126: Python 3.12 — **2,703 passed, 55 skipped, 2 warnings** in 54.40s; Python 3.13 — **2,703 passed, 55 skipped, 2 warnings** in 49.52s. Both PowerShell acceptance-script syntax checks passed.
 
 **Status: complete (2026-12-25).** [Windows CI run #126](https://github.com/Macilvoy/frankenstein/actions/runs/51820065410) passed on both supported Python versions.
+
+
+### M36.4 — Actionable worker CLI diagnosis
+
+- Replace the raw status JSON dump with a concise read-only operator diagnosis that separates process liveness, heartbeat freshness, service lifecycle, active execution health, and recovery outcome.
+- Add an explicit worker diagnose command and a stable JSON output mode for status/diagnose; both must read the existing status snapshot without starting the application runtime or connecting to PostgreSQL.
+- Show retained recovery reasons even when the latest scan reports no recoverable execution. Surface active-session classifications only from the published health snapshot.
+- Provide conservative, evidence-based next-step guidance and meaningful process exit codes for missing, stale, failed, or degraded workers.
+- Never turn a diagnostic into an intervention: no stop, process termination, lease release, redispatch, or recovery action. Do not expose native execution IDs or arbitrary health payload fields in CLI output.
+- Acceptance: focused diagnostics and CLI tests plus the full Windows Python 3.12/3.13 CI matrix.
