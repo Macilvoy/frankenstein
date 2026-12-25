@@ -58,10 +58,12 @@ The text view reports process liveness separately from service lifecycle,
 heartbeat age, active execution count, consecutive failures, recovery outcome,
 cumulative deferred count, last safe recovery reason, and active-session
 classifications when available. It ends with a severity, short explanation,
-and a conservative next step. Exit code is zero for healthy or cleanly stopped
-workers, and nonzero for missing, stale, failed, or warning/degraded records.
+and a conservative next step. Exit code is zero only for a healthy ready worker
+or a cleanly stopped worker whose process has exited. Starting workers,
+running-but-not-ready workers, workers still completing graceful shutdown, and
+stopped workers whose process remains alive return a warning/nonzero result.
 This makes the command suitable for both interactive use and simple health
-checks.
+checks without mistaking an intermediate lifecycle snapshot for readiness.
 
 A no_recoverable_execution scan can coexist with a retained prior recovery
 error. The CLI shows both facts rather than implying the prior execution was
