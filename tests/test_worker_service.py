@@ -409,3 +409,88 @@ def test_worker_failure_health_preserves_safe_harness_worker_diagnostic():
         "Task finalization succeeded but supervisor acknowledgement remains pending; "
         "retry reconciliation without releasing or reacquiring the task lease."
     )
+
+
+
+def test_duplicate_recovery_session_does_not_replace_active_session():
+    recovered = Session("task-recovered", "attempt-recovered")
+
+    class DuplicateRecoveryWorker(FakeWorker):
+        def __init__(self):
+            super().__init__()
+            self.recovery_calls = 0
+
+        def recover_next_execution(self):
+            self.recovery_calls += 1
+            if self.recovery_calls == 1:
+                return recovered
+            if self.recovery_calls == 2:
+                return None
+            return Session("task-recovered", "attempt-recovered")
+
+    worker = DuplicateRecoveryWorker()
+    service = WorkerService(worker, max_active_executions=3)
+    service.start()
+
+    first = service.run_once()
+    assert first["recovered"] == 1
+    assert first["active_execution_count"] == 1
+
+    duplicate_scan = service.run_once()
+
+    snapshot = service.snapshot()
+    assert duplicate_scan["recovery_deferred"] is True
+    assert snapshot["deferred_recoveries"] == 1
+    assert snapshot["last_recovery_error"] == "HarnessWorkerError"
+    assert snapshot["active_execution_count"] == 1
+    assert snapshot["recovered"] == 1
+    assert service._sessions[("task-recovered", "attempt-recovered")] is recovered
+
+
+def test_duplicate_dispatch_session_is_rejected_and_dispatch_is_bounded():
+    duplicate = Session("task-duplicate", "attempt-duplicate")
+    worker = FakeWorker(
+        dispatch=[
+            duplicate,
+            Session("task-duplicate", "attempt-duplicate"),
+            Session("task-never-claimed", "attempt-never-claimed"),
+        ]
+    )
+    service = WorkerService(worker, max_active_executions=3)
+    service.start()
+
+    with pytest.raises(WorkerServiceError, match="already supervised"):
+        service.run_once()
+
+    snapshot = service.snapshot()
+    assert snapshot["active_execution_count"] == 1
+    assert snapshot["dispatched"] == 1
+    assert service._sessions[("task-duplicate", "attempt-duplicate")] is duplicate
+    # The duplicate result terminates this cycle; later queued results are untouched.
+    assert len(worker.dispatches) == 1
+
+
+def test_successful_actions_are_counted_even_when_a_later_cycle_step_fails():
+    dispatched = Session("task-dispatched", "attempt-dispatched")
+
+    class PollFailureWorker(FakeWorker):
+        def __init__(self):
+            super().__init__(dispatch=[dispatched])
+            self.poll_calls = 0
+
+        def poll(self, session):
+            self.poll_calls += 1
+            if self.poll_calls > 0:
+                raise RuntimeError("temporary poll failure")
+
+    worker = PollFailureWorker()
+    service = WorkerService(worker)
+    service.start()
+    service.run_once()  # Register the session before the next cycle polls it.
+
+    with pytest.raises(RuntimeError, match="temporary poll failure"):
+        service.run_once()
+
+    snapshot = service.snapshot()
+    assert snapshot["active_execution_count"] == 1
+    assert snapshot["dispatched"] == 1

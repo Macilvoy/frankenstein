@@ -197,6 +197,15 @@ class WorkerService:
                     break
                 try:
                     session = self._worker.recover_next_execution()
+                    if session is not None:
+                        key = (session.task_id, session.attempt_id)
+                        with self._lock:
+                            duplicate_session = key in self._sessions
+                        if duplicate_session:
+                            raise HarnessWorkerError(
+                                "Recovery returned an execution that is already supervised; "
+                                "the existing session was retained."
+                            )
                 except HarnessWorkerError as exc:
                     # A single persisted execution may require manual
                     # reconciliation or fail its current authorization check.
@@ -215,11 +224,12 @@ class WorkerService:
                         self._last_recovery_error = None
                     break
                 with self._lock:
-                    self._sessions[(session.task_id, session.attempt_id)] = session
+                    self._sessions[key] = session
                     # A successful reattachment supersedes the previous
                     # transient recovery error; the deferred counter remains
                     # cumulative for operational history.
                     self._last_recovery_error = None
+                    self._recovered += 1
                 recovered += 1
 
         # On poll failure retain the session; never release a live native task.
@@ -236,6 +246,7 @@ class WorkerService:
             }:
                 with self._lock:
                     self._sessions.pop(key, None)
+                    self._completed += 1
                 completed += 1
             else:
                 with self._lock:
@@ -245,7 +256,12 @@ class WorkerService:
         with self._lock:
             may_dispatch = not stopping and len(self._sessions) < self._max_active
         if may_dispatch:
-            while True:
+            # Bound claims to the capacity available at the start of dispatch.
+            # A faulty worker returning duplicate task/attempt identities must
+            # not turn this loop into an unbounded claim cycle.
+            with self._lock:
+                dispatch_budget = max(0, self._max_active - len(self._sessions))
+            for _ in range(dispatch_budget):
                 with self._lock:
                     at_capacity = len(self._sessions) >= self._max_active
                 if at_capacity:
@@ -253,15 +269,21 @@ class WorkerService:
                 session = self._worker.claim_and_dispatch()
                 if session is None:
                     break
+                key = (session.task_id, session.attempt_id)
                 with self._lock:
-                    self._sessions[(session.task_id, session.attempt_id)] = session
+                    if key in self._sessions:
+                        raise WorkerServiceError(
+                            "Dispatch returned an execution that is already supervised; "
+                            "refusing to replace its active session."
+                        )
+                    self._sessions[key] = session
+                    self._dispatched += 1
                 dispatched += 1
 
         with self._lock:
             self._cycles += 1
-            self._recovered += recovered
-            self._dispatched += dispatched
-            self._completed += completed
+            # Counters are incremented at each successful state change above,
+            # so a later failure in this cycle cannot erase completed work.
             self._consecutive_failures = 0
             self._last_error = None
             self._recovery_deferred_this_cycle = recovery_deferred

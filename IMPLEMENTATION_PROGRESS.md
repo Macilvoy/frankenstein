@@ -1443,3 +1443,13 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Live PostgreSQL worker/control/project-authorization integration passed **30 tests, 3 skipped**. The opt-in real Hermes worker execution/persisted-result test and sequential session-reuse test were then executed separately and passed. The real detached-supervisor worker restart/recovery acceptance passed **1 test in 192.89s**, confirming reattachment and terminal completion without duplicate dispatch.
 - The staged `scripts/accept_m35_6_windows.ps1` remains the repeatable operator entrypoint. Its gates were run individually for this acceptance record rather than claiming that the consolidated script itself completed end-to-end. Hosted CI continues to disable live PostgreSQL and real model execution.
 - Updated the roadmap, operator guide, dashboard specification, architecture overview, and README to distinguish automated CI evidence from target-machine evidence and to record the completed milestone.
+
+
+## M36.1 — Worker-service duplicate-session and bounded-dispatch hardening (complete, 2026-12-25)
+
+- Recovery and dispatch now reject task/attempt identities that are already present in the active-session registry; the service no longer silently replaces an existing session.
+- New dispatch attempts are bounded by the number of free execution slots at the start of dispatch, preventing an unbounded loop if a faulty worker repeatedly returns the same task/attempt.
+- Recovered, dispatched, and completed counters are incremented at the point of successful registration/finalization in the in-memory service state. A later failure in the same cycle no longer loses those successful-action counts.
+- Added regression tests for duplicate recovery, duplicate dispatch, bounded claim attempts, preservation of the original active session, and counter accuracy after a later poll failure.
+- Corrected stale worker-service documentation: target-Windows detached-supervisor restart/replacement acceptance has passed for both Hermes and OMP.
+- Final Windows CI [run #114](https://github.com/Macilvoy/frankenstein/actions/runs/51816145862), attempt 3: Python 3.12 — **2,700 passed, 55 skipped, 2 warnings** in 45.63s; Python 3.13 — **2,700 passed, 55 skipped, 2 warnings** in 56.47s. Both PowerShell acceptance-script syntax checks passed. This closes M36.1.
