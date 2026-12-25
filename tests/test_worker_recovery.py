@@ -719,7 +719,9 @@ def test_lost_worker_lease_reconciles_terminal_attempt_without_redispatch():
     assert result is terminal_result
     assert intent_calls == [(TASK_ID, ATTEMPT_ID)]
     assert recovery_calls == [TASK_ID]
-    assert ack_calls == [session]
+    # poll() checks for pre-existing pending ACK work before heartbeat,
+    # then retries once more after lease-loss recovery has finalized the task.
+    assert ack_calls == [session, session]
     assert worker.shutdown_snapshot()["active_session_count"] == 0
     assert executions.start_calls == []
 
@@ -749,6 +751,7 @@ def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
     ):
         worker.poll(session)
 
-    assert ack_calls == []
+    # The initial retry check is allowed; no post-recovery ACK retry may run.
+    assert ack_calls == [session]
     assert worker.shutdown_snapshot()["active_session_count"] == 1
     assert executions.start_calls == []
