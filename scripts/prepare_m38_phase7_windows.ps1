@@ -27,7 +27,7 @@ if(-not(Test-Path -LiteralPath $Frank -PathType Leaf)){throw "frank CLI not foun
 if(Test-Path -LiteralPath $Output){throw "Refusing to overwrite existing workspace: $Output"}
 if($HermesModelId.Length -gt 256 -or $OmpModelId.Length -gt 256){throw "Model IDs must be at most 256 characters."}
 if($HermesModelId -match '[\x00-\x1f\x7f]' -or $OmpModelId -match '[\x00-\x1f\x7f]'){throw "Model IDs must not contain control characters."}
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$Utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
 $Version="2026-12-24.v1"
 $Ids=@("frankenstein.repo.architecture-audit","frankenstein.repo.regression-triage","frankenstein.repo.targeted-implementation","frankenstein.repo.test-failure-triage","frankenstein.repo.documentation-sync","frankenstein.control.operator-workflow")
 $Specs=@(
