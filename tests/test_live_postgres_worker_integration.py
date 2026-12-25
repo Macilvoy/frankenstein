@@ -1754,7 +1754,11 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
             wait_until(
                 acceptance_finalized,
                 "task finalization and durable supervisor acknowledgement",
-                seconds=min(timeout_seconds, 300),
+                # Real Hermes generations can take several minutes on the
+                # local model server. The overall deadline already bounds
+                # this phase; a shorter fixed cap can fail healthy executions
+                # before the harness has had its configured completion time.
+                seconds=timeout_seconds,
             )
         except AssertionError as exc:
             try:
