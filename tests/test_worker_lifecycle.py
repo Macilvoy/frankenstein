@@ -76,6 +76,21 @@ def test_wait_for_worker_stop_does_not_misreport_uncertain_states(record, expect
     assert result.status == expected
 
 
+def test_wait_for_worker_stop_fails_closed_on_unreadable_status():
+    from integrations.worker_status import WorkerStatusError
+
+    def broken_reader(worker_id):
+        raise WorkerStatusError("private filesystem detail")
+
+    result = wait_for_worker_stop(
+        "worker-a",
+        read_status=broken_reader,
+        monotonic=lambda: 4.0,
+    )
+    assert result.status == "invalid_status"
+    assert result.last_state == "unknown"
+
+
 def test_wait_for_worker_stop_times_out_without_terminating_process():
     now = [0.0]
     record = {
