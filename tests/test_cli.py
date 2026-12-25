@@ -1080,8 +1080,14 @@ def test_worker_start_wait_confirms_ready_without_runtime(monkeypatch, capsys):
     starts = []
     waited = []
     monkeypatch.setattr(WindowsTaskScheduler, "start", lambda self: starts.append(self.worker_id))
-    def wait(worker_id, *, timeout_seconds, poll_interval_seconds):
-        waited.append((worker_id, timeout_seconds, poll_interval_seconds))
+    def wait(
+        worker_id, *, timeout_seconds, poll_interval_seconds,
+        previous_pid=None, previous_started_at=None,
+    ):
+        waited.append((
+            worker_id, timeout_seconds, poll_interval_seconds,
+            previous_pid, previous_started_at,
+        ))
         return WorkerStartWaitResult("ready", 1.25, "running")
     monkeypatch.setattr("integrations.worker_startup.wait_for_worker_ready", wait)
     monkeypatch.setattr(
@@ -1094,8 +1100,36 @@ def test_worker_start_wait_confirms_ready_without_runtime(monkeypatch, capsys):
         "--wait", "--timeout", "25", "--poll-interval", "0.2",
     ]) == 0
     assert starts == ["worker-a"]
-    assert waited == [("worker-a", 25.0, 0.2)]
+    assert waited == [("worker-a", 25.0, 0.2, None, None)]
     assert "ready after 1.2s" in capsys.readouterr().out
+
+
+def test_worker_start_wait_captures_previous_worker_generation(monkeypatch, capsys):
+    from integrations.worker_startup import WorkerStartWaitResult
+    from integrations.worker_status import WorkerStatusStore
+    from integrations.windows_task_scheduler import WindowsTaskScheduler
+
+    observed = []
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "pid": 4321, "started_at": "2026-12-25T17:00:00+00:00",
+        }),
+    )
+    monkeypatch.setattr(WindowsTaskScheduler, "start", lambda self: None)
+    def wait(worker_id, **kwargs):
+        observed.append(kwargs)
+        return WorkerStartWaitResult("ready", 0.1, "running")
+    monkeypatch.setattr("integrations.worker_startup.wait_for_worker_ready", wait)
+
+    assert main(["worker", "start", "--worker-id", "worker-a", "--wait"]) == 0
+    assert observed == [{
+        "timeout_seconds": 60.0,
+        "poll_interval_seconds": 0.5,
+        "previous_pid": 4321,
+        "previous_started_at": "2026-12-25T17:00:00+00:00",
+    }]
+    capsys.readouterr()
 
 
 def test_worker_start_wait_reports_timeout_without_stopping_scheduled_worker(monkeypatch, capsys):
