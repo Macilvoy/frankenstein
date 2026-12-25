@@ -1604,8 +1604,8 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
                 and metadata.get("dispatch_state") == "started"
                 and metadata.get("native_dispatch_mode") == "detached_windows_supervisor"
                 and metadata.get("harness_execution_id")
-                and metadata.get("supervisor_endpoint_id")
-                and metadata.get("supervisor_pid")
+                and metadata.get("native_endpoint_id")
+                and metadata.get("native_process_id")
             )
 
         try:
@@ -1787,7 +1787,7 @@ def test_windows_worker_process_restart_reattaches_real_detached_supervisor(
         assert final_attempt.status == AttemptStatus.SUCCEEDED
         assert final_attempt.metadata["harness_execution_id"] == original_execution_id
         for identity_key in (
-            "supervisor_pid", "supervisor_endpoint_id", "supervisor_root_id",
+            "native_process_id", "native_endpoint_id", "native_root_id",
         ):
             assert (
                 final_attempt.metadata[identity_key]
