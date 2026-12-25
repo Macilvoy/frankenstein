@@ -49,6 +49,11 @@ def test_wait_for_worker_ready_requires_fresh_live_ready_snapshot():
              "process_alive": False, "heartbeat_stale": False},
             "timed_out",
         ),
+        (
+            {"service": {"state": "stopped", "ready": False},
+             "process_alive": False, "heartbeat_stale": False},
+            "process_exited",
+        ),
     ],
 )
 def test_wait_for_worker_ready_does_not_misreport_startup(record, expected):
