@@ -3223,3 +3223,20 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Acceptance: focused diagnostics/CLI coverage and the full Windows Python 3.12/3.13 CI matrix passed. Run #129: **2,711 passed, 55 skipped, 2 warnings** on both Python versions; PowerShell acceptance-script syntax validation passed on both jobs.
 
 **Status: complete (2026-12-25).** [Windows CI run #129](https://github.com/Macilvoy/frankenstein/actions/runs/51821369776) passed on both supported Python versions.
+
+
+## M36.5 — Bounded confirmation of graceful worker shutdown
+
+- Added opt-in `frank worker stop --wait` with configurable positive finite
+  `--timeout` and `--poll-interval`; the existing non-blocking stop behavior
+  remains the default.
+- Added a platform-neutral read-only lifecycle observer. Success requires a
+  published `stopped` service state, `can_exit=true`, and confirmed process
+  exit. Missing/invalid status, stale heartbeat, failed service, unclean
+  process exit, and timeout remain distinct unsuccessful outcomes.
+- The observer never signals, kills, releases leases, or changes native task
+  state. A timeout explicitly leaves graceful draining in progress.
+- Added deterministic tests for successful drain, every uncertain terminal
+  condition, timeout behavior, and invalid timing inputs; added CLI tests for
+  parsing and exit/output behavior.
+- Updated the README and operator guides. Final Windows CI [run #136](https://github.com/Macilvoy/frankenstein/actions/runs/51823253876) passed on Python 3.12 and 3.13 (2,727 passed, 55 skipped, 2 existing warnings per job); PowerShell acceptance-script syntax validation passed on both jobs. Detailed results are in `IMPLEMENTATION_PROGRESS.md`.

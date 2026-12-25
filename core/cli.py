@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime
 from dataclasses import asdict, replace
 import json
+import math
 import os
 import shlex
 import sys
@@ -229,6 +230,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "stop", help="Request graceful shutdown of a running worker."
     )
     worker_stop.add_argument("--worker-id", required=True)
+    worker_stop.add_argument(
+        "--wait", action="store_true",
+        help="Wait for the worker process to publish a clean stopped state (never force-kills it).",
+    )
+    worker_stop.add_argument(
+        "--timeout", type=float, default=60.0,
+        help="Maximum seconds to wait for graceful shutdown (default: 60).",
+    )
+    worker_stop.add_argument(
+        "--poll-interval", type=float, default=0.5,
+        help="Status polling interval while --wait is active (default: 0.5).",
+    )
     worker_install = worker_actions.add_parser(
         "install", help="Register same-user Windows logon startup and restart behavior."
     )
@@ -1246,6 +1259,16 @@ def _dispatch(
             print(f"Worker {args.worker_id}: scheduled task uninstalled.")
             return 0
         if args.worker_action == "stop":
+            if args.wait:
+                for option_name, option_value in (
+                    ("--timeout", args.timeout),
+                    ("--poll-interval", args.poll_interval),
+                ):
+                    if (
+                        not math.isfinite(option_value)
+                        or option_value <= 0
+                    ):
+                        raise ValueError(f"{option_name} must be positive and finite")
             from integrations.worker_control import WorkerControlStore
             record = WorkerStatusStore.read(args.worker_id)
             if record is None:
@@ -1271,8 +1294,27 @@ def _dispatch(
                 )
                 scheduler.disable()
             WorkerControlStore(args.worker_id).request_stop()
-            print(f"Worker {args.worker_id}: graceful shutdown requested.")
-            return 0
+            if not args.wait:
+                print(f"Worker {args.worker_id}: graceful shutdown requested.")
+                return 0
+            from integrations.worker_lifecycle import wait_for_worker_stop
+            outcome = wait_for_worker_stop(
+                args.worker_id,
+                timeout_seconds=args.timeout,
+                poll_interval_seconds=args.poll_interval,
+            )
+            if outcome.status == "stopped":
+                print(
+                    f"Worker {args.worker_id}: stopped cleanly "
+                    f"after {outcome.elapsed_seconds:.1f}s."
+                )
+                return 0
+            print(
+                f"Worker {args.worker_id}: graceful shutdown {outcome.status} "
+                f"after {outcome.elapsed_seconds:.1f}s; no process was terminated.",
+                file=sys.stderr,
+            )
+            return 1
         if args.worker_action in {"status", "diagnose"}:
             from integrations.worker_diagnostics import (
                 build_worker_diagnostic, render_worker_diagnostic,

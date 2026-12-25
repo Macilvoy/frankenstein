@@ -69,3 +69,24 @@ reconciled. A suspected_stuck or terminal-pending classification is advisory;
 it never authorizes termination, lease release, or redispatch. The JSON output
 omits native execution IDs and arbitrary health payload fields; it includes
 only bounded identifiers and fields intended for operator diagnosis.
+
+
+## Confirming graceful shutdown
+
+`frank worker stop` requests a one-shot graceful stop and returns
+immediately. For automation or an operator who needs completion confirmation,
+use:
+
+```powershell
+frank worker stop --worker-id frankenstein-worker-01 --wait
+frank worker stop --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
+```
+
+The bounded observer reports success only when the published service state is
+`stopped`, `can_exit` is true, and the process is confirmed exited. It treats
+missing or malformed status, stale heartbeat, failed service, and process exit
+without a clean terminal snapshot as failures. On timeout it returns without
+terminating anything: graceful shutdown continues to drain active native
+executions. A nonzero result is not permission to kill a process, release a
+lease, or redispatch a task. Use the read-only diagnosis and authoritative
+task/attempt records to decide the next safe action.

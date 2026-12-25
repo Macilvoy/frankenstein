@@ -290,3 +290,16 @@ The status view separates worker-process liveness from service state and
 reports recovery outcomes, retained recovery reasons, and active-session
 health classifications when available. It gives a safe next-step suggestion;
 it never performs recovery or authorizes killing/redispatching native work.
+
+
+Graceful worker shutdown can optionally wait for verified completion:
+
+```powershell
+frank worker stop --worker-id frankenstein-worker-01 --wait
+frank worker stop --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
+```
+
+The wait mode succeeds only after the worker publishes `state=stopped`,
+`can_exit=true`, and its process is no longer alive. A timeout, stale record,
+missing record, failed service, or unclean process exit returns a failure.
+The command never force-kills the worker or native harness executions.
