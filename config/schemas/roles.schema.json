@@ -33,7 +33,7 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "enum": ["codex", "claude-code", "pi", "antigravity", "hermes", "direct"]
+                  "enum": ["codex", "hermes", "omp", "direct"]
                 },
                 "profile": { "type": "string" },
                 "priority": {

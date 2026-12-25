@@ -15,6 +15,7 @@ from core.resources.history import (
     ResourceLockHistoryError,
 )
 from core.resources.resolver import ResourceResolver
+from core.orchestrator.models import TaskResourceReference
 from core.resources.updates import (
     ResourceRecoveryInspection,
     ResourceUpdateError,
@@ -39,6 +40,15 @@ class ResourceVersionReference:
 
 
 @dataclass(frozen=True)
+class TaskResourceVersionReference:
+    task_id: str
+    resource_type: str
+    resource_id: str
+    version: str
+    checksum: str
+
+
+@dataclass(frozen=True)
 class ResourceRetentionInventory:
     """Read-only reference inventory; never authorizes deletion by itself."""
 
@@ -46,6 +56,8 @@ class ResourceRetentionInventory:
     references: tuple[ResourceVersionReference, ...]
     inspected_locations: tuple[tuple[str, UUID], ...]
     problems: tuple[str, ...]
+    task_references: tuple[TaskResourceVersionReference, ...] = ()
+    unreferenced_task_packages: tuple[TaskResourceVersionReference, ...] = ()
 
     @property
     def safe_to_prune(self) -> tuple[ResourceVersionReference, ...]:
@@ -327,21 +339,70 @@ class ProjectResourceService:
         cls,
         *,
         registry: ProjectLocationRegistry,
+        task_repository=None,
+        task_resource_store=None,
     ) -> ResourceRetentionInventory:
         """Inspect all registered checkouts, active locks, and both history snapshots.
 
         Any inaccessible checkout, pending transition directory, malformed
-        lock, or invalid history snapshot makes the inventory incomplete.
-        Only validated canonical history entries are counted. No version is
-        ever marked safe to prune; this inventory is not a deletion authority.
+        lock, invalid history snapshot, or unavailable task-reference source
+        makes the inventory incomplete. When task repository and store are
+        supplied together, every persisted task pin is resolved and verified.
+        No version is ever marked safe to prune.
         """
         references: list[ResourceVersionReference] = []
         inspected: list[tuple[str, UUID]] = []
         problems: list[str] = []
+        task_references: list[TaskResourceVersionReference] = []
+        unreferenced_task_packages: list[TaskResourceVersionReference] = []
+        if (task_repository is None) != (task_resource_store is None):
+            problems.append(
+                "Task resource inventory requires both task_repository and task_resource_store."
+            )
+        elif task_repository is not None:
+            try:
+                task_rows = task_repository.list_task_resource_references()
+                persisted_pins = []
+                for task_id, pins in task_rows:
+                    for pin in pins:
+                        if not isinstance(pin, TaskResourceReference):
+                            raise TypeError("Task repository returned an invalid resource pin.")
+                        persisted_pins.append((task_id, pin))
+                        task_resource_store.resolve(task_id, pin)
+                        task_references.append(TaskResourceVersionReference(
+                            task_id=task_id,
+                            resource_type=pin.type,
+                            resource_id=pin.id,
+                            version=pin.version,
+                            checksum=pin.checksum,
+                        ))
+                orphaned, store_problems = task_resource_store.scan_inventory(
+                    tuple(persisted_pins)
+                )
+                for task_id, pin in orphaned:
+                    task_references_orphan = TaskResourceVersionReference(
+                        task_id=task_id,
+                        resource_type=pin.type,
+                        resource_id=pin.id,
+                        version=pin.version,
+                        checksum=pin.checksum,
+                    )
+                    unreferenced_task_packages.append(task_references_orphan)
+                problems.extend(
+                    f"Task resource store inventory: {problem}"
+                    for problem in store_problems
+                )
+            except Exception as exc:
+                problems.append(
+                    f"Task resource inventory failed: {type(exc).__name__}: {exc}"
+                )
         try:
             projects = registry.list_projects()
         except Exception as exc:
-            return ResourceRetentionInventory(False, (), (), (f"Cannot enumerate projects: {exc}",))
+            return ResourceRetentionInventory(
+                False, (), (), (f"Cannot enumerate projects: {exc}",),
+                tuple(task_references),
+            )
 
         for project in projects:
             for location in project.locations:
@@ -360,34 +421,117 @@ class ProjectResourceService:
                         config_dir,
                         config.manifest.get("resource_lock", "resource-lock.yaml"),
                     )
-                    references.extend(cls._read_lock_references(
-                        lock_path.read_bytes(), project_id=project.project_id,
-                        location_id=location.location_id, lock_kind="current",
-                    ))
+                    # Match the lock used by activation, rollback, and
+                    # recovery so this report cannot combine pre/post-transition
+                    # state from different filesystem moments.
+                    with ResourceUpdateManager._transition_lock(lock_path):
+                        references.extend(cls._read_lock_references(
+                            lock_path.read_bytes(), project_id=project.project_id,
+                            location_id=location.location_id, lock_kind="current",
+                        ))
 
-                    history_root = ResourceUpdateManager._history_root(lock_path)
-                    if history_root.is_symlink():
-                        raise ProjectResourceServiceError(
-                            "Resource lock history root must not be a symlink."
-                        )
-                    if history_root.exists():
-                        pending = tuple(history_root.glob(".pending-*"))
-                        if pending:
+                        history_root = ResourceUpdateManager._history_root(lock_path)
+                        if history_root.is_symlink():
                             raise ProjectResourceServiceError(
-                                "Resource lock history contains unresolved pending "
-                                "transition directories."
+                                "Resource lock history root must not be a symlink."
+                            )
+                        if history_root.exists():
+                            pending = tuple(history_root.glob(".pending-*"))
+                            if pending:
+                                raise ProjectResourceServiceError(
+                                    "Resource lock history contains unresolved pending "
+                                    "transition directories."
+                                )
+
+                        history = ResourceLockHistory(history_root)
+                        entries = history.list_entries()
+                        by_id = {entry.history_id: entry for entry in entries}
+                        if len(by_id) != len(entries):
+                            raise ProjectResourceServiceError(
+                                "Resource lock history contains duplicate identities."
+                            )
+                        for entry in entries:
+                            if entry.parent_history_id == entry.history_id:
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history entry {entry.history_id} "
+                                    "references itself as parent."
+                                )
+                            if entry.parent_history_id is not None:
+                                parent = by_id.get(entry.parent_history_id)
+                                if parent is None:
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a missing parent."
+                                    )
+                                if parent.status != "committed":
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a non-committed parent."
+                                    )
+
+                        children_by_parent: dict[str, list[str]] = {}
+                        parent_counts = {entry.history_id: 0 for entry in entries}
+                        for entry in entries:
+                            if entry.parent_history_id is not None:
+                                children_by_parent.setdefault(
+                                    entry.parent_history_id, []
+                                ).append(entry.history_id)
+                                parent_counts[entry.history_id] += 1
+
+                        ready = [
+                            history_id
+                            for history_id, parent_count in parent_counts.items()
+                            if parent_count == 0
+                        ]
+                        visited_history = 0
+                        while ready:
+                            history_id = ready.pop()
+                            visited_history += 1
+                            for child_id in children_by_parent.get(history_id, ()):
+                                parent_counts[child_id] -= 1
+                                if parent_counts[child_id] == 0:
+                                    ready.append(child_id)
+                        if visited_history != len(entries):
+                            raise ProjectResourceServiceError(
+                                "Resource lock history contains a provenance cycle."
                             )
 
-                    history = ResourceLockHistory(history_root)
-                    for entry in history.list_entries():
-                        for side in (False, True):
-                            snapshot = history.read_snapshot(entry.history_id, after=side)
-                            references.extend(cls._read_lock_references(
-                                snapshot, project_id=project.project_id,
-                                location_id=location.location_id,
-                                lock_kind=f"history:{entry.history_id}:{'after' if side else 'before'}",
-                            ))
-                    inspected.append(identity)
+                        for entry in entries:
+                            if entry.status == "prepared":
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history entry {entry.history_id} "
+                                    "has an unresolved prepared transition."
+                                )
+                            if entry.parent_history_id is not None:
+                                parent = by_id.get(entry.parent_history_id)
+                                if parent is None:
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a missing parent."
+                                    )
+                                if parent.status != "committed":
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history entry {entry.history_id} "
+                                        "references a non-committed parent."
+                                    )
+                                if parent.after_sha256 != entry.before_sha256:
+                                    raise ProjectResourceServiceError(
+                                        f"Resource lock history provenance is discontinuous "
+                                        f"between {parent.history_id} and {entry.history_id}."
+                                    )
+                            if entry.parent_history_id == entry.history_id:
+                                raise ProjectResourceServiceError(
+                                    f"Resource lock history entry {entry.history_id} "
+                                    "references itself as parent."
+                                )
+                            for side in (False, True):
+                                snapshot = history.read_snapshot(entry.history_id, after=side)
+                                references.extend(cls._read_lock_references(
+                                    snapshot, project_id=project.project_id,
+                                    location_id=location.location_id,
+                                    lock_kind=f"history:{entry.history_id}:{'after' if side else 'before'}",
+                                ))
+                        inspected.append(identity)
                 except Exception as exc:
                     problems.append(
                         f"{project.project_id}/{location.location_id}: {type(exc).__name__}: {exc}"
@@ -400,4 +544,6 @@ class ProjectResourceService:
             references=tuple(references),
             inspected_locations=tuple(inspected),
             problems=tuple(problems),
+            task_references=tuple(task_references),
+            unreferenced_task_packages=tuple(unreferenced_task_packages),
         )

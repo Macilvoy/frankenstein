@@ -6,13 +6,15 @@ The execution coordinator owns persisted attempt tracking.
 """
 from __future__ import annotations
 from datetime import datetime, timezone
-from integrations.contracts import HarnessExecution
-
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping
 
 from core.orchestrator.models import AttemptStatus, TaskStatus
+from core.orchestrator.native_sessions import (
+    NativeSessionAffinityRepository,
+    native_session_scope_hash,
+)
 from core.orchestrator.workers import WorkerLease
 from core.policies.authorization import (
     AuthorizationContext,
@@ -23,7 +25,11 @@ from core.policies.authorization import (
     verify_approval_for_dispatch,
     verify_recovery_authorization,
 )
-from .contracts import HarnessExecutionRequest
+from .contracts import (
+    ExecutionRecoveryCapability,
+    HarnessExecution,
+    HarnessExecutionRequest,
+)
 
 
 class HarnessWorkerError(RuntimeError):
@@ -126,6 +132,11 @@ class HarnessWorker:
 
         self._orchestration = orchestration
         self._repository = repository
+        database = getattr(repository, "database", None)
+        self._native_session_affinities = (
+            NativeSessionAffinityRepository(database)
+            if database is not None else None
+        )
         self._workers = worker_coordinator
         self._executions = execution_coordinator
         self._request_factory = request_factory
@@ -138,6 +149,9 @@ class HarnessWorker:
         self._accepting_work = True
         self._shutdown_requested = False
         self._active_sessions = {}
+        self._terminal_ack_pending: set[tuple[str, str]] = set()
+        self._completion_ack_pending = self._terminal_ack_pending
+        self._completion_affinity_finished: set[tuple[str, str]] = set()
 
     def _build_auth_context(
         self,
@@ -175,20 +189,38 @@ class HarnessWorker:
             metadata=base_meta,
         )
 
+    def _invoke_context_builder(self, task: Any, events: Any) -> Any:
+        context_builder = self._context_builder
+        sig = inspect.signature(context_builder)
+        params = sig.parameters
+        accepts_kwargs = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in params.values()
+        )
+        if "events" in params or accepts_kwargs:
+            return context_builder(task, events=events)
+        return context_builder(task)
+
     def _invoke_request_factory(
         self,
         task: Any,
         attempt: Any,
         context_result: Any,
+        events: Any,
     ) -> HarnessExecutionRequest:
         sig = inspect.signature(self._request_factory)
         params = sig.parameters
-        if "context_result" in params or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-        ):
-            return self._request_factory(
-                task, attempt, context_result=context_result
-            )
+        accepts_kwargs = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in params.values()
+        )
+        kwargs = {}
+        if "context_result" in params or accepts_kwargs:
+            kwargs["context_result"] = context_result
+        if "events" in params or accepts_kwargs:
+            kwargs["events"] = events
+        if kwargs:
+            return self._request_factory(task, attempt, **kwargs)
         positional = [
             p for p in params.values()
             if p.kind in (
@@ -201,6 +233,121 @@ class HarnessWorker:
         ):
             return self._request_factory(task, attempt, context_result)
         return self._request_factory(task, attempt)
+
+    def _prepare_native_session_request(
+        self, request: HarnessExecutionRequest
+    ) -> HarnessExecutionRequest:
+        """Reserve an explicitly requested native session before dispatch."""
+        request_metadata = getattr(request, "metadata", {})
+        affinity_key = request_metadata.get("native_session_affinity_key")
+        if affinity_key is None:
+            return request
+        if not isinstance(affinity_key, str) or not affinity_key.strip():
+            raise HarnessWorkerError("Native session affinity key is invalid.")
+        repository = getattr(self, "_native_session_affinities", None)
+        if repository is None:
+            raise HarnessWorkerError(
+                "Native session affinity was requested but durable PostgreSQL "
+                "affinity storage is unavailable."
+            )
+        harness_id = request_metadata.get("harness_id")
+        model_id = request.model_id or request_metadata.get("model")
+        if not isinstance(harness_id, str) or not harness_id.strip():
+            raise HarnessWorkerError("Native session affinity requires harness_id.")
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise HarnessWorkerError("Native session affinity requires model_id.")
+        scope = {
+            "affinity_key": affinity_key,
+            "project_id": request.project_id,
+            "checkout_id": request.checkout_id,
+            "harness_id": harness_id,
+            "model_id": model_id,
+            "role_id": request.role_id,
+        }
+        try:
+            session_id = repository.reserve(
+                **scope,
+                worker_id=self._worker_id,
+                task_id=request.task_id,
+                attempt_id=request.attempt_id,
+            )
+            scope_hash = native_session_scope_hash(**scope)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                f"Native session affinity reservation failed: {type(exc).__name__}"
+            ) from exc
+        metadata = dict(request_metadata)
+        metadata.pop("native_session_affinity_key", None)
+        metadata["native_session_affinity_scope_hash"] = scope_hash
+        if session_id:
+            metadata["native_session_id"] = session_id
+        return replace(request, metadata=metadata)
+
+    def _finish_native_session_affinity(
+        self, task_id: str, attempt_id: str
+    ) -> None:
+        """Release a terminal session, or quarantine missing/uncertain identity."""
+        repository = getattr(self, "_native_session_affinities", None)
+        if repository is None:
+            return
+        attempts = self._repository.get_attempts(task_id)
+        attempt = next(
+            (item for item in attempts if str(item.id) == str(attempt_id)),
+            None,
+        )
+        if attempt is None:
+            raise HarnessWorkerError(
+                "Cannot finalize native session affinity: attempt is missing."
+            )
+        metadata = dict(attempt.metadata or {})
+        scope_hash = metadata.get("native_session_affinity_scope_hash")
+        if not isinstance(scope_hash, str) or not scope_hash:
+            return
+        try:
+            session_id = metadata.get("native_session_id")
+            if isinstance(session_id, str) and session_id:
+                repository.record_session_for_scope(
+                    scope_hash=scope_hash,
+                    worker_id=self._worker_id,
+                    task_id=task_id,
+                    attempt_id=attempt_id,
+                    native_session_id=session_id,
+                )
+            repository.finish_for_scope(
+                scope_hash=scope_hash,
+                worker_id=self._worker_id,
+                task_id=task_id,
+                attempt_id=attempt_id,
+                terminal_confirmed=True,
+            )
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Terminal execution was finalized, but native session affinity "
+                f"could not be safely released: {type(exc).__name__}."
+            ) from exc
+
+    def _quarantine_native_session_affinity(
+        self, request: HarnessExecutionRequest | None
+    ) -> None:
+        repository = getattr(self, "_native_session_affinities", None)
+        if request is None or repository is None:
+            return
+        scope_hash = getattr(request, "metadata", {}).get(
+            "native_session_affinity_scope_hash"
+        )
+        if not isinstance(scope_hash, str) or not scope_hash:
+            return
+        try:
+            repository.finish_for_scope(
+                scope_hash=scope_hash,
+                worker_id=self._worker_id,
+                task_id=request.task_id,
+                attempt_id=request.attempt_id,
+                terminal_confirmed=False,
+            )
+        except Exception:
+            # Preserve the reservation if its ownership cannot be proven.
+            pass
 
     def _claim_and_dispatch_trusted(self) -> HarnessWorkerSession | None:
         """Identify READY task, prepare context & evaluate policy before claiming."""
@@ -246,7 +393,7 @@ class HarnessWorker:
             )
 
         try:
-            context_result = context_builder(task)
+            context_result = self._invoke_context_builder(task, events)
         except Exception as exc:
             raise HarnessWorkerError(
                 f"Context preparation failed before claiming: {type(exc).__name__}"
@@ -267,7 +414,7 @@ class HarnessWorker:
                 )
 
         prepared_request = self._invoke_request_factory(
-            task, attempt, context_result
+            task, attempt, context_result, events
         )
         if not isinstance(prepared_request, HarnessExecutionRequest):
             raise TypeError(
@@ -344,6 +491,7 @@ class HarnessWorker:
             return None
 
         try:
+            prepared_request = self._prepare_native_session_request(prepared_request)
             execution = self._executions.start(
                 prepared_request,
                 actor=self._worker_id,
@@ -355,6 +503,7 @@ class HarnessWorker:
                 execution=execution,
             ))
         except Exception as exc:
+            self._quarantine_native_session_affinity(prepared_request)
             try:
                 current = None
                 attempts = self._repository.get_attempts(task_id)
@@ -465,6 +614,7 @@ class HarnessWorker:
                     "the claimed task."
                 )
 
+            request = self._prepare_native_session_request(request)
             execution = self._executions.start(
                 request,
                 actor=self._worker_id,
@@ -478,6 +628,7 @@ class HarnessWorker:
             ))
 
         except Exception as exc:
+            self._quarantine_native_session_affinity(locals().get("request"))
             try:
                 # Only a queued attempt with no dispatch intent is a definite
                 # pre-dispatch failure. The database finalizes it atomically.
@@ -525,13 +676,15 @@ class HarnessWorker:
                 "The lease is retained for reconciliation."
             ) from exc
 
-    def recover_next_execution(self) -> HarnessWorkerSession | None:
+    def recover_next_execution(self, *, task_id: str | None = None) -> HarnessWorkerSession | None:
         """Reauthorize before claiming and reattaching to an existing execution."""
+        context_result = None
+        events = None
         trusted = bool(getattr(self, "_enforce_trusted_dispatch", False)) or (
             getattr(self, "_authorization_evaluator", None) is not None
         )
         if trusted:
-            candidate = self._orchestration.find_recoverable_task()
+            candidate = self._orchestration.find_recoverable_task(task_id=task_id)
             if candidate is None:
                 return None
             task_id = str(candidate.id)
@@ -547,7 +700,14 @@ class HarnessWorker:
             if not callable(context_builder):
                 raise HarnessWorkerError("Trusted recovery context_builder is not configured.")
             # Rebuild the same verified project context used by normal dispatch.
-            context_result = context_builder(task)
+            events = self._repository.list_events(task_id)
+            try:
+                context_result = self._invoke_context_builder(task, events)
+            except Exception as exc:
+                raise HarnessWorkerError(
+                    "Recovery context preparation failed; the existing execution "
+                    "was not reattached or redispatched."
+                ) from exc
             if task.request.project_id is not None and getattr(context_result, "project_id", None) != task.request.project_id:
                 raise HarnessWorkerError("Recovery context project identity does not match task.")
             if task.request.checkout_id is not None and getattr(context_result, "checkout_location_id", None) != task.request.checkout_id:
@@ -556,7 +716,6 @@ class HarnessWorker:
             decision = evaluate_authorization(getattr(self, "_authorization_evaluator", None), auth_context)
             if decision.outcome not in (AuthorizationOutcome.SATISFIED, AuthorizationOutcome.REQUIRES_HUMAN_APPROVAL):
                 raise HarnessWorkerError("Recovery blocked: current authorization is not satisfied.")
-            events = self._repository.list_events(task_id)
             valid, reason = verify_recovery_authorization(
                 events,
                 requirements=task.request.authorization_requirements,
@@ -586,10 +745,13 @@ class HarnessWorker:
             )
         else:
             # Explicitly retained low-level path for custom, non-runtime workers.
-            lease = self._orchestration.claim_recoverable_task(
-                worker_id=self._worker_id,
-                lease_seconds=self._lease_seconds,
-            )
+            claim_options = {
+                "worker_id": self._worker_id,
+                "lease_seconds": self._lease_seconds,
+            }
+            if task_id is not None:
+                claim_options["task_id"] = task_id
+            lease = self._orchestration.claim_recoverable_task(**claim_options)
         if lease is None:
             return None
 
@@ -628,12 +790,28 @@ class HarnessWorker:
                 )
 
             metadata = dict(attempt.metadata or {})
+            harness_id = attempt.harness_id
+            if not isinstance(harness_id, str) or not harness_id.strip():
+                raise HarnessWorkerError(
+                    "Recovered attempt has no persisted harness assignment."
+                )
+            recovery_capabilities = self._executions.recovery_capabilities(
+                harness_id
+            )
 
             terminal_statuses = {
                 "succeeded", "failed", "cancelled", "interrupted"
             }
 
             if attempt.status.value in terminal_statuses:
+                if (
+                    ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION
+                    not in recovery_capabilities
+                ):
+                    raise HarnessWorkerError(
+                        f"Harness '{harness_id}' does not declare terminal-state "
+                        "reconciliation; manual reconciliation is required."
+                    )
                 required_identity = (
                     "harness_execution_id",
                     "native_process_id",
@@ -646,8 +824,7 @@ class HarnessWorker:
                     for key in required_identity
                 )
                 if (
-                    attempt.harness_id != "codex"
-                    or metadata.get("dispatch_state") != "started"
+                    metadata.get("dispatch_state") != "started"
                     or not identity_complete
                     or attempt.started_at is None
                     or not metadata.get("last_reconciled_at")
@@ -658,11 +835,17 @@ class HarnessWorker:
                     )
 
                 try:
+                    persist_intent = getattr(
+                        self._executions, "persist_completion_ack_intent", None
+                    )
+                    if callable(persist_intent):
+                        persist_intent(task_id, attempt_id)
                     self._orchestration.finalize_execution(
                         lease,
                         attempt_id,
                         actor=f"recovery:{self._worker_id}",
                     )
+                    self._finish_native_session_affinity(task_id, attempt_id)
                 except Exception as finalize_exc:
                     raise HarnessWorkerError(
                         "Terminal recovery finalization failed; reconciliation "
@@ -671,45 +854,119 @@ class HarnessWorker:
 
                 return None
 
+            if attempt.status.value != "running":
+                raise HarnessWorkerError(
+                    f"Recovered attempt status '{attempt.status.value}' is not "
+                    "eligible for live process reattachment."
+                )
             if (
-                attempt.status.value != "running"
-                or attempt.harness_id != "codex"
-                or metadata.get("dispatch_state") != "started"
-                or not metadata.get("harness_execution_id")
-                or not metadata.get("native_process_id")
-                or not metadata.get("native_manifest_path")
-                or not metadata.get("native_session_id")
+                ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT
+                not in recovery_capabilities
+            ):
+                raise HarnessWorkerError(
+                    f"Harness '{harness_id}' does not declare live process "
+                    "reattachment; manual reconciliation is required."
+                )
+            restore_existing = getattr(self._executions, "restore_existing", None)
+            supports_restoration = getattr(self._executions, "supports_adapter_restoration", None)
+            restore_required = (
+                supports_restoration(harness_id)
+                if callable(supports_restoration)
+                else callable(restore_existing)
+            )
+            identity_validator = getattr(
+                self._executions, "validate_recovery_identity", None
+            )
+            if callable(identity_validator):
+                identity_complete = identity_validator(harness_id, metadata)
+            else:
+                identity_complete = all(
+                    isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                    for key in (
+                        "native_process_id", "native_manifest_path", "native_session_id",
+                    )
+                )
+            if (
+                metadata.get("dispatch_state") != "started"
+                or not isinstance(metadata.get("harness_execution_id"), str)
+                or not metadata["harness_execution_id"].strip()
+                or not identity_complete
                 or attempt.started_at is None
             ):
                 raise HarnessWorkerError(
                     "Persisted execution identity is incomplete or "
                     "ineligible for automatic recovery."
                 )
+            if restore_required:
+                if not callable(restore_existing):
+                    raise HarnessWorkerError("Execution coordinator cannot restore the configured adapter.")
+                # Rebuild the same task-scoped request, then ask the adapter to
+                # authenticate and restore its in-memory record around the
+                # existing execution. This path must never start a new one.
+                if events is None:
+                    events = self._repository.list_events(task_id)
+                if context_result is None:
+                    context_builder = getattr(self, "_context_builder", None)
+                    if not callable(context_builder):
+                        raise HarnessWorkerError(
+                            "Live execution recovery requires the trusted context builder."
+                        )
+                    context_result = self._invoke_context_builder(task, events)
+                    if task.request.project_id is not None and getattr(context_result, "project_id", None) != task.request.project_id:
+                        raise HarnessWorkerError("Recovery context project identity does not match task.")
+                    if task.request.checkout_id is not None and getattr(context_result, "checkout_location_id", None) != task.request.checkout_id:
+                        raise HarnessWorkerError("Recovery context checkout identity does not match task.")
+                request = self._invoke_request_factory(task, attempt, context_result, events)
+                if not isinstance(request, HarnessExecutionRequest):
+                    raise HarnessWorkerError("Recovery request factory returned an invalid request.")
+                if request.task_id != task_id or request.attempt_id != attempt_id:
+                    raise HarnessWorkerError("Recovery request factory changed task/attempt identity.")
+                request_metadata = dict(request.metadata or {})
+                request_metadata["harness_id"] = harness_id
+                persisted_session = metadata.get("native_session_id")
+                if isinstance(persisted_session, str) and persisted_session:
+                    request_metadata["native_session_id"] = persisted_session
+                request = replace(request, metadata=request_metadata)
+                execution = restore_existing(
+                    request, actor=f"recovery:{self._worker_id}",
+                )
+            else:
+                # Compatibility for custom low-level coordinators predating the
+                # authenticated adapter restoration contract.
+                execution = HarnessExecution(
+                    execution_id=str(metadata["harness_execution_id"]),
+                    harness_id=harness_id,
+                    task_id=task_id,
+                    attempt_id=attempt_id,
+                    status="running",
+                    started_at=attempt.started_at,
+                    native_session_id=str(metadata["native_session_id"]),
+                    metadata={},
+                )
 
-            # poll() may reattach only after validating the native process
-            # identity. It never starts a replacement execution.
+            # First poll occurs only after the configured adapter has restored
+            # any adapter-owned state required for this existing execution.
             result = self._executions.poll(
                 task_id,
                 attempt_id,
                 actor=f"recovery:{self._worker_id}",
             )
 
-            execution = HarnessExecution(
-                execution_id=str(metadata["harness_execution_id"]),
-                harness_id="codex",
-                task_id=task_id,
-                attempt_id=attempt_id,
+            recovered_metadata = {
+                **dict(getattr(execution, "metadata", {}) or {}),
+                "recovered": "true",
+            }
+            recovered_session_id = metadata.get("native_session_id")
+            if not isinstance(recovered_session_id, str) or not recovered_session_id:
+                recovered_session_id = getattr(execution, "native_session_id", None)
+            execution = replace(
+                execution,
                 status=str(result.status),
                 started_at=attempt.started_at,
-                native_session_id=str(metadata["native_session_id"]),
-                metadata={
-                    "recovered": "true",
-                    "process_id": str(metadata["native_process_id"]),
-                    "manifest_path": str(metadata["native_manifest_path"]),
-                    "event_log_path": str(
-                        metadata.get("native_event_log_path", "")
-                    ),
-                },
+                native_session_id=(
+                    str(recovered_session_id) if recovered_session_id else None
+                ),
+                metadata=recovered_metadata,
             )
 
             return self._remember_session(HarnessWorkerSession(
@@ -719,16 +976,19 @@ class HarnessWorker:
                 execution=execution,
             ))
 
+        except HarnessWorkerError:
+            # Capability and identity failures are actionable; preserve their
+            # exact classification while retaining the recovery lease.
+            raise
         except Exception as exc:
             # A failed reattachment is not proof that the native execution is
-            # permanently unrecoverable. In particular, context and backend
-            # failures are transient. Preserve execution evidence and allow a
-            # later recovery attempt; never redispatch from this path.
+            # permanently unrecoverable. Preserve evidence and never redispatch.
             raise HarnessWorkerError(
-                "Existing Codex execution could not be safely reattached. "
+                f"Existing {attempt.harness_id if attempt else 'harness'} "
+                "execution could not be safely reattached or reconciled. "
                 "No redispatch was attempted. The execution evidence was "
-                "preserved so a later recovery attempt can retry. Inspect "
-                "the recovery lease before any further action."
+                "preserved so a later recovery attempt can retry. The "
+                "recovery lease remains retained."
             ) from exc
 
     def heartbeat(
@@ -761,7 +1021,80 @@ class HarnessWorker:
         session: HarnessWorkerSession,
     ) -> tuple[HarnessWorkerSession, Any]:
         """Renew the lease, then poll and reconcile native execution."""
-        renewed = self.heartbeat(session)
+        if not hasattr(self, "_terminal_ack_pending"):
+            self._terminal_ack_pending = set(
+                getattr(self, "_completion_ack_pending", set())
+            )
+        self._completion_ack_pending = self._terminal_ack_pending
+        if not hasattr(self, "_completion_affinity_finished"):
+            self._completion_affinity_finished = set()
+        retried = self._retry_completion_acknowledgement(session)
+        if retried is not None:
+            return session, retried
+        try:
+            renewed = self.heartbeat(session)
+        except HarnessWorkerError as heartbeat_error:
+            # A native adapter may have durably recorded terminal state just as
+            # the ordinary lease expires. Reclaim only this exact task through
+            # the normal authorization/recovery path; never reuse the stale lease.
+            try:
+                self._persist_execution_completion_intent(session)
+                recovered = self.recover_next_execution(task_id=session.task_id)
+                if recovered is not None or not self._task_attempt_is_finalized(
+                    session.task_id, session.attempt_id,
+                ):
+                    raise HarnessWorkerError(
+                        "The lost lease could not be replaced by a finalized terminal recovery."
+                    )
+                key = (session.task_id, session.attempt_id)
+                self._terminal_ack_pending.add(key)
+                self._completion_affinity_finished.add(key)
+                result = self._retry_completion_acknowledgement(session)
+                if result is None:
+                    raise HarnessWorkerError(
+                        "Terminal recovery completed without a durable acknowledgement result."
+                    )
+                self._forget_session(session)
+                return session, result
+            except Exception as recovery_error:
+                raise HarnessWorkerError(
+                    "Worker lease renewal failed and terminal execution recovery "
+                    "could not safely finalize and acknowledge the existing attempt."
+                ) from recovery_error
+
+        # The independent WorkerService drives this poll method directly.
+        # Deliver pending cancellation before polling so cancellation does not
+        # depend on a separate caller invoking checkpoint().
+        control_reader = getattr(
+            self._orchestration, "get_pending_worker_control", None
+        )
+        pending_before_poll = None
+        if callable(control_reader):
+            try:
+                pending_before_poll = control_reader(renewed.lease)
+            except Exception as exc:
+                raise HarnessWorkerError(
+                    "Unable to read pending worker control before native polling."
+                ) from exc
+
+        if pending_before_poll is not None:
+            action = getattr(pending_before_poll, "action", None)
+            if action not in ("pause", "cancel"):
+                raise HarnessWorkerError(
+                    "Worker received an unsupported control action."
+                )
+            if action == "cancel":
+                try:
+                    # Repeated requests are intentional: native cancellation
+                    # must remain requested until terminal state is observed.
+                    self._executions.cancel(
+                        renewed.task_id,
+                        renewed.attempt_id,
+                    )
+                except Exception as exc:
+                    raise HarnessWorkerError(
+                        "Native cancellation request failed; control remains pending."
+                    ) from exc
 
         try:
             result = self._executions.poll(
@@ -791,14 +1124,16 @@ class HarnessWorker:
 
         if normalized in terminal:
             try:
-                pending = self._orchestration.get_pending_worker_control(
-                    renewed.lease
+                pending = (
+                    control_reader(renewed.lease)
+                    if callable(control_reader) else None
                 )
             except Exception as exc:
                 raise HarnessWorkerError(
                     "Unable to verify task controls before finalization."
                 ) from exc
 
+            self._persist_execution_completion_intent(renewed)
             if pending is not None:
                 try:
                     acknowledged = self._orchestration.apply_worker_control(
@@ -816,17 +1151,29 @@ class HarnessWorker:
                         "Retain the latest session and reconcile task state."
                     )
             else:
-                try:
-                    self._orchestration.finalize_execution(
-                        renewed.lease,
-                        renewed.attempt_id,
-                        actor=self._worker_id,
-                    )
-                except Exception as exc:
-                    raise HarnessWorkerError(
-                        "Terminal execution could not be finalized. "
-                        "Reconcile task and lease state before continuing."
-                    ) from exc
+                # An adapter-managed execution can be independently reconciled by the
+                # startup recovery path before this worker's first terminal poll.
+                # In that case PostgreSQL may already contain the terminal
+                # attempt and finalized task. Re-finalizing through the expired
+                # worker lease is invalid; continue directly to durable ACK.
+                if not self._task_attempt_is_finalized(
+                    renewed.task_id, renewed.attempt_id,
+                ):
+                    try:
+                        self._orchestration.finalize_execution(
+                            renewed.lease,
+                            renewed.attempt_id,
+                            actor=self._worker_id,
+                        )
+                    except Exception as exc:
+                        raise HarnessWorkerError(
+                            "Terminal execution could not be finalized. "
+                            "Reconcile task and lease state before continuing."
+                        ) from exc
+
+            self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
+            self._finish_terminal_affinity_once(renewed)
+            self._acknowledge_execution_completion(renewed)
 
         if normalized in terminal:
             self._forget_session(renewed)
@@ -848,6 +1195,20 @@ class HarnessWorker:
         describing the checkpoint. A None action means no control
         was pending.
         """
+        if not hasattr(self, "_terminal_ack_pending"):
+            self._terminal_ack_pending = set(
+                getattr(self, "_terminal_ack_pending", set())
+            )
+        if not hasattr(self, "_completion_affinity_finished"):
+            self._completion_affinity_finished = set()
+        retried = self._retry_completion_acknowledgement(session)
+        if retried is not None:
+            return session, {
+                "action": "terminal_ack_retry",
+                "acknowledged": True,
+                "execution_status": getattr(retried, "status", None),
+            }
+
         renewed = self.heartbeat(session)
 
         try:
@@ -932,6 +1293,7 @@ class HarnessWorker:
                 ),
             }
 
+        self._persist_execution_completion_intent(renewed)
         try:
             acknowledged = self._orchestration.apply_worker_control(
                 renewed.lease
@@ -947,6 +1309,9 @@ class HarnessWorker:
                 "Control request disappeared before acknowledgement."
             )
 
+        self._terminal_ack_pending.add((renewed.task_id, renewed.attempt_id))
+        self._finish_terminal_affinity_once(renewed)
+        self._acknowledge_execution_completion(renewed)
         self._forget_session(renewed)
         return renewed, {
             "action": action,
@@ -956,6 +1321,127 @@ class HarnessWorker:
             ),
             "execution_status": normalized,
         }
+
+    def _retry_completion_acknowledgement(
+        self, session: HarnessWorkerSession
+    ) -> Any | None:
+        """Retry post-finalization work without renewing an already released lease."""
+        pending = getattr(self, "_terminal_ack_pending", set())
+        key = (session.task_id, session.attempt_id)
+        if key not in pending:
+            return None
+        try:
+            result = self._executions.poll(
+                session.task_id, session.attempt_id, actor=self._worker_id,
+            )
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Terminal ACK retry could not refresh the persisted harness result "
+                f"({type(exc).__name__}); retain the execution for reconciliation."
+            ) from exc
+        try:
+            self._finish_terminal_affinity_once(session)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Terminal ACK retry could not finalize native session affinity "
+                f"({type(exc).__name__}); retain the execution for reconciliation."
+            ) from exc
+        try:
+            self._acknowledge_execution_completion(session)
+        except Exception as exc:
+            detail = (
+                " ".join(str(exc).split())[:360]
+                if isinstance(exc, HarnessWorkerError)
+                else type(exc).__name__
+            )
+            raise HarnessWorkerError(
+                "Task finalization is durable but execution acknowledgement remains "
+                f"pending: {detail}"
+            ) from exc
+        self._forget_session(session)
+        return result
+
+    def _finish_terminal_affinity_once(
+        self, session: HarnessWorkerSession
+    ) -> None:
+        key = (session.task_id, session.attempt_id)
+        finished = getattr(self, "_completion_affinity_finished", None)
+        if finished is None:
+            finished = set()
+            self._completion_affinity_finished = finished
+        if key not in finished:
+            self._finish_native_session_affinity(
+                session.task_id, session.attempt_id
+            )
+            finished.add(key)
+
+    def _task_attempt_is_finalized(self, task_id: str, attempt_id: str) -> bool:
+        """Return true only when PostgreSQL already records this current terminal attempt."""
+        task_reader = getattr(self._repository, "get_task", None)
+        attempts_reader = getattr(self._repository, "get_attempts", None)
+        if not callable(task_reader) or not callable(attempts_reader):
+            return False
+        task = task_reader(task_id)
+        if task is None or str(getattr(task, "current_attempt_id", "")) != str(attempt_id):
+            return False
+        if getattr(task, "status", None) not in {
+            TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED,
+            TaskStatus.WAITING,
+        }:
+            return False
+        attempts = attempts_reader(task_id)
+        attempt = next(
+            (item for item in attempts if str(getattr(item, "id", "")) == str(attempt_id)),
+            None,
+        )
+        return attempt is not None and getattr(attempt, "status", None) in {
+            AttemptStatus.SUCCEEDED, AttemptStatus.FAILED,
+            AttemptStatus.CANCELLED, AttemptStatus.INTERRUPTED,
+        }
+
+    def _persist_execution_completion_intent(self, session: HarnessWorkerSession) -> None:
+        """Persist any adapter-required completion acknowledgement before finalization."""
+        persist = getattr(self._executions, "persist_completion_ack_intent", None)
+        if not callable(persist):
+            return
+        try:
+            persist(session.task_id, session.attempt_id)
+        except Exception as exc:
+            raise HarnessWorkerError(
+                "Execution completion acknowledgement intent could not be persisted; "
+                "task finalization was withheld."
+            ) from exc
+
+    def _acknowledge_execution_completion(
+        self, session: HarnessWorkerSession
+    ) -> None:
+        """Complete an adapter-owned acknowledgement after task finalization."""
+        pending = getattr(self, "_terminal_ack_pending", None)
+        if pending is None:
+            pending = getattr(self, "_completion_ack_pending", set())
+        self._terminal_ack_pending = pending
+        self._completion_ack_pending = pending
+        acknowledge = getattr(self._executions, "acknowledge_completion", None)
+        if not callable(acknowledge):
+            acknowledge = getattr(self._executions, "acknowledge_terminal", None)
+        if not callable(acknowledge):
+            pending.discard((session.task_id, session.attempt_id))
+            getattr(self, "_completion_affinity_finished", set()).discard(
+                (session.task_id, session.attempt_id)
+            )
+            return
+        try:
+            acknowledge(session.task_id, session.attempt_id)
+        except Exception as exc:
+            detail = " ".join(str(exc).split())[:600]
+            raise HarnessWorkerError(
+                "Execution completion acknowledgement failed and remains pending: "
+                f"{type(exc).__name__}: {detail}"
+            ) from exc
+        pending.discard((session.task_id, session.attempt_id))
+        getattr(self, "_completion_affinity_finished", set()).discard(
+            (session.task_id, session.attempt_id)
+        )
 
     def cancel(self, session: HarnessWorkerSession) -> Any:
         """Request native cancellation without releasing the lease."""
@@ -1003,9 +1489,10 @@ class HarnessWorker:
         return session
 
     def _forget_session(self, session: HarnessWorkerSession) -> None:
-        """Forget a session only when its task/attempt identity matches."""
+        """Forget a session only if it is still the currently registered object."""
         key = (session.task_id, session.attempt_id)
-        self._active_sessions.pop(key, None)
+        if self._active_sessions.get(key) is session:
+            self._active_sessions.pop(key, None)
 
     def request_shutdown(self) -> dict[str, object]:
         """Stop new claims without cancelling or releasing active executions."""

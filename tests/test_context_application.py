@@ -20,7 +20,7 @@ class StubEnvironment:
 
 def prepare_project(tmp_path, name="project-one"):
     project_dir = tmp_path / name
-    shutil.copytree(EXAMPLES / "trendscope", project_dir)
+    shutil.copytree(EXAMPLES / "sample-project", project_dir)
 
     lock = {
         "schema_version": 1,
@@ -50,7 +50,7 @@ def prepare_project(tmp_path, name="project-one"):
     return project_dir
 
 
-def make_application(tmp_path, registry):
+def make_application(tmp_path, registry, *, task_repository=None, task_resource_store=None):
     global_root = tmp_path / "global"
     global_root.mkdir()
 
@@ -60,6 +60,8 @@ def make_application(tmp_path, registry):
         location_registry=registry,
         builtin_resource_root=ROOT / "resources",
         global_resource_root=global_root,
+        task_repository=task_repository,
+        task_resource_store=task_resource_store,
     )
 
 
@@ -76,16 +78,16 @@ def test_application_builds_context_for_verified_checkout_with_metrics(tmp_path)
             ContextRequest(
                 task_id="context-app-001",
                 task_description="Update the project",
-                project_id="trendscope",
+                project_id="sample-project",
                 checkout_location_id=str(location.location_id),
             )
         )
 
         assert outcome.result.task_id == "context-app-001"
-        assert outcome.result.project_id == "trendscope"
+        assert outcome.result.project_id == "sample-project"
         assert outcome.result.checkout_location_id == str(location.location_id)
         assert outcome.metrics.task_id == "context-app-001"
-        assert outcome.metrics.project_id == "trendscope"
+        assert outcome.metrics.project_id == "sample-project"
         assert outcome.metrics.checkout_location_id == str(location.location_id)
         assert outcome.metrics.preparation_ms >= 0
     finally:
@@ -107,7 +109,7 @@ def test_application_rejects_conflicting_checkout_selection(tmp_path):
         request = ContextRequest(
             task_id="context-app-002",
             task_description="Update the project",
-            project_id="trendscope",
+            project_id="sample-project",
             checkout_location_id=str(first_location.location_id),
         )
 
@@ -116,5 +118,267 @@ def test_application_rejects_conflicting_checkout_selection(tmp_path):
                 request,
                 location_id=second_location.location_id,
             )
+    finally:
+        application.close()
+
+
+
+class StubServiceManager:
+    def __init__(self, *, operation_success=True, inspection_state="ready", healthy=True):
+        from core.environment.services import ServiceInspection, ServiceOperationResult
+
+        self.operation_success = operation_success
+        self.inspection_state = inspection_state
+        self.healthy = healthy
+        self.started = []
+        self._inspection_type = ServiceInspection
+        self._operation_type = ServiceOperationResult
+
+    def start(self, identifier):
+        self.started.append(identifier)
+        return self._operation_type(
+            identifier=identifier,
+            success=self.operation_success,
+            state=self.inspection_state,
+            diagnostic="stub startup",
+            changed=True,
+        )
+
+    def health_check(self, identifier):
+        return self._inspection_type(
+            identifier=identifier,
+            state=self.inspection_state,
+            ownership="frankenstein_managed",
+            active=self.inspection_state == "ready",
+            healthy=self.healthy,
+            diagnostic="stub health",
+        )
+
+
+class StubManagedEnvironment(StubEnvironment):
+    def __init__(self, service_manager):
+        self.services = service_manager
+
+
+def test_application_starts_only_services_required_by_configured_capabilities(tmp_path):
+    service_manager = StubServiceManager()
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(service_manager),
+        context=ContextEngine(),
+    )
+
+    try:
+        assert application.start_required_services() == ()
+        assert service_manager.started == []
+
+        # Explicit capability requirements are started and verified.
+        results = application.start_required_services(("postgresql",))
+        assert len(results) == 1
+        assert service_manager.started == ["postgresql"]
+        assert application.diagnostics[-1] == "Required service postgresql is ready."
+    finally:
+        application.close()
+
+
+def test_application_refuses_to_continue_when_required_service_is_unhealthy():
+    service_manager = StubServiceManager(
+        inspection_state="degraded",
+        healthy=False,
+    )
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(service_manager),
+        context=ContextEngine(),
+    )
+
+    try:
+        with pytest.raises(RuntimeError, match="not ready"):
+            application.start_required_services(("postgresql",))
+    finally:
+        application.close()
+
+
+def test_application_rejects_duplicate_required_service_ids():
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(StubServiceManager()),
+        context=ContextEngine(),
+    )
+
+    try:
+        with pytest.raises(ValueError, match="unique"):
+            application.start_required_services(("postgresql", "POSTGRESQL"))
+    finally:
+        application.close()
+
+
+
+def test_application_automatically_starts_postgresql_when_orchestration_is_configured():
+    service_manager = StubServiceManager()
+    application = ApplicationRuntime(
+        environment=StubManagedEnvironment(service_manager),
+        context=ContextEngine(),
+        orchestration=object(),
+    )
+
+    try:
+        results = application.start_required_services()
+        assert len(results) == 1
+        assert service_manager.started == ["postgresql"]
+    finally:
+        application.close()
+
+
+def test_create_application_wires_project_authorization_and_artifact_redactor(
+    monkeypatch,
+):
+    from core.application import create_application
+
+    resolver = object()
+    captured = {}
+
+    class TrustedArtifactRedactor:
+        def redact_artifact(self, artifact, content):
+            raise AssertionError("composition test must not execute redaction")
+
+    redactor = TrustedArtifactRedactor()
+    task_store = object()
+
+    class StubContext:
+        def __init__(self, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    class StubRepository:
+        def __init__(self, database, *, project_authorization_resolver=None):
+            captured["repository_resolver"] = project_authorization_resolver
+
+    class StubOrchestration:
+        def __init__(self, **kwargs):
+            captured["service_resolver"] = kwargs.get(
+                "project_authorization_resolver"
+            )
+
+    class StubCoordinator:
+        def __init__(self, **kwargs):
+            captured["artifact_redactor"] = kwargs.get("artifact_redactor")
+
+    monkeypatch.setattr("core.application.EnvironmentManager", lambda **kwargs: StubEnvironment())
+    monkeypatch.setattr("core.application.ContextEngine", StubContext)
+    monkeypatch.setattr("core.application.PostgresTaskRepository", StubRepository)
+    monkeypatch.setattr("core.application.WorkerCoordinator", lambda database: object())
+    monkeypatch.setattr("core.application.TaskControlService", lambda database: object())
+    monkeypatch.setattr("core.application.OrchestrationService", StubOrchestration)
+    monkeypatch.setattr("core.application.HarnessExecutionCoordinator", StubCoordinator)
+
+    application = create_application(
+        auto_activate_integrations=False,
+        database_runtime=object(),
+        project_authorization_resolver=resolver,
+        artifact_redactor=redactor,
+        task_resource_store=task_store,
+    )
+    try:
+        assert application.project_authorization_resolver is resolver
+        assert application.task_resource_store is task_store
+        assert captured == {
+            "repository_resolver": resolver,
+            "service_resolver": resolver,
+            "artifact_redactor": redactor,
+        }
+    finally:
+        application.close()
+
+
+def test_application_retention_inventory_automatically_includes_task_references(tmp_path):
+    import hashlib
+
+    from core.orchestrator.models import TaskResourceReference
+    from core.resources.task_store import TaskResourceStore
+
+    project_dir = prepare_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(project_dir)
+    content = "Application-managed task resource."
+    pin = TaskResourceReference(
+        id="task.instructions",
+        type="instruction",
+        version="1.0.0",
+        checksum=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+    )
+    store = TaskResourceStore(tmp_path / "task-store")
+    store.install("task-app-001", pin, content)
+
+    class Repository:
+        def __init__(self):
+            self.calls = 0
+
+        def list_task_resource_references(self):
+            self.calls += 1
+            return (("task-app-001", (pin,)),)
+
+    repository = Repository()
+    application = make_application(
+        tmp_path,
+        registry,
+        task_repository=repository,
+        task_resource_store=store,
+    )
+
+    try:
+        inventory = application.resource_retention_inventory()
+
+        assert repository.calls == 1
+        assert inventory.complete
+        assert len(inventory.task_references) == 1
+        assert inventory.task_references[0].task_id == "task-app-001"
+        assert inventory.safe_to_prune == ()
+    finally:
+        application.close()
+
+
+def test_application_retention_inventory_fails_closed_when_task_store_is_not_configured(tmp_path):
+    project_dir = prepare_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(project_dir)
+
+    class Repository:
+        def list_task_resource_references(self):
+            return ()
+
+    application = make_application(
+        tmp_path,
+        registry,
+        task_repository=Repository(),
+    )
+
+    try:
+        inventory = application.resource_retention_inventory()
+
+        assert not inventory.complete
+        assert any("requires both" in problem for problem in inventory.problems)
+        assert inventory.safe_to_prune == ()
+    finally:
+        application.close()
+
+
+def test_application_retention_inventory_fails_closed_when_task_repository_is_not_configured(tmp_path):
+    from core.resources.task_store import TaskResourceStore
+
+    project_dir = prepare_project(tmp_path)
+    registry = ProjectLocationRegistry(registry_dir=tmp_path / "registry")
+    registry.register(project_dir)
+    application = make_application(
+        tmp_path,
+        registry,
+        task_resource_store=TaskResourceStore(tmp_path / "task-store"),
+    )
+
+    try:
+        inventory = application.resource_retention_inventory()
+
+        assert not inventory.complete
+        assert any("requires both" in problem for problem in inventory.problems)
+        assert inventory.safe_to_prune == ()
     finally:
         application.close()

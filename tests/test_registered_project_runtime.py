@@ -16,8 +16,8 @@ EXAMPLES = ROOT / "docs" / "examples" / "project-configs"
 
 
 def prepare_project(tmp_path):
-    project_dir = tmp_path / "trendscope"
-    shutil.copytree(EXAMPLES / "trendscope", project_dir)
+    project_dir = tmp_path / "sample-project"
+    shutil.copytree(EXAMPLES / "sample-project", project_dir)
 
     lock = {
         "schema_version": 1,
@@ -59,15 +59,15 @@ def test_registered_runtime_loads_verified_active_checkout(tmp_path):
     location = registry.register(project_dir)
 
     runtime = load_registered_project_runtime(
-        "trendscope",
+        "sample-project",
         builtin_root=ROOT / "resources",
         global_root=global_root,
         location_registry=registry,
     )
 
-    assert runtime.id == "trendscope"
+    assert runtime.id == "sample-project"
     assert runtime.location_snapshot is not None
-    assert runtime.location_snapshot.project_id == "trendscope"
+    assert runtime.location_snapshot.project_id == "sample-project"
     assert runtime.location_snapshot.location_id == location.location_id
     assert runtime.location_snapshot.canonical_path == project_dir.resolve()
     assert runtime.selection.by_id("core.safety-baseline") is not None
@@ -82,11 +82,11 @@ def test_registered_runtime_rejects_project_without_active_checkout(tmp_path):
         registry_dir=tmp_path / "registry"
     )
     location = registry.register(project_dir)
-    registry.unregister("trendscope", location.location_id)
+    registry.unregister("sample-project", location.location_id)
 
     with pytest.raises(ProjectLocationNotFoundError):
         load_registered_project_runtime(
-            "trendscope",
+            "sample-project",
             builtin_root=ROOT / "resources",
             global_root=global_root,
             location_registry=registry,
@@ -115,7 +115,7 @@ def test_registered_runtime_rejects_changed_manifest(tmp_path):
 
     with pytest.raises(ProjectLocationVerificationError):
         load_registered_project_runtime(
-            "trendscope",
+            "sample-project",
             builtin_root=ROOT / "resources",
             global_root=global_root,
             location_registry=registry,

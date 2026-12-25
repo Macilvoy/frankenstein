@@ -173,3 +173,58 @@ def test_history_rejects_malformed_resolution_marker(tmp_path):
     with pytest.raises(ResourceLockHistoryError, match="Unsupported"):
         history.get_entry(entry.history_id)
 
+
+
+def test_history_rejects_symlinked_project_history_parent(tmp_path):
+    external = tmp_path / "external"
+    external.mkdir()
+
+    project_metadata = tmp_path / "project" / ".frankenstein"
+    project_metadata.mkdir(parents=True)
+
+    try:
+        (project_metadata / "history").symlink_to(
+            external, target_is_directory=True
+        )
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlinks are unavailable.")
+
+    history = ResourceLockHistory(
+        project_metadata / "history" / "resource-lock"
+    )
+
+    with pytest.raises(ResourceLockHistoryError):
+        history.prepare_transition(
+            b"before",
+            b"after",
+            operation="activate",
+        )
+
+def test_history_rejects_symlinked_project_checkout_parent(tmp_path):
+    external_checkout = tmp_path / "external-checkout"
+    (external_checkout / ".frankenstein").mkdir(parents=True)
+
+    project_link = tmp_path / "project-link"
+
+    try:
+        project_link.symlink_to(
+            external_checkout,
+            target_is_directory=True,
+        )
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlinks are unavailable.")
+
+    history = ResourceLockHistory(
+        project_link / ".frankenstein" / "history" / "resource-lock"
+    )
+
+    with pytest.raises(ResourceLockHistoryError):
+        history.prepare_transition(
+            b"before",
+            b"after",
+            operation="activate",
+        )
+
+    assert not (
+        external_checkout / ".frankenstein" / "history"
+    ).exists()

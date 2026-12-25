@@ -12,6 +12,32 @@ from core.resources.updates import (
 )
 
 
+def _reconcile_in_separate_process(
+    lock_path,
+    history_id,
+    action,
+    roots,
+    start_event,
+    result_queue,
+):
+    """Run one recovery operation in an independent OS process."""
+    try:
+        manager = ResourceUpdateManager(
+            catalog=ResourceCatalog(**{
+                f"{name}_root": root for name, root in roots.items()
+            }),
+            resolver=ResourceResolver(**{
+                f"{name}_root": root for name, root in roots.items()
+            }),
+        )
+        if not start_event.wait(timeout=15):
+            raise TimeoutError("Concurrent recovery start signal timed out.")
+        result = manager.reconcile_recovery(lock_path, history_id, action)
+        result_queue.put(("ok", result.status))
+    except BaseException as exc:
+        result_queue.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
 def make_package(root, resource_id, version, *, resource_type="workflow",
                  content="resource content", dependencies=None,
                  extends=None, mandatory=False):
@@ -281,6 +307,75 @@ def test_activate_plan_atomically_updates_lock(tmp_path):
     assert activated["resources"][0]["checksum"]
 
 
+def test_sequential_activations_link_verified_history_provenance(tmp_path):
+    manager, roots = make_manager(tmp_path)
+    for version in ("1.0.0", "2.0.0", "3.0.0"):
+        make_package(
+            roots["global"],
+            "workflow.example",
+            version,
+            content=f"resource {version}",
+        )
+    lock_path = tmp_path / "resource-lock.yaml"
+    write_lock(lock_path, [
+        lock_entry("workflow.example", "1.0.0")
+    ])
+
+    first_plan = manager.preview_update(
+        lock_path, "workflow.example", "2.0.0"
+    )
+    first_id = manager.activate_plan(lock_path, first_plan)
+
+    second_plan = manager.preview_update(
+        lock_path, "workflow.example", "3.0.0"
+    )
+    second_id = manager.activate_plan(lock_path, second_plan)
+
+    entries = {entry.history_id: entry for entry in manager.list_history(lock_path)}
+    assert entries[first_id].parent_history_id is None
+    assert entries[second_id].parent_history_id == first_id
+    assert entries[second_id].status == "committed"
+
+
+def test_activation_does_not_link_to_history_after_external_lock_change(tmp_path):
+    manager, roots = make_manager(tmp_path)
+    for version in ("1.0.0", "2.0.0"):
+        make_package(
+            roots["global"],
+            "workflow.example",
+            version,
+            content=f"resource {version}",
+        )
+    lock_path = tmp_path / "resource-lock.yaml"
+    write_lock(lock_path, [
+        lock_entry("workflow.example", "1.0.0")
+    ])
+
+    first_plan = manager.preview_update(
+        lock_path, "workflow.example", "2.0.0"
+    )
+    first_id = manager.activate_plan(lock_path, first_plan)
+
+    # A valid YAML edit made outside the lifecycle manager is not a
+    # descendant of the last committed transition.
+    external_lock = yaml.safe_load(lock_path.read_text(encoding="utf-8"))
+    # A comment is a schema-valid external edit. It changes the lock bytes
+    # without introducing an unsupported field or changing resource validity.
+    lock_path.write_text(
+        lock_path.read_text(encoding="utf-8") + "\n# external edit\n",
+        encoding="utf-8",
+    )
+
+    second_plan = manager.preview_update(
+        lock_path, "workflow.example", "1.0.0"
+    )
+    second_id = manager.activate_plan(lock_path, second_plan)
+
+    entries = {entry.history_id: entry for entry in manager.list_history(lock_path)}
+    assert entries[first_id].status == "committed"
+    assert entries[second_id].parent_history_id is None
+
+
 def test_activate_rejects_stale_plan_without_modifying_lock(tmp_path):
     manager, roots = make_manager(tmp_path)
     make_package(roots["global"], "workflow.example", "1.0.0")
@@ -363,6 +458,61 @@ def test_rollback_restores_previous_lock_and_records_transition(tmp_path):
     assert by_id[rollback_id].status == "committed"
     assert by_id[rollback_id].operation == "rollback"
     assert by_id[rollback_id].parent_history_id == activation_id
+
+
+
+def test_rollback_then_activation_preserves_provenance_branch(tmp_path):
+    manager, roots = make_manager(tmp_path)
+    for version in ("1.0.0", "2.0.0", "3.0.0"):
+        make_package(
+            roots["global"],
+            "workflow.example",
+            version,
+            content=f"resource {version}",
+        )
+    lock_path = tmp_path / "resource-lock.yaml"
+    write_lock(lock_path, [
+        lock_entry("workflow.example", "1.0.0")
+    ])
+
+    first_plan = manager.preview_update(
+        lock_path, "workflow.example", "2.0.0"
+    )
+    first_id = manager.activate_plan(lock_path, first_plan)
+    second_plan = manager.preview_update(
+        lock_path, "workflow.example", "3.0.0"
+    )
+    second_id = manager.activate_plan(lock_path, second_plan)
+
+    # Roll back the current head (3.0.0) to its committed predecessor
+    # (2.0.0), then activate 3.0.0 again from the restored state.
+    rollback_id = manager.rollback(lock_path, second_id)
+    assert yaml.safe_load(lock_path.read_bytes())["resources"][0]["version"] == "2.0.0"
+
+    reactivation_plan = manager.preview_update(
+        lock_path, "workflow.example", "3.0.0"
+    )
+    reactivation_id = manager.activate_plan(lock_path, reactivation_plan)
+
+    entries = {
+        entry.history_id: entry for entry in manager.list_history(lock_path)
+    }
+    first = entries[first_id]
+    second = entries[second_id]
+    rollback = entries[rollback_id]
+    reactivation = entries[reactivation_id]
+
+    assert first.parent_history_id is None
+    assert second.parent_history_id == first_id
+    assert rollback.operation == "rollback"
+    assert rollback.parent_history_id == second_id
+    assert rollback.before_sha256 == second.after_sha256
+    assert rollback.after_sha256 == second.before_sha256
+    assert reactivation.parent_history_id == rollback_id
+    assert reactivation.before_sha256 == rollback.after_sha256
+    assert reactivation.status == "committed"
+    assert yaml.safe_load(lock_path.read_bytes())["resources"][0]["version"] == "3.0.0"
+
 
 
 def test_rollback_rejects_stale_active_lock_without_modifying_it(tmp_path):
@@ -872,3 +1022,78 @@ def test_rollback_rejects_prepared_history_entry(tmp_path):
 
     assert lock_path.read_bytes() == current_bytes
 
+
+
+def test_transition_lock_rejects_symlinked_lock_file(tmp_path):
+    lock_path = tmp_path / "resource-lock.yaml"
+    lock_path.write_text("resources: []\n", encoding="utf-8")
+
+    external = tmp_path / "external-lock"
+    external.write_bytes(b"external")
+
+    transition_lock = tmp_path / ".resource-lock.yaml.frankenstein.lock"
+
+    try:
+        transition_lock.symlink_to(external)
+    except (OSError, NotImplementedError):
+        pytest.skip("File symlinks are unavailable.")
+
+    with pytest.raises(ResourceUpdateError):
+        with ResourceUpdateManager._transition_lock(lock_path):
+            pass
+
+
+def test_concurrent_reconciliation_is_serialized_across_processes(tmp_path):
+    import multiprocessing
+
+    manager, roots = make_manager(tmp_path)
+    lock_path = tmp_path / "resource-lock.yaml"
+    before = b"schema_version: 1\nresources: []\n"
+    after = before + b"# applied\n"
+    lock_path.write_bytes(after)
+
+    entry = _make_prepared_transition(
+        manager, lock_path, before, after
+    )
+
+    context = multiprocessing.get_context("spawn")
+    start_event = context.Event()
+    result_queue = context.Queue()
+    processes = [
+        context.Process(
+            target=_reconcile_in_separate_process,
+            args=(
+                str(lock_path),
+                entry.history_id,
+                "finalize",
+                {name: str(root) for name, root in roots.items()},
+                start_event,
+                result_queue,
+            ),
+        )
+        for _ in range(2)
+    ]
+
+    try:
+        for process in processes:
+            process.start()
+        start_event.set()
+
+        results = [result_queue.get(timeout=30) for _ in processes]
+
+        for process in processes:
+            process.join(timeout=30)
+            assert not process.is_alive()
+            assert process.exitcode == 0
+
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
+        result_queue.close()
+        result_queue.join_thread()
+
+    assert results == [("ok", "committed"), ("ok", "committed")]
+    assert lock_path.read_bytes() == after
+    assert manager.list_history(lock_path)[0].status == "committed"

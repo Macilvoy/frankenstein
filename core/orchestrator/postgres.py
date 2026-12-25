@@ -15,6 +15,19 @@ from core.orchestrator.database import DatabaseSettings
 class PostgresConnectionError(RuntimeError):
     """Safe error raised when an authorized database connection fails."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        stage: str | None = None,
+        cause_type: str | None = None,
+        sqlstate: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.stage = stage
+        self.cause_type = cause_type
+        self.sqlstate = sqlstate
+
 
 RequestFactory = Callable[
     [DatabaseSettings, str],
@@ -108,6 +121,7 @@ class PostgresCredentialConnectionFactory:
 
         lease = None
         connection = None
+        stage = "request_factory"
 
         try:
             request = self.request_factory(settings, purpose)
@@ -128,6 +142,7 @@ class PostgresCredentialConnectionFactory:
                 )
 
             if self.lease_factory is not None:
+                stage = "lease_factory"
                 lease = self.lease_factory(request)
 
                 if not isinstance(lease, CredentialLease):
@@ -145,6 +160,7 @@ class PostgresCredentialConnectionFactory:
                         "The credential lease does not match the request."
                     )
 
+            stage = "credential_resolution"
             credential = self.credential_resolver.resolve(
                 request,
                 allowed_scopes=self.allowed_scopes,
@@ -163,8 +179,10 @@ class PostgresCredentialConnectionFactory:
                     "Credential resolution returned an invalid value."
                 )
 
+            stage = "credential_reveal"
             conninfo = credential.reveal()
 
+            stage = "driver_load"
             connect = self.connect_function
             if connect is None:
                 try:
@@ -177,16 +195,33 @@ class PostgresCredentialConnectionFactory:
 
                 connect = psycopg.connect
 
+            stage = "postgres_connect"
             try:
                 connection = connect(
                     conninfo,
                     connect_timeout=settings.connect_timeout_seconds,
                     application_name=settings.application_name,
                 )
-            except Exception:
+            except Exception as exc:
+                # SQLSTATE and exception class are diagnostic metadata; never
+                # include driver text, which may contain endpoint or auth data.
+                raw_sqlstate = getattr(exc, "sqlstate", None)
+                sqlstate = (
+                    raw_sqlstate
+                    if isinstance(raw_sqlstate, str)
+                    and len(raw_sqlstate) == 5
+                    and raw_sqlstate.isalnum()
+                    else None
+                )
+                details = f"cause={type(exc).__name__}"
+                if sqlstate is not None:
+                    details += f", sqlstate={sqlstate}"
                 raise PostgresConnectionError(
-                    "PostgreSQL connection failed. "
-                    "Check connectivity and authorized credentials."
+                    "PostgreSQL connection failed "
+                    f"({details}). Check connectivity and authorized credentials.",
+                    stage="postgres_connect",
+                    cause_type=type(exc).__name__,
+                    sqlstate=sqlstate,
                 ) from None
 
             if connection is None:
@@ -198,9 +233,14 @@ class PostgresCredentialConnectionFactory:
 
         except PostgresConnectionError:
             raise
-        except Exception:
+        except Exception as exc:
+            # Report only a fixed stage and exception class. Never include
+            # exception text, connection info, credential values, or headers.
             raise PostgresConnectionError(
-                "Authorized PostgreSQL connection setup failed."
+                "Authorized PostgreSQL connection setup failed "
+                f"(stage={stage}, cause={type(exc).__name__}).",
+                stage=stage,
+                cause_type=type(exc).__name__,
             ) from None
         finally:
             if lease is not None:

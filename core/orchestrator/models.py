@@ -38,6 +38,27 @@ class AttemptStatus(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class TaskResourceReference:
+    """Immutable package identity staged in one task's private resource store."""
+
+    id: str
+    type: str
+    version: str
+    checksum: str
+
+    def __post_init__(self) -> None:
+        import re
+        safe = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+        if not isinstance(self.id, str) or not safe.fullmatch(self.id):
+            raise ValueError("Task resource ID is not a safe identifier.")
+        if not isinstance(self.version, str) or not safe.fullmatch(self.version):
+            raise ValueError("Task resource version is not a safe identifier.")
+        if self.type not in {"instruction", "workflow", "skill", "project-profile", "template", "integration-config", "role-config"}:
+            raise ValueError("Unsupported task resource type.")
+        if not isinstance(self.checksum, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", self.checksum):
+            raise ValueError("Task resource checksum must be a SHA-256 hex digest.")
+
+@dataclass(frozen=True, slots=True)
 class TaskRequest:
     """User intent and scope captured when creating a task.
 
@@ -53,8 +74,14 @@ class TaskRequest:
     checkout_id: str | None = None
     user_constraints: tuple[str, ...] = ()
     authorization_requirements: tuple[str, ...] = ()
+    task_resources: tuple[TaskResourceReference, ...] = ()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.task_resources, tuple) or any(not isinstance(item, TaskResourceReference) for item in self.task_resources):
+            raise TypeError("task_resources must contain TaskResourceReference values.")
+        resource_ids = [item.id for item in self.task_resources]
+        if len(resource_ids) != len(set(resource_ids)):
+            raise ValueError("Task resource IDs must be unique.")
         if not isinstance(self.request, str) or not self.request.strip():
             raise ValueError("Task request must be a non-empty string.")
         if len(self.request) > 200_000:
@@ -124,6 +151,29 @@ class ExecutionAttempt:
             raise ValueError("A finished attempt must have a start time.")
         if self.started_at and self.finished_at and self.finished_at < self.started_at:
             raise ValueError("Attempt finish time cannot precede start time.")
+
+
+@dataclass(frozen=True, slots=True)
+class TaskExecutionResult:
+    """Credential-redacted, bounded output captured for one terminal attempt."""
+
+    task_id: str
+    attempt_id: str
+    status: AttemptStatus
+    output: str
+    created_at: datetime = field(default_factory=utc_now)
+
+    def __post_init__(self) -> None:
+        if not self.task_id or not self.attempt_id:
+            raise ValueError("Execution result must reference a task and attempt.")
+        if not isinstance(self.status, AttemptStatus):
+            raise TypeError("Execution result status must be an AttemptStatus.")
+        if not isinstance(self.output, str):
+            raise TypeError("Execution result output must be text.")
+        if len(self.output) > 1_000_000:
+            raise ValueError("Execution result output exceeds the storage limit.")
+        if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
+            raise ValueError("Execution result timestamp must be timezone-aware.")
 
 
 @dataclass(frozen=True, slots=True)

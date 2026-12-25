@@ -1,0 +1,99 @@
+"""AppContainer-backed suspended harness child with ordered profile teardown."""
+from __future__ import annotations
+
+from typing import Any
+
+from integrations.windows_appcontainer_profile import WindowsAppContainerProfile
+from integrations.windows_supervisor_suspended_child import WindowsSuspendedChildProcess
+
+
+class WindowsAppContainerChildError(RuntimeError):
+    """An AppContainer harness child could not be owned safely."""
+
+
+class WindowsAppContainerChildProcess:
+    """Own profile and suspended child as one lifetime.
+
+    The profile is deleted only after the kill-on-close Job Object and process
+    handles have been closed successfully. If process teardown is uncertain,
+    the profile is deliberately retained rather than removed under a live
+    process.
+    """
+
+    def __init__(self, profile: Any, child: Any) -> None:
+        if not callable(getattr(profile, "close", None)):
+            raise TypeError("profile must provide close()")
+        if not callable(getattr(child, "close", None)):
+            raise TypeError("child must provide close()")
+        self._profile = profile
+        self._child = child
+        self._closed = False
+
+    @classmethod
+    def create_suspended(
+        cls, command, *, cwd, environment, execution_id: str,
+        profile_factory=WindowsAppContainerProfile.create,
+        child_factory=WindowsSuspendedChildProcess.create_suspended,
+    ) -> "WindowsAppContainerChildProcess":
+        profile = profile_factory(execution_id)
+        try:
+            child = child_factory(
+                command, cwd=cwd, environment=environment,
+                appcontainer_sid=profile.package_sid,
+            )
+        except BaseException:
+            # No child was returned to the owner. Profile cleanup is safe here.
+            profile.close()
+            raise
+        return cls(profile, child)
+
+    @property
+    def pid(self) -> int:
+        return self._child.pid
+
+    @property
+    def job_handle(self) -> int:
+        return self._child.job_handle
+
+    @property
+    def stdout(self):
+        return self._child.stdout
+
+    @property
+    def stderr(self):
+        return self._child.stderr
+
+    @property
+    def package_sid(self) -> str:
+        return self._profile.package_sid
+
+    @property
+    def profile_name(self) -> str:
+        return self._profile.name
+
+    @property
+    def resumed(self) -> bool:
+        return self._child.resumed
+
+    def resume(self) -> None:
+        self._child.resume()
+
+    def poll_exit_code(self):
+        return self._child.poll_exit_code()
+
+    def wait(self, timeout=None):
+        return self._child.wait(timeout)
+
+    def terminate(self):
+        return self._child.terminate()
+
+    def cancel(self):
+        return self._child.cancel()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        # Do not delete the profile if process/job teardown cannot be confirmed.
+        self._child.close()
+        self._profile.close()
+        self._closed = True

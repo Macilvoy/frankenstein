@@ -1,7 +1,11 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import hashlib
 import re
+from importlib.metadata import PackageNotFoundError, version as package_version
+
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -52,7 +56,18 @@ class ResourceResolver:
         builtin_root: str | Path,
         global_root: str | Path,
         project_root: str | Path,
+        frankenstein_version: str | None = None,
     ):
+        if frankenstein_version is None:
+            try:
+                frankenstein_version = package_version("frankenstein-orchestrator")
+            except PackageNotFoundError:
+                # Source-checkout fallback; keep aligned with pyproject.toml.
+                frankenstein_version = "0.1.0"
+        try:
+            self.frankenstein_version = Version(frankenstein_version)
+        except InvalidVersion as exc:
+            raise ValueError("frankenstein_version must be a valid version.") from exc
         self.roots = {
             "builtin": Path(builtin_root).resolve(),
             "global": Path(global_root).resolve(),
@@ -405,6 +420,22 @@ class ResourceResolver:
             manifest = load_config(manifest_path, "resource")
         except ConfigError as exc:
             raise ResourceResolutionError(str(exc)) from exc
+
+        compatibility = manifest.get("compatibility", {})
+        required_version = compatibility.get("frankenstein")
+        if required_version is not None:
+            try:
+                version_specifier = SpecifierSet(required_version)
+            except (InvalidSpecifier, TypeError) as exc:
+                raise ResourceResolutionError(
+                    f"Resource '{manifest['id']}' declares an invalid Frankenstein version constraint."
+                ) from exc
+            if not version_specifier.contains(self.frankenstein_version, prereleases=True):
+                raise ResourceResolutionError(
+                    f"Resource '{manifest['id']}@{manifest['version']}' requires "
+                    f"Frankenstein {required_version}; installed version is "
+                    f"{self.frankenstein_version}."
+                )
 
         for field in ("id", "type", "version"):
             if manifest[field] != lock_entry[field]:

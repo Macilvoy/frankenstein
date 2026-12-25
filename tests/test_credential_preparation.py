@@ -235,3 +235,20 @@ def test_environment_bindings_are_immutable():
     )
     with pytest.raises(TypeError):
         prepared.environment_bindings["openai"] = "OTHER"
+
+
+
+def test_prepared_delivery_close_closes_its_execution_lease():
+    lease = make_lease()
+    prepared = prepare_credential_delivery(
+        lease=lease,
+        capabilities=make_capabilities(),
+        method="stdin",
+        credential_ids=("openai",),
+    )
+
+    prepared.close()
+
+    assert lease.closed
+    with pytest.raises(CredentialDeliveryError):
+        prepared.get_credential("openai")

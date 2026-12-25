@@ -152,7 +152,7 @@ For example:
 - `..` resolves to the repository root.
 - `../backend` resolves to the backend directory.
 
-The existing schema default of `.` must be reconciled before implementation.
+The project schema and manifest loader use `..` as the default, resolving to the checkout root.
 
 The resolved source root must be validated and exposed separately from the checkout root.
 
@@ -210,7 +210,73 @@ Require explicit confirmation for destructive lifecycle operations.
 9. Integrate task checkout pinning with orchestration, context, and memory.
 10. Implement the project management interface.
 
-## 14. Acceptance criteria
+
+
+## 15. Project authorization consistency and freshness contract
+
+Project authorization combines PostgreSQL task state with trusted state held
+outside PostgreSQL: the project-location registry, checkout filesystem and
+manifest, authenticated-principal/session provider, and deployment-owned
+project access policy. These systems do not share one atomic transaction.
+The following contract defines the guarantees and limitations.
+
+### Authorization is a point-in-time decision
+
+- Every protected operation must resolve the task's persisted project and
+  checkout selectors from the trusted registry and revalidate the current
+  checkout/manifest state. Task-supplied paths are never authority.
+- For an existing task, the repository, worker, or control operation locks
+  the persisted task row and performs authorization before mutation, using
+  the same PostgreSQL transaction and connection. Cooperating operations
+  therefore cannot change that task row between selector read, authorization,
+  and the protected database mutation.
+- The registry, filesystem, principal provider, and policy are external to
+  PostgreSQL. Their state is observed during authorization but cannot be
+  atomically locked or committed with the task transaction. The result is a
+  point-in-time authorization decision, not a distributed transaction.
+- A deployment must not claim instantaneous revocation or filesystem
+  immutability from the PostgreSQL row lock. External changes may occur
+  immediately after their observation.
+
+### Required freshness behavior
+
+- Resolve the current authenticated principal for each protected operation;
+  do not reuse a principal or authorization result indefinitely across
+  requests. Enforce expiry and the configured maximum authentication age.
+- Resolve the project and checkout from the current registry state for each
+  protected operation. Reject unknown, unavailable, unregistered, or
+  mismatched checkouts and manifest fingerprint changes.
+- Evaluate the deployment access policy for the current principal and
+  logical project on each protected operation. Only literal `True` grants
+  access; provider errors, policy exceptions, invalid values, and missing
+  dependencies fail closed.
+- Do not cache positive authorization decisions across operations unless a
+  separately specified bounded cache includes explicit invalidation and
+  revocation semantics. No such cache is implied by this contract.
+
+### Execution and deployment obligations
+
+- Revalidate at each security boundary, including task creation,
+  execution preparation, worker claim/recovery, and any later operation
+  that can expose project data or mutate project-scoped state.
+- Bind an execution attempt to the verified project and checkout snapshot
+  used to prepare it. Before dispatch or reopening a checkout after a
+  restart, verify that the checkout is still registered, available, and
+  consistent with the captured identity. If it is not, stop and require
+  reauthorization/re-preparation rather than silently redirecting execution.
+- Deployments are responsible for making principal/session and policy
+  providers sufficiently fresh for their revocation requirements, and for
+  protecting registry and checkout metadata from untrusted writes.
+- If a deployment requires stronger guarantees than point-in-time checks
+  (for example, immediate revocation or immutable checkout contents during
+  execution), it must add a coordinated lease/version protocol or equivalent
+  mechanism spanning those external systems. This implementation does not
+  claim that guarantee.
+- Project authorization remains opt-in. Production use requires a trusted
+  registry, checkout validation, principal/session provider, and explicit
+  access policy to be configured and operational.
+
+## 16. Acceptance criteria
 
 - Register an existing TrendScope folder as project `trendscope`.
 - Relocate its checkout without changing project or location identity.
@@ -228,7 +294,25 @@ Require explicit confirmation for destructive lifecycle operations.
 
 The repository contains foundational implementations for project registration, project discovery, stable project identity, and checkout-location handling.
 
-The implementation is established as a foundation, but the complete lifecycle contract in this specification must still be verified.
+The implementation now includes stable project identity, registry and
+checkout-location services, validated registered-checkout resolution,
+atomic persistence/recovery protections, and task-row transaction binding
+for project authorization on persisted-task operations. M28.10's live
+PostgreSQL authorization/worker integration and concurrency checks have
+passed as recorded in `ROADMAP.md`. The latest user-reported full suite
+passes 1,349 tests (18 skipped, 2 expected registry-recovery warnings).
+This does not make deployment-owned identity, registry, or access-policy
+providers production-ready; those remain explicit operational prerequisites.
+
+Application composition now accepts one deployment-owned
+`project_authorization_resolver` and passes the same resolver to both
+`PostgresTaskRepository` and `OrchestrationService`. This closes the
+previous composition gap where the resolver could be implemented but was not
+available through the standard `create_application()` path. The setting
+remains opt-in for backward compatibility; deployments handling project
+data must explicitly provide a trusted resolver. Artifact retrieval will
+additionally fail closed unless repository-level project authorization is
+configured.
 
 ### Established foundations
 

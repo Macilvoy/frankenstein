@@ -71,14 +71,16 @@ def test_missing_execution_isolation_rejected():
         )
 
 
-def test_missing_subprocess_control_rejected():
+@pytest.mark.parametrize("method", ["stdin", "environment"])
+def test_missing_subprocess_control_rejected(method):
     capabilities = make_capabilities(
         subprocess_environment_control=False
     )
+    arguments = {"credential_ids": ("openai",)}
+    if method == "environment":
+        arguments["environment_names"] = ("OPENAI_API_KEY",)
     with pytest.raises(CredentialDeliveryError):
-        capabilities.validate_delivery(
-            "stdin", credential_ids=("openai",)
-        )
+        capabilities.validate_delivery(method, **arguments)
 
 
 def test_environment_method_requires_explicit_names():

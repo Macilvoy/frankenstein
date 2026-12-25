@@ -15,9 +15,12 @@ class FakeCursor:
         self.calls = []
         self.results = []
         self.rowcount = 0
+
     def execute(self, query, params=None):
         self.calls.append((query, params))
         normalized = " ".join(query.split())
+        self.rowcount = 0
+
         if "JOIN" in normalized and "frank_execution_attempts" in normalized:
             candidate = self.candidate
             if candidate is not None and len(params or ()) >= 2:
@@ -30,30 +33,63 @@ class FakeCursor:
                         or str(candidate[0]) != str(target_b)
                     ):
                         candidate = None
-            self.results.append(candidate)
-        elif "SELECT worker_id, expires_at" in normalized:
+
+            if candidate is not None:
+                status = str(candidate[3])
+                metadata = candidate[4]
+                terminal_statuses = {"succeeded", "failed", "cancelled", "interrupted"}
+                if status in terminal_statuses and (
+                    not metadata.get("last_reconciled_at")
+                    or metadata.get("last_native_status") != status
+                ):
+                    candidate = None
+
+            self.results.append((candidate[0],) if candidate is not None else None)
+
+        elif "SELECT status, current_attempt_id, version" in normalized and "FOR UPDATE" in normalized:
+            candidate = self.candidate
+            self.results.append(
+                (candidate[2], candidate[1], candidate[5])
+                if candidate is not None else None
+            )
+
+        elif "SELECT id, status, metadata" in normalized:
+            candidate = self.candidate
+            self.results.append(
+                (candidate[1], candidate[3], candidate[4], candidate[6] if len(candidate) > 6 else "codex")
+                if candidate is not None else None
+            )
+
+        elif "SELECT worker_id, expires_at > clock_timestamp()" in normalized:
             self.results.append(("previous-worker", False))
+
         elif (
             normalized.startswith("INSERT INTO")
             and "RETURNING leased_at, heartbeat_at, expires_at" in normalized
         ):
             now = datetime.now(timezone.utc)
             self.results.append((now, now, now + timedelta(seconds=60)))
+
         elif "RETURNING version" in normalized:
             self.results.append((11,))
+
         elif "MAX(sequence)" in normalized:
             self.results.append((5,))
+
         elif normalized.startswith("DELETE FROM"):
             self.rowcount = 1
+
         else:
             self.rowcount = 1
+
     def fetchone(self):
-        return self.results.pop(0)
+        return self.results.pop(0) if self.results else None
+
     def __enter__(self):
         return self
+
     def __exit__(self, *args):
         return False
-
 class FakeConnection:
     def __init__(self, cursor):
         self._cursor = cursor
@@ -74,8 +110,8 @@ class FakeDatabase:
         self.purposes.append(purpose)
         yield self.connection
 
-def build(status="succeeded"):
-    metadata = {
+def build(status="succeeded", *, harness_id="codex", metadata=None):
+    metadata = dict(metadata or {
         "dispatch_state": "started",
         "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
         "native_process_id": "25568",
@@ -85,8 +121,9 @@ def build(status="succeeded"):
         "last_native_status": status,
         "recovery_blocked": True,
         "native_exit_confirmed": False,
-    }
-    candidate = (UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", status, metadata, 1)
+        "native_recovery_enabled": True,
+    })
+    candidate = (UUID(TASK_ID), UUID(ATTEMPT_ID), "executing", status, metadata, 1, harness_id)
     cursor = FakeCursor(candidate)
     database = FakeDatabase(cursor)
     return WorkerCoordinator(database), cursor, database
@@ -108,11 +145,71 @@ def test_reclaims_reconciled_terminal_attempt(status):
     assert payload["attempt_status"] == status
     assert payload["native_exit_confirmed"] is False
 
+
+@pytest.mark.parametrize("harness_id", ["hermes", "omp"])
+def test_claims_only_running_detached_supervisor_identity(harness_id):
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
+        "native_recovery_enabled": True,
+        "native_root_id": "trusted-root",
+        "native_endpoint_id": "a" * 32,
+        "native_process_id": "12345",
+        "native_manifest_path": "C:/execution/manifest.json",
+    }
+    if harness_id == "omp":
+        metadata["native_session_id"] = "22222222-2222-4222-8222-222222222222"
+        metadata["native_session_id_required"] = True
+    coordinator, cursor, _ = build(
+        "running", harness_id=harness_id, metadata=metadata,
+    )
+
+    lease = coordinator.claim_recoverable_task("detached-recovery-worker")
+
+    assert lease is not None
+    assert lease.task_id == UUID(TASK_ID)
+    claim_query = cursor.calls[0][0]
+    assert "native_recovery_enabled" in claim_query
+    assert "native_manifest_path" in claim_query
+    assert "native_process_id" in claim_query
+
+
+def test_process_local_hermes_is_not_claimed_as_detached_supervisor():
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
+        "native_process_id": "25568",
+        "native_manifest_path": "C:/execution/manifest.json",
+        "native_session_id": "test-session",
+    }
+    coordinator, cursor, _ = build(
+        "running", harness_id="hermes", metadata=metadata,
+    )
+
+    assert coordinator.claim_recoverable_task("detached-recovery-worker") is None
+
+
+def test_detached_omp_requires_persisted_native_session_identity():
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "b38cbbba-81f2-4ec1-b3f7-198d3703dd20",
+        "native_dispatch_mode": "detached_windows_supervisor",
+        "native_root_id": "trusted-root",
+        "native_endpoint_id": "a" * 32,
+        "native_process_id": "12345",
+        "native_session_id_required": True,
+    }
+    coordinator, cursor, _ = build(
+        "running", harness_id="omp", metadata=metadata,
+    )
+
+    assert coordinator.claim_recoverable_task("detached-recovery-worker") is None
+
 def test_query_excludes_active_leases_and_pending_controls():
     coordinator, cursor, _ = build()
     coordinator.claim_recoverable_task("recovery-test-worker")
     query = cursor.calls[0][0]
-    assert "expires_at > CURRENT_TIMESTAMP" in query
+    assert "expires_at > clock_timestamp()" in query
     assert "frank_task_controls" in query
     assert "last_reconciled_at" in query
 

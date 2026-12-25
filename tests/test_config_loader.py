@@ -17,7 +17,7 @@ EXAMPLES = ROOT / "docs" / "examples" / "project-configs"
 
 def test_load_valid_project_config():
     config = load_config(
-        EXAMPLES / "trendscope" / ".frankenstein" / "project.yaml",
+        EXAMPLES / "sample-project" / ".frankenstein" / "project.yaml",
         "project",
     )
     assert isinstance(config, dict)
@@ -26,7 +26,7 @@ def test_load_valid_project_config():
 
 def test_load_valid_roles_config():
     config = load_config(
-        EXAMPLES / "axiomlab" / ".frankenstein" / "roles.yaml",
+        EXAMPLES / "secondary-project" / ".frankenstein" / "roles.yaml",
         "roles",
     )
     assert isinstance(config, dict)

@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping
 
+from core.orchestrator.models import TaskRequest, TaskResourceReference
+
 
 CONTEXT_SOURCE_CATEGORIES = frozenset({"task", "project", "resource", "repository", "memory", "knowledge"})
 
@@ -93,8 +95,30 @@ class ContextRequest:
     )
     security_context: ContextSecurity = field(default_factory=ContextSecurity)
     required_sources: tuple[str, ...] = ()
+    task_resources: tuple[TaskResourceReference, ...] = ()
+
+    @classmethod
+    def from_task_request(cls, task_id: str, task_request: TaskRequest) -> "ContextRequest":
+        """Create context scope from the durable orchestrator task request."""
+        if not isinstance(task_request, TaskRequest):
+            raise TypeError("task_request must be a TaskRequest.")
+        return cls(
+            task_id=task_id,
+            task_description=task_request.request,
+            project_id=task_request.project_id,
+            checkout_location_id=task_request.checkout_id,
+            acceptance_criteria=task_request.acceptance_criteria,
+            task_resources=task_request.task_resources,
+        )
 
     def __post_init__(self) -> None:
+        if not isinstance(self.task_resources, tuple) or any(
+            not isinstance(item, TaskResourceReference) for item in self.task_resources
+        ):
+            raise TypeError("task_resources must contain TaskResourceReference values.")
+        task_resource_ids = [item.id for item in self.task_resources]
+        if len(task_resource_ids) != len(set(task_resource_ids)):
+            raise ValueError("Task resource IDs must be unique.")
         if not self.task_id.strip():
             raise ValueError("task_id must not be empty.")
         if not self.task_description.strip():

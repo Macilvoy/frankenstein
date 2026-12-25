@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -24,6 +25,58 @@ class SensitiveDataError(AuthorizationError):
 
 class InvalidApproverError(AuthorizationError):
     """Raised when an approver identity is invalid or non-human."""
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedPrincipal:
+    """Identity assertion returned by a trusted authentication adapter.
+
+    The provider is the trust anchor: callers must not construct this value
+    from request parameters or user-supplied identity strings.
+    """
+
+    issuer: str
+    subject: str
+    provider_id: str
+    authenticated_at: datetime
+    expires_at: datetime
+    authentication_method: str
+    assurance_level: str
+
+    def __post_init__(self) -> None:
+        for name in ("issuer", "provider_id", "authentication_method", "assurance_level"):
+            value = getattr(self, name)
+            if (
+                not isinstance(value, str) or not value.strip()
+                or len(value) > 256 or _has_control_chars(value)
+            ):
+                raise InvalidApproverError(f"Authenticated principal {name} is invalid.")
+        object.__setattr__(self, "subject", validate_approver_identity(self.subject))
+        for name in ("authenticated_at", "expires_at"):
+            value = getattr(self, name)
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise InvalidApproverError(f"Authenticated principal {name} must be timezone-aware.")
+        if self.expires_at <= self.authenticated_at:
+            raise InvalidApproverError("Authenticated principal expiry must follow authentication time.")
+
+    def to_audit_payload(self) -> dict[str, str]:
+        """Return bounded, non-secret provenance suitable for an append-only event."""
+        return {
+            "issuer": self.issuer,
+            "subject": self.subject,
+            "provider_id": self.provider_id,
+            "authenticated_at": self.authenticated_at.astimezone(timezone.utc).isoformat(),
+            "expires_at": self.expires_at.astimezone(timezone.utc).isoformat(),
+            "authentication_method": self.authentication_method,
+            "assurance_level": self.assurance_level,
+        }
+
+
+class AuthenticatedPrincipalProvider(Protocol):
+    """Trusted adapter that resolves the currently authenticated principal."""
+
+    def resolve_current_principal(self) -> AuthenticatedPrincipal:
+        ...
 
 
 class AuthorizationOutcome(StrEnum):
@@ -69,7 +122,34 @@ _RESERVED_NON_HUMAN_ACTORS: frozenset[str] = frozenset({
 
 
 def _has_control_chars(value: str) -> bool:
-    return any(ord(char) < 32 or ord(char) == 127 for char in value)
+    return any(unicodedata.category(char) in {"Cc", "Cf"} for char in value)
+
+
+def is_sensitive_field_name(key: Any) -> bool:
+    """Recognize exact and namespaced credential-bearing field names."""
+    normalized = str(key).strip().lower().replace("-", "_").replace(".", "_")
+    if normalized in FORBIDDEN_SENSITIVE_KEYS:
+        return True
+    parts = tuple(part for part in normalized.split("_") if part)
+    if any(part in {"password", "secret", "credential", "credentials",
+                    "authorization", "bearer", "dsn"} for part in parts):
+        return True
+    compound_names = {
+        ("api", "key"), ("private", "key"), ("connection", "string"),
+        ("access", "token"), ("refresh", "token"), ("oauth", "token"),
+        ("client", "secret"), ("api", "token"), ("auth", "token"),
+        ("token", "value"), ("token", "secret"),
+        ("session", "token"), ("id", "token"), ("bearer", "token"),
+        ("jwt", "token"),
+        ("process", "env"), ("process", "environment"),
+        ("environment", "variables"),
+        ("environment", "vars"), ("env", "vars"),
+    }
+    return any(
+        parts[index:index + len(compound)] == compound
+        for compound in compound_names
+        for index in range(len(parts) - len(compound) + 1)
+    )
 
 
 def validate_no_sensitive_data(
@@ -77,11 +157,19 @@ def validate_no_sensitive_data(
     *,
     context_label: str = "authorization payload",
 ) -> None:
-    """Reject credentials, secrets, tokens, or unrestricted environment data."""
+    """Reject credentials, secrets, tokens, or unrestricted env data."""
     if isinstance(value, Mapping):
         for key, child in value.items():
-            normalized = str(key).strip().lower().replace("-", "_")
-            if normalized in FORBIDDEN_SENSITIVE_KEYS:
+            # The claim event deliberately records a small, non-secret
+            # authorization decision summary. Permit only its closed outcome
+            # vocabulary; never exempt arbitrary authorization-prefixed keys.
+            if context_label == "claim event" and str(key) == "authorization_outcome":
+                if child not in {"satisfied", "requires_human_approval", "denied", "unknown"}:
+                    raise SensitiveDataError(
+                        "Invalid authorization outcome in claim event."
+                    )
+                continue
+            if is_sensitive_field_name(key):
                 raise SensitiveDataError(
                     f"Sensitive key '{key}' is not permitted in {context_label}."
                 )

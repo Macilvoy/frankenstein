@@ -96,6 +96,10 @@ class PreparedCredentialDelivery:
             )
         return self.get_credential(credential_id)
 
+    def close(self) -> None:
+        """Close the underlying execution lease at the terminal boundary."""
+        self._lease.close()
+
     def __repr__(self) -> str:
         return (
             "PreparedCredentialDelivery("

@@ -1,0 +1,20 @@
+schema_version: 1
+id: secondary-project
+name: Secondary Project
+description: A second generic project configuration used by registry and schema tests.
+project_type: python-ai
+source_root: ..
+instructions:
+- AGENTS.md
+- README.md
+resource_lock: resource-lock.yaml
+roles_file: roles.yaml
+integrations:
+  hindsight:
+    enabled: true
+    config_ref: local:hindsight
+  openspec:
+    enabled: false
+settings:
+  execution_mode: manual
+  preserve_historical_results: true

@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from core.orchestrator.database import DatabaseRuntime
 from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskStatus
-from core.orchestrator.repositories import _attempt_from_row, _event_from_row, _task_from_row
+from core.orchestrator.repositories import _attempt_from_row, _event_from_row, _request_from_json, _task_from_row
 from core.policies.authorization import (
     AuthorizationContext,
     AuthorizationDecision,
@@ -45,14 +45,49 @@ class WorkerLease:
 class WorkerCoordinator:
     """Coordinates exclusive task ownership using PostgreSQL row locks."""
 
-    def __init__(self, database: DatabaseRuntime) -> None:
+    _project_authorization: Any | None = None
+
+    def __init__(self, database: DatabaseRuntime, *, project_authorization_resolver: Any | None = None) -> None:
         self.database = database
+        if project_authorization_resolver is not None and not callable(
+            getattr(project_authorization_resolver, "authorize_request", None)
+        ):
+            raise TypeError("project_authorization_resolver must authorize TaskRequest values")
+        self._project_authorization = project_authorization_resolver
         schema = database.settings.schema
         if not isinstance(schema, str) or not re.fullmatch(
             r"[a-z_][a-z0-9_]{0,62}", schema
         ):
             raise ValueError("Invalid PostgreSQL schema identifier.")
         self._schema = '"' + schema + '"'
+
+    def _authorize_task_id(self, cursor, task_id: UUID | str) -> None:
+        """Lock and authorize the persisted task within the caller's transaction."""
+        if self._project_authorization is None:
+            return
+        tasks = self._table("frank_tasks")
+        cursor.execute(
+            f"SELECT request FROM {tasks} WHERE id = %s FOR UPDATE",
+            (str(task_id),),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise WorkerCoordinationError("Task does not exist")
+        value = row[0]
+        if isinstance(value, str):
+            value = json.loads(value)
+        try:
+            self._project_authorization.authorize_request(_request_from_json(value))
+        except Exception as exc:
+            raise WorkerCoordinationError(
+                f"Project authorization failed: {type(exc).__name__}"
+            ) from exc
+
+    def _require_scoped_worker_operation(self, operation: str) -> None:
+        if self._project_authorization is not None:
+            raise WorkerCoordinationError(
+                f"{operation} requires explicit project scope; broad worker operations are disabled"
+            )
 
     def _table(self, name: str) -> str:
         allowed = {
@@ -90,6 +125,7 @@ class WorkerCoordinator:
         lease_seconds: int = 60,
     ) -> WorkerLease | None:
         """Atomically claim the oldest READY task and record its event."""
+        self._require_scoped_worker_operation("claim_ready_task")
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
 
@@ -105,7 +141,7 @@ class WorkerCoordinator:
                     SELECT id, status
                     FROM {tasks}
                     WHERE status = %s
-                      AND (available_at IS NULL OR available_at <= CURRENT_TIMESTAMP)
+                      AND (available_at IS NULL OR available_at <= clock_timestamp())
                     ORDER BY created_at ASC, id ASC
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
@@ -123,8 +159,8 @@ class WorkerCoordinator:
                         task_id, worker_id, lease_token,
                         leased_at, heartbeat_at, expires_at
                     ) VALUES (
-                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                        %s, %s, %s, clock_timestamp(), clock_timestamp(),
+                        clock_timestamp() + (%s * INTERVAL '1 second')
                     )
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
@@ -145,7 +181,7 @@ class WorkerCoordinator:
                     SET status = %s,
                         available_at = NULL,
                         version = version + 1,
-                        updated_at = CURRENT_TIMESTAMP
+                        updated_at = clock_timestamp()
                     WHERE id = %s AND status = %s
                     RETURNING version
                     """,
@@ -177,7 +213,7 @@ class WorkerCoordinator:
                         id, task_id, sequence, event_type, actor,
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                     )
                     """,
                     (
@@ -200,6 +236,7 @@ class WorkerCoordinator:
 
     def peek_ready_task(self) -> TaskRecord | None:
         """Identify the oldest READY task without acquiring a lease."""
+        self._require_scoped_worker_operation("peek_ready_task")
         tasks = self._table("frank_tasks")
         with self.database.connect(purpose="worker.peek") as connection:
             with connection.cursor() as cursor:
@@ -210,7 +247,7 @@ class WorkerCoordinator:
                            current_attempt_id
                     FROM {tasks}
                     WHERE status = %s
-                      AND (available_at IS NULL OR available_at <= CURRENT_TIMESTAMP)
+                      AND (available_at IS NULL OR available_at <= clock_timestamp())
                     ORDER BY created_at ASC, id ASC
                     LIMIT 1
                     """,
@@ -236,6 +273,9 @@ class WorkerCoordinator:
         lease_seconds: int = 60,
     ) -> WorkerLease | None:
         """Atomically revalidate task, version, and authorization, then claim lease."""
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_scoped_worker_operation("claim_authorized_task")
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
         if not isinstance(decision, AuthorizationDecision):
@@ -254,6 +294,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.claim.authorized") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 # Lock order: task -> attempt -> lease.
                 cursor.execute(
                     f"""
@@ -344,8 +385,8 @@ class WorkerCoordinator:
                         task_id, worker_id, lease_token,
                         leased_at, heartbeat_at, expires_at
                     ) VALUES (
-                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                        %s, %s, %s, clock_timestamp(), clock_timestamp(),
+                        clock_timestamp() + (%s * INTERVAL '1 second')
                     )
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
@@ -368,7 +409,7 @@ class WorkerCoordinator:
                     SET status = %s,
                         available_at = NULL,
                         version = version + 1,
-                        updated_at = CURRENT_TIMESTAMP
+                        updated_at = clock_timestamp()
                     WHERE id = %s AND status = %s AND version = %s
                     RETURNING version
                     """,
@@ -410,7 +451,7 @@ class WorkerCoordinator:
                         id, task_id, sequence, event_type, actor,
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                     )
                     """,
                     (
@@ -448,15 +489,16 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.heartbeat") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     UPDATE {leases}
-                    SET heartbeat_at = CURRENT_TIMESTAMP,
-                        expires_at = CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                    SET heartbeat_at = clock_timestamp(),
+                        expires_at = clock_timestamp() + (%s * INTERVAL '1 second')
                     WHERE task_id = %s
                       AND worker_id = %s
                       AND lease_token = %s
-                      AND expires_at > CURRENT_TIMESTAMP
+                      AND expires_at > clock_timestamp()
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
                     (
@@ -492,6 +534,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.release") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     SELECT status
@@ -514,7 +557,7 @@ class WorkerCoordinator:
                     WHERE task_id = %s
                       AND worker_id = %s
                       AND lease_token = %s
-                      AND expires_at > CURRENT_TIMESTAMP
+                      AND expires_at > clock_timestamp()
                     """,
                     (
                         str(lease.task_id),
@@ -526,13 +569,18 @@ class WorkerCoordinator:
 
     def peek_recoverable_task(self, task_id: UUID | str | None = None) -> TaskRecord | None:
         """Read a recoverable native execution candidate without taking a lease."""
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_scoped_worker_operation("peek_recoverable_task")
         tasks = self._table("frank_tasks")
         attempts = self._table("frank_execution_attempts")
         leases = self._table("frank_worker_leases")
         controls = self._table("frank_task_controls")
         target = UUID(str(task_id)) if task_id is not None else None
-        with self.database.connect(purpose="worker.recovery.peek") as connection:
+        with self.database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
+                if self._project_authorization is not None:
+                    self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""SELECT t.id, t.request, t.status, t.created_at, t.updated_at,
                                t.version, t.parent_task_id, t.attempt_count, t.current_attempt_id
@@ -543,13 +591,60 @@ class WorkerCoordinator:
                            OR (t.status=%s AND a.status IN (%s,%s,%s,%s)
                                AND NULLIF(a.metadata->>'last_reconciled_at','') IS NOT NULL
                                AND a.metadata->>'last_native_status'=a.status))
-                          AND a.harness_id='codex' AND a.metadata->>'dispatch_state'='started'
+                          AND a.metadata->>'dispatch_state'='started'
                           AND NULLIF(a.metadata->>'harness_execution_id','') IS NOT NULL
-                          AND NULLIF(a.metadata->>'native_process_id','') IS NOT NULL
-                          AND NULLIF(a.metadata->>'native_manifest_path','') IS NOT NULL
-                          AND NULLIF(a.metadata->>'native_session_id','') IS NOT NULL
+                          AND (
+                              (
+                                  a.status = 'running'
+                                  AND (
+                                  (a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment')
+                                  OR (
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
+                                  )
+                                  OR (
+                                      NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_root_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_endpoint_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND (COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
+                                  )
+                              )
+                              )
+                              OR (
+                                  a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
+                                  AND (
+                                  (a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation')
+                                  OR (
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
+                                  )
+                                  OR (
+                                      NULLIF(a.metadata->>'native_dispatch_mode', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_root_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_endpoint_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND (COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL)
+                                  )
+                              )
+                              )
+                          )
                           AND (%s::uuid IS NULL OR t.id=%s)
-                          AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>CURRENT_TIMESTAMP)
+                          AND NOT EXISTS (SELECT 1 FROM {leases} l WHERE l.task_id=t.id AND l.expires_at>clock_timestamp())
                           AND NOT EXISTS (SELECT 1 FROM {controls} c WHERE c.task_id=t.id)
                         ORDER BY t.updated_at ASC,t.id ASC LIMIT 1""",
                     ("running",TaskStatus.WAITING.value,TaskStatus.EXECUTING.value,
@@ -572,6 +667,9 @@ class WorkerCoordinator:
         authorization_decision: AuthorizationDecision | None = None,
     ) -> WorkerLease | None:
         """Reclaim an existing execution after atomic authorization verification."""
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_scoped_worker_operation("claim_recoverable_task")
         self._validate_worker(worker_id)
         self._validate_duration(lease_seconds)
 
@@ -587,9 +685,14 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.recovery") as connection:
             with connection.cursor() as cursor:
+                if self._project_authorization is not None:
+                    self._authorize_task_id(cursor, task_id)
+
+                # Candidate discovery is deliberately non-locking. Ownership is
+                # acquired below in the global task -> attempt -> lease order.
                 cursor.execute(
                     f"""
-                    SELECT t.id, a.id, t.status, a.status, a.metadata, t.version
+                    SELECT t.id
                     FROM {tasks} AS t
                     JOIN {attempts} AS a
                       ON a.id = t.current_attempt_id
@@ -608,17 +711,41 @@ class WorkerCoordinator:
                             AND a.metadata->>'last_native_status' = a.status
                         )
                     )
-                      AND a.harness_id = 'codex'
                       AND a.metadata->>'dispatch_state' = 'started'
                       AND NULLIF(a.metadata->>'harness_execution_id', '') IS NOT NULL
-                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
-                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
-                      AND NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                      AND (
+                          (
+                              a.status = 'running'
+                              AND ((a.metadata->'execution_recovery_capabilities' ? 'live_process_reattachment') OR (
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
+                                  ))
+                          )
+                          OR (
+                              a.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
+                              AND ((a.metadata->'execution_recovery_capabilities' ? 'terminal_state_reconciliation') OR (
+                                      COALESCE(a.metadata->>'native_recovery_enabled', 'false') = 'true'
+                                      AND NOT (a.metadata ? 'execution_recovery_capabilities')
+                                      AND NULLIF(a.metadata->>'native_process_id', '') IS NOT NULL
+                                      AND NULLIF(a.metadata->>'native_manifest_path', '') IS NOT NULL
+                                      AND (
+                                          COALESCE(a.metadata->>'native_session_id_required', 'false') <> 'true'
+                                          OR NULLIF(a.metadata->>'native_session_id', '') IS NOT NULL
+                                      )
+                                  ))
+                          )
+                      )
                       AND (%s::uuid IS NULL OR t.id = %s)
                       AND NOT EXISTS (
                           SELECT 1 FROM {leases} AS l
                           WHERE l.task_id = t.id
-                            AND l.expires_at > CURRENT_TIMESTAMP
+                            AND l.expires_at > clock_timestamp()
                       )
                       AND NOT EXISTS (
                           SELECT 1 FROM {controls} AS c
@@ -626,7 +753,6 @@ class WorkerCoordinator:
                       )
                     ORDER BY t.updated_at ASC, t.id ASC
                     LIMIT 1
-                    FOR UPDATE OF t, a SKIP LOCKED
                     """,
                     (
                         "running",
@@ -641,16 +767,141 @@ class WorkerCoordinator:
                         str(target_task_uuid) if target_task_uuid else None,
                     ),
                 )
-                row = cursor.fetchone()
-                if row is None:
+                candidate = cursor.fetchone()
+                if candidate is None:
                     return None
 
-                task_id = UUID(str(row[0]))
-                attempt_id = UUID(str(row[1]))
-                previous_status = str(row[2])
-                attempt_status = str(row[3])
-                metadata = row[4] or {}
-                current_task_version = int(row[5])
+                task_id = UUID(str(candidate[0]))
+                cursor.execute(
+                    f"""
+                    SELECT status, current_attempt_id, version
+                    FROM {tasks}
+                    WHERE id = %s
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    (str(task_id),),
+                )
+                task_row = cursor.fetchone()
+                if task_row is None:
+                    return None
+                previous_status = str(task_row[0])
+                current_attempt_id = task_row[1]
+                current_task_version = int(task_row[2])
+                if current_attempt_id is None:
+                    return None
+
+                attempt_id = UUID(str(current_attempt_id))
+                cursor.execute(
+                    f"""
+                    SELECT id, status, metadata
+                    FROM {attempts}
+                    WHERE id = %s AND task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(attempt_id), str(task_id)),
+                )
+                attempt_row = cursor.fetchone()
+                if attempt_row is None:
+                    return None
+                if str(attempt_row[0]) != str(current_attempt_id):
+                    return None
+                attempt_status = str(attempt_row[1])
+                metadata = attempt_row[2] or {}
+
+                if isinstance(metadata, str):
+                    try:
+                        metadata = json.loads(metadata)
+                    except (TypeError, ValueError):
+                        return None
+                if not isinstance(metadata, dict):
+                    return None
+
+                terminal_statuses = {"succeeded", "failed", "cancelled", "interrupted"}
+                is_terminal = attempt_status in terminal_statuses
+                capabilities = metadata.get("execution_recovery_capabilities", ())
+                if not isinstance(capabilities, (list, tuple, set, frozenset)):
+                    return None
+                required_capability = (
+                    "terminal_state_reconciliation"
+                    if is_terminal else "live_process_reattachment"
+                )
+                legacy_process_identity = (
+                    str(metadata.get("native_recovery_enabled", "false")).lower() == "true"
+                    and "execution_recovery_capabilities" not in metadata
+                    and all(
+                        isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                        for key in ("native_process_id", "native_manifest_path")
+                    )
+                    and (
+                        str(metadata.get("native_session_id_required", "false")).lower() != "true"
+                        or (
+                            isinstance(metadata.get("native_session_id"), str)
+                            and bool(metadata["native_session_id"].strip())
+                        )
+                    )
+                )
+                detached_supervisor_identity = (
+                    bool(metadata.get("native_dispatch_mode"))
+                    and all(
+                        isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                        for key in ("native_root_id", "native_endpoint_id", "native_process_id")
+                    )
+                    and (
+                        str(metadata.get("native_session_id_required", "false")).lower() != "true"
+                        or bool(metadata.get("native_session_id"))
+                    )
+                )
+                execution_identity_complete = (
+                    isinstance(metadata.get("harness_execution_id"), str)
+                    and bool(metadata["harness_execution_id"].strip())
+                    and (
+                        required_capability in capabilities
+                        or legacy_process_identity
+                        or detached_supervisor_identity
+                    )
+                )
+                if (
+                    metadata.get("dispatch_state") != "started"
+                    or not execution_identity_complete
+                ):
+                    return None
+                if is_terminal:
+                    if (
+                        previous_status != TaskStatus.EXECUTING.value
+                        or not metadata.get("last_reconciled_at")
+                        or metadata.get("last_native_status") != attempt_status
+                    ):
+                        return None
+                elif (
+                    attempt_status != "running"
+                    or previous_status not in (
+                        TaskStatus.WAITING.value,
+                        TaskStatus.EXECUTING.value,
+                    )
+                    or str(metadata.get("recovery_blocked", "false")).lower() == "true"
+                ):
+                    return None
+
+                cursor.execute(
+                    f"SELECT 1 FROM {controls} WHERE task_id = %s",
+                    (str(task_id),),
+                )
+                if cursor.fetchone() is not None:
+                    return None
+
+                cursor.execute(
+                    f"""
+                    SELECT worker_id, expires_at > clock_timestamp()
+                    FROM {leases}
+                    WHERE task_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(task_id),),
+                )
+                old_lease = cursor.fetchone()
+                if old_lease is not None and old_lease[1]:
+                    return None
+
                 supplied_auth = any(value is not None for value in (
                     expected_attempt_id, expected_task_version, expected_requirements,
                     policy_context_fingerprint, authorization_decision,
@@ -696,49 +947,13 @@ class WorkerCoordinator:
                         if not approved:
                             return None
 
-                if isinstance(metadata, str):
-                    try:
-                        metadata = json.loads(metadata)
-                    except (TypeError, ValueError):
-                        return None
-                if not isinstance(metadata, dict):
-                    return None
-
-                terminal_statuses = {
-                    "succeeded", "failed", "cancelled", "interrupted"
-                }
-                is_terminal = attempt_status in terminal_statuses
-
-                if is_terminal:
-                    if previous_status != TaskStatus.EXECUTING.value:
-                        return None
-                    if not metadata.get("last_reconciled_at"):
-                        return None
-                    if metadata.get("last_native_status") != attempt_status:
-                        return None
-                elif attempt_status != "running":
-                    return None
-
-                cursor.execute(
-                    f"""
-                    SELECT worker_id, expires_at > CURRENT_TIMESTAMP
-                    FROM {leases}
-                    WHERE task_id = %s
-                    FOR UPDATE
-                    """,
-                    (str(task_id),),
-                )
-                old_lease = cursor.fetchone()
-                if old_lease is not None and old_lease[1]:
-                    return None
-
                 previous_worker = str(old_lease[0]) if old_lease else None
 
                 cursor.execute(
                     f"""
                     DELETE FROM {leases}
                     WHERE task_id = %s
-                      AND expires_at <= CURRENT_TIMESTAMP
+                      AND expires_at <= clock_timestamp()
                     """,
                     (str(task_id),),
                 )
@@ -750,8 +965,8 @@ class WorkerCoordinator:
                         task_id, worker_id, lease_token,
                         leased_at, heartbeat_at, expires_at
                     ) VALUES (
-                        %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-                        CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
+                        %s, %s, %s, clock_timestamp(), clock_timestamp(),
+                        clock_timestamp() + (%s * INTERVAL '1 second')
                     )
                     RETURNING leased_at, heartbeat_at, expires_at
                     """,
@@ -766,7 +981,7 @@ class WorkerCoordinator:
                 cursor.execute(
                     f"""
                     UPDATE {tasks}
-                    SET status = %s, version = version + 1, updated_at = CURRENT_TIMESTAMP
+                    SET status = %s, version = version + 1, updated_at = clock_timestamp()
                     WHERE id = %s AND status = %s
                     RETURNING version
                     """,
@@ -808,7 +1023,7 @@ class WorkerCoordinator:
                         id, task_id, sequence, event_type, actor,
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                        %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                     )
                     """,
                     (
@@ -833,6 +1048,7 @@ class WorkerCoordinator:
         A recovery worker must claim the existing execution through
         claim_recoverable_task(); this method never makes it redispatchable.
         """
+        self._require_scoped_worker_operation("recover_expired_leases")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
             raise ValueError("Recovery limit must be between 1 and 500.")
 
@@ -846,76 +1062,137 @@ class WorkerCoordinator:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT l.task_id, t.status, t.version, l.worker_id,
-                           t.current_attempt_id, l.expires_at
-                    FROM {leases} AS l
-                    JOIN {tasks} AS t ON t.id = l.task_id
-                    WHERE l.expires_at <= CURRENT_TIMESTAMP
-                    ORDER BY l.expires_at ASC
+                    SELECT task_id
+                    FROM {leases}
+                    WHERE expires_at <= clock_timestamp()
+                    ORDER BY expires_at ASC, task_id ASC
                     LIMIT %s
-                    FOR UPDATE OF l, t SKIP LOCKED
                     """,
                     (limit,),
                 )
                 rows = cursor.fetchall()
 
-                for (
-                    task_id_raw,
-                    status,
-                    version,
-                    worker_id,
-                    attempt_id_raw,
-                    lease_expires_at,
-                ) in rows:
+                for (task_id_raw,) in rows:
                     task_id = UUID(str(task_id_raw))
 
-                    if status == TaskStatus.EXECUTING.value:
-                        attempt_id = None
-                        attempt_status = None
-                        harness_id = None
-                        metadata = {}
+                    # Global lock order: task -> attempt -> lease.
+                    cursor.execute(
+                        f"""
+                        SELECT status, version, current_attempt_id
+                        FROM {tasks}
+                        WHERE id = %s
+                        FOR UPDATE SKIP LOCKED
+                        """,
+                        (str(task_id),),
+                    )
+                    task_row = cursor.fetchone()
+                    if task_row is None:
+                        continue
 
-                        if attempt_id_raw is not None:
-                            cursor.execute(
-                                f"""
-                                SELECT id, status, harness_id, metadata
-                                FROM {attempts}
-                                WHERE id = %s AND task_id = %s
-                                FOR UPDATE
-                                """,
-                                (str(attempt_id_raw), str(task_id)),
+                    status = str(task_row[0])
+                    version = int(task_row[1])
+                    attempt_id_raw = task_row[2]
+
+                    attempt_id = None
+                    attempt_status = None
+                    metadata = {}
+
+                    if (
+                        status == TaskStatus.EXECUTING.value
+                        and attempt_id_raw is not None
+                    ):
+                        cursor.execute(
+                            f"""
+                            SELECT id, status, metadata, harness_id
+                            FROM {attempts}
+                            WHERE id = %s AND task_id = %s
+                            FOR UPDATE
+                            """,
+                            (str(attempt_id_raw), str(task_id)),
+                        )
+                        attempt = cursor.fetchone()
+                        if attempt is not None:
+                            attempt_id = str(attempt[0])
+                            attempt_status = str(attempt[1])
+                            metadata = (
+                                attempt[2]
+                                if isinstance(attempt[2], dict)
+                                else {}
                             )
-                            attempt = cursor.fetchone()
-                            if attempt is not None:
-                                attempt_id = str(attempt[0])
-                                attempt_status = str(attempt[1])
-                                harness_id = str(attempt[2])
-                                metadata = attempt[3] if isinstance(attempt[3], dict) else {}
 
+                    cursor.execute(
+                        f"""
+                        SELECT worker_id, expires_at,
+                               expires_at <= clock_timestamp()
+                        FROM {leases}
+                        WHERE task_id = %s
+                        FOR UPDATE
+                        """,
+                        (str(task_id),),
+                    )
+                    lease = cursor.fetchone()
+                    if lease is None or not lease[2]:
+                        continue
+
+                    worker_id = str(lease[0])
+                    lease_expires_at = lease[1]
+
+                    if status == TaskStatus.EXECUTING.value:
                         dispatch_state = metadata.get("dispatch_state")
-                        required_codex_fields = (
-                            "harness_execution_id",
-                            "native_process_id",
-                            "native_manifest_path",
-                            "native_session_id",
+                        capabilities = metadata.get("execution_recovery_capabilities", ())
+                        if not isinstance(capabilities, (list, tuple, set, frozenset)):
+                            capabilities = ()
+                        legacy_process_identity = (
+                            str(metadata.get("native_recovery_enabled", "false")).lower() == "true"
+                            and "execution_recovery_capabilities" not in metadata
+                            and all(
+                                isinstance(metadata.get(key), str)
+                                and bool(metadata[key].strip())
+                                for key in (
+                                    "native_process_id", "native_manifest_path",
+                                    "native_session_id",
+                                )
+                            )
                         )
-                        codex_metadata_complete = all(
-                            isinstance(metadata.get(key), str)
-                            and bool(metadata.get(key).strip())
-                            for key in required_codex_fields
-                        )
-
                         if metadata.get("recovery_blocked") is True or str(
                             metadata.get("recovery_blocked", "false")
                         ).lower() == "true":
                             classification = "recovery_already_blocked"
                         elif (
-                            harness_id == "codex"
-                            and attempt_status == "running"
+                            attempt_status == "running"
                             and dispatch_state == "started"
-                            and codex_metadata_complete
+                            and (
+                                "live_process_reattachment" in capabilities
+                                or legacy_process_identity
+                                or (
+                                    bool(metadata.get("native_dispatch_mode"))
+                                    and all(
+                                        isinstance(metadata.get(key), str) and bool(metadata[key].strip())
+                                        for key in ("native_root_id", "native_endpoint_id", "native_process_id")
+                                    )
+                                    and (
+                                        str(metadata.get("native_session_id_required", "false")).lower() != "true"
+                                        or bool(metadata.get("native_session_id"))
+                                    )
+                                )
+                            )
+                            and isinstance(metadata.get("harness_execution_id"), str)
+                            and bool(metadata["harness_execution_id"].strip())
                         ):
-                            classification = "existing_codex_execution"
+                            classification = "existing_recoverable_execution"
+                        elif (
+                            attempt_status in {"succeeded", "failed", "cancelled", "interrupted"}
+                            and dispatch_state == "started"
+                            and (
+                                "terminal_state_reconciliation" in capabilities
+                                or legacy_process_identity
+                            )
+                            and isinstance(metadata.get("harness_execution_id"), str)
+                            and bool(metadata["harness_execution_id"].strip())
+                            and metadata.get("last_reconciled_at")
+                            and metadata.get("last_native_status") == attempt_status
+                        ):
+                            classification = "terminal_execution_reconciliation_pending"
                         elif dispatch_state in ("started", "ambiguous") or dispatch_state:
                             classification = "ambiguous_dispatch"
                         elif attempt_id is None:
@@ -973,7 +1250,10 @@ class WorkerCoordinator:
                                 "native_process_stopped": False,
                                 "recovery_action": (
                                     "claim_existing_execution"
-                                    if classification == "existing_codex_execution"
+                                    if classification in {
+                                        "existing_recoverable_execution",
+                                        "terminal_execution_reconciliation_pending",
+                                    }
                                     else "manual_reconciliation_required"
                                 ),
                             })
@@ -984,7 +1264,7 @@ class WorkerCoordinator:
                                     id, task_id, sequence, event_type, actor,
                                     from_status, to_status, payload, occurred_at
                                 ) VALUES (
-                                    %s, %s, %s, %s, %s, %s, %s, %s::jsonb, CURRENT_TIMESTAMP
+                                    %s, %s, %s, %s, %s, %s, %s, %s::jsonb, clock_timestamp()
                                 )
                                 """,
                                 (
@@ -1036,6 +1316,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.release") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 # Preserve the repository-wide task -> attempt -> lease lock order.
                 cursor.execute(
                     f"""
@@ -1085,7 +1366,7 @@ class WorkerCoordinator:
 
                 cursor.execute(
                     f"""
-                    SELECT worker_id, lease_token, expires_at > CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                    SELECT worker_id, lease_token, expires_at > clock_timestamp(), clock_timestamp()
                     FROM {leases}
                     WHERE task_id = %s
                     FOR UPDATE
@@ -1191,7 +1472,7 @@ class WorkerCoordinator:
                     UPDATE {tasks}
                     SET status = %s,
                         version = version + 2,
-                        updated_at = CURRENT_TIMESTAMP,
+                        updated_at = clock_timestamp(),
                         completed_at = NULL
                     WHERE id = %s AND version = %s
                     """,
@@ -1280,6 +1561,7 @@ class WorkerCoordinator:
 
         with self.database.connect(purpose="worker.release") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     SELECT status, version, current_attempt_id
@@ -1331,7 +1613,7 @@ class WorkerCoordinator:
 
                 cursor.execute(
                     f"""
-                    SELECT worker_id, lease_token, expires_at > CURRENT_TIMESTAMP
+                    SELECT worker_id, lease_token, expires_at > clock_timestamp()
                     FROM {leases}
                     WHERE task_id = %s
                     FOR UPDATE
@@ -1369,8 +1651,8 @@ class WorkerCoordinator:
                     UPDATE {tasks}
                     SET status = %s,
                         version = version + 1,
-                        updated_at = CURRENT_TIMESTAMP,
-                        completed_at = CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE NULL END
+                        updated_at = clock_timestamp(),
+                        completed_at = CASE WHEN %s THEN clock_timestamp() ELSE NULL END
                     WHERE id = %s AND version = %s
                     """,
                     (
@@ -1402,7 +1684,7 @@ class WorkerCoordinator:
                         from_status, to_status, payload, occurred_at
                     ) VALUES (
                         %s, %s, %s, %s, %s, %s, %s,
-                        %s::jsonb, CURRENT_TIMESTAMP
+                        %s::jsonb, clock_timestamp()
                     )
                     """,
                     (

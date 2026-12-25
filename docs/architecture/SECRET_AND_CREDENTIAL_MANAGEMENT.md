@@ -174,7 +174,7 @@ It provides:
 - Streaming-aware redaction across output chunks.
 - Sanitization of exceptions, tracebacks, stdout, stderr, and agent-generated output before persistence or forwarding.
 
-If redaction fails, sensitive output must not be persisted or externally forwarded.
+If redaction fails, sensitive output must not be persisted or externally forwarded. The execution coordinator performs a second redaction pass on adapter results before persistence and forwarding; adapter capture remains responsible for redacting durable output streams so the protection survives worker restart. A failed or oversized redaction is recorded on the attempt and permanently blocks result persistence for that execution, including after coordinator restart.
 
 Redaction is defense in depth, not permission to expose secrets to models or arbitrary processes. It cannot guarantee detection of every transformed or partially disclosed secret.
 
@@ -381,6 +381,83 @@ Frankenstein must not claim it can erase credential copies already read into pro
 - Never change credential identity, scope, or authorization during retries.
 - Never silently fall back to another provider or plaintext storage.
 
+
+### 17.7 Supervised harness execution boundary
+
+The execution request may carry a prepared credential delivery bound to one execution ID and harness ID. Adapters must reject identity mismatches before launching a process.
+
+The current supervised Codex, Hermes, and Oh My Pi adapters:
+
+- Build child environments from a narrow operating-system baseline rather than inheriting the full parent environment.
+- Reject all prepared managed-credential deliveries at the Codex, Hermes, and Oh My Pi adapter boundaries until a delivery channel with demonstrated model-context isolation exists. The adapter closes the supplied lease and refuses to launch the harness.
+- Do not treat environment allowlisting, process-environment control, or outer-process output redaction as proof that a harness cannot read a secret and forward it into model context.
+- Retain supervised output capture and redaction infrastructure as defense in depth, not as a substitute for model isolation.
+- Keep the existing file-backed Codex output path for executions without managed credentials so process reattachment remains available.
+
+Managed credential delivery is intentionally disabled in these adapters. The preparation and lease foundations remain available to a future verified integration, but caller-supplied capability declarations cannot override the adapter's fail-closed policy. Real-harness behavior, a demonstrably isolated broker channel, process-crash termination, and platform-specific environment handling still require verification. M28.31 adds persistence-boundary regression tests for the shared one-shot process-adapter sink and Codex JSONL sink, including split-chunk secrets and partial-capture failure. Those tests validate the tested sinks but do not establish end-to-end security for live managed-credential operations.
+
+### 17.7.1 Output-sink regression coverage
+
+The Codex JSONL event sink and shared one-shot process-adapter output sink
+must be tested at the persistence boundary, not only through unit tests of
+the redactor. Tests feed managed secrets across arbitrary read-chunk
+boundaries and assert that persisted bytes contain only redacted output.
+Injected stream failures after partial capture must discard the entire
+output file, close the stream, and abort the redactor. These tests do not
+enable managed credential delivery; they validate the sinks that a future
+trusted delivery path would depend on.
+
+### 17.8 Brokered authenticated operations — proposed boundary
+
+Raw managed credentials must not be delivered to a model-driven harness, including
+through environment variables, stdin, IPC, files, or another channel that the
+harness can expose to its model or shell tools.
+
+The next integration direction is a broker for narrowly defined authenticated
+operations. This is a proposed architecture boundary, not an implemented or
+verified capability.
+
+A brokered operation must satisfy all of the following:
+
+- The model may select only a statically registered operation identifier and
+  provide structured arguments validated against that operation's schema.
+- The operation handler is trusted code running outside the model-controlled
+  harness process. It receives the credential internally and never returns the
+  credential, authentication headers, provider objects, or unrestricted process
+  state to the caller.
+- The handler performs one bounded operation. It must not accept arbitrary
+  shell commands, executable paths, scripts, dynamic module names, unrestricted
+  URLs, or model-supplied handler code.
+- Credential authorization is evaluated for the specific operation, execution,
+  project, task, requester, and credential reference. Missing policy layers,
+  invalid arguments, expired credentials, and ambiguous identity fail closed.
+- The broker resolves the credential only after authorization, uses it only
+  within the trusted handler, and releases execution-scoped values promptly.
+  It does not create a credential lease for the general-purpose harness.
+- Results are constrained by an operation-specific output schema, size limits,
+  and safe error mapping. The broker must not return raw provider responses
+  without validation or allow secret-bearing fields to reach model context.
+- Audit events record safe operation identifiers, execution identity, credential
+  reference identity, outcome, and timestamps. They never record secret values,
+  authentication headers, or unrestricted arguments that may contain secrets.
+- Revocation and expiration are checked before each operation. Long-running
+  handlers require an explicit cancellation and revocation strategy.
+- Operation registration is controlled by trusted application configuration.
+  A harness or model cannot register, replace, or widen an operation's
+  permissions.
+
+The broker is not a generic credential proxy and must not expose a reusable
+authenticated HTTP client, arbitrary request forwarding, or a general-purpose
+"run with this secret" interface. Each supported operation needs a concrete
+handler, argument schema, output schema, authorization policy, timeout, and
+security tests.
+
+Implementation should begin with one narrowly scoped operation whose handler
+and result contract can be independently reviewed. Until such an operation is
+implemented and tested end to end, managed credential delivery to Codex,
+Hermes, and Oh My Pi remains disabled. Environment allowlisting, process
+isolation, and outer output redaction do not satisfy this boundary.
+
 ## 18. Implementation acceptance criteria
 
 The implementation is not complete until all of the following are demonstrated:
@@ -424,14 +501,35 @@ Task-level permission snapshots and orchestration lifecycle integration remain P
 
 ## Implementation Status
 
-The repository contains foundational credential-management functionality. The approved security architecture in this specification remains authoritative for all implementation and integration work.
+The repository now contains substantial credential-management infrastructure:
+scoped credential references and values, environment and OS credential-store
+providers, layered authorization, expiry checks, lease invalidation,
+lifecycle operations, redacted operation status, append-only audit events,
+hash-chain integrity, archival/indexing, and crash-recovery transaction
+handling. The approved security architecture in this specification remains
+authoritative.
+
+This implementation does not mean credentials are enabled for real harness
+execution. Managed delivery remains disabled in the active adapters pending
+a trusted model-isolated broker, real process-boundary verification, and
+output-sink redaction tests. The latest user-reported full suite passes
+1,349 tests (18 skipped, 2 expected registry-recovery warnings); real-harness
+security verification remains outstanding.
 
 ### Established foundations
 
-- Credential reference and configuration foundations.
-- Credential-management module foundations.
-- Separation of credential references from literal secret values.
-- Initial support for secure credential-management workflows.
+- Credential reference schemas and strict identifier/value handling.
+- Scoped references and authorization across user, project, task, and
+  session layers, with persistent user-global/project storage boundaries.
+- Environment and OS credential-store provider support.
+- Authorization-before-provider-lookup, expiry enforcement, and lease
+  invalidation.
+- Lifecycle manager operations for initialize, revoke, rotate, restore,
+  and deletion of provider/reference state.
+- Append-only audit events with redaction, hash-chain integrity checks,
+  archive indexing, retention configuration, and transaction recovery.
+- Tests for denial, corruption, concurrency, crash recovery, archival
+  integrity, and secret-value exclusion from audit records.
 
 These foundations do not establish that every provider, authorization layer, delivery mechanism, lifecycle operation, or output-sink protection is complete.
 
@@ -439,18 +537,19 @@ These foundations do not establish that every provider, authorization layer, del
 
 The following requirements remain in scope unless supported by implementation and test evidence:
 
-- Complete and verify supported operating-system credential providers.
-- Complete credential add, inspect, update, rotate, validate, revoke, and delete lifecycle operations.
-- Verify credential scope resolution and explicit authorization.
-- Complete task-level permission snapshots and execution authorization.
+- Complete platform-specific provider compatibility verification and
+  deployment configuration beyond the tested operating-system paths.
+- Finish any remaining user-facing credential management/validation
+  operations and operational recovery tooling.
+- Complete dispatch-time task permission snapshots and revalidation against
+  the final selected project, role, model, and harness.
 - Implement and verify harness-specific secure credential delivery.
 - Verify per-execution credential allowlists and process environment isolation.
-- Complete centralized secret redaction across structured, textual, and streaming output.
-- Verify UTF-8 boundary handling, bounded buffers, and redaction across chunk boundaries.
-- Verify that secrets are redacted before persistence, logging, or forwarding.
-- Complete audit event integrity and hash-chain verification.
-- Complete retention and archival lifecycle integration.
-- Verify crash-safe archival and integrity checks.
+- Complete centralized secret redaction across all supported structured, textual, and streaming output paths.
+- Extend UTF-8 boundary, bounded-buffer, and chunk-boundary verification to every production sink.
+- Verify that secrets are redacted before persistence, logging, or forwarding in live brokered operations.
+- Continue long-running, multi-process, filesystem-failure, and
+  deployment-scale audit/archive stress verification.
 - Verify revocation behavior for active executions.
 - Complete real output-sink leakage tests once actual harness execution and output pipelines are available.
 
@@ -487,3 +586,7 @@ A documented requirement is not automatically an implemented or verified capabil
 Mark individual capabilities complete only when their implementation and relevant tests provide evidence. Unit tests alone do not establish end-to-end security across real harness pipelines.
 
 Phase 3 remains in progress until its applicable credential-management foundations and lifecycle requirements are satisfied. Cross-system verification remains tracked against its later-phase dependencies.
+
+### Narrow brokered operation progress (2026-12-24)
+
+A fixed GitHub repository metadata operation now has an explicit project-bound deployment builder and an opt-in installed Windows supervisor callback. The builder requires a project-scoped logical credential reference, an exact project authorization rule for the fixed operation, an explicit provider instance, all four authorization layers, execution leases, project-owned lifecycle storage, and project-owned append-only audit storage. The installed callback selects only from the immutable project allowlist using persisted task/attempt identity. This does not complete general harness credential delivery, output-sink leakage verification, revocation during live native execution, or the remaining Phase 3 requirements. Native AppContainer MCP operation remains unverified; default credential delivery remains disabled.

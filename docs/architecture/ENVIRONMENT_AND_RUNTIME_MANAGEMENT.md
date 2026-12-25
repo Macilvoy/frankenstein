@@ -1,6 +1,6 @@
 ﻿# Environment and Runtime Management
 
-**Status:** Proposed architecture
+**Status:** Foundational implementation exists; full lifecycle diagnostics, headless application-service operations, and end-to-end verification remain outstanding
 **Scope:** Cross-phase platform capability
 
 ## 1. Purpose
@@ -300,3 +300,66 @@ Hindsight must not be treated as a mandatory dependency for basic Frankenstein o
 - Optional integration failures do not unnecessarily disable unrelated capabilities.
 - Dependency and service ownership is inspectable.
 - The subsystem operates independently of the dashboard.
+
+
+## 15. Aggregated service diagnostics
+
+ServiceManager.diagnose_services() performs a health check for each registered
+service and returns a deterministic result for every entry. A missing platform
+adapter is reported as unknown; an adapter exception is isolated to that
+service and reported as failed using only the exception type, not arbitrary
+exception text that may contain paths or configuration data. The CLI doctor
+consumes this aggregate so one unavailable optional adapter does not prevent
+diagnostics for other services. Unknown or failed service health produces a
+non-zero doctor result.
+
+
+## 16. Read-only environment snapshot and application boundary
+
+EnvironmentManager.diagnose_environment() returns a typed immutable snapshot
+of registered dependency inspections, integration statuses, service health,
+and manager closure state. Inspection failures are isolated per dependency or
+integration and sanitized to exception types. The operation performs no
+installation, activation, restart, or cleanup.
+
+ApplicationRuntime exposes headless operations for environment inspection,
+service listing/inspection, startup, and shutdown. Startup and shutdown return
+the adapter operation result alongside a separately observed service state;
+a successful process-level operation is not treated as proof of readiness or
+shutdown. The CLI and future Control API should use this application boundary
+rather than duplicate lifecycle rules.
+
+
+## 17. Standalone environment CLI
+
+The headless CLI exposes `frank environment inspect`, `frank environment plan`,
+and `frank environment install`. Inspection is read-only and uses the shared
+ApplicationRuntime snapshot when available. Planning is a dry run. Installation
+is an explicit operator action, supports a local wheelhouse and offline mode,
+and returns a non-zero exit code if any selected integration fails. Installation
+never changes integration activation policy.
+
+
+## 18. Application-service ownership of CLI operations
+
+Environment inspection, service listing/inspection/diagnostics, service
+startup/shutdown, installation planning, and explicit integration installation
+are exposed through ApplicationRuntime. The CLI delegates to these methods
+when running with a composed application. Direct EnvironmentManager fallback
+is retained only for narrow command-dispatch tests and non-composed utility
+contexts; it is not a second lifecycle implementation.
+
+Runtime adapter exceptions are sanitized to exception types during environment
+diagnostics so arbitrary exception text cannot disclose local paths or
+configuration details.
+
+
+## 19. Bounded non-destructive startup recovery
+
+ServiceManager.recover() supports an explicit, bounded retry of transient
+startup failures (one to three attempts). It retries only when the adapter
+returns an explicit unsuccessful operation and inspection confirms the service
+remains in a startable state. Adapter exceptions and failed readiness checks
+stop recovery immediately. Recovery never kills, stops, or implicitly restarts
+a running process, and user-owned services are never recovered automatically.
+The operation is exposed as `frank services recover ID --attempts N`.

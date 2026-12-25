@@ -1,10 +1,12 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
-from core.orchestrator.models import AttemptStatus, ExecutionAttempt
+from core.orchestrator.models import AttemptStatus, ExecutionAttempt, TaskStatus
+from integrations.contracts import ExecutionRecoveryCapability, HarnessExecution, HarnessExecutionRequest
 from integrations.worker import HarnessWorker, HarnessWorkerError
 
 
@@ -90,12 +92,21 @@ class FakeWorkerCoordinator:
 
 
 class FakeExecutionCoordinator:
+    recovery_capabilities_set = frozenset({
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT,
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+    })
+
     def __init__(self, result=None, error=None):
         self.result = result or SimpleNamespace(status="running")
         self.error = error
         self.poll_calls = []
         self.start_calls = []
         self.cancel_calls = []
+
+    def recovery_capabilities(self, harness_id):
+        assert harness_id == "codex"
+        return self.recovery_capabilities_set
 
     def start(self, *args, **kwargs):
         self.start_calls.append((args, kwargs))
@@ -213,7 +224,7 @@ def test_terminal_recovery_rejects_missing_reconciliation_evidence():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="could not be safely reattached",
+        match="Terminal recovery lacks valid reconciliation evidence",
     ):
         worker.recover_next_execution()
 
@@ -238,7 +249,7 @@ def test_terminal_recovery_finalization_failure_preserves_evidence_and_lease():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="could not be safely reattached",
+        match="Terminal recovery finalization failed",
     ):
         worker.recover_next_execution()
 
@@ -356,7 +367,7 @@ def test_ineligible_attempt_preserves_evidence_without_poll_or_dispatch():
 
     with pytest.raises(
         HarnessWorkerError,
-        match="could not be safely reattached",
+        match="Persisted execution identity is incomplete",
     ):
         worker.recover_next_execution()
 
@@ -493,3 +504,254 @@ def test_shutdown_snapshot_requires_no_active_sessions_before_exit():
     assert snapshot["active_session_count"] == 1
     assert snapshot["can_exit"] is False
     assert coordinator.release_calls == []
+
+def test_stale_session_cleanup_does_not_remove_newer_heartbeat_session():
+    worker, *_ = make_worker()
+
+    original = worker.recover_next_execution()
+    assert original is not None
+
+    worker._orchestration.heartbeat = lambda lease, **kwargs: lease
+    renewed = worker.heartbeat(original)
+
+    assert renewed is not original
+    assert worker._active_sessions[(original.task_id, original.attempt_id)] is renewed
+
+    worker._forget_session(original)
+
+    assert worker._active_sessions[(original.task_id, original.attempt_id)] is renewed
+
+    worker._forget_session(renewed)
+
+    assert (original.task_id, original.attempt_id) not in worker._active_sessions
+
+
+def test_adapter_recovery_rebuilds_request_and_restores_existing_execution_before_poll():
+    persisted_metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": EXECUTION_ID,
+        "adapter_execution_key": "opaque-authenticated-reference",
+    }
+    worker, repository, orchestration, worker_coordinator, executions, lease = make_worker(
+        attempt=make_attempt(persisted_metadata),
+    )
+    task = repository.task
+    task.request = SimpleNamespace(project_id=None, checkout_id=None)
+    repository.list_events = lambda task_id: ()
+    events = []
+    worker._context_builder = lambda _task, events=None: SimpleNamespace(
+        project_id=None, checkout_location_id=None,
+    )
+    worker._request_factory = lambda current_task, current_attempt, **kwargs: HarnessExecutionRequest(
+        task_id=str(current_task.id), attempt_id=str(current_attempt.id),
+        role_id="implementer", prompt="resume existing work",
+        metadata={"harness_id": "codex"},
+    )
+
+    def restore(request, *, actor):
+        events.append(("restore", request.task_id, request.attempt_id, actor))
+        return HarnessExecution(
+            execution_id=EXECUTION_ID, harness_id="codex",
+            task_id=TASK_ID, attempt_id=ATTEMPT_ID, status="running",
+            native_session_id=SESSION_ID,
+        )
+
+    def poll(task_id, attempt_id, *, actor):
+        events.append(("poll", task_id, attempt_id, actor))
+        return SimpleNamespace(status="running")
+
+    executions.restore_existing = restore
+    executions.validate_recovery_identity = lambda _harness, metadata: (
+        metadata.get("adapter_execution_key") == "opaque-authenticated-reference"
+    )
+    executions.poll = poll
+
+    session = worker.recover_next_execution()
+
+    assert session is not None
+    assert session.execution_id == EXECUTION_ID
+    assert session.execution.native_session_id == SESSION_ID
+    assert session.execution.metadata["recovered"] == "true"
+    assert "process_id" not in session.execution.metadata
+    assert "manifest_path" not in session.execution.metadata
+    assert events[0] == ("restore", TASK_ID, ATTEMPT_ID, "recovery:recovery-test-worker")
+    assert events[1][0] == "poll"
+    assert executions.start_calls == []
+
+
+def test_adapter_recovery_rejects_invalid_identity_before_restore():
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": EXECUTION_ID,
+        "adapter_execution_key": "",
+    }
+    worker, repository, orchestration, worker_coordinator, executions, lease = make_worker(
+        attempt=make_attempt(metadata),
+    )
+    executions.restore_existing = lambda *_args, **_kwargs: pytest.fail(
+        "An invalid adapter identity must not reach restoration."
+    )
+    executions.validate_recovery_identity = lambda _harness, metadata: bool(
+        metadata.get("adapter_execution_key")
+    )
+
+    with pytest.raises(HarnessWorkerError, match="Persisted execution identity is incomplete"):
+        worker.recover_next_execution()
+
+    assert executions.poll_calls == []
+    assert executions.start_calls == []
+
+
+def test_terminal_finalization_check_accepts_already_finalized_current_attempt():
+    attempt = make_terminal_attempt("succeeded")
+    (
+        worker,
+        repository,
+        orchestration,
+        coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+    repository.task.status = TaskStatus.COMPLETED
+
+    assert worker._task_attempt_is_finalized(TASK_ID, ATTEMPT_ID) is True
+    assert orchestration.finalize_calls == []
+
+
+def test_terminal_finalization_check_rejects_nonterminal_task():
+    attempt = make_terminal_attempt("succeeded")
+    (
+        worker,
+        repository,
+        orchestration,
+        coordinator,
+        executions,
+        lease,
+    ) = make_worker(attempt=attempt)
+
+    assert worker._task_attempt_is_finalized(TASK_ID, ATTEMPT_ID) is False
+
+
+
+def test_worker_preserves_bounded_execution_ack_failure_stage():
+    from integrations.execution import HarnessExecutionCoordinatorError
+
+    worker = object.__new__(HarnessWorker)
+
+    class FailingExecutions:
+        def acknowledge_completion(self, task_id, attempt_id):
+            raise HarnessExecutionCoordinatorError(
+                "Execution completion acknowledgement failed: "
+                "AdapterCompletionError: remote acknowledgement was rejected."
+            )
+
+    worker._executions = FailingExecutions()
+    worker._completion_ack_pending = {(TASK_ID, ATTEMPT_ID)}
+    worker._completion_affinity_finished = set()
+    session = SimpleNamespace(
+        task_id=TASK_ID,
+        attempt_id=ATTEMPT_ID,
+        execution_id=EXECUTION_ID,
+    )
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match=r"Execution completion acknowledgement failed: AdapterCompletionError",
+    ):
+        worker._acknowledge_execution_completion(session)
+
+
+def test_shared_execution_layers_have_no_platform_or_harness_specific_branches():
+    root = Path(__file__).parents[1]
+    shared_files = (
+        root / "core" / "orchestrator" / "workers.py",
+        root / "integrations" / "worker.py",
+        root / "integrations" / "execution.py",
+        root / "integrations" / "hermes.py",
+        root / "integrations" / "omp.py",
+    )
+    for path in shared_files:
+        source = path.read_text(encoding="utf-8").lower()
+        assert "integrations.windows_" not in source
+        assert "detached_windows_supervisor" not in source
+        assert "supervisor_pid" not in source
+        assert "supervisor_endpoint_id" not in source
+        assert "supervisor_root_id" not in source
+        assert "harness_id == \"codex\"" not in source
+        assert "harness_id == \"hermes\"" not in source
+        assert "harness_id == \"omp\"" not in source
+
+
+def test_lost_worker_lease_reconciles_terminal_attempt_without_redispatch():
+    (
+        worker, repository, orchestration, coordinator, executions, lease,
+    ) = make_worker()
+    session = worker.recover_next_execution()
+    assert session is not None
+    # Recovery may seed the ordinary completion-ACK retry path; this test
+    # specifically exercises the heartbeat-loss branch instead.
+    worker._terminal_ack_pending.clear()
+
+    intent_calls = []
+    executions.persist_completion_ack_intent = (
+        lambda task_id, attempt_id: intent_calls.append((task_id, attempt_id))
+    )
+    worker.heartbeat = lambda _session: (_ for _ in ()).throw(
+        HarnessWorkerError("lease expired")
+    )
+    recovery_calls = []
+    worker.recover_next_execution = lambda *, task_id=None: (
+        recovery_calls.append(task_id) or None
+    )
+    worker._task_attempt_is_finalized = lambda task_id, attempt_id: (
+        task_id == TASK_ID and attempt_id == ATTEMPT_ID
+    )
+    terminal_result = SimpleNamespace(status="succeeded")
+    ack_calls = []
+    def retry_after_recovery(current):
+        ack_calls.append(current)
+        return None if len(ack_calls) == 1 else terminal_result
+    worker._retry_completion_acknowledgement = retry_after_recovery
+
+    returned_session, result = worker.poll(session)
+
+    assert returned_session is session
+    assert result is terminal_result
+    assert intent_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert recovery_calls == [TASK_ID]
+    # poll() checks for pre-existing pending ACK work before heartbeat,
+    # then retries once more after lease-loss recovery has finalized the task.
+    assert ack_calls == [session, session]
+    assert worker.shutdown_snapshot()["active_session_count"] == 0
+    assert executions.start_calls == []
+
+
+def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
+    (
+        worker, repository, orchestration, coordinator, executions, lease,
+    ) = make_worker()
+    session = worker.recover_next_execution()
+    assert session is not None
+    worker._terminal_ack_pending.clear()
+
+    executions.persist_completion_ack_intent = lambda *_args: True
+    worker.heartbeat = lambda _session: (_ for _ in ()).throw(
+        HarnessWorkerError("lease expired")
+    )
+    worker.recover_next_execution = lambda *, task_id=None: None
+    worker._task_attempt_is_finalized = lambda *_args: False
+    ack_calls = []
+    worker._retry_completion_acknowledgement = lambda current: (
+        ack_calls.append(current) or None
+    )
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="terminal execution recovery could not safely finalize",
+    ):
+        worker.poll(session)
+
+    # The initial retry check is allowed; no post-recovery ACK retry may run.
+    assert ack_calls == [session]
+    assert worker.shutdown_snapshot()["active_session_count"] == 1
+    assert executions.start_calls == []

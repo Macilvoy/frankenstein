@@ -331,6 +331,8 @@ class ExecutionPlan:
     escalation: EscalationDecision
     created_at: datetime
     plan_version: int = 1
+    approved_analysis_fingerprint: str | None = None
+    approved_request_fingerprint: str | None = None
 
 
 def build_execution_plan(

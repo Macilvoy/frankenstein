@@ -28,12 +28,12 @@ def validate(schema_name, data_path):
 @pytest.mark.parametrize(
     ("schema_name", "relative_path"),
     [
-        ("project.schema.json", "project-configs/trendscope/.frankenstein/project.yaml"),
-        ("project.schema.json", "project-configs/axiomlab/.frankenstein/project.yaml"),
-        ("roles.schema.json", "project-configs/trendscope/.frankenstein/roles.yaml"),
-        ("roles.schema.json", "project-configs/axiomlab/.frankenstein/roles.yaml"),
-        ("resource-lock.schema.json", "project-configs/trendscope/.frankenstein/resource-lock.yaml"),
-        ("resource-lock.schema.json", "project-configs/axiomlab/.frankenstein/resource-lock.yaml"),
+        ("project.schema.json", "project-configs/sample-project/.frankenstein/project.yaml"),
+        ("project.schema.json", "project-configs/secondary-project/.frankenstein/project.yaml"),
+        ("roles.schema.json", "project-configs/sample-project/.frankenstein/roles.yaml"),
+        ("roles.schema.json", "project-configs/secondary-project/.frankenstein/roles.yaml"),
+        ("resource-lock.schema.json", "project-configs/sample-project/.frankenstein/resource-lock.yaml"),
+        ("resource-lock.schema.json", "project-configs/secondary-project/.frankenstein/resource-lock.yaml"),
         ("resource.schema.json", "resources/python-development.resource.json"),
     ],
 )
@@ -49,7 +49,7 @@ def test_schema_definition_is_valid(schema_path):
 def test_project_rejects_unknown_project_type():
     schema = load_json(SCHEMAS / "project.schema.json")
     project = load_yaml(
-        EXAMPLES / "project-configs" / "axiomlab" / ".frankenstein" / "project.yaml"
+        EXAMPLES / "project-configs" / "secondary-project" / ".frankenstein" / "project.yaml"
     )
     project["project_type"] = "unknown-project-type"
 
@@ -76,7 +76,7 @@ def load_roles(project):
 
 def test_orchestrator_can_delegate_to_permitted_roles():
     schema = load_json(SCHEMAS / "roles.schema.json")
-    roles = load_roles("trendscope")
+    roles = load_roles("sample-project")
 
     Draft202012Validator(schema).validate(roles)
 
@@ -91,19 +91,19 @@ def test_orchestrator_can_delegate_to_permitted_roles():
 
 
 def test_executor_has_ordered_harness_candidates_and_fallback():
-    roles = load_roles("axiomlab")
+    roles = load_roles("secondary-project")
     harnesses = roles["roles"]["executor"]["harnesses"]
 
     assert len(harnesses) >= 2
     assert harnesses[0]["name"] == "codex"
-    assert harnesses[1]["name"] == "pi"
+    assert harnesses[1]["name"] == "omp"
     assert harnesses[0]["priority"] < harnesses[1]["priority"]
     assert harnesses[1]["fallback"] is True
 
 
 def test_invalid_role_name_is_rejected():
     schema = load_json(SCHEMAS / "roles.schema.json")
-    roles = load_roles("trendscope")
+    roles = load_roles("sample-project")
     roles["roles"]["unknown-role"] = {
         "harnesses": [{"name": "direct"}]
     }
@@ -114,7 +114,7 @@ def test_invalid_role_name_is_rejected():
 
 def test_delegation_cannot_target_orchestrator():
     schema = load_json(SCHEMAS / "roles.schema.json")
-    roles = load_roles("trendscope")
+    roles = load_roles("sample-project")
     roles["roles"]["orchestrator"]["delegation"]["allowed_roles"].append(
         "orchestrator"
     )
@@ -132,7 +132,7 @@ def test_delegation_cannot_target_orchestrator():
 )
 def test_delegation_limits_are_enforced(field, value):
     schema = load_json(SCHEMAS / "roles.schema.json")
-    roles = load_roles("trendscope")
+    roles = load_roles("sample-project")
     roles["roles"]["orchestrator"]["delegation"][field] = value
 
     with pytest.raises(Exception):

@@ -15,7 +15,7 @@ EXAMPLES = ROOT / "docs" / "examples" / "project-configs"
 def make_project(root: Path, directory: str, project_id: str):
     target = root / directory / ".frankenstein"
     target.mkdir(parents=True)
-    source = EXAMPLES / "trendscope" / ".frankenstein" / "project.yaml"
+    source = EXAMPLES / "sample-project" / ".frankenstein" / "project.yaml"
     manifest = yaml.safe_load(source.read_text(encoding="utf-8"))
     manifest["id"] = project_id
     (target / "project.yaml").write_text(
@@ -29,15 +29,15 @@ def test_discover_example_projects():
     projects = registry.discover()
 
     assert {project["id"] for project in projects} == {
-        "trendscope",
-        "axiomlab",
+        "sample-project",
+        "secondary-project",
     }
 
 
 def test_get_project_by_id():
     registry = ProjectRegistry(EXAMPLES)
-    project = registry.get("trendscope")
-    assert project["id"] == "trendscope"
+    project = registry.get("sample-project")
+    assert project["id"] == "sample-project"
 
 
 def test_missing_projects_directory_is_rejected(tmp_path):

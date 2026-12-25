@@ -581,3 +581,146 @@ def test_snapshot_remains_pinned_after_checkout_relocation(
     assert registry.get_snapshot(
         "test-project", registered.location_id
     ).canonical_path == destination.resolve()
+
+
+def test_verify_location_rejects_stale_result_after_concurrent_relocation(
+    registry, tmp_path, monkeypatch
+):
+    original = make_project(tmp_path / "original")
+    destination = make_project(tmp_path / "relocated")
+    registered = registry.register(original)
+
+    original_inspect = registry._inspect_path
+    relocation = {"performed": False}
+
+    def inspect_then_relocate(path):
+        result = original_inspect(path)
+
+        if (
+            Path(path) == original.resolve()
+            and not relocation["performed"]
+        ):
+            relocation["performed"] = True
+            registry.relocate(
+                "test-project",
+                registered.location_id,
+                destination,
+            )
+
+        return result
+
+    monkeypatch.setattr(
+        registry, "_inspect_path", inspect_then_relocate
+    )
+
+    with pytest.raises(
+        ProjectLocationVerificationError,
+        match="changed during verification",
+    ):
+        registry.verify_location(
+            "test-project", registered.location_id
+        )
+
+    current = registry.get_location(
+        "test-project", registered.location_id
+    )
+
+    assert current.location_id == registered.location_id
+    assert current.canonical_path == destination.resolve()
+    assert original.is_dir()
+    assert destination.is_dir()
+
+
+def test_inspect_path_rejects_symlinked_metadata_directory(tmp_path):
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+
+    external = tmp_path / "external-metadata"
+    external.mkdir()
+    (external / "project.yaml").write_text(
+        "schema_version: 1\nid: test-project\nname: Test\n"
+        "project_type: generic\n",
+        encoding="utf-8",
+    )
+
+    try:
+        (checkout / ".frankenstein").symlink_to(
+            external, target_is_directory=True
+        )
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlinks are unavailable.")
+
+    with pytest.raises(ProjectManifestError):
+        ProjectLocationRegistry._inspect_path(checkout)
+
+
+def test_inspect_path_rejects_symlinked_manifest(tmp_path):
+    checkout = tmp_path / "checkout"
+    metadata = checkout / ".frankenstein"
+    metadata.mkdir(parents=True)
+
+    external = tmp_path / "external-project.yaml"
+    external.write_text(
+        "schema_version: 1\nid: test-project\nname: Test\n"
+        "project_type: generic\n",
+        encoding="utf-8",
+    )
+
+    try:
+        (metadata / "project.yaml").symlink_to(external)
+    except (OSError, NotImplementedError):
+        pytest.skip("File symlinks are unavailable.")
+
+    with pytest.raises(ProjectManifestError):
+        ProjectLocationRegistry._inspect_path(checkout)
+
+
+
+def test_relocate_rejects_stale_result_after_concurrent_relocation(
+    registry, tmp_path, monkeypatch
+):
+    original = make_project(tmp_path / "original")
+    first_destination = make_project(tmp_path / "first-destination")
+    second_destination = make_project(tmp_path / "second-destination")
+    registered = registry.register(original)
+
+    original_inspect = registry._inspect_path
+    nested_relocation = {"performed": False}
+
+    def inspect_then_relocate(path):
+        result = original_inspect(path)
+
+        if (
+            Path(path) == first_destination.resolve()
+            and not nested_relocation["performed"]
+        ):
+            nested_relocation["performed"] = True
+            registry.relocate(
+                "test-project",
+                registered.location_id,
+                second_destination,
+            )
+
+        return result
+
+    monkeypatch.setattr(registry, "_inspect_path", inspect_then_relocate)
+
+    with pytest.raises(
+        ProjectLocationVerificationError,
+        match="changed during relocation",
+    ):
+        registry.relocate(
+            "test-project",
+            registered.location_id,
+            first_destination,
+        )
+
+    current = registry.get_location(
+        "test-project", registered.location_id
+    )
+
+    assert current.location_id == registered.location_id
+    assert current.canonical_path == second_destination.resolve()
+    assert original.is_dir()
+    assert first_destination.is_dir()
+    assert second_destination.is_dir()
