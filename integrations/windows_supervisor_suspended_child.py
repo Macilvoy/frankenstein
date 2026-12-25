@@ -338,8 +338,10 @@ class _WindowsSuspendedChildBackend:
         self.a = ctypes.WinDLL("advapi32", use_last_error=True)
         self.a.ConvertStringSidToSidW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
         self.a.ConvertStringSidToSidW.restype = ctypes.c_int
-        self.a.LocalFree.argtypes = [ctypes.c_void_p]
-        self.a.LocalFree.restype = ctypes.c_void_p
+        # LocalFree is exported by Kernel32, not Advapi32. ConvertStringSidToSidW
+        # allocates with the LocalAlloc family, so release the returned SID
+        # through the matching Kernel32 API.
+        self._bind("LocalFree", [ctypes.c_void_p], ctypes.c_void_p)
 
     def _bind(self, name: str, args: list[Any], result: Any) -> None:
         fn = getattr(self.k, name)
@@ -451,7 +453,7 @@ class _WindowsSuspendedChildBackend:
             if attr_initialized and attr_buffer is not None:
                 self.k.DeleteProcThreadAttributeList(ctypes.cast(attr_buffer, ctypes.c_void_p))
             if package_sid_pointer:
-                self.a.LocalFree(package_sid_pointer)
+                self.k.LocalFree(package_sid_pointer)
 
     def open_read_handle(self, handle: int) -> Any:
         import msvcrt

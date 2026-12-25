@@ -508,14 +508,34 @@ class ResourceUpdateManager:
         with lock_file_path.open("a+b") as lock_file:
             if os.name == "nt":
                 import msvcrt
+                import time
 
                 lock_file.seek(0, os.SEEK_END)
                 if lock_file.tell() == 0:
                     lock_file.write(b"\\0")
                     lock_file.flush()
 
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                # LK_LOCK gives up after a bounded number of retries on
+                # Windows and raises PermissionError under ordinary
+                # contention. Retry non-blocking acquisition instead so
+                # concurrent callers serialize for as long as the owner
+                # legitimately holds the transition lock.
+                deadline = time.monotonic() + 60.0
+                while True:
+                    lock_file.seek(0)
+                    try:
+                        msvcrt.locking(
+                            lock_file.fileno(), msvcrt.LK_NBLCK, 1
+                        )
+                        break
+                    except PermissionError:
+                        if time.monotonic() >= deadline:
+                            raise ResourceUpdateError(
+                                "Timed out waiting for the resource "
+                                "transition lock after 60 seconds."
+                            )
+                        time.sleep(0.05)
+
                 try:
                     yield
                 finally:

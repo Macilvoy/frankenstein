@@ -1434,3 +1434,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added a Windows GitHub Actions regression workflow for Python 3.12 and 3.13. It runs the complete pytest suite with PostgreSQL integration explicitly disabled; this is automated Windows CI, not a substitute for the user's local PostgreSQL/real-harness acceptance.
 
 - Added a parser regression test proving the human-review CLI rejects `--reviewer-id` spoofing.
+
+
+## M35.6 — Dashboard security, browser coverage, and target-Windows acceptance (complete, 2026-12-25)
+
+- Added Playwright browser acceptance for authenticated dashboard workspace loading, task submission and inspection, progress/events/results/artifacts, confirmed preparation, version-checked cancellation, project context handoff, XSS-safe rendering, approval policy evidence, and in-memory token rotation.
+- The target-Windows browser suite passed **11 tests** using the installed Brave browser. The complete Windows CI regression suite and acceptance-script syntax check passed on Python 3.12 and 3.13 in [run #100](https://github.com/Macilvoy/frankenstein/actions/runs/51800271803).
+- Live PostgreSQL worker/control/project-authorization integration passed **30 tests, 3 skipped**. The opt-in real Hermes worker execution/persisted-result test and sequential session-reuse test were then executed separately and passed. The real detached-supervisor worker restart/recovery acceptance passed **1 test in 192.89s**, confirming reattachment and terminal completion without duplicate dispatch.
+- The staged `scripts/accept_m35_6_windows.ps1` remains the repeatable operator entrypoint. Its gates were run individually for this acceptance record rather than claiming that the consolidated script itself completed end-to-end. Hosted CI continues to disable live PostgreSQL and real model execution.
+- Updated the roadmap, operator guide, dashboard specification, architecture overview, and README to distinguish automated CI evidence from target-machine evidence and to record the completed milestone.

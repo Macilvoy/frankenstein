@@ -251,20 +251,22 @@ def test_live_event_replay_rejects_unknown_operation(live_database):
 )
 def test_live_generic_event_append_cannot_forge_lifecycle_state(live_database, event_type):
     store = PostgresControlStore(live_database)
+    event_suffix = event_type.split(".")[-1]
+    operation_id = "op-live-forged-" + event_suffix
     store.create_running_operation(
-        _operation("op-live-forged-" + event_type.split(".")[-1]),
-        queued_event_id="evt-live-forged-queued",
-        running_event_id="evt-live-forged-running",
+        _operation(operation_id),
+        queued_event_id=f"evt-live-forged-{event_suffix}-queued",
+        running_event_id=f"evt-live-forged-{event_suffix}-running",
     )
     with pytest.raises(ValueError, match="Lifecycle events must be written"):
         store.append_event(
-            "op-live-forged-" + event_type.split(".")[-1],
-            event_id=f"evt-live-forged-{event_type.split('.')[-1]}",
+            operation_id,
+            event_id=f"evt-live-forged-{event_suffix}",
             event_type=event_type,
         )
-    snapshot = store.get_operation("op-live-forged-" + event_type.split(".")[-1])
+    snapshot = store.get_operation(operation_id)
     assert snapshot.state == "running"
     assert snapshot.version == 2
     assert [event.event_type for event in store.list_events(
-        "op-live-forged-" + event_type.split(".")[-1], after_sequence=0, limit=10,
+        operation_id, after_sequence=0, limit=10,
     )] == ["operation.queued", "operation.running"]

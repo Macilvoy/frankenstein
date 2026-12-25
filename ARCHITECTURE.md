@@ -438,3 +438,26 @@ Registry freezing always replaces the backing mapping with a read-only snapshot,
 
 
 Concurrency tests now construct the Control API with its final application dependency rather than mutating the application reference after construction. This keeps tests aligned with the immutable composition boundary.
+
+
+## Local Browser Dashboard Trust Boundary
+
+The browser dashboard is a presentation client of the existing Control HTTP
+transport and shared application services; it does not own task lifecycle,
+authorization, execution, or persistence policy. The listener is explicitly
+started, binds only to IPv4 loopback, and applies Host/origin and request
+boundary checks before dispatching authenticated commands. The deployment
+provides the bearer token; the page retains it in memory only and token
+rotation updates that in-memory credential without browser storage. The
+server-side authorizer derives the actor from the trusted Windows process
+identity rather than browser-supplied identity fields.
+
+Dashboard mutations are routed through the same Control API contracts as the
+CLI and retain server-side authorization, explicit confirmation, and
+expected-version checks. Task preparation queues a verified attempt but does
+not dispatch a harness. Evaluation views are read-only; promotion and rollback
+remain explicit operator-controlled CLI/service operations. Untrusted values
+are rendered as text, not interpolated into HTML, and the response policy
+retains CSP, no-store behavior, redaction, and bounded request/event handling.
+Browser acceptance exercises these boundaries through the real loopback HTTP
+server; it does not replace live PostgreSQL or native-harness acceptance.

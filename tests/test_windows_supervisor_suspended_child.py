@@ -136,6 +136,43 @@ def test_close_job_precedes_wait_and_handle_release():
     assert names.index("wait") < names.index("close_handle")
 
 
+def test_local_free_is_bound_from_kernel32_not_advapi32(monkeypatch):
+    from integrations import windows_supervisor_suspended_child as module
+
+    class NativeFunction:
+        def __init__(self):
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *_args):
+            return 1
+
+    class NativeLibrary:
+        def __init__(self, names):
+            for name in names:
+                setattr(self, name, NativeFunction())
+
+    kernel_names = (
+        "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject",
+        "CreatePipe", "CreateFileW", "SetHandleInformation",
+        "InitializeProcThreadAttributeList", "UpdateProcThreadAttribute",
+        "CreateProcessW", "ResumeThread", "GetExitCodeProcess",
+        "WaitForSingleObject", "TerminateProcess", "CloseHandle",
+        "DeleteProcThreadAttributeList", "OpenProcess", "GetStdHandle", "LocalFree",
+    )
+    kernel = NativeLibrary(kernel_names)
+    advapi = NativeLibrary(("ConvertStringSidToSidW",))
+    monkeypatch.setattr(module.os, "name", "nt")
+    monkeypatch.setattr(module.ctypes, "WinDLL",
+                        lambda name, **_kwargs: kernel if name == "kernel32" else advapi)
+
+    backend = module._WindowsSuspendedChildBackend()
+
+    assert backend.k.LocalFree.argtypes == [module.ctypes.c_void_p]
+    assert backend.k.LocalFree.restype is module.ctypes.c_void_p
+    assert not hasattr(backend.a, "LocalFree")
+
+
 _NATIVE = os.name == "nt" and os.environ.get("FRANKENSTEIN_RUN_WINDOWS_SUPERVISION_ROOT_TESTS") == "1"
 
 

@@ -680,3 +680,78 @@ def test_shared_execution_layers_have_no_platform_or_harness_specific_branches()
         assert "harness_id == \"codex\"" not in source
         assert "harness_id == \"hermes\"" not in source
         assert "harness_id == \"omp\"" not in source
+
+
+def test_lost_worker_lease_reconciles_terminal_attempt_without_redispatch():
+    (
+        worker, repository, orchestration, coordinator, executions, lease,
+    ) = make_worker()
+    session = worker.recover_next_execution()
+    assert session is not None
+    # Recovery may seed the ordinary completion-ACK retry path; this test
+    # specifically exercises the heartbeat-loss branch instead.
+    worker._terminal_ack_pending.clear()
+
+    intent_calls = []
+    executions.persist_completion_ack_intent = (
+        lambda task_id, attempt_id: intent_calls.append((task_id, attempt_id))
+    )
+    worker.heartbeat = lambda _session: (_ for _ in ()).throw(
+        HarnessWorkerError("lease expired")
+    )
+    recovery_calls = []
+    worker.recover_next_execution = lambda *, task_id=None: (
+        recovery_calls.append(task_id) or None
+    )
+    worker._task_attempt_is_finalized = lambda task_id, attempt_id: (
+        task_id == TASK_ID and attempt_id == ATTEMPT_ID
+    )
+    terminal_result = SimpleNamespace(status="succeeded")
+    ack_calls = []
+    def retry_after_recovery(current):
+        ack_calls.append(current)
+        return None if len(ack_calls) == 1 else terminal_result
+    worker._retry_completion_acknowledgement = retry_after_recovery
+
+    returned_session, result = worker.poll(session)
+
+    assert returned_session is session
+    assert result is terminal_result
+    assert intent_calls == [(TASK_ID, ATTEMPT_ID)]
+    assert recovery_calls == [TASK_ID]
+    # poll() checks for pre-existing pending ACK work before heartbeat,
+    # then retries once more after lease-loss recovery has finalized the task.
+    assert ack_calls == [session, session]
+    assert worker.shutdown_snapshot()["active_session_count"] == 0
+    assert executions.start_calls == []
+
+
+def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
+    (
+        worker, repository, orchestration, coordinator, executions, lease,
+    ) = make_worker()
+    session = worker.recover_next_execution()
+    assert session is not None
+    worker._terminal_ack_pending.clear()
+
+    executions.persist_completion_ack_intent = lambda *_args: True
+    worker.heartbeat = lambda _session: (_ for _ in ()).throw(
+        HarnessWorkerError("lease expired")
+    )
+    worker.recover_next_execution = lambda *, task_id=None: None
+    worker._task_attempt_is_finalized = lambda *_args: False
+    ack_calls = []
+    worker._retry_completion_acknowledgement = lambda current: (
+        ack_calls.append(current) or None
+    )
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="terminal execution recovery could not safely finalize",
+    ):
+        worker.poll(session)
+
+    # The initial retry check is allowed; no post-recovery ACK retry may run.
+    assert ack_calls == [session]
+    assert worker.shutdown_snapshot()["active_session_count"] == 1
+    assert executions.start_calls == []

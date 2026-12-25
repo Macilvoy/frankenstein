@@ -108,15 +108,22 @@ API rejects unconfirmed mutations before authorization. The shared
 Control authorizer independently checks the actor against the current
 Windows process-token principal and its explicit allowlist.
 
-The dashboard supports operation listing/inspection, event history and bounded
-SSE streaming, queued cancellation, service listing, environment inspection,
-task lookup/progress/event history, project registry inspection,
-and read-only worker health snapshots. Worker health is injected by the
-Windows host adapter; the transport-neutral Control API does not import
-platform-specific worker status code. Task and project reads continue through
-the application authorization boundary and the Control API's path/secret
-redaction. Human approval actions are not exposed in this dashboard slice; no
-approval is inferred from task inspection.
+The dashboard supports bounded task discovery and submission, explicit
+planning/approval/preparation, task inspection and progress/event history,
+persisted results and artifact metadata, and version-checked cancellation.
+It also provides the pending-approval queue with policy-fingerprint and task-
+version checks, redacted project inspection and project-to-task context
+selection, on-demand verified harness/model capability discovery, worker
+health, managed-service/environment inspection, and read-only evaluation
+evidence (experiments, samples, paired comparisons, uncertainty, human reviews,
+decisions, and promotion/rollback audit). The overview refreshes every 30
+seconds and surfaces source failures, failed work, pending approvals, degraded
+services, and unknown worker health. Preparation queues a verified attempt but
+does not dispatch a harness. Evaluation remains read-only; the dashboard does
+not promote or roll back routes. Worker health is injected by the Windows host
+adapter; the transport-neutral Control API does not import platform-specific
+worker status code. Task and project reads continue through the application
+authorization boundary and the Control API's path/secret redaction.
 
 The dashboard includes token rotation at POST /v1/auth/rotate. It requires the
 currently authenticated token and a new 32–512 character URL-safe token. The
@@ -135,3 +142,56 @@ is not remotely accessible and is not started automatically.
 ## Approval queue and decisions
 
 The loopback dashboard exposes a bounded pending-approval queue. It lists only tasks in `waiting_for_approval` and uses the task repository's project-scope checks before returning records. Approve and reject actions require explicit browser confirmation and the shared Control API confirmation flag. The API derives the approver identity from the authenticated Windows process principal; the browser cannot submit an arbitrary approver ID. Each decision is bound to the current task version, policy reference, policy-context SHA-256 fingerprint, requirements covered/rejected, and operator reason. A stale task version or changed policy context is rejected by the orchestration repository. No approval is performed by merely opening or refreshing the dashboard.
+
+
+
+## M35.6 target-Windows release acceptance
+
+After installing the project development dependencies, run the consolidated
+acceptance script from the repository root:
+
+```powershell
+.\scripts\accept_m35_6_windows.ps1
+```
+
+The script reports each stage and stops at the first failure:
+
+1. Verify the project Python environment and locate a Chromium-compatible browser
+   (installed Brave is preferred; Chromium is the fallback).
+2. Exercise the authenticated loopback HTTP server and real Chromium dashboard
+   interactions.
+3. Run live PostgreSQL worker, Control operation, and project-authorization
+   integration tests. Each test creates and removes its own random schema; the
+   configured application schema is not migrated or dropped.
+4. Run the actual PostgreSQL → WorkerService → Hermes → persisted-result path,
+   then repeat it for OMP. These are native harness executions, not mocks.
+
+The script temporarily enables the live integration flags and restores their
+previous process-environment values when it exits. Native harness tests have
+bounded per-harness timeouts and request cancellation before failing. Keep the
+configured local PostgreSQL service and both native harness installations
+available before running it. The browser fixture tests do not need live
+PostgreSQL or model calls; the final stages do.
+
+A successful run is the target-machine acceptance evidence for this milestone.
+GitHub Windows CI remains a separate cross-version regression gate and does not
+claim that the user's local database or configured harnesses were exercised.
+
+### Recorded M35.6 acceptance evidence (2026-12-25)
+
+The target-machine gates were executed as separate commands for this acceptance
+record; the consolidated script above was not run as one uninterrupted command:
+
+- Browser/API acceptance: **11 passed** with the installed Brave executable.
+- Live PostgreSQL worker, Control operation, and project-authorization modules:
+  **30 passed, 3 skipped**. The skipped opt-in cases were subsequently exercised
+  separately where required.
+- Real Hermes worker dispatch with a persisted PostgreSQL result: **1 passed**.
+- Sequential real Hermes session reuse: **1 passed**.
+- Detached-supervisor worker restart and recovery with real Hermes: **1 passed
+  in 192.89s**. The replacement worker reattached to the existing execution and
+  completed terminal reconciliation without duplicate dispatch.
+- Windows CI [run #100](https://github.com/Macilvoy/frankenstein/actions/runs/51800271803)
+  passed the complete regression suite and acceptance-script syntax validation
+  on Python 3.12 and 3.13. CI disables live PostgreSQL/model execution; it is not
+  represented as target-machine integration evidence.

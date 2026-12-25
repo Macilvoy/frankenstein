@@ -80,6 +80,25 @@ This table is an implementation constraint: a UI control is only functional when
 5. Target-Windows acceptance verifies the actual local application, database, configured harnesses, and supported browser.
 6. Security review covers authentication, loopback/Host validation, CSP, XSS-safe rendering, request limits, redaction, and consequential-action confirmation.
 
+## M35.6 target-Windows acceptance outcome
+
+M35.6 browser and target-machine acceptance completed on 2026-12-25. The
+Playwright dashboard suite passed 11 tests against the authenticated loopback
+HTTP server using the installed Brave browser. Coverage includes workspace
+loading, task submission and inspection, progress/events/results/artifacts,
+confirmed preparation and version-checked cancellation, project-to-task
+context handoff, XSS-safe rendering, approval policy evidence, and in-memory
+token rotation. The live PostgreSQL integration modules passed 30 tests with
+3 opt-in skips; real Hermes dispatch with persisted results, sequential native
+session reuse, and detached-supervisor worker restart/recovery were then
+executed separately and passed. The complete Windows CI suite passed on Python
+3.12 and 3.13 in [run #100](https://github.com/Macilvoy/frankenstein/actions/runs/51800271803).
+
+The consolidated PowerShell acceptance script remains the repeatable operator
+entrypoint, but the evidence above came from running its relevant gates as
+separate commands. Hosted CI uses deterministic browser fixtures and keeps
+live PostgreSQL/model execution disabled; those checks are not conflated.
+
 ## Explicit non-goals
 
 - A public or remotely hosted multi-tenant web application.

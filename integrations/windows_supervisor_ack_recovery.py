@@ -291,9 +291,12 @@ class WindowsSupervisorLiveReconnectProvider:
             task_id=task_id,
             attempt_id=attempt_id,
             harness_id=row[3],
-            root_id=metadata.get("supervisor_root_id"),
-            endpoint_id=metadata.get("supervisor_endpoint_id"),
-            supervisor_pid=int(metadata.get("supervisor_pid", 0)),
+            # The adapter persists supervisor identity under the native_*
+            # namespace. Accept the former names only for executions created
+            # before that durable metadata contract was introduced.
+            root_id=metadata.get("native_root_id", metadata.get("supervisor_root_id")),
+            endpoint_id=metadata.get("native_endpoint_id", metadata.get("supervisor_endpoint_id")),
+            supervisor_pid=int(metadata.get("native_process_id", metadata.get("supervisor_pid", 0))),
         )
 
     def reconnect(self, *, task_id: str, attempt_id: str) -> ReconnectedSupervisorExecution:

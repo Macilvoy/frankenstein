@@ -261,6 +261,68 @@ def test_restart_recovery_leaves_ack_pending_when_supervisor_pid_was_reused(monk
 
 
 
+def test_live_reconnect_identity_loader_reads_native_dispatch_metadata():
+    from contextlib import contextmanager
+
+    task_id = "00000000-0000-0000-0000-000000000001"
+    attempt_id = "00000000-0000-0000-0000-000000000002"
+    metadata = {
+        "dispatch_state": "started",
+        "harness_execution_id": "e" * 32,
+        "native_root_id": "root-1",
+        "native_endpoint_id": "a" * 32,
+        "native_process_id": "1234",
+    }
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, _query, _params):
+            pass
+
+        def fetchone(self):
+            return ("executing", attempt_id, "running", "hermes", metadata)
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def cursor(self):
+            return Cursor()
+
+    class Database:
+        settings = SimpleNamespace(schema="public")
+
+        @contextmanager
+        def connect(self, *, purpose):
+            assert purpose == "supervisor.live_reconnect"
+            yield Connection()
+
+    provider = WindowsSupervisorLiveReconnectProvider(
+        database=_database(), deployment=_deployment(),
+    )
+    provider._database = Database()
+
+    identity = provider._load_running_identity(task_id, attempt_id)
+
+    assert identity == SupervisorLiveExecutionIdentity(
+        execution_id="e" * 32,
+        task_id=task_id,
+        attempt_id=attempt_id,
+        harness_id="hermes",
+        root_id="root-1",
+        endpoint_id="a" * 32,
+        supervisor_pid=1234,
+    )
+
+
 def test_live_reconnect_provider_authenticates_existing_running_supervisor(monkeypatch):
     import integrations.windows_supervisor_ack_recovery as recovery
 
