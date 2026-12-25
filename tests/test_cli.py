@@ -1760,3 +1760,16 @@ def test_worker_stop_reports_already_stopped_only_after_process_exit(monkeypatch
     )
     assert main(["worker", "stop", "--worker-id", "worker-main"]) == 0
     assert "process exit confirmed" in capsys.readouterr().out
+
+
+def test_worker_stop_does_not_accept_process_exit_without_can_exit(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+    monkeypatch.setattr(
+        WorkerStatusStore, "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "stopped", "can_exit": False},
+            "process_alive": False, "heartbeat_stale": False,
+        }),
+    )
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 1
+    assert "did not confirm a clean shutdown" in capsys.readouterr().err
