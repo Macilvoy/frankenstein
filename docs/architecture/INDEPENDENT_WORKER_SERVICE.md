@@ -378,6 +378,30 @@ filesystem ACLs. Target-machine installation, scheduled start, sustained worker 
 graceful stop, uninstall, and restart after abnormal worker exit are verified
 on the target Windows machine (M28.24).
 
+## Lease-expiry recovery of live native executions
+
+Every worker poll renews the task lease before reading task controls or polling
+the native execution. If the lease has expired or ownership has changed, the
+worker must not continue using the stale lease and must not start a replacement
+native process. It asks the normal task-scoped recovery path to reacquire the
+same task/attempt under a fresh lease and to authenticate/reattach the existing
+native execution using its persisted adapter identity. The replacement session
+then resumes the ordinary heartbeat, control-delivery, and poll path.
+
+A recovery result is accepted only when both task ID and attempt ID match the
+session that lost its lease. A missing recovery result is accepted only when
+the exact current attempt is already durably terminal and finalized; only then
+may the terminal completion-acknowledgement retry proceed. Failed or ambiguous
+reattachment retains the execution evidence and fails closed. It never creates
+a new attempt, redispatches the harness, releases an active lease, or treats
+lease expiry as proof that the native process has stopped.
+
+This applies after long worker outages as well as ordinary lease expiry: the
+database lease is a time-bounded ownership claim, while the persisted
+task/attempt and adapter recovery identity remain the source of truth for
+whether an existing native execution can safely be reattached. Adapters that
+do not declare live-process reattachment remain manual-reconciliation cases.
+
 ## Bounded graceful-shutdown reporting
 
 `frank worker run` accepts `--shutdown-timeout SECONDS` (default 60). This is an
