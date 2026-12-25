@@ -3208,4 +3208,6 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Distinguish a deferred recovery, an empty scan, and successful reattachment. An empty scan must not erase the last actionable deferred-recovery reason; only successful reattachment clears it. Keep deferred counters cumulative.
 - Keep diagnostics observational: do not alter recovery eligibility, authorization, lease ownership, retry/backoff, dispatch, native process lifecycle, or terminal acknowledgement. Do not capture arbitrary adapter exception text, exception reprs, prompts, output, credentials, lease tokens, or process command lines.
 - Document safe operator interpretation and add regressions for message retention, clearing on success, timestamps, bounded content, and no behavioural changes.
-- Acceptance: focused worker-service tests and the full Windows Python 3.12/3.13 CI matrix must pass before this milestone is marked complete.
+- Acceptance: focused worker-service tests and the full Windows Python 3.12/3.13 CI matrix passed. Run #126: Python 3.12 — **2,703 passed, 55 skipped, 2 warnings** in 54.40s; Python 3.13 — **2,703 passed, 55 skipped, 2 warnings** in 49.52s. Both PowerShell acceptance-script syntax checks passed.
+
+**Status: complete (2026-12-25).** [Windows CI run #126](https://github.com/Macilvoy/frankenstein/actions/runs/51820065410) passed on both supported Python versions.
