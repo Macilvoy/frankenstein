@@ -126,12 +126,10 @@ catch {
 }
 finally {
     foreach ($Variable in $script:OriginalEnvironment.Keys) {
-        $OriginalValue = $script:OriginalEnvironment[$Variable]
-        $EnvironmentPath = "Env:" + $Variable
-        if ($null -eq $OriginalValue) {
-            Remove-Item -Path $EnvironmentPath -ErrorAction SilentlyContinue
-        } else {
-            Set-Item -Path $EnvironmentPath -Value $OriginalValue
-        }
+        [Environment]::SetEnvironmentVariable(
+            $Variable,
+            $script:OriginalEnvironment[$Variable],
+            [System.EnvironmentVariableTarget]::Process
+        )
     }
 }
