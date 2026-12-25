@@ -484,6 +484,7 @@ def test_successful_actions_are_counted_even_when_a_later_cycle_step_fails():
     worker = PollFailureWorker()
     service = WorkerService(worker)
     service.start()
+    service.run_once()  # Register the session before the next cycle polls it.
 
     with pytest.raises(RuntimeError, match="temporary poll failure"):
         service.run_once()
