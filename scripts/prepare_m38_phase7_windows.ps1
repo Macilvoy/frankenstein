@@ -27,6 +27,7 @@ if(-not(Test-Path -LiteralPath $Frank -PathType Leaf)){throw "frank CLI not foun
 if(Test-Path -LiteralPath $Output){throw "Refusing to overwrite existing workspace: $Output"}
 if($HermesModelId.Length -gt 256 -or $OmpModelId.Length -gt 256){throw "Model IDs must be at most 256 characters."}
 if($HermesModelId -match '[\x00-\x1f\x7f]' -or $OmpModelId -match '[\x00-\x1f\x7f]'){throw "Model IDs must not contain control characters."}
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $Version="2026-12-24.v1"
 $Ids=@("frankenstein.repo.architecture-audit","frankenstein.repo.regression-triage","frankenstein.repo.targeted-implementation","frankenstein.repo.test-failure-triage","frankenstein.repo.documentation-sync","frankenstein.control.operator-workflow")
 $Specs=@(
@@ -40,14 +41,14 @@ $Specs=@(
 New-Item -ItemType Directory -Path $Fixtures -Force | Out-Null
 foreach($Spec in $Specs){
  $Fixture=[ordered]@{fixture_id=("m38-"+$Spec.id);workload_id=$Spec.workload;dataset_version=$Version;prompt=$Spec.prompt;context_files=@($Spec.file)}
- $Fixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Fixtures ($Fixture.fixture_id+".json")) -Encoding utf8
- Set-Content -LiteralPath (Join-Path $Fixtures $Spec.file) -Value $Spec.content -Encoding utf8
+ [System.IO.File]::WriteAllText((Join-Path $Fixtures ($Fixture.fixture_id+".json")), ($Fixture | ConvertTo-Json -Depth 8), $Utf8NoBom)
+ [System.IO.File]::WriteAllText((Join-Path $Fixtures $Spec.file), $Spec.content, $Utf8NoBom)
 }
 $Routes=[ordered]@{
  baseline=@{harness_id="hermes";model_id=$HermesModelId;execution_mode="local"}
  candidate=@{harness_id="omp";model_id=$OmpModelId;execution_mode="local"}
 }
-$Routes | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $RoutesFile -Encoding utf8
+[System.IO.File]::WriteAllText($RoutesFile, ($Routes | ConvertTo-Json -Depth 8), $Utf8NoBom)
 Push-Location $Root
 try{
  $FixturePins=Invoke-FrankJson @("evaluation","fixtures","fingerprints","--directory",$Fixtures)
@@ -73,7 +74,7 @@ try{
   rollback_strategy="Keep existing routing unchanged; discard the candidate recommendation if any gate fails."
   created_at=[DateTime]::UtcNow.ToString("o")
  }
- $Definition | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $ExperimentFile -Encoding utf8
+ [System.IO.File]::WriteAllText($ExperimentFile, ($Definition | ConvertTo-Json -Depth 12), $Utf8NoBom)
  & $Frank evaluation experiments create $ExperimentFile
  if($LASTEXITCODE -ne 0){throw "Experiment persistence failed with exit code $LASTEXITCODE."}
 }finally{Pop-Location}
