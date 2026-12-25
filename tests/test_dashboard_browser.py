@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from http.client import HTTPConnection
 import json
+import os
 from threading import Thread
 
 import pytest
@@ -148,7 +149,9 @@ def browser_dashboard():
     host, port = server.address
     try:
         with sync_playwright() as runtime:
-            browser = runtime.chromium.launch()
+            executable_path = os.environ.get("FRANKENSTEIN_PLAYWRIGHT_EXECUTABLE_PATH")
+            launch_options = {"executable_path": executable_path} if executable_path else {}
+            browser = runtime.chromium.launch(**launch_options)
             page = browser.new_page()
             page.on("pageerror", lambda error: api.browser_errors.append(str(error)))
             page.goto(f"http://{host}:{port}/")
