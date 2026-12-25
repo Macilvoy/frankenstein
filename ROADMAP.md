@@ -3188,3 +3188,13 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Acceptance: focused worker-service tests and the complete Windows regression matrix pass on Python 3.12 and 3.13.
 
 **Status: complete (2026-12-25).** The focused worker-service regressions and full Windows CI matrix passed on the final implementation. [Run #114](https://github.com/Macilvoy/frankenstein/actions/runs/51816145862), attempt 3: Python 3.12 — **2,700 passed, 55 skipped, 2 warnings**; Python 3.13 — **2,700 passed, 55 skipped, 2 warnings**. Both PowerShell acceptance-script syntax checks passed.
+### M36.2 — Lease-expiry recovery for live native executions
+
+- Preserve the existing graceful-shutdown barrier: stop new claims/recovery, keep renewing and polling already-supervised executions, and exit only after terminal finalization/acknowledgement; shutdown-overdue remains a diagnostic, not permission to kill native work.
+- Preserve lease renewal before native polling and task-control delivery. A failed/expired lease must never be reused.
+- When a live execution loses its lease, reacquire only the same task/attempt through the normal authorization and adapter-identity checks, restore the existing native execution under the fresh lease, and resume the normal poll/control path.
+- Accept a null recovery result only when the exact current attempt is durably terminal and finalized; then retry its terminal acknowledgement. Reject a mismatched recovered task/attempt.
+- Keep cancellation cooperative: deliver the persisted cancel control to the native adapter, continue lease renewal and polling, and acknowledge/finalize only after terminal state. Do not release the lease or claim cancellation succeeded merely because the request was sent.
+- Never redispatch, create a replacement attempt, infer native process exit from lease expiry, or discard persisted execution evidence when recovery is ambiguous or unsupported.
+- Add regressions for nonterminal lease-loss reattachment, exact task/attempt identity, no redispatch, and the existing terminal-recovery fallback.
+- Acceptance: focused worker lifecycle/recovery/service/control tests plus the full Windows CI matrix on Python 3.12 and 3.13. Live PostgreSQL and target-Windows native restart gates remain separately identified; do not substitute hosted CI for them.
