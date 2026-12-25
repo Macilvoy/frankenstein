@@ -103,6 +103,8 @@ frank worker start --worker-id frankenstein-worker-01 --wait
 frank worker start --worker-id frankenstein-worker-01 --wait --timeout 120 --poll-interval 1
 ```
 
+A dead-PID/non-terminal snapshot from a previous worker instance is tolerated during the scheduler's asynchronous launch window so the new process can publish its PID and readiness. A terminal stopped snapshot remains an unsuccessful startup result.
+
 Readiness is deliberately strict: a fresh status heartbeat, live worker
 process, `running` service state, and `ready=true` must all be present in the
 same published snapshot. Failed, stale, invalid, and prematurely exited
