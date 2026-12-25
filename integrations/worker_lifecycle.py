@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from integrations.worker_status import WorkerStatusStore
+from integrations.worker_status import WorkerStatusError, WorkerStatusStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +57,12 @@ def wait_for_worker_stop(
     deadline = started + float(timeout_seconds)
     last_state = "unknown"
     while True:
-        record = reader(worker_id)
+        try:
+            record = reader(worker_id)
+        except WorkerStatusError:
+            return WorkerStopWaitResult(
+                "invalid_status", max(0.0, monotonic() - started), "unknown",
+            )
         if record is None:
             return WorkerStopWaitResult(
                 "missing_status", max(0.0, monotonic() - started), "unknown",
