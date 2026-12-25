@@ -126,3 +126,44 @@ def test_diagnostic_warns_for_service_failures_and_degraded_execution_health():
     assert diagnostic["severity"] == "warning"
     assert "consecutive failures" in diagnostic["summary"] or "recorded error" in diagnostic["summary"]
     assert diagnostic["execution_health"]["state"] == "degraded"
+
+
+
+@pytest.mark.parametrize(
+    ("state", "ready", "alive", "expected_summary", "expected_action"),
+    [
+        ("starting", False, True, "startup readiness has not been confirmed", "worker start --wait"),
+        ("running", False, True, "readiness flag is false", "Do not dispatch work"),
+        ("stopping", False, True, "graceful shutdown", "worker stop --wait"),
+        ("stopped", False, True, "process is still alive", "confirm it with worker stop --wait"),
+    ],
+)
+def test_diagnostic_does_not_report_incomplete_lifecycle_as_healthy(
+    state, ready, alive, expected_summary, expected_action,
+):
+    record = _record(process_alive=alive)
+    record["service"].update({"state": state, "ready": ready})
+    diagnostic = build_worker_diagnostic(record)
+
+    assert diagnostic["severity"] == "warning"
+    assert expected_summary in diagnostic["summary"]
+    assert expected_action in diagnostic["recommended_action"]
+    assert diagnostic["service"]["ready"] is False
+
+
+def test_diagnostic_keeps_cleanly_stopped_exited_worker_healthy():
+    record = _record(process_alive=False)
+    record["service"].update({
+        "state": "stopped",
+        "ready": False,
+        "active_execution_count": 0,
+        "last_recovery_error": None,
+        "last_recovery_error_type": None,
+        "last_recovery_outcome": "not_attempted",
+    })
+    record["health"]["worker"]["active_sessions"] = []
+
+    diagnostic = build_worker_diagnostic(record)
+
+    assert diagnostic["severity"] == "healthy"
+    assert diagnostic["summary"] == "Worker is cleanly stopped."
