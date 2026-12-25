@@ -142,3 +142,37 @@ is not remotely accessible and is not started automatically.
 ## Approval queue and decisions
 
 The loopback dashboard exposes a bounded pending-approval queue. It lists only tasks in `waiting_for_approval` and uses the task repository's project-scope checks before returning records. Approve and reject actions require explicit browser confirmation and the shared Control API confirmation flag. The API derives the approver identity from the authenticated Windows process principal; the browser cannot submit an arbitrary approver ID. Each decision is bound to the current task version, policy reference, policy-context SHA-256 fingerprint, requirements covered/rejected, and operator reason. A stale task version or changed policy context is rejected by the orchestration repository. No approval is performed by merely opening or refreshing the dashboard.
+
+
+
+## M35.6 target-Windows release acceptance
+
+After installing the project development dependencies, run the consolidated
+acceptance script from the repository root:
+
+```powershell
+.\scripts\accept_m35_6_windows.ps1
+```
+
+The script reports each stage and stops at the first failure:
+
+1. Verify the project Python environment and install/check the local Chromium
+   runtime used by the browser tests.
+2. Exercise the authenticated loopback HTTP server and real Chromium dashboard
+   interactions.
+3. Run live PostgreSQL worker, Control operation, and project-authorization
+   integration tests. Each test creates and removes its own random schema; the
+   configured application schema is not migrated or dropped.
+4. Run the actual PostgreSQL → WorkerService → Hermes → persisted-result path,
+   then repeat it for OMP. These are native harness executions, not mocks.
+
+The script temporarily enables the live integration flags and restores their
+previous process-environment values when it exits. Native harness tests have
+bounded per-harness timeouts and request cancellation before failing. Keep the
+configured local PostgreSQL service and both native harness installations
+available before running it. The browser fixture tests do not need live
+PostgreSQL or model calls; the final stages do.
+
+A successful run is the target-machine acceptance evidence for this milestone.
+GitHub Windows CI remains a separate cross-version regression gate and does not
+claim that the user's local database or configured harnesses were exercised.
