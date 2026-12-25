@@ -1494,3 +1494,13 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added deterministic lifecycle tests and CLI coverage for option parsing, confirmed completion, and uncertain timeout outcomes.
 - Updated README, Control CLI operations, worker recovery diagnostics, and roadmap.
 - Final Windows CI [run #136](https://github.com/Macilvoy/frankenstein/actions/runs/51823253876): Python 3.12 — **2,727 passed, 55 skipped, 2 warnings** in 56.86s; Python 3.13 — **2,727 passed, 55 skipped, 2 warnings** in 59.02s. The PowerShell acceptance-script syntax check passed on both jobs. The two pytest warnings are the existing project-registry backup restoration warnings; no new warnings were introduced.
+
+
+## M36.6 — Bounded confirmation of scheduled worker readiness (implementation added; verification pending, 2026-12-25)
+
+- Added `integrations/worker_startup.py`, a platform-neutral, injectable observer that waits for one coherent ready snapshot: fresh heartbeat, live process, service `running`, and `ready=true`.
+- Added opt-in `frank worker start --wait` with 60-second/0.5-second defaults and configurable timeout/poll interval. Non-blocking start behavior remains unchanged.
+- Missing status is tolerated while the worker initializes. Unreadable/invalid status, stale heartbeat, failed service, premature process exit, and timeout remain non-success outcomes.
+- Wait mode never launches a second scheduler action, disables the task, stops a worker, kills a process, or changes native execution state. Timing arguments are validated before the scheduler start side effect.
+- Added deterministic observer tests and CLI tests for ready, timeout, and validation behavior. Updated README, Control CLI operations, worker recovery diagnostics, and roadmap.
+- Windows Python 3.12/3.13 CI verification is pending.
