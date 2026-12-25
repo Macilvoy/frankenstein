@@ -174,8 +174,21 @@ def current_process_user_sid() -> str:
     advapi.ConvertSidToStringSidW.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
     advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
-    kernel.LocalFree.argtypes = [wintypes.HLOCAL]
-    kernel.LocalFree.restype = wintypes.HLOCAL
+    # LocalFree is forwarded differently across supported Windows builds.
+    # Resolve the documented API from Kernel32 first, then KernelBase where
+    # Kernel32's export table does not expose the forwarded symbol.
+    try:
+        local_free = kernel.LocalFree
+    except AttributeError:
+        kernel_base = ctypes.WinDLL("kernelbase", use_last_error=True)
+        try:
+            local_free = kernel_base.LocalFree
+        except AttributeError as exc:
+            raise WindowsSupervisorDeploymentError(
+                "Windows LocalFree API is unavailable."
+            ) from exc
+    local_free.argtypes = [wintypes.HLOCAL]
+    local_free.restype = wintypes.HLOCAL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
     token = wintypes.HANDLE()
@@ -196,7 +209,7 @@ def current_process_user_sid() -> str:
         try:
             return rendered.value
         finally:
-            kernel.LocalFree(ctypes.cast(rendered, wintypes.HLOCAL))
+            local_free(ctypes.cast(rendered, wintypes.HLOCAL))
     finally:
         kernel.CloseHandle(token)
 
