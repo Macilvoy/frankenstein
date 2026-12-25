@@ -216,9 +216,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "run", help="Run a foreground worker until it is stopped."
     )
     worker_status = worker_actions.add_parser(
-        "status", help="Read the latest cross-process worker health snapshot."
+        "status", help="Show concise worker lifecycle and recovery diagnostics."
     )
     worker_status.add_argument("--worker-id", required=True)
+    worker_status.add_argument("--json", action="store_true", help="Emit a stable JSON diagnostic record.")
+    worker_diagnose = worker_actions.add_parser(
+        "diagnose", help="Explain worker health and safe next steps without changing worker state."
+    )
+    worker_diagnose.add_argument("--worker-id", required=True)
+    worker_diagnose.add_argument("--json", action="store_true", help="Emit a stable JSON diagnostic record.")
     worker_stop = worker_actions.add_parser(
         "stop", help="Request graceful shutdown of a running worker."
     )
@@ -1267,23 +1273,49 @@ def _dispatch(
             WorkerControlStore(args.worker_id).request_stop()
             print(f"Worker {args.worker_id}: graceful shutdown requested.")
             return 0
-        if args.worker_action == "status":
+        if args.worker_action in {"status", "diagnose"}:
+            from integrations.worker_diagnostics import (
+                build_worker_diagnostic, render_worker_diagnostic,
+            )
             record = WorkerStatusStore.read(args.worker_id)
             if record is None:
-                print(f"Worker {args.worker_id}: no status record")
+                diagnostic = {
+                    "worker_id": args.worker_id,
+                    "status": "unknown",
+                    "severity": "unknown",
+                    "summary": "No worker status record exists for this worker ID.",
+                    "recommended_action": (
+                        "Confirm the worker ID. If this worker should be running, "
+                        "check its Windows scheduled-task state and worker logs; "
+                        "a missing record is not evidence that native executions stopped."
+                    ),
+                    "process": {
+                        "pid": None, "alive": False,
+                        "heartbeat_age_seconds": None, "heartbeat_stale": True,
+                    },
+                    "service": {
+                        "state": "unknown", "ready": False,
+                        "active_execution_count": 0, "consecutive_failures": 0,
+                        "last_error": None, "can_exit": False,
+                    },
+                    "recovery": {
+                        "outcome": "unknown", "deferred_this_cycle": False,
+                        "deferred_total": 0, "observed_at": None,
+                        "error_type": None, "error": None,
+                    },
+                    "active_executions": [],
+                }
+                if args.json:
+                    print(json.dumps(diagnostic, indent=2, sort_keys=True))
+                else:
+                    print(render_worker_diagnostic(diagnostic))
                 return 1
-            service = record["service"]
-            state = service.get("state", "unknown")
-            terminal = state in {"stopped", "failed"}
-            stale = not terminal and (record["heartbeat_stale"] or not record["process_alive"])
-            print(f"Worker: {args.worker_id}")
-            print(f"Status: {'stale' if stale else state}")
-            print(f"PID: {record['pid']}")
-            print(f"Heartbeat age: {record['heartbeat_age_seconds']}s")
-            print("Service: " + json.dumps(service, sort_keys=True))
-            if record.get("health") is not None:
-                print("Health: " + json.dumps(record["health"], sort_keys=True))
-            return 1 if stale or state == "failed" else 0
+            diagnostic = build_worker_diagnostic(record)
+            if args.json:
+                print(json.dumps(diagnostic, indent=2, sort_keys=True))
+            else:
+                print(render_worker_diagnostic(diagnostic))
+            return 1 if diagnostic["severity"] in {"critical", "error", "warning"} else 0
         if args.worker_action != "run":
             return 2
         if application is None:
@@ -1816,7 +1848,8 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
             print("          worker run --worker-id ID [--idle-timeout SECONDS | --persistent]")
-            print("          worker status|stop|install|start|scheduled-status|uninstall --worker-id ID")
+            print("          worker status|diagnose --worker-id ID [--json]")
+            print("          worker stop|install|start|scheduled-status|uninstall --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task events TASK_ID | task targets")
             print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
@@ -1967,7 +2000,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     if args.command == "worker" and args.worker_action in {
-        "status", "stop", "install", "start", "scheduled-status", "uninstall",
+        "status", "diagnose", "stop", "install", "start", "scheduled-status", "uninstall",
     }:
         try:
             return _dispatch(args, None)
