@@ -3257,3 +3257,15 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Added deterministic observer and CLI tests, including argument validation
   before scheduler side effects; updated operator documentation.
 - Final Windows CI [run #148](https://github.com/Macilvoy/frankenstein/actions/runs/51824676519) passed on Python 3.12 and 3.13: **2,746 passed, 55 skipped, 2 existing warnings per job**. PowerShell acceptance-script syntax validation passed on both jobs; detailed timing/results are in `IMPLEMENTATION_PROGRESS.md`.
+
+
+## M36.7 — Readiness-aware worker lifecycle diagnosis (implementation in progress)
+
+Worker diagnostics must not equate a live process with a ready service or a
+published terminal state with confirmed process exit. The read-only diagnostic
+projection reports starting, stopping, running with ready=false, and stopped
+with a still-live process as warning states with conservative next steps. A
+clean stopped state is healthy only after process exit is confirmed. This does
+not change worker lifecycle, recovery, dispatch, lease, or shutdown behavior.
+Acceptance requires regression coverage for each inconsistent snapshot and the
+full Windows Python 3.12/3.13 CI matrix.
