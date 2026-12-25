@@ -197,6 +197,15 @@ class WorkerService:
                     break
                 try:
                     session = self._worker.recover_next_execution()
+                    if session is not None:
+                        key = (session.task_id, session.attempt_id)
+                        with self._lock:
+                            duplicate_session = key in self._sessions
+                        if duplicate_session:
+                            raise HarnessWorkerError(
+                                "Recovery returned an execution that is already supervised; "
+                                "the existing session was retained."
+                            )
                 except HarnessWorkerError as exc:
                     # A single persisted execution may require manual
                     # reconciliation or fail its current authorization check.
@@ -214,13 +223,7 @@ class WorkerService:
                     with self._lock:
                         self._last_recovery_error = None
                     break
-                key = (session.task_id, session.attempt_id)
                 with self._lock:
-                    if key in self._sessions:
-                        raise HarnessWorkerError(
-                            "Recovery returned an execution that is already supervised; "
-                            "the existing session was retained."
-                        )
                     self._sessions[key] = session
                     # A successful reattachment supersedes the previous
                     # transient recovery error; the deferred counter remains
