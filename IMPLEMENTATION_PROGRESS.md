@@ -1534,3 +1534,28 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Documented the timing contract in the independent worker architecture guide.
 - No worker lifecycle, claim, recovery, lease, or native execution behavior was changed.
 - Final Windows CI [run #164](https://github.com/Macilvoy/frankenstein/actions/runs/51829640885): Python 3.12 — **2,766 passed, 55 skipped, 2 warnings** in 49.73s; Python 3.13 — **2,766 passed, 55 skipped, 2 warnings** in 44.47s. PowerShell acceptance-script syntax validation passed on both jobs. The two pytest warnings are the existing project-registry backup-restoration warnings.
+
+
+## M37 — Phase 7 target-Windows acceptance preparation (in progress, 2026-12-25)
+
+- Added `scripts/accept_m37_phase7_windows.ps1` to run an explicitly selected,
+  fingerprint-pinned local evaluation experiment through the configured
+  foreground Hermes/OMP adapters and inspect the durable run ledger and
+  selected-variant samples.
+- Added `docs/operations/PHASE_7_WINDOWS_ACCEPTANCE.md` with local prerequisites,
+  privacy/cancellation rules, human-review and metric-evidence steps, and
+  explicit Phase 7 exit criteria.
+- Extended Windows CI PowerShell parser validation to cover both target-machine
+  acceptance scripts. The new script is parser-checked on both Python matrix
+  jobs; it is not executed in hosted CI because it requires the user's local
+  PostgreSQL, harness installations, and model endpoint.
+- Reconciled the roadmap Phase 7 status so implemented evaluation infrastructure
+  is not confused with completed real-world evidence.
+- Verified the previous M36.9 exact-head workflow run
+  [\#165](https://github.com/Macilvoy/frankenstein/actions/runs/51829934984):
+  completed successfully at
+  `5370a8f3376cd322ed31a7c911120db4032f06e2`; both Python 3.12 and 3.13
+  Windows jobs succeeded, including full regression and PowerShell validation.
+- M37 acceptance is not complete until its own exact-head CI passes and the
+  target-Windows local evaluation, human review, measurement, routing rollback,
+  and operator/release gates are exercised. No production route was activated.
