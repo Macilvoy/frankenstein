@@ -745,11 +745,13 @@ class HarnessWorker:
             )
         else:
             # Explicitly retained low-level path for custom, non-runtime workers.
-            lease = self._orchestration.claim_recoverable_task(
-                worker_id=self._worker_id,
-                lease_seconds=self._lease_seconds,
-                task_id=task_id,
-            )
+            claim_options = {
+                "worker_id": self._worker_id,
+                "lease_seconds": self._lease_seconds,
+            }
+            if task_id is not None:
+                claim_options["task_id"] = task_id
+            lease = self._orchestration.claim_recoverable_task(**claim_options)
         if lease is None:
             return None
 
