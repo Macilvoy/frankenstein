@@ -3280,3 +3280,16 @@ the in-progress shutdown without sending duplicate stop control. Only a stopped
 snapshot with confirmed process exit and can_exit=true counts as success.
 Stale status and timeout remain failures. This is a read-only wait correction
 and must not terminate the process or change native execution state. Observer and CLI regressions passed. Final Windows CI [run #161](https://github.com/Macilvoy/frankenstein/actions/runs/51828805761): Python 3.12 — **2,758 passed, 55 skipped, 2 existing warnings**; Python 3.13 — **2,758 passed, 55 skipped, 2 existing warnings**. PowerShell acceptance-script syntax validation passed on both jobs.
+
+
+## M36.9 — Reject non-finite worker supervision intervals (implementation in progress)
+
+WorkerService previously accepted NaN and infinity for its poll interval and
+maximum backoff because positivity comparisons do not reject NaN and infinity.
+These values can produce invalid or unbounded wait behavior in the supervision
+loop. Require both intervals to be numeric, positive, finite, and safely
+representable before service construction completes; retain the existing
+maximum-backoff-at-least-poll-interval constraint. Add regression coverage for
+NaN, both infinities, and oversized integers. No lifecycle, dispatch, recovery,
+lease, or execution behavior changes. Acceptance: focused worker-service
+tests and full Windows Python 3.12/3.13 CI.
