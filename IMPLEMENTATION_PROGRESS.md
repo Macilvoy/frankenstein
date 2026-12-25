@@ -1526,10 +1526,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Final Windows CI [run #161](https://github.com/Macilvoy/frankenstein/actions/runs/51828805761): Python 3.12 — **2,758 passed, 55 skipped, 2 warnings** in 42.08s; Python 3.13 — **2,758 passed, 55 skipped, 2 warnings** in 39.60s. PowerShell acceptance-script syntax validation passed on both jobs. The two pytest warnings are the existing project-registry backup-restoration warnings; no new warnings were introduced.
 
 
-## M36.9 — Reject non-finite worker supervision intervals (implementation in progress)
+## M36.9 — Reject non-finite worker supervision intervals (complete, 2026-12-25)
 
 - WorkerService now rejects NaN, positive/negative infinity, and integers too large to convert to a finite runtime interval for both poll interval and maximum backoff.
 - Error messages state the finite-value requirement; maximum backoff must still be at least the poll interval.
 - Added parameterized regression coverage for all non-finite/overflow cases. Existing finite values and idle-timeout semantics remain unchanged.
 - Documented the timing contract in the independent worker architecture guide.
-- No worker lifecycle, claim, recovery, lease, or native execution behavior was changed. Full Windows CI acceptance is pending.
+- No worker lifecycle, claim, recovery, lease, or native execution behavior was changed.
+- Final Windows CI [run #164](https://github.com/Macilvoy/frankenstein/actions/runs/51829640885): Python 3.12 — **2,766 passed, 55 skipped, 2 warnings** in 49.73s; Python 3.13 — **2,766 passed, 55 skipped, 2 warnings** in 44.47s. PowerShell acceptance-script syntax validation passed on both jobs. The two pytest warnings are the existing project-registry backup-restoration warnings.
