@@ -1033,7 +1033,7 @@ class HarnessWorker:
             return session, retried
         try:
             renewed = self.heartbeat(session)
-        except HarnessWorkerError as heartbeat_error:
+        except HarnessWorkerError:
             # Reclaim only this exact task through the normal authorization and
             # adapter-identity recovery path. A live native execution must be
             # reattached under a fresh lease; it must never be redispatched.
