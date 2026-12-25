@@ -807,6 +807,11 @@ def test_cli_parses_worker_status():
     assert args.command == "worker"
     assert args.worker_action == "status"
     assert args.worker_id == "worker-a"
+    diagnostic_args = _build_parser().parse_args([
+        "worker", "diagnose", "--worker-id", "worker-a", "--json",
+    ])
+    assert diagnostic_args.worker_action == "diagnose"
+    assert diagnostic_args.json is True
 
 
 def test_worker_status_is_read_without_starting_application(monkeypatch, capsys):
@@ -821,8 +826,12 @@ def test_worker_status_is_read_without_starting_application(monkeypatch, capsys)
             "heartbeat_age_seconds": 0.5,
             "heartbeat_stale": False,
             "process_alive": True,
-            "service": {"state": "running", "ready": True},
-            "health": {"worker": {"healthy": True}},
+            "service": {
+                "state": "running", "ready": True,
+                "last_recovery_outcome": "reattached",
+                "deferred_recoveries": 1,
+            },
+            "health": {"worker": {"health": "available", "active_sessions": []}},
         }),
     )
     monkeypatch.setattr(
@@ -832,9 +841,10 @@ def test_worker_status_is_read_without_starting_application(monkeypatch, capsys)
 
     assert main(["worker", "status", "--worker-id", "worker-a"]) == 0
     output = capsys.readouterr().out
-    assert "Status: running" in output
+    assert "Status: running (healthy)" in output
     assert "PID: 123" in output
-    assert "Health:" in output
+    assert "Recovery: reattached" in output
+    assert "Recommended action:" in output
 
 
 def test_worker_status_reports_cleanly_stopped_worker(monkeypatch, capsys):
