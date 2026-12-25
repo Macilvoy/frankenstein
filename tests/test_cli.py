@@ -926,6 +926,91 @@ def test_worker_stop_requests_graceful_shutdown_without_starting_runtime(monkeyp
     assert "graceful shutdown requested" in capsys.readouterr().out
 
 
+def test_cli_parses_worker_stop_wait_options():
+    args = _build_parser().parse_args([
+        "worker", "stop", "--worker-id", "worker-main",
+        "--wait", "--timeout", "25", "--poll-interval", "0.2",
+    ])
+    assert args.wait is True
+    assert args.timeout == 25
+    assert args.poll_interval == 0.2
+
+
+def test_worker_stop_wait_reports_confirmed_completion_without_runtime(monkeypatch, capsys):
+    from integrations.worker_control import WorkerControlStore
+    from integrations.worker_lifecycle import WorkerStopWaitResult
+    from integrations.worker_status import WorkerStatusStore
+
+    requested = []
+    waited = []
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "running"},
+            "process_alive": True,
+            "heartbeat_stale": False,
+        }),
+    )
+    monkeypatch.setattr(
+        WorkerControlStore,
+        "request_stop",
+        lambda self: requested.append(self.worker_id),
+    )
+    monkeypatch.setattr(
+        "integrations.windows_task_scheduler.WindowsTaskScheduler.disable",
+        lambda self: None,
+    )
+    def wait(worker_id, *, timeout_seconds, poll_interval_seconds):
+        waited.append((worker_id, timeout_seconds, poll_interval_seconds))
+        return WorkerStopWaitResult("stopped", 1.25, "stopped")
+    monkeypatch.setattr("integrations.worker_lifecycle.wait_for_worker_stop", wait)
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
+    )
+
+    assert main([
+        "worker", "stop", "--worker-id", "worker-main",
+        "--wait", "--timeout", "25", "--poll-interval", "0.2",
+    ]) == 0
+    assert requested == ["worker-main"]
+    assert waited == [("worker-main", 25.0, 0.2)]
+    assert "stopped cleanly after 1.2s" in capsys.readouterr().out
+
+
+def test_worker_stop_wait_returns_failure_when_shutdown_is_uncertain(monkeypatch, capsys):
+    from integrations.worker_control import WorkerControlStore
+    from integrations.worker_lifecycle import WorkerStopWaitResult
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "running"},
+            "process_alive": True,
+            "heartbeat_stale": False,
+        }),
+    )
+    monkeypatch.setattr(WorkerControlStore, "request_stop", lambda self: None)
+    monkeypatch.setattr(
+        "integrations.windows_task_scheduler.WindowsTaskScheduler.disable",
+        lambda self: None,
+    )
+    monkeypatch.setattr(
+        "integrations.worker_lifecycle.wait_for_worker_stop",
+        lambda *args, **kwargs: WorkerStopWaitResult("timed_out", 60.0, "draining"),
+    )
+
+    assert main([
+        "worker", "stop", "--worker-id", "worker-main", "--wait",
+    ]) == 1
+    captured = capsys.readouterr()
+    assert "timed_out" in captured.err
+    assert "no process was terminated" in captured.err
+
+
 def test_worker_stop_refuses_stale_worker_without_control_request(monkeypatch, capsys):
     from integrations.worker_control import WorkerControlStore
     from integrations.worker_status import WorkerStatusStore
