@@ -3200,3 +3200,12 @@ The browser dashboard is a core Frankenstein product surface, not an optional de
 - Acceptance: focused worker lifecycle/recovery/service/control regressions and the full Windows CI matrix passed on Python 3.12 and 3.13. Existing target-machine acceptance remains separately recorded: live PostgreSQL worker integration (30 passed, 3 skipped), real Hermes execution/session reuse, and detached worker restart/recovery for both Hermes and OMP (M35.6). Hosted CI does not replace those gates.
 
 **Status: complete (2026-12-25).** Final Windows CI [run #121](https://github.com/Macilvoy/frankenstein/actions/runs/51818302829): Python 3.12 — **2,702 passed, 55 skipped, 2 warnings**; Python 3.13 — **2,702 passed, 55 skipped, 2 warnings**. PowerShell acceptance-script syntax validation passed on both jobs.
+
+
+### M36.3 — Worker recovery observability and diagnostics
+
+- Preserve bounded, authored recovery failure details in the worker-service snapshot instead of reducing them to an exception class. Keep a separate error type, UTC observation time, and last recovery outcome.
+- Distinguish a deferred recovery, an empty scan, and successful reattachment. An empty scan must not erase the last actionable deferred-recovery reason; only successful reattachment clears it. Keep deferred counters cumulative.
+- Keep diagnostics observational: do not alter recovery eligibility, authorization, lease ownership, retry/backoff, dispatch, native process lifecycle, or terminal acknowledgement. Do not capture arbitrary adapter exception text, exception reprs, prompts, output, credentials, lease tokens, or process command lines.
+- Document safe operator interpretation and add regressions for message retention, clearing on success, timestamps, bounded content, and no behavioural changes.
+- Acceptance: focused worker-service tests and the full Windows Python 3.12/3.13 CI matrix must pass before this milestone is marked complete.
