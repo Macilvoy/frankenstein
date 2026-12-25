@@ -688,6 +688,9 @@ def test_lost_worker_lease_reconciles_terminal_attempt_without_redispatch():
     ) = make_worker()
     session = worker.recover_next_execution()
     assert session is not None
+    # Recovery may seed the ordinary completion-ACK retry path; this test
+    # specifically exercises the heartbeat-loss branch instead.
+    worker._terminal_ack_pending.clear()
 
     intent_calls = []
     executions.persist_completion_ack_intent = (
@@ -726,6 +729,7 @@ def test_lost_worker_lease_does_not_ack_when_terminal_recovery_is_incomplete():
     ) = make_worker()
     session = worker.recover_next_execution()
     assert session is not None
+    worker._terminal_ack_pending.clear()
 
     executions.persist_completion_ack_intent = lambda *_args: True
     worker.heartbeat = lambda _session: (_ for _ in ()).throw(
