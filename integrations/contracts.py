@@ -4,7 +4,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Mapping, Protocol, Sequence
+from typing import Mapping, Protocol, Sequence, TYPE_CHECKING
+
+from .identity import validate_execution_id
+
+if TYPE_CHECKING:
+    from core.credentials.preparation import PreparedCredentialDelivery
 
 
 def utc_now() -> datetime:
@@ -24,6 +29,13 @@ class AvailabilityStatus(StrEnum):
     DEGRADED = "degraded"
     UNAVAILABLE = "unavailable"
     UNKNOWN = "unknown"
+
+
+class ExecutionRecoveryCapability(StrEnum):
+    """Explicitly verified recovery operations an adapter can perform."""
+
+    LIVE_PROCESS_REATTACHMENT = "live_process_reattachment"
+    TERMINAL_STATE_RECONCILIATION = "terminal_state_reconciliation"
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +135,8 @@ class HarnessExecutionRequest:
     checkout_id: str | None = None
     constraints: tuple[str, ...] = ()
     metadata: Mapping[str, str] = field(default_factory=dict)
+    execution_id: str | None = None
+    prepared_credentials: "PreparedCredentialDelivery | None" = None
 
     def __post_init__(self) -> None:
         for name in ("task_id", "attempt_id", "role_id"):
@@ -130,6 +144,20 @@ class HarnessExecutionRequest:
                 raise ValueError(f"{name} is required")
         if not isinstance(self.prompt, str) or not self.prompt.strip():
             raise ValueError("prompt cannot be empty")
+        if self.execution_id is not None:
+            validate_execution_id(self.execution_id)
+        if self.prepared_credentials is not None:
+            from core.credentials.preparation import PreparedCredentialDelivery
+
+            if not isinstance(self.prepared_credentials, PreparedCredentialDelivery):
+                raise TypeError("prepared_credentials must be a PreparedCredentialDelivery")
+            if (
+                self.execution_id is None
+                or self.prepared_credentials.execution_id != self.execution_id
+            ):
+                raise ValueError(
+                    "Prepared credentials must match the request execution_id"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +205,10 @@ class HarnessAdapter(Protocol):
     def identifier(self) -> str:
         ...
 
+    @property
+    def recovery_capabilities(self) -> frozenset[ExecutionRecoveryCapability]:
+        ...
+
     def inspect(self) -> HarnessInspection:
         ...
 
@@ -187,6 +219,39 @@ class HarnessAdapter(Protocol):
         ...
 
     def cancel(self, execution_id: str) -> None:
+        ...
+
+
+class HarnessExecutionProvider(Protocol):
+    """Optional execution lifecycle provider injected behind a harness adapter.
+
+    Providers may implement platform-specific process management, remote
+    execution, persistence, and restoration. Harness adapters only translate
+    native commands and payloads; the worker sees the common execution contract.
+    """
+
+    def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
+        ...
+
+    def get_result(self, execution_id: str) -> HarnessExecutionResult:
+        ...
+
+    def cancel(self, execution_id: str) -> None:
+        ...
+
+
+class ExecutionCompletionStore(Protocol):
+    """Optional durable store for providers requiring post-finalization ACKs."""
+
+    def persist_intent(self, task_id: str, attempt_id: str) -> bool:
+        ...
+
+    def has_terminal_ack(
+        self, *, execution_id: str, task_id: str, attempt_id: str
+    ) -> bool:
+        ...
+
+    def mark_acknowledged(self, execution_id: str) -> bool:
         ...
 
 

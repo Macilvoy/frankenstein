@@ -18,6 +18,13 @@ from core.projects.location_storage import (
 )
 
 
+def make_symlink_or_skip(link, target, *, target_is_directory=False):
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlink creation is unavailable: {exc}")
+
+
 def make_data(
     project_id: str = "test-project",
     *,
@@ -46,6 +53,67 @@ def make_data(
         schema_version=1,
         projects={project_id: project},
     )
+
+
+def test_registry_directory_symlink_is_rejected(tmp_path):
+    target = tmp_path / "real-registry"
+    target.mkdir()
+    link = tmp_path / "linked-registry"
+    make_symlink_or_skip(link, target, target_is_directory=True)
+
+    storage = ProjectLocationStorage(link)
+
+    with pytest.raises(ProjectLocationStorageError, match="must not be a symlink"):
+        storage.load()
+
+
+def test_registry_lock_symlink_is_rejected(tmp_path):
+    storage = ProjectLocationStorage(tmp_path / "registry")
+    storage.registry_dir.mkdir(parents=True)
+    target = tmp_path / "real-lock"
+    target.write_bytes(b"\0")
+    make_symlink_or_skip(storage.lock_path, target)
+
+    with pytest.raises(ProjectLocationStorageError, match="lock file must not be a symlink"):
+        storage.load()
+
+    assert target.read_bytes() == b"\0"
+
+
+def test_primary_registry_symlink_is_rejected_even_with_valid_backup(tmp_path):
+    storage = ProjectLocationStorage(tmp_path / "registry")
+    storage.registry_dir.mkdir(parents=True)
+
+    valid = b'{"schema_version":1,"projects":{}}\n'
+    storage.backup_path.write_bytes(valid)
+
+    target = tmp_path / "external-primary.json"
+    target.write_bytes(valid)
+    make_symlink_or_skip(storage.registry_path, target)
+
+    with pytest.raises(ProjectLocationStorageError, match="primary registry file must not be a symlink"):
+        storage.load()
+
+    assert target.read_bytes() == valid
+    assert storage.backup_path.read_bytes() == valid
+
+
+def test_backup_registry_symlink_is_rejected_even_with_valid_primary(tmp_path):
+    storage = ProjectLocationStorage(tmp_path / "registry")
+    storage.registry_dir.mkdir(parents=True)
+
+    valid = b'{"schema_version":1,"projects":{}}\n'
+    storage.registry_path.write_bytes(valid)
+
+    target = tmp_path / "external-backup.json"
+    target.write_bytes(valid)
+    make_symlink_or_skip(storage.backup_path, target)
+
+    with pytest.raises(ProjectLocationStorageError, match="registry backup file must not be a symlink"):
+        storage.load()
+
+    assert target.read_bytes() == valid
+    assert storage.registry_path.read_bytes() == valid
 
 
 def test_default_registry_directory_windows(monkeypatch, tmp_path):

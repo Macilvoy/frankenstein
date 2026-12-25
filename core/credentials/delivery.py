@@ -115,11 +115,10 @@ class HarnessCredentialCapabilities:
                 "Harness does not declare execution isolation."
             )
 
-        if method in {"stdin", "ipc", "protected_file"}:
-            if not self.subprocess_environment_control:
-                raise CredentialDeliveryError(
-                    "Harness does not declare controlled execution boundaries."
-                )
+        if not self.subprocess_environment_control:
+            raise CredentialDeliveryError(
+                "Harness does not declare controlled execution boundaries."
+            )
 
         try:
             credential_ids = tuple(credential_ids)

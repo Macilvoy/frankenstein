@@ -1,0 +1,121 @@
+"""Trusted broker execution context bound to persisted orchestration state."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from core.orchestrator.models import AttemptStatus, TaskStatus
+
+
+class BrokerExecutionContextError(RuntimeError):
+    """Persisted orchestration state cannot establish a trusted execution."""
+
+
+@dataclass(frozen=True, slots=True)
+class BrokerExecutionContext:
+    """Identity copied from trusted orchestration state, never model arguments."""
+
+    execution_id: str
+    task_id: str
+    role: str
+    harness: str
+    requester_id: str
+    requester_kind: str
+    project_id: str
+
+    def __post_init__(self) -> None:
+        for field in (
+            "execution_id", "task_id", "role", "harness",
+            "requester_id", "project_id",
+        ):
+            value = getattr(self, field)
+            limit = 256 if field in {
+                "execution_id", "task_id", "requester_id", "project_id"
+            } else 128
+            if (
+                not isinstance(value, str) or not value.strip()
+                or len(value) > limit or any(ord(ch) < 32 for ch in value)
+            ):
+                raise ValueError("Invalid trusted execution context.")
+        if self.requester_kind not in {"human", "agent", "system"}:
+            raise ValueError("Invalid trusted requester kind.")
+
+
+class PersistedBrokerExecutionContextFactory:
+    """Resolve identity from the authoritative task/attempt repository.
+
+    Callers select only a task and attempt. Execution, project, role, harness,
+    and task identity are loaded from persisted state, never caller claims.
+    """
+
+    def __init__(
+        self, *, repository: Any, requester_id: str,
+        requester_kind: str = "system",
+    ) -> None:
+        if not callable(getattr(repository, "get_broker_execution_snapshot", None)):
+            raise TypeError(
+                "repository must provide get_broker_execution_snapshot()."
+            )
+        BrokerExecutionContext(
+            execution_id="composition-validation",
+            task_id="composition-validation",
+            role="composition",
+            harness="composition",
+            requester_id=requester_id,
+            requester_kind=requester_kind,
+            project_id="composition-validation",
+        )
+        self._repository = repository
+        self._requester_id = requester_id
+        self._requester_kind = requester_kind
+
+    def build(self, *, task_id: str, attempt_id: str) -> BrokerExecutionContext:
+        if (
+            not isinstance(task_id, str) or not task_id.strip()
+            or not isinstance(attempt_id, str) or not attempt_id.strip()
+        ):
+            raise BrokerExecutionContextError("invalid_execution_selector")
+
+        try:
+            task, attempt = self._repository.get_broker_execution_snapshot(
+                task_id, attempt_id
+            )
+        except Exception:
+            raise BrokerExecutionContextError(
+                "execution_state_unavailable"
+            ) from None
+        if task is None or str(getattr(task, "id", "")) != task_id:
+            raise BrokerExecutionContextError("task_not_found")
+        if getattr(task, "status", None) != TaskStatus.EXECUTING:
+            raise BrokerExecutionContextError("task_not_executing")
+        if attempt is None or str(getattr(attempt, "task_id", "")) != task_id:
+            raise BrokerExecutionContextError("attempt_not_found")
+        if str(getattr(task, "current_attempt_id", "")) != attempt_id:
+            raise BrokerExecutionContextError("attempt_not_current")
+        if getattr(attempt, "status", None) != AttemptStatus.RUNNING:
+            raise BrokerExecutionContextError("attempt_not_active")
+
+        metadata = getattr(attempt, "metadata", None)
+        if not isinstance(metadata, dict) or metadata.get("dispatch_state") != "started":
+            raise BrokerExecutionContextError("dispatch_not_confirmed")
+        execution_id = metadata.get("harness_execution_id")
+        if not isinstance(execution_id, str) or not execution_id.strip():
+            raise BrokerExecutionContextError("execution_identity_unavailable")
+
+        project_id = getattr(getattr(task, "request", None), "project_id", None)
+        role = getattr(attempt, "role_id", None)
+        harness = getattr(attempt, "harness_id", None)
+        try:
+            return BrokerExecutionContext(
+                execution_id=execution_id,
+                task_id=task_id,
+                role=role,
+                harness=harness,
+                requester_id=self._requester_id,
+                requester_kind=self._requester_kind,
+                project_id=project_id,
+            )
+        except (TypeError, ValueError):
+            raise BrokerExecutionContextError(
+                "invalid_persisted_execution_identity"
+            ) from None

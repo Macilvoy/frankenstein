@@ -1,6 +1,6 @@
 # Ecosystem and Integration Strategy
 
-- **Status:** Proposed
+- **Status:** Strategy specification; selected harness and context integrations are implemented, broader ecosystem effectiveness evaluation remains outstanding
 - **Phase:** 4 — Context Engine; continuing through Phases 5–7
 - **Related specifications:** `ARCHITECTURE.md`, `CONTEXT_ENGINE.md`, `ORCHESTRATION_ENGINE.md`, `MODEL_AND_HARNESS_ROUTING.md`, `PROJECT_AND_RESOURCE_SYSTEM.md`, `SECRET_AND_CREDENTIAL_MANAGEMENT.md`
 

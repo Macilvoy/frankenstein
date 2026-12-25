@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 import ctypes
+import hashlib
+import mimetypes
 import os
-import queue
 import shutil
+import stat
 import signal
 import subprocess
 import tempfile
@@ -17,7 +19,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .credential_runtime import build_subprocess_environment
+from .identity import validate_execution_id
+from .artifacts import (
+    MAX_ARTIFACT_BYTES,
+    MAX_ARTIFACTS_PER_EXECUTION,
+    MAX_ARTIFACT_TOTAL_BYTES,
+    HarnessArtifact,
+    validate_artifact_content,
+)
 from .contracts import (
+    ExecutionRecoveryCapability,
     AvailabilityStatus,
     CapabilityEvidence,
     EvidenceStatus,
@@ -105,7 +117,6 @@ class _Execution:
     started_at: datetime
     event_offset: int = 0
     manifest: dict[str, Any] = field(default_factory=dict)
-    events: queue.Queue[str] = field(default_factory=queue.Queue)
     reader: threading.Thread | None = None
     session_id: str | None = None
     output: str = ""
@@ -117,6 +128,9 @@ class _Execution:
     cancelled: bool = False
     return_code: int | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
+    prepared_credentials: Any = None
+    redactor: Any = None
+    capture_failed: bool = False
 
 
 
@@ -293,6 +307,20 @@ class CodexAdapter:
     """
 
     identifier = "codex"
+    supports_managed_credentials = False
+    supports_output_redaction = True
+
+    @property
+    def recovery_capabilities(self) -> frozenset[ExecutionRecoveryCapability]:
+        capabilities = {
+            ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION,
+        }
+        # Native process identity verification currently uses Windows APIs.
+        if os.name == "nt":
+            capabilities.add(
+                ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT
+            )
+        return frozenset(capabilities)
 
     def __init__(
         self,
@@ -312,6 +340,144 @@ class CodexAdapter:
         if max_event_chars < 1024:
             raise ValueError("max_event_chars must be at least 1024")
 
+    def _artifact_directory(self, execution_id: str, *, create: bool = False) -> Path:
+        canonical_id = validate_execution_id(execution_id)
+        root = _execution_data_root().resolve()
+        execution_directory = root / canonical_id
+        if (
+            execution_directory.is_symlink()
+            or execution_directory.is_junction()
+            or not execution_directory.is_dir()
+        ):
+            raise HarnessExecutionError("Execution artifact source is unavailable.")
+        resolved_execution = execution_directory.resolve(strict=True)
+        if resolved_execution.parent != root:
+            raise HarnessExecutionError("Execution artifact source escaped its managed root.")
+        artifact_directory = execution_directory / "artifacts"
+        if create:
+            artifact_directory.mkdir(mode=0o700, exist_ok=True)
+        if (
+            artifact_directory.is_symlink()
+            or artifact_directory.is_junction()
+            or not artifact_directory.is_dir()
+        ):
+            raise HarnessExecutionError("Execution artifact directory is unavailable.")
+        resolved_artifacts = artifact_directory.resolve(strict=True)
+        if resolved_artifacts.parent != resolved_execution:
+            raise HarnessExecutionError("Artifact directory escaped its execution root.")
+        return resolved_artifacts
+
+    @staticmethod
+    def _read_verified_artifact_file(path: Path, *, max_bytes: int) -> bytes:
+        try:
+            before = path.lstat()
+            if not stat.S_ISREG(before.st_mode) or path.is_symlink():
+                raise HarnessExecutionError("Artifact is not a regular file.")
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(path, flags)
+            try:
+                opened = os.fstat(descriptor)
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or opened.st_nlink != 1
+                    or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino)
+                    or opened.st_size > max_bytes
+                ):
+                    raise HarnessExecutionError("Artifact changed or exceeded its size limit.")
+                chunks = []
+                remaining = max_bytes + 1
+                while remaining:
+                    chunk = os.read(descriptor, min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                content = b"".join(chunks)
+                if len(content) > max_bytes or len(content) != opened.st_size:
+                    raise HarnessExecutionError("Artifact changed or exceeded its size limit.")
+                return content
+            finally:
+                os.close(descriptor)
+        except HarnessExecutionError:
+            raise
+        except OSError:
+            raise HarnessExecutionError("Artifact could not be read safely.") from None
+
+    def list_artifacts(self, execution_id: str) -> tuple[HarnessArtifact, ...]:
+        """List only direct, regular files in this execution's dedicated artifact directory."""
+        try:
+            canonical_id = validate_execution_id(execution_id)
+            directory = self._artifact_directory(canonical_id)
+            execution_directory = directory.parent
+            manifest_path = execution_directory / "manifest.json"
+            if (
+                manifest_path.is_symlink()
+                or manifest_path.is_junction()
+                or not manifest_path.is_file()
+            ):
+                raise HarnessExecutionError("Execution manifest is unavailable.")
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("schema_version") != 1
+                or manifest.get("execution_id") != canonical_id
+                or manifest.get("harness_id") != self.identifier
+                or manifest.get("state") not in {"succeeded", "failed", "cancelled", "interrupted"}
+            ):
+                raise HarnessExecutionError("Execution is not in a verified terminal state.")
+            entries = sorted(directory.iterdir(), key=lambda item: item.name.casefold())
+            if len(entries) > MAX_ARTIFACTS_PER_EXECUTION:
+                raise HarnessExecutionError("Artifact count exceeds the execution limit.")
+            artifacts = []
+            total = 0
+            for path in entries:
+                if path.is_symlink() or path.is_junction():
+                    raise HarnessExecutionError("Artifact directory contains a symbolic link.")
+                if not path.is_file():
+                    raise HarnessExecutionError("Artifact directory contains a non-file entry.")
+                resolved = path.resolve(strict=True)
+                if resolved.parent != directory:
+                    raise HarnessExecutionError("Artifact path escaped its managed directory.")
+                content = self._read_verified_artifact_file(
+                    resolved, max_bytes=MAX_ARTIFACT_BYTES
+                )
+                total += len(content)
+                if total > MAX_ARTIFACT_TOTAL_BYTES:
+                    raise HarnessExecutionError("Artifact total size exceeds the execution limit.")
+                media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                artifacts.append(HarnessArtifact.identify(
+                    path.name, media_type, len(content), hashlib.sha256(content).hexdigest()
+                ))
+            return tuple(artifacts)
+        except HarnessExecutionError:
+            raise
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            raise HarnessExecutionError("Execution artifacts could not be enumerated safely.") from None
+
+    def read_artifact(self, execution_id: str, artifact_id: str) -> bytes:
+        """Read one currently-listed artifact and revalidate its size and digest."""
+        if not isinstance(artifact_id, str) or len(artifact_id) != 64:
+            raise HarnessExecutionError("Invalid artifact identifier.")
+        matches = [
+            item for item in self.list_artifacts(execution_id)
+            if item.artifact_id == artifact_id
+        ]
+        if len(matches) != 1:
+            raise HarnessExecutionError("Artifact was not found for this execution.")
+        artifact = matches[0]
+        directory = self._artifact_directory(execution_id)
+        path = directory / artifact.name
+        if path.resolve(strict=True).parent != directory:
+            raise HarnessExecutionError("Artifact path escaped its managed directory.")
+        content = self._read_verified_artifact_file(
+            path, max_bytes=MAX_ARTIFACT_BYTES
+        )
+        try:
+            return validate_artifact_content(artifact, content)
+        except (TypeError, ValueError):
+            raise HarnessExecutionError("Artifact content failed integrity verification.") from None
+
     def inspect(self) -> HarnessInspection:
         version = None
         diagnostic = ""
@@ -320,6 +486,9 @@ class CodexAdapter:
             try:
                 result = subprocess.run(
                     [self.executable, "--version"],
+                    env=build_subprocess_environment(
+                        None, harness_id=self.identifier
+                    )[0],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -404,8 +573,6 @@ class CodexAdapter:
             "--json",
             "--sandbox",
             sandbox,
-            "--output-last-message",
-            str(output_path),
         ]
 
         model = self._metadata(request, "model") or request.model_id
@@ -419,15 +586,48 @@ class CodexAdapter:
         command.append("-")
         return command, cwd
 
-    @staticmethod
-    def _read_stdout(record: _Execution) -> None:
+    def _capture_events(self, record: _Execution) -> None:
+        """Capture Codex JSONL through redaction before durable persistence."""
         assert record.process.stdout is not None
         try:
-            for line in record.process.stdout:
-                record.events.put(line.rstrip("\r\n"))
+            with record.event_log_path.open("wb") as stream:
+                while True:
+                    chunk = record.process.stdout.read1(8192)
+                    if not chunk:
+                        break
+                    safe = (
+                        chunk if record.redactor is None
+                        else record.redactor.feed_bytes(chunk).encode("utf-8")
+                    )
+                    if safe:
+                        stream.write(safe)
+                if record.redactor is not None:
+                    tail = record.redactor.flush().encode("utf-8")
+                    if tail:
+                        stream.write(tail)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except Exception:
+            record.capture_failed = True
+            if record.redactor is not None:
+                record.redactor.abort()
+            try:
+                record.event_log_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         finally:
-            record.events.put("")
-
+            try:
+                record.process.stdout.close()
+            except OSError:
+                pass
+            if record.process.poll() is None:
+                record.capture_failed = True
+                try:
+                    self._terminate(record)
+                except Exception:
+                    pass
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
 
     def _consume(self, record: _Execution) -> None:
         """Read complete JSONL records from the durable event log."""
@@ -506,13 +706,56 @@ class CodexAdapter:
 
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
-        execution_id = str(uuid.uuid4())
+        delivery = request.prepared_credentials
+        if delivery is not None:
+            delivery.close()
+            raise HarnessExecutionError(
+                "Codex has no verified model-isolated credential delivery channel."
+            )
+        try:
+            execution_id = validate_execution_id(
+                request.execution_id or str(uuid.uuid4())
+            )
+        except ValueError:
+            raise HarnessExecutionError("Invalid Codex execution ID.") from None
+        if delivery is not None and (
+            delivery.execution_id != execution_id
+            or delivery.harness_id != self.identifier
+        ):
+            raise HarnessExecutionError("Prepared credentials do not match this Codex execution.")
+        environment, redactor = build_subprocess_environment(
+            delivery, harness_id=self.identifier
+        )
         directory_path = _execution_data_root() / execution_id
-        directory_path.mkdir(parents=True, exist_ok=False)
+        try:
+            directory_path.mkdir(parents=True, exist_ok=False)
+            artifact_directory = directory_path / "artifacts"
+            artifact_directory.mkdir(mode=0o700)
+            environment["FRANKENSTEIN_ARTIFACTS_DIR"] = str(artifact_directory)
+        except OSError as exc:
+            environment.clear()
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
+            raise HarnessExecutionError(
+                "Could not create Codex execution directory."
+            ) from exc
 
         output_path = directory_path / "last-message.txt"
         event_log_path = directory_path / "events.jsonl"
         manifest_path = directory_path / "manifest.json"
+        try:
+            event_log_path.touch()
+        except OSError as exc:
+            environment.clear()
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
+            raise HarnessExecutionError(
+                "Could not initialize Codex event capture."
+            ) from exc
         started_at = _now()
 
         manifest = {
@@ -520,19 +763,27 @@ class CodexAdapter:
             "execution_id": execution_id,
             "harness_id": self.identifier,
             "state": "starting",
+            "credential_bearing": delivery is not None,
             "started_at": started_at.isoformat(),
             "event_log_path": str(event_log_path),
             "output_path": str(output_path),
             "manifest_path": str(manifest_path),
         }
-        _atomic_json_write(manifest_path, manifest)
+        try:
+            _atomic_json_write(manifest_path, manifest)
+        except OSError:
+            environment.clear()
+            if redactor is not None:
+                redactor.abort()
+            if delivery is not None:
+                delivery.close()
+            raise
 
         process = None
         record = None
 
         try:
             command, cwd = self._command(request, output_path)
-            environment = os.environ.copy()
             process_options: dict[str, Any] = {}
 
             if os.name == "nt":
@@ -542,24 +793,28 @@ class CodexAdapter:
             else:
                 process_options["start_new_session"] = True
 
-            with event_log_path.open(
-                "w", encoding="utf-8", newline=""
-            ) as event_stream:
+            event_stream = (
+                event_log_path.open("wb") if delivery is None else None
+            )
+            try:
                 process = subprocess.Popen(
                     command,
                     cwd=str(cwd),
                     env=environment,
                     stdin=subprocess.PIPE,
-                    stdout=event_stream,
+                    stdout=(event_stream if event_stream is not None else subprocess.PIPE),
                     stderr=subprocess.STDOUT,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    bufsize=1,
                     shell=False,
                     close_fds=True,
                     **process_options,
                 )
+                environment.clear()
+            except BaseException:
+                environment.clear()
+                raise
+            finally:
+                if event_stream is not None:
+                    event_stream.close()
 
             process_identity = _windows_process_identity(process.pid)
             record = _Execution(
@@ -577,12 +832,28 @@ class CodexAdapter:
                 },
             )
             _persist_manifest(record)
+            record.prepared_credentials = delivery
+            record.redactor = redactor
+            if delivery is not None:
+                record.reader = threading.Thread(
+                    target=self._capture_events,
+                    args=(record,),
+                    name="frankenstein-codex-event-capture",
+                    daemon=True,
+                )
+                record.reader.start()
 
             with self._lock:
                 self._executions[execution_id] = record
 
             assert process.stdin is not None
-            process.stdin.write(request.prompt)
+            artifact_note = (
+                "\n\nIf this task creates deliverable files, place the final files "
+                "in the directory specified by the FRANKENSTEIN_ARTIFACTS_DIR "
+                "environment variable. Do not place temporary files there. "
+                "Only files in that directory are exposed as task artifacts.\n"
+            )
+            process.stdin.write((request.prompt + artifact_note).encode("utf-8"))
             process.stdin.close()
 
             timeout = self._metadata(request, "start_timeout_seconds")
@@ -598,6 +869,11 @@ class CodexAdapter:
 
             while time.monotonic() < deadline:
                 self._consume(record)
+                if record.capture_failed:
+                    self.cancel(execution_id)
+                    raise HarnessExecutionError(
+                        "Codex output capture ended before process termination."
+                    )
 
                 if record.session_id:
                     return HarnessExecution(
@@ -619,6 +895,27 @@ class CodexAdapter:
 
                 if process.poll() is not None:
                     self._finish(record)
+                    if record.capture_failed:
+                        raise HarnessExecutionError(
+                            "Codex output capture failed before startup completed."
+                        )
+                    if record.session_id:
+                        return HarnessExecution(
+                            execution_id=execution_id,
+                            harness_id=self.identifier,
+                            task_id=request.task_id,
+                            attempt_id=request.attempt_id,
+                            status="running",
+                            started_at=started_at,
+                            native_session_id=record.session_id,
+                            metadata={
+                                "process_id": str(process.pid),
+                                "dispatch_mode": "codex_exec",
+                                "manifest_path": str(manifest_path),
+                                "event_log_path": str(event_log_path),
+                                "output_path": str(output_path),
+                            },
+                        )
                     raise HarnessExecutionError(
                         record.diagnostic or
                         f"Codex exited before thread.started "
@@ -633,6 +930,10 @@ class CodexAdapter:
             )
 
         except BaseException:
+            if delivery is not None:
+                delivery.close()
+            if redactor is not None and (record is None or record.reader is None):
+                redactor.abort()
             if record is not None:
                 try:
                     if record.process.poll() is None:
@@ -651,6 +952,11 @@ class CodexAdapter:
                     except Exception:
                         pass
 
+                try:
+                    if process.stdout is not None:
+                        process.stdout.close()
+                except OSError:
+                    pass
                 manifest["state"] = "start_interrupted"
                 manifest["diagnostic"] = (
                     "Adapter failed before execution supervision was established."
@@ -670,19 +976,36 @@ class CodexAdapter:
             if record.finished_at is not None:
                 return
 
+            if record.reader is not None:
+                record.reader.join(timeout=15)
+                if record.reader.is_alive():
+                    record.capture_failed = True
+                    if record.redactor is not None:
+                        record.redactor.abort()
+                    if record.prepared_credentials is not None:
+                        record.prepared_credentials.close()
+                    try:
+                        record.event_log_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            if record.prepared_credentials is not None:
+                record.prepared_credentials.close()
+            if record.capture_failed:
+                record.diagnostic = "Codex output capture failed; durable output was discarded."
+                record.output = ""
             self._consume(record)
             record.return_code = record.process.poll()
 
             try:
-                if record.output_path.is_file():
-                    saved = record.output_path.read_text(
-                        encoding="utf-8",
-                        errors="replace",
+                if record.capture_failed:
+                    record.output_path.unlink(missing_ok=True)
+                else:
+                    record.output_path.write_text(
+                        record.output, encoding="utf-8"
                     )
-                    if saved:
-                        record.output = saved
             except OSError:
-                pass
+                record.capture_failed = True
+                record.output = ""
 
             record.finished_at = _now()
             success = (
@@ -690,6 +1013,7 @@ class CodexAdapter:
                 and record.turn_completed
                 and not record.turn_failed
                 and not record.cancelled
+                and not record.capture_failed
             )
             record.manifest.update({
                 "state": (
@@ -707,15 +1031,10 @@ class CodexAdapter:
 
     def _reattach(self, execution_id: str) -> _Execution:
         """Reattach only to a process whose persisted identity can be verified."""
-        import uuid as _uuid
-
         try:
-            canonical_id = str(_uuid.UUID(execution_id))
-        except (ValueError, TypeError, AttributeError):
+            canonical_id = validate_execution_id(execution_id)
+        except ValueError:
             raise HarnessExecutionError("Invalid Codex execution ID.") from None
-
-        if canonical_id != execution_id:
-            raise HarnessExecutionError("Non-canonical Codex execution ID.")
 
         root = _execution_data_root().resolve()
         directory = (root / canonical_id).resolve()
@@ -750,6 +1069,11 @@ class CodexAdapter:
         ):
             raise HarnessExecutionError(
                 "Execution manifest identity validation failed."
+            )
+
+        if manifest.get("state") == "running" and manifest.get("credential_bearing") is True:
+            raise HarnessExecutionError(
+                "Credential-bearing Codex execution cannot be reattached after supervisor interruption."
             )
 
         if manifest.get("state") != "running":
@@ -882,6 +1206,7 @@ class CodexAdapter:
         saw_turn_completed = False
         saw_turn_failed = False
         usage: dict[str, Any] | None = None
+        recovered_output = ""
     
         for line_number, line in enumerate(decoded.splitlines(), start=1):
             if not line.strip():
@@ -953,6 +1278,13 @@ class CodexAdapter:
                     )
                 saw_thread_start = True
     
+            elif event_type == "item.completed":
+                item = event.get("item")
+                if isinstance(item, dict) and item.get("type") == "agent_message":
+                    text_value = item.get("text")
+                    if isinstance(text_value, str):
+                        recovered_output = text_value
+    
             elif event_type == "turn.completed":
                 if not saw_thread_start:
                     raise HarnessExecutionError(
@@ -987,11 +1319,16 @@ class CodexAdapter:
             )
     
         try:
-            output = (
-                output_path.read_text(encoding="utf-8", errors="strict")
-                if output_path.is_file()
-                else ""
-            )
+            if manifest.get("credential_bearing") is True:
+                output = recovered_output
+            else:
+                output = (
+                    output_path.read_text(encoding="utf-8", errors="strict")
+                    if output_path.is_file()
+                    else recovered_output
+                )
+            if manifest.get("credential_bearing") is True and not output:
+                raise OSError("redacted completion output is unavailable")
         except (OSError, UnicodeDecodeError):
             raise HarnessExecutionError(
                 "Persisted Codex output cannot be safely read."
@@ -1014,21 +1351,20 @@ class CodexAdapter:
             ),
         })
     
+        if manifest.get("credential_bearing") is True or not output_path.is_file():
+            temporary_output = output_path.with_name(output_path.name + ".tmp")
+            temporary_output.write_text(output, encoding="utf-8")
+            os.replace(temporary_output, output_path)
         _atomic_json_write(manifest_path, recovered_manifest)
 
     def _recover_terminal_result(
         self, execution_id: str
     ) -> HarnessExecutionResult | None:
         """Recover only a fully persisted terminal result after process restart."""
-        import uuid as _uuid
-
         try:
-            canonical_id = str(_uuid.UUID(execution_id))
-        except (ValueError, TypeError, AttributeError):
+            canonical_id = validate_execution_id(execution_id)
+        except ValueError:
             raise HarnessExecutionError("Invalid Codex execution ID.") from None
-
-        if canonical_id != execution_id:
-            raise HarnessExecutionError("Non-canonical Codex execution ID.")
 
         root = _execution_data_root().resolve()
         directory = (root / canonical_id).resolve()
@@ -1178,9 +1514,12 @@ class CodexAdapter:
             )
 
         try:
+            output_exists = output_path.is_file()
+            if manifest.get("credential_bearing") is True and state == "succeeded" and not output_exists:
+                raise OSError("redacted completion output is missing")
             output = (
                 output_path.read_text(encoding="utf-8", errors="replace")
-                if output_path.is_file()
+                if output_exists
                 else ""
             )
         except OSError:
@@ -1228,6 +1567,13 @@ class CodexAdapter:
                 record = existing
 
         self._consume(record)
+        if record.capture_failed:
+            if record.process.poll() is None:
+                self._terminate(record)
+            self._finish(record)
+            raise HarnessExecutionError(
+                "Codex output capture failed; durable event data was discarded."
+            )
 
         if record.process.poll() is None:
             return HarnessExecutionResult(
@@ -1246,6 +1592,7 @@ class CodexAdapter:
             record.return_code == 0
             and record.turn_completed
             and not record.turn_failed
+            and not record.capture_failed
         )
 
         return HarnessExecutionResult(
@@ -1275,6 +1622,9 @@ class CodexAdapter:
         if os.name == "nt":
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                env=build_subprocess_environment(
+                    None, harness_id=self.identifier
+                )[0],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

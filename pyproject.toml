@@ -9,20 +9,28 @@ description = "Local-first multi-model, multi-harness AI orchestration platform"
 requires-python = ">=3.12"
 dependencies = [
     "jsonschema>=4.23,<5",
+    "packaging>=24,<27",
     "PyYAML>=6.0,<7",
     "rfc3339-validator>=0.1.4,<0.2",
     "keyring>=25,<26",
+    "PyJWT[crypto]>=2.10,<3",
+    "defusedxml>=0.7.1,<1",
 ]
 
 [project.scripts]
+frank = "core.cli:main"
 frankenstein-credentials = "core.credentials.cli:main"
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0,<10"
+    "pytest>=8.0,<10",
+    "playwright>=1.50,<2"
 ]
 postgres = [
     "psycopg[binary]>=3.2,<4"
+]
+windows-service = [
+    "pywin32>=306; sys_platform == 'win32'"
 ]
 
 [tool.pytest.ini_options]

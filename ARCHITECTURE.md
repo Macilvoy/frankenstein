@@ -24,16 +24,11 @@ Optimize total task efficiency, not prompt size in isolation. Useful measurement
 
     User
       |
-      +-------------------+
-      |                   |
-      v                   v
-     CLI             Web Dashboard
-                         Optional
-      |                   |
-      +---------+---------+
-                |
-                v
-         Shared Control API
+      v
+     CLI
+      |
+      v
+ Shared Control API
                 |
                 v
         Application Services
@@ -48,11 +43,12 @@ Optimize total task efficiency, not prompt size in isolation. Useful measurement
        v
     Execution and managed resources
 
-The CLI and dashboard are clients of shared application services.
-Neither interface owns orchestration logic or authoritative task state.
-
-The dashboard is optional. Frankenstein must operate fully through
-the CLI without requiring a browser or dashboard process.
+The CLI is the only supported operator interface in the current scope.
+HTTP transport and the optional web dashboard are deferred. Future
+interfaces must reuse the shared Control API and application services;
+they must not duplicate orchestration logic or authoritative state.
+Frankenstein operates fully through the CLI without a browser, web
+server, or network listener.
 
 The Environment Manager prepares dependencies and manages supporting
 services. It reuses compatible installations and activates services
@@ -68,12 +64,15 @@ See:
 
 ### 3.1 User interfaces and Control API
 
-Frankenstein provides a standalone CLI and an optional full-featured
-web dashboard. Both use shared application services and the same
-authoritative state.
+Frankenstein currently provides a standalone CLI over shared application
+services and the transport-neutral Control API. HTTP transport and the
+optional web dashboard are deferred; neither is part of the current
+acceptance scope. Future interfaces must use the same contracts,
+authorization boundary, and authoritative state.
 
-The dashboard is not required for startup or operation. Closing either
-interface must not implicitly interrupt background work.
+The CLI is not a dashboard launcher and requires no browser, web server,
+or network listener. Closing the CLI must not implicitly interrupt
+durable operations or background work.
 
 ### 3.2 Environment and Runtime Management
 
@@ -322,13 +321,17 @@ Fallbacks must not bypass security, authorization, or task requirements.
 
 ## 13. Implementation Status
 
-The repository contains foundational implementations for project configuration and runtime handling, project registry and checkout locations, versioned resource management and composition, and credential-management foundations.
+The repository contains substantial implementations for project configuration and runtime handling, project registration and checkout locations, versioned resources and composition, credential references and lifecycle/audit foundations, the Context Engine, orchestration, model/harness routing, and three harness adapters.
 
-The Context Engine's Phase 4 implementation is complete, with all eight planned milestones completed and a stable contract prepared for Phase 5. Real-world quality, efficiency, security, and ecosystem-integration validation remain outstanding; implementation completion does not establish production readiness. The Orchestration Engine, model and harness routing, Control API, and broad harness integration layer remain incomplete. The Environment Manager has foundational implementation, but its full platform role and lifecycle integration remain under development. The CLI and dashboard architecture is specified but neither interface should be described as fully implemented without code evidence.
+Phase 4 Context Engine implementation is complete. Phase 5 has durable task persistence, typed task analysis, explicit approval, verified capability discovery, routing/planning foundations, trusted project-context validation, atomic queue preparation, worker coordination, and recovery/authorization boundaries. The CLI supports target discovery, structured task submission, analysis/approval/preparation, and independent worker operation. The foreground signal-aware worker host and WorkerService dispatch approved tasks through the harness coordinator; task results, artifacts, progress, and recovery state are persisted independently of the CLI process.
 
-Individual capabilities must be marked implemented, tested, or verified only when supported by the actual code and test evidence.
+Phase 6 has Codex, Hermes, and OMP adapters. Codex has live end-to-end validation; Hermes and OMP have live coordinator validation. Model discovery is evidence-aware; current discovery does not imply every provider capability or execution mode is verified. Managed credential delivery remains disabled until a trusted, model-isolated broker and real output-sink protections are implemented and verified.
 
-The roadmap is the source of truth for implementation sequencing and completion status.
+Project/resource and credential subsystems are substantially implemented, but remaining lifecycle, retention, deployment-specific authorization, managed credential delivery, and real-harness output security requirements remain tracked. The Environment/Runtime Manager and shared Control API/interface architecture are specified. The application runtime and Environment Manager provide the managed service lifecycle. The shared transport-neutral Control API, durable operation/event store, authenticated Windows CLI identity boundary, operation inspection/reconnect/cancel/reconciliation commands, and operator documentation are implemented. HTTP transport and the optional dashboard remain explicitly deferred.
+
+Latest user-reported local regression verification (2026-12-20): **1,349 passed, 18 skipped, 2 expected project-registry recovery warnings**. This does not establish that opt-in live integrations were enabled or that production readiness has been achieved.
+
+The roadmap is the source of truth for sequencing. Individual capabilities must be marked implemented, tested, or verified only when supported by code and corresponding evidence.
 
 ## 14. Architectural Change Principles
 
@@ -346,3 +349,115 @@ New components and integrations must:
 10. Demonstrate measurable value before adding permanent complexity.
 
 The architecture should evolve toward maximum useful work per unit of resource and minimum unnecessary user involvement.
+
+
+## Windows Control Identity: Partial Native Handle Failures
+
+The Windows process-token identity adapter treats native handle acquisition as a strict resource boundary. A successful OpenProcessToken result must include a non-null handle. If the API reports failure but has nevertheless populated the output handle, the adapter makes a best-effort CloseHandle call before returning the original acquisition error. No TokenUser query or principal assertion is permitted after a failed acquisition. Cleanup failure does not replace the original acquisition failure; successful identity resolution still requires successful SID-string and token-handle cleanup.
+
+
+## Control Output Path Redaction Normalization
+
+Control API output redaction canonicalizes field-name separators before matching local-path fields. Hyphens and dots are normalized to underscores, so namespaced forms such as `environment.path`, `interpreter.path`, and `wheelhouse.path` receive the same path redaction as their underscore forms. The original output key is retained; only its non-null value is replaced. This normalization is in addition to recursive credential-name detection and PurePath value redaction.
+
+
+## Generic Filesystem-Path Output Redaction
+
+Control API serialization redacts string values under generic path-bearing field names as well as known environment-specific fields. After separator normalization, exact `path`, `cwd`, and `working_directory` names and names ending in `_path`, `_directory`, or `_dir` are treated as local filesystem paths. This rule is recursive and leaves unrelated metadata (for example, `service_directory_count`) visible.
+
+
+## Windows TokenUser SID Semantic Validation
+
+The process-token adapter validates the SID as a user identity, not merely as a syntactically shaped SID string. In addition to revision, component bounds, canonical decimal encoding, and the Windows subauthority-count limit, it requires at least one subauthority. An authority-only SID cannot identify the current account's TokenUser principal and is rejected before an authenticated principal is minted.
+
+
+The generic path-field matcher also treats exact `directory` and `dir` keys as path-bearing values. This complements suffix matching for names such as `cache_directory` and `project_dir`, while avoiding unrelated keys such as `service_directory_count`.
+
+
+## Control Principal Freshness Ceiling
+
+The shared authenticated Control authorizer accepts only positive authentication-age windows of at most five minutes. A caller cannot weaken freshness enforcement by configuring a longer maximum age; the principal must also remain unexpired and its authentication timestamp cannot be in the future. Identity providers may issue shorter-lived assertions, and expiry is always checked independently of the age ceiling.
+
+
+## Reconciliation Evidence Reference Validation
+
+Evidence references attached to reconciliation lifecycle events reject ASCII control characters, including DEL (0x7F), in addition to enforcing a trimmed non-empty value and a bounded length. This keeps externally supplied evidence identifiers safe for logs and operator inspection without changing their opaque-reference semantics.
+
+
+## Immutable Authenticated Control Authorizer
+
+The authenticated Control authorizer is immutable after construction. Its trusted principal provider, policy callback, and maximum authentication age cannot be reassigned through the instance, preventing accidental runtime replacement of the trust anchor or freshness policy. The configured age is bounded to a positive value no greater than five minutes; principal expiry and future-authentication checks remain independent runtime gates.
+
+
+## Windows TokenUser Buffer Sizing Contract
+
+The native process-token adapter accepts the TokenUser buffer-sizing probe only when GetTokenInformation reports failure with ERROR_INSUFFICIENT_BUFFER and a positive required size. An unexpected successful return is rejected even if a size is populated; the adapter does not proceed to read or convert a buffer based on an inconsistent sizing result. The token handle is still closed on this failure path.
+
+
+## Immutable Windows Process-Token Identity Provider
+
+The Windows process-token principal provider is immutable after construction. Its SID resolver and assertion lifetime cannot be reassigned on the provider instance, preventing accidental replacement of the native identity source or extension of the assertion lifetime after the provider has been trusted by the Control authorizer. The provider remains a process-token identity assertion, not proof of interactive user presence.
+
+
+## Immutable Reconciliation Authority
+
+A configured `ControlOperationReconciler` is immutable after construction. Its operation store and authoritative outcome resolver cannot be replaced on the reconciler instance, preventing accidental runtime substitution of the persistence boundary or the domain observer used to settle uncertain operations. Resolver registration remains an explicit composition-time responsibility of the resolver registry.
+
+
+## Unicode-Safe Control Policy and Reconciliation Metadata
+
+Control command policy identifiers and reconciliation evidence references reject Unicode control (Cc) and format (Cf) characters, not only ASCII C0/DEL bytes. This includes C1 controls and invisible bidi/format controls that can make operator-visible identities or audit references misleading. The values remain otherwise opaque and retain their existing length and trimming constraints.
+
+
+## Unicode-Safe Authenticated Principal and Command Actor Contracts
+
+The shared authenticated-principal validator rejects Unicode Cc control and Cf format characters across issuer, provider, authentication metadata, and human subject identity. The transport-neutral ControlCommand contract applies the same rule to actor values before authorization or dispatch. This keeps the trust boundary consistent across Windows identity, future identity providers, approval identities, and every Control interface.
+
+
+## Immutable Reconciliation Resolver Composition
+
+Managed service and integration outcome resolvers freeze their domain-manager references after construction. A ControlOperationResolverRegistry remains explicitly registerable while it is being composed, but the ControlOperationReconciler freezes the registry when it is installed as an authority. The frozen registry uses an immutable resolver mapping, preventing runtime registration or replacement of the operation-specific recovery authority after composition.
+
+
+## Sealed Recovery Resolver Registry
+
+The recovery resolver registry accepts only canonical lowercase operation identifiers matching the shared Control command naming grammar. Once frozen by a reconciler, attribute replacement is also blocked (not merely the public registration method), and the resolver mapping is immutable. This prevents accidental or direct reassignment of registry state after it becomes a recovery authority.
+
+
+## Immutable Control API Security Configuration
+
+A constructed ControlApi now seals its application reference, authorizer, durable operation store, reconciler, and command-handler routing. The handler table is exposed internally as an immutable mapping. This prevents post-construction reassignment of the authorization callback or substitution of a handler after the API has become an execution boundary. Compose a new API instance when configuration must change.
+
+
+## Fail-Closed CLI Identity Acquisition
+
+The Windows Control CLI converts every ordinary exception from process-token identity acquisition into the same concise authorization denial. This includes native API failures and malformed identity-provider output. The underlying exception is not exposed in terminal output, and no Control command is dispatched when identity establishment fails.
+
+
+Registry freezing always replaces the backing mapping with a read-only snapshot, even if its internal composition flag was previously set. The flag is not treated as proof that the mapping has already been sealed.
+
+
+Concurrency tests now construct the Control API with its final application dependency rather than mutating the application reference after construction. This keeps tests aligned with the immutable composition boundary.
+
+
+## Local Browser Dashboard Trust Boundary
+
+The browser dashboard is a presentation client of the existing Control HTTP
+transport and shared application services; it does not own task lifecycle,
+authorization, execution, or persistence policy. The listener is explicitly
+started, binds only to IPv4 loopback, and applies Host/origin and request
+boundary checks before dispatching authenticated commands. The deployment
+provides the bearer token; the page retains it in memory only and token
+rotation updates that in-memory credential without browser storage. The
+server-side authorizer derives the actor from the trusted Windows process
+identity rather than browser-supplied identity fields.
+
+Dashboard mutations are routed through the same Control API contracts as the
+CLI and retain server-side authorization, explicit confirmation, and
+expected-version checks. Task preparation queues a verified attempt but does
+not dispatch a harness. Evaluation views are read-only; promotion and rollback
+remain explicit operator-controlled CLI/service operations. Untrusted values
+are rendered as text, not interpolated into HTML, and the response policy
+retains CSP, no-store behavior, redaction, and bounded request/event handling.
+Browser acceptance exercises these boundaries through the real loopback HTTP
+server; it does not replace live PostgreSQL or native-harness acceptance.

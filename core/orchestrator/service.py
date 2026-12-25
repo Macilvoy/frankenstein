@@ -8,9 +8,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
-from .models import TaskRecord, TaskRequest, TaskStatus
+from .models import AttemptStatus, ExecutionAttempt, TaskRecord, TaskRequest, TaskStatus
+if TYPE_CHECKING:
+    from core.resources.task_store import TaskResourceStore
+from .task_analysis import (
+    ApprovedTaskAnalysis,
+    TaskAnalysis,
+    validate_approved_task_analysis,
+)
 from core.policies.authorization import (
     ApprovalEvidence,
     AuthorizationContext,
@@ -70,6 +77,10 @@ class OrchestrationService:
         retry_policy: RetryPolicy | None = None,
         routing_policy: RoutingPolicy | None = None,
         escalation_policy: EscalationPolicy | None = None,
+        require_approved_task_analysis: bool = False,
+        require_authenticated_approvals: bool = False,
+        project_authorization_resolver: Any | None = None,
+        task_resource_store: TaskResourceStore | None = None,
     ) -> None:
         if task_repository is None:
             raise ValueError("task_repository is required")
@@ -79,15 +90,63 @@ class OrchestrationService:
         self._retry_policy = retry_policy or RetryPolicy()
         self._routing_policy = routing_policy or RoutingPolicy()
         self._escalation_policy = escalation_policy or EscalationPolicy()
+        if not isinstance(require_approved_task_analysis, bool):
+            raise TypeError("require_approved_task_analysis must be a boolean")
+        self._require_approved_task_analysis = require_approved_task_analysis
+        if not isinstance(require_authenticated_approvals, bool):
+            raise TypeError("require_authenticated_approvals must be a boolean")
+        repository_enforces_authentication = getattr(
+            task_repository, "requires_authenticated_approvals", False
+        )
+        if require_authenticated_approvals and repository_enforces_authentication is not True:
+            raise ValueError(
+                "Task repository must independently enforce authenticated approvals"
+            )
+        self._require_authenticated_approvals = require_authenticated_approvals
+        if project_authorization_resolver is not None and not callable(
+            getattr(project_authorization_resolver, "authorize_request", None)
+        ):
+            raise TypeError("project_authorization_resolver must authorize TaskRequest values")
+        self._project_authorization = project_authorization_resolver
+        if task_resource_store is not None and not callable(
+            getattr(task_resource_store, "install", None)
+        ):
+            raise TypeError("task_resource_store must provide an install method")
+        self._task_resource_store = task_resource_store
 
     @property
     def task_repository(self) -> Any:
         return self._tasks
 
+    def _authorize_task(self, task: Any) -> Any:
+        """Enforce trusted project/checkout authorization for a persisted task."""
+        if self._project_authorization is not None:
+            try:
+                self._project_authorization.authorize_request(task.request)
+            except Exception as exc:
+                raise OrchestrationServiceError(
+                    f"Project authorization failed: {type(exc).__name__}"
+                ) from exc
+        return task
+
+    def _require_project_scope(self, operation: str) -> None:
+        if self._project_authorization is None:
+            return
+        raise OrchestrationServiceError(
+            f"{operation} requires an explicit project-scoped task; broad worker operations are disabled"
+        )
+
     def create_task(self, request: TaskRequest) -> Any:
-        """Persist a new task and its initial repository-managed event."""
+        """Persist a new task only after trusted project context authorization."""
         if not isinstance(request, TaskRequest):
             raise TypeError("request must be a TaskRequest")
+        if self._project_authorization is not None:
+            try:
+                self._project_authorization.authorize_request(request)
+            except Exception as exc:
+                raise OrchestrationServiceError(
+                    f"Project authorization failed: {type(exc).__name__}"
+                ) from exc
         try:
             return self._tasks.create_task(
                 TaskRecord(request=request)
@@ -95,6 +154,103 @@ class OrchestrationService:
         except Exception as exc:
             raise OrchestrationServiceError(
                 f"Task creation failed: {type(exc).__name__}"
+            ) from exc
+
+    def create_task_with_resources(
+        self,
+        request: TaskRequest,
+        *,
+        resources: Mapping[str, str],
+    ) -> Any:
+        """Install exact task-pinned content before persisting its task row.
+
+        Filesystem publication and repository persistence cannot share one
+        transaction. If installation or persistence fails, any already
+        published packages remain task-scoped and are discoverable by the
+        read-only retention inventory as unreferenced packages.
+        """
+        if not isinstance(request, TaskRequest):
+            raise TypeError("request must be a TaskRequest")
+        if not request.task_resources:
+            raise OrchestrationServiceError(
+                "Task resource submission requires at least one pinned resource"
+            )
+        if self._task_resource_store is None:
+            raise OrchestrationServiceError(
+                "Task resource store is not configured"
+            )
+        if not isinstance(resources, Mapping):
+            raise TypeError("resources must map resource IDs to text content")
+        if any(not isinstance(resource_id, str) for resource_id in resources):
+            raise TypeError("Task resource mapping keys must be resource ID strings")
+        expected_ids = {reference.id for reference in request.task_resources}
+        supplied_ids = set(resources)
+        if supplied_ids != expected_ids:
+            missing = sorted(expected_ids - supplied_ids)
+            unexpected = sorted(supplied_ids - expected_ids)
+            raise OrchestrationServiceError(
+                f"Task resource content does not match request pins "
+                f"(missing={missing}, unexpected={unexpected})"
+            )
+        if any(not isinstance(content, str) for content in resources.values()):
+            raise TypeError("Task resource content must be text")
+
+        if self._project_authorization is not None:
+            try:
+                self._project_authorization.authorize_request(request)
+            except Exception as exc:
+                raise OrchestrationServiceError(
+                    f"Project authorization failed: {type(exc).__name__}"
+                ) from exc
+
+        task = TaskRecord(request=request)
+        try:
+            for reference in request.task_resources:
+                self._task_resource_store.install(
+                    task.id, reference, resources[reference.id]
+                )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task resource installation failed: {type(exc).__name__}; "
+                "any already published packages remain visible to retention inventory"
+            ) from exc
+
+        try:
+            return self._tasks.create_task(task)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task persistence failed after resource installation: "
+                f"{type(exc).__name__}; installed packages remain visible to retention inventory"
+            ) from exc
+
+    def list_pending_approvals(self, *, limit: int = 100) -> tuple[Any, ...]:
+        """Return only approval-waiting tasks through the repository's scope checks."""
+        method = getattr(self._tasks, "list_pending_approvals", None)
+        if not callable(method):
+            raise OrchestrationServiceError("Task repository does not support approval queue inspection.")
+        try:
+            tasks = method(limit=limit)
+            return tuple(self._authorize_task(task) for task in tasks)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Approval queue lookup failed: {type(exc).__name__}"
+            ) from exc
+
+    def list_tasks(self, *, limit: int = 100, status=None) -> tuple[Any, ...]:
+        """List a bounded task page through the repository's project authorization."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        from .models import TaskStatus
+        if status is not None and not isinstance(status, TaskStatus):
+            raise TypeError("status must be a TaskStatus or None")
+        reader = getattr(self._tasks, "list_tasks", None)
+        if not callable(reader):
+            raise OrchestrationServiceError("Task repository does not support task discovery")
+        try:
+            return tuple(reader(limit=limit, status=status))
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task listing failed: {type(exc).__name__}"
             ) from exc
 
     def get_task(self, task_id: str) -> Any:
@@ -106,7 +262,141 @@ class OrchestrationService:
             ) from exc
         if task is None:
             raise OrchestrationServiceError("Task was not found")
-        return task
+        return self._authorize_task(task)
+
+    def list_task_events(
+        self,
+        task_id: str,
+        *,
+        after_sequence: int = 0,
+        limit: int = 100,
+    ) -> tuple[Any, ...]:
+        """Return the append-only event history for an authorized task."""
+        self.get_task(task_id)
+        method = getattr(self._tasks, "list_events", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support event history"
+            )
+        try:
+            return method(
+                task_id, after_sequence=after_sequence, limit=limit,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task event lookup failed: {type(exc).__name__}"
+            ) from exc
+
+    def get_task_progress(
+        self,
+        task_id: str,
+        *,
+        event_limit: int = 50,
+    ):
+        """Return persisted progress for a project-authorized task."""
+        # Authorize through the application boundary before the reporter reads
+        # attempts and events from the repository.
+        self.get_task(task_id)
+        from .progress import TaskProgressReporter
+
+        try:
+            return TaskProgressReporter(self._tasks).get_progress(
+                task_id, event_limit=event_limit,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task progress lookup failed: {type(exc).__name__}"
+            ) from exc
+
+    def list_task_artifacts(self, task_id: str, attempt_id: str):
+        """List artifact metadata only after task-scope authorization."""
+        self.get_task(task_id)
+        reader = getattr(self._tasks, "list_execution_artifacts", None)
+        if not callable(reader):
+            raise OrchestrationServiceError(
+                "Task repository does not support execution artifacts."
+            )
+        try:
+            return tuple(reader(task_id, attempt_id))
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task artifact listing failed: {type(exc).__name__}"
+            ) from exc
+
+    def get_task_artifact(self, task_id: str, attempt_id: str, artifact_id: str):
+        """Read one artifact only after task-scope authorization."""
+        self.get_task(task_id)
+        reader = getattr(self._tasks, "get_execution_artifact", None)
+        if not callable(reader):
+            raise OrchestrationServiceError(
+                "Task repository does not support execution artifacts."
+            )
+        try:
+            return reader(task_id, attempt_id, artifact_id)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task artifact retrieval failed: {type(exc).__name__}"
+            ) from exc
+
+    def get_task_results(self, task_id: str):
+        """Return separately persisted results after task-scope authorization."""
+        self.get_task(task_id)
+        reader = getattr(self._tasks, "get_execution_result", None)
+        if not callable(reader):
+            raise OrchestrationServiceError(
+                "Task repository does not support persisted execution results."
+            )
+        try:
+            return tuple(
+                result
+                for attempt in self._tasks.get_attempts(task_id)
+                for result in (reader(task_id, attempt.id),)
+                if result is not None
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task result lookup failed: {type(exc).__name__}"
+            ) from exc
+
+    def transition_task(
+        self,
+        task_id: str,
+        target: TaskStatus,
+        *,
+        expected_version: int,
+        reason: str,
+        actor: str = "orchestrator",
+        explicit_retry: bool = False,
+    ) -> Any:
+        """Apply one state-machine transition through the authorized repository."""
+        if not isinstance(target, TaskStatus):
+            raise TypeError("target must be a TaskStatus")
+        task = self.get_task(task_id)
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        transition = getattr(self._tasks, "transition", None)
+        if not callable(transition):
+            raise OrchestrationServiceError(
+                "Task repository does not support lifecycle transitions"
+            )
+        try:
+            transition(
+                task_id,
+                expected_version=expected_version,
+                target=target,
+                reason=reason,
+                actor=actor,
+                explicit_retry=explicit_retry,
+            )
+            return self.get_task(task_id)
+        except OrchestrationServiceError:
+            raise
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task transition failed: {type(exc).__name__}"
+            ) from exc
 
     def plan_task(
         self,
@@ -157,6 +447,119 @@ class OrchestrationService:
             )
         return plan
 
+    def prepare_execution(
+        self,
+        task_id: str,
+        plan: ExecutionPlan,
+        *,
+        expected_version: int,
+        actor: str = "orchestrator",
+        approved_analysis: ApprovedTaskAnalysis | None = None,
+        task_analysis: TaskAnalysis | None = None,
+    ) -> TaskSubmission:
+        """Persist the selected plan as a queued attempt and atomically READY it.
+
+        The repository owns the transaction that binds attempt creation to the
+        PLANNING -> READY transition. No worker dispatch occurs in this method.
+        """
+        task = self.get_task(task_id)
+        if task.status != TaskStatus.PLANNING:
+            raise OrchestrationServiceError(
+                f"Cannot prepare execution for a task in state {task.status}"
+            )
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        if not isinstance(plan, ExecutionPlan):
+            raise TypeError("plan must be an ExecutionPlan")
+        selected = plan.route.selected
+        if selected is None or plan.role is None:
+            raise OrchestrationServiceError(
+                "Execution plan must contain both an eligible role and route"
+            )
+        if plan.escalation.required:
+            raise OrchestrationServiceError(
+                "An escalation-required plan cannot be dispatched as a normal attempt"
+            )
+
+        required_analysis_fingerprint = None
+        if self._require_approved_task_analysis:
+            if approved_analysis is None:
+                raise OrchestrationServiceError(
+                    "Execution requires an explicitly approved task analysis"
+                )
+            if task_analysis is None:
+                raise OrchestrationServiceError(
+                    "The reviewed task analysis must accompany its approval"
+                )
+            validate_approved_task_analysis(
+                task.request, task_analysis, approved_analysis,
+            )
+            if (
+                plan.approved_analysis_fingerprint != approved_analysis.analysis_fingerprint
+                or plan.approved_request_fingerprint != approved_analysis.request_fingerprint
+            ):
+                raise OrchestrationServiceError(
+                    "Execution plan was not built from this approved task analysis"
+                )
+            required_analysis_fingerprint = approved_analysis.analysis_fingerprint
+        elif approved_analysis is not None:
+            if task_analysis is None:
+                raise OrchestrationServiceError(
+                    "The reviewed task analysis must accompany its approval"
+                )
+            validate_approved_task_analysis(
+                task.request, task_analysis, approved_analysis,
+            )
+            if (
+                plan.approved_analysis_fingerprint != approved_analysis.analysis_fingerprint
+                or plan.approved_request_fingerprint != approved_analysis.request_fingerprint
+            ):
+                raise OrchestrationServiceError(
+                    "Execution plan was not built from this approved task analysis"
+                )
+            required_analysis_fingerprint = approved_analysis.analysis_fingerprint
+
+        attempt = ExecutionAttempt(
+            task_id=str(task.id),
+            status=AttemptStatus.QUEUED,
+            role_id=plan.role.role_id,
+            harness_id=selected.harness_id,
+            model_id=selected.model_id,
+            metadata={
+                "plan_version": plan.plan_version,
+                "route_score": plan.route.score,
+                "route_rationale": plan.route.rationale,
+                "role_rationale": plan.role.rationale,
+                "prepared_at": plan.created_at.isoformat(),
+            },
+        )
+        prepare = getattr(self._tasks, "prepare_execution", None)
+        if not callable(prepare):
+            raise OrchestrationServiceError(
+                "Task repository does not support atomic execution preparation"
+            )
+        try:
+            if required_analysis_fingerprint is None:
+                prepare(
+                    attempt, expected_version=expected_version, actor=actor,
+                )
+            else:
+                prepare(
+                    attempt,
+                    expected_version=expected_version,
+                    actor=actor,
+                    required_analysis_fingerprint=required_analysis_fingerprint,
+                    required_request_fingerprint=approved_analysis.request_fingerprint,
+                )
+            updated = self.get_task(task_id)
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Execution preparation failed: {type(exc).__name__}"
+            ) from exc
+        return TaskSubmission(task=updated, plan=plan)
+
     def claim_next_task(
         self,
         *,
@@ -168,6 +571,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self._require_project_scope("Unscoped worker claim")
         try:
             return self._workers.claim_ready_task(
                 worker_id, lease_seconds=lease_seconds
@@ -181,6 +586,10 @@ class OrchestrationService:
         """Read a recoverable native execution candidate without claiming it."""
         if self._workers is None:
             raise OrchestrationServiceError("Worker coordination is not configured")
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_project_scope("Unscoped recovery lookup")
+            self.get_task(task_id)
         try:
             return self._workers.peek_recoverable_task(task_id=task_id)
         except Exception as exc:
@@ -203,6 +612,10 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            if task_id is None:
+                self._require_project_scope("Unscoped recovery claim")
+            self.get_task(task_id)
         try:
             return self._workers.claim_recoverable_task(
                 worker_id,
@@ -224,6 +637,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(str(lease.task_id))
         try:
             return self._workers.heartbeat(
                 lease, lease_seconds=lease_seconds
@@ -250,6 +665,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Task control service is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         try:
             return self._controls.request(
                 task_id, action, requested_by=requested_by
@@ -291,6 +708,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Task control service is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         try:
             return self._controls.resume(task_id, resumed_by=resumed_by)
         except Exception as exc:
@@ -560,6 +979,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self._require_project_scope("Unscoped ready-task lookup")
         try:
             return self._workers.peek_ready_task()
         except Exception as exc:
@@ -584,6 +1005,8 @@ class OrchestrationService:
             raise OrchestrationServiceError(
                 "Worker coordination is not configured"
             )
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         try:
             return self._workers.claim_authorized_task(
                 worker_id,
@@ -600,6 +1023,64 @@ class OrchestrationService:
                 f"Authorized task claim failed: {type(exc).__name__}"
             ) from exc
 
+    def record_task_analysis(
+        self,
+        task_id: str,
+        analysis: TaskAnalysis,
+        *,
+        expected_version: int,
+        actor: str | None = None,
+    ) -> Any:
+        """Persist an advisory proposal; this does not approve or authorize it."""
+        task = self.get_task(task_id)
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        method = getattr(self._tasks, "record_task_analysis", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support durable task-analysis proposals"
+            )
+        try:
+            return method(
+                task_id, analysis, expected_version=expected_version,
+                actor=actor or analysis.analyzer_id,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task-analysis persistence failed: {type(exc).__name__}"
+            ) from exc
+
+    def approve_task_analysis(
+        self,
+        task_id: str,
+        analysis: TaskAnalysis,
+        approval: ApprovedTaskAnalysis,
+        *,
+        expected_version: int,
+    ) -> Any:
+        """Persist human planning approval without changing task state or execution authorization."""
+        task = self.get_task(task_id)
+        if task.version != expected_version:
+            raise OrchestrationServiceError(
+                f"Task version changed: expected {expected_version}, found {task.version}"
+            )
+        validate_approved_task_analysis(task.request, analysis, approval)
+        method = getattr(self._tasks, "approve_task_analysis", None)
+        if not callable(method):
+            raise OrchestrationServiceError(
+                "Task repository does not support durable task-analysis approval"
+            )
+        try:
+            return method(
+                task_id, analysis, approval, expected_version=expected_version,
+            )
+        except Exception as exc:
+            raise OrchestrationServiceError(
+                f"Task-analysis approval persistence failed: {type(exc).__name__}"
+            ) from exc
+
     def record_approval_required(
         self,
         task_id: str,
@@ -609,6 +1090,8 @@ class OrchestrationService:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically move a READY task to WAITING_FOR_APPROVAL."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "record_approval_required", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -635,6 +1118,8 @@ class OrchestrationService:
         actor: str = "orchestrator",
     ) -> TaskRecord:
         """Atomically fail a READY task on denied or unknown authorization."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "record_authorization_failure", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -666,6 +1151,8 @@ class OrchestrationService:
         decided_at: datetime | None = None,
     ) -> TaskRecord:
         """Atomically approve a WAITING_FOR_APPROVAL task -> READY."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "approve_task", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -705,6 +1192,8 @@ class OrchestrationService:
         decided_at: datetime | None = None,
     ) -> TaskRecord:
         """Atomically reject a WAITING_FOR_APPROVAL task."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "reject_task", None)
         if not callable(method):
             raise OrchestrationServiceError(
@@ -740,6 +1229,8 @@ class OrchestrationService:
         policy_reference: str = "manual-revocation",
     ) -> TaskRecord:
         """Atomically revoke authorization for a task."""
+        if self._project_authorization is not None:
+            self.get_task(task_id)
         method = getattr(self._tasks, "revoke_authorization", None)
         if not callable(method):
             raise OrchestrationServiceError(

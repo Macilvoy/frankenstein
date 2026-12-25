@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from core.orchestrator.database import DatabaseRuntime
@@ -36,14 +36,44 @@ class TaskControlService:
     them at a safe checkpoint using apply_worker_control().
     """
 
-    def __init__(self, database: DatabaseRuntime) -> None:
+    _project_authorization: Any | None = None
+
+    def __init__(self, database: DatabaseRuntime, *, project_authorization_resolver: Any | None = None) -> None:
         self.database = database
+        if project_authorization_resolver is not None and not callable(
+            getattr(project_authorization_resolver, "authorize_request", None)
+        ):
+            raise TypeError("project_authorization_resolver must authorize TaskRequest values")
+        self._project_authorization = project_authorization_resolver
         schema = database.settings.schema
         if not isinstance(schema, str) or not re.fullmatch(
             r"[a-z_][a-z0-9_]{0,62}", schema
         ):
             raise ValueError("Invalid PostgreSQL schema identifier.")
         self._schema = '"' + schema + '"'
+
+    def _authorize_task_id(self, cursor, task_id: UUID | str) -> None:
+        """Lock and authorize the persisted task within the caller's transaction."""
+        if self._project_authorization is None:
+            return
+        tasks = self._table("frank_tasks")
+        cursor.execute(
+            f"SELECT request FROM {tasks} WHERE id = %s FOR UPDATE",
+            (str(task_id),),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise TaskControlError("Task does not exist")
+        value = row[0]
+        if isinstance(value, str):
+            value = json.loads(value)
+        from core.orchestrator.repositories import _request_from_json
+        try:
+            self._project_authorization.authorize_request(_request_from_json(value))
+        except Exception as exc:
+            raise TaskControlError(
+                f"Project authorization failed: {type(exc).__name__}"
+            ) from exc
 
     def _table(self, name: str) -> str:
         allowed = {
@@ -122,6 +152,7 @@ class TaskControlService:
 
         with self.database.connect(purpose="task.control.request") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT status FROM {tasks}
@@ -234,6 +265,7 @@ class TaskControlService:
 
         with self.database.connect(purpose="task.control.poll") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 cursor.execute(
                     f"""
                     SELECT c.action, c.requested_by, c.requested_at
@@ -275,6 +307,7 @@ class TaskControlService:
 
         with self.database.connect(purpose="task.control.acknowledge") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, lease.task_id)
                 # Lock order: task -> attempt -> lease -> control.
                 cursor.execute(
                     f"""
@@ -441,6 +474,7 @@ class TaskControlService:
 
         with self.database.connect(purpose="task.resume") as connection:
             with connection.cursor() as cursor:
+                self._authorize_task_id(cursor, task_id)
                 cursor.execute(
                     f"""
                     SELECT status, version

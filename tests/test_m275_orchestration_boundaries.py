@@ -7,7 +7,14 @@ from uuid import UUID
 import pytest
 
 from core.orchestrator.models import TaskStatus
-from core.orchestrator.planning import RetryDecision
+from core.orchestrator.planning import (
+    EscalationDecision,
+    ExecutionPlan,
+    RetryDecision,
+    RoleAssignment,
+    RouteDecision,
+    RoutingCandidate,
+)
 from core.orchestrator.service import (
     OrchestrationService,
     OrchestrationServiceError,
@@ -32,6 +39,7 @@ class FakeCursor:
     ):
         self.task_status = task_status
         self.expired_rows = list(expired_rows)
+        self.active_row = None
         self.attempt_row = attempt_row
         self.event_exists = event_exists
         self.delete_count = delete_count
@@ -51,7 +59,13 @@ class FakeCursor:
         self.calls.append((self.last_sql, params))
         self.rowcount = -1
 
-        if "INSERT INTO" in self.last_sql:
+        if "SELECT status, version, current_attempt_id" in self.last_sql:
+            task_id = str(params[0]) if params else None
+            self.active_row = next(
+                (row for row in self.expired_rows if str(row[0]) == task_id),
+                None,
+            )
+        elif "INSERT INTO" in self.last_sql:
             self.insert_params.append(params)
             self.rowcount = 1
         elif "DELETE FROM" in self.last_sql:
@@ -62,11 +76,22 @@ class FakeCursor:
     def fetchone(self):
         sql = self.last_sql
 
+        if "SELECT status, version, current_attempt_id" in sql:
+            row = self.active_row
+            return (row[1], row[2], row[4]) if row is not None else None
+
         if "SELECT status FROM" in sql and "FOR UPDATE" in sql:
             return (self.task_status,)
 
-        if "SELECT id, status, harness_id, metadata" in sql:
+        if "SELECT id, status, metadata" in sql:
             return self.attempt_row
+
+        if (
+            "SELECT worker_id, expires_at," in sql
+            and "expires_at <= clock_timestamp()" in sql
+        ):
+            row = self.active_row
+            return (row[3], row[5], True) if row is not None else None
 
         if "SELECT 1 FROM" in sql and "payload->>" in sql:
             return (1,) if self.event_exists else None
@@ -77,11 +102,9 @@ class FakeCursor:
         return None
 
     def fetchall(self):
-        if "SELECT l.task_id, t.status" in self.last_sql:
-            return self.expired_rows
+        if "SELECT task_id" in self.last_sql and "FROM" in self.last_sql:
+            return [(row[0],) for row in self.expired_rows]
         return []
-
-
 class FakeConnection:
     def __init__(self, cursor):
         self._cursor = cursor
@@ -191,10 +214,11 @@ def test_expired_executing_lease_is_retained_and_audited():
         "native_process_id": "12345",
         "native_manifest_path": "C:/fake/manifest.json",
         "native_session_id": "session-1",
+        "native_recovery_enabled": True,
     }
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "codex", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata, "codex"),
     )
     coordinator = make_worker_coordinator(cursor)
 
@@ -207,7 +231,7 @@ def test_expired_executing_lease_is_retained_and_audited():
     assert len(cursor.insert_params) == 1
 
     payload = json.loads(cursor.insert_params[0][7])
-    assert payload["classification"] == "existing_codex_execution"
+    assert payload["classification"] == "existing_recoverable_execution"
     assert payload["lease_retained"] is True
     assert payload["new_dispatch"] is False
     assert payload["native_process_stopped"] is False
@@ -218,7 +242,7 @@ def test_expired_executing_lease_with_ambiguous_dispatch_is_retained():
     metadata = {"dispatch_state": "ambiguous"}
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "other-harness", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata),
     )
     coordinator = make_worker_coordinator(cursor)
 
@@ -239,7 +263,7 @@ def test_expired_executing_lease_with_blocked_attempt_is_retained():
     }
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "codex", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata, "codex"),
     )
     coordinator = make_worker_coordinator(cursor)
 
@@ -264,7 +288,7 @@ def test_expired_executing_detection_event_is_deduplicated():
     metadata = {"dispatch_state": "ambiguous"}
     cursor = FakeCursor(
         expired_rows=[expired_row()],
-        attempt_row=(ATTEMPT_ID, "running", "other", metadata),
+        attempt_row=(ATTEMPT_ID, "running", metadata),
         event_exists=True,
     )
     coordinator = make_worker_coordinator(cursor)
@@ -620,3 +644,103 @@ def test_worker_service_wrapper_propagates_finalization_failure_safely():
         service.finalize_execution(
             object(), str(ATTEMPT_ID)
         )
+
+
+class FakePreparationRepository:
+    def __init__(self):
+        self.task = SimpleNamespace(
+            id=TASK_ID,
+            status=TaskStatus.PLANNING,
+            version=4,
+        )
+        self.prepared = []
+
+    def get_task(self, task_id):
+        assert str(task_id) == str(TASK_ID)
+        return self.task
+
+    def prepare_execution(self, attempt, *, expected_version, actor):
+        self.prepared.append((attempt, expected_version, actor))
+        self.task.status = TaskStatus.READY
+        self.task.version += 1
+        return attempt
+
+
+def make_execution_plan():
+    role = RoleAssignment(
+        role_id="implementation",
+        matched_capabilities=("coding",),
+        score=100.0,
+        rationale="coding capability matched",
+    )
+    candidate = RoutingCandidate(
+        harness_id="codex",
+        model_id="default",
+        capabilities=frozenset({"coding"}),
+    )
+    route = RouteDecision(
+        selected=candidate,
+        score=0.9,
+        considered_count=1,
+        rejected={},
+        rationale="eligible local route",
+    )
+    escalation = EscalationDecision(
+        required=False,
+        reason=None,
+        prefer_cloud=True,
+        recommended_action="continue",
+    )
+    return ExecutionPlan(
+        role=role,
+        route=route,
+        escalation=escalation,
+        created_at=NOW,
+    )
+
+
+def test_prepare_execution_persists_selected_attempt_and_returns_ready_task():
+    repo = FakePreparationRepository()
+    service = OrchestrationService(task_repository=repo)
+
+    result = service.prepare_execution(
+        str(TASK_ID),
+        make_execution_plan(),
+        expected_version=4,
+    )
+
+    assert result.task.status == TaskStatus.READY
+    assert result.task.version == 5
+    assert len(repo.prepared) == 1
+    attempt, expected_version, actor = repo.prepared[0]
+    assert attempt.task_id == str(TASK_ID)
+    assert attempt.status.value == "queued"
+    assert attempt.role_id == "implementation"
+    assert attempt.harness_id == "codex"
+    assert attempt.model_id == "default"
+    assert expected_version == 4
+    assert actor == "orchestrator"
+
+
+def test_prepare_execution_refuses_escalation_required_plan():
+    repo = FakePreparationRepository()
+    service = OrchestrationService(task_repository=repo)
+    plan = make_execution_plan()
+    plan = ExecutionPlan(
+        role=plan.role,
+        route=plan.route,
+        escalation=EscalationDecision(
+            required=True,
+            reason="policy requires escalation",
+            prefer_cloud=True,
+            recommended_action="escalate",
+        ),
+        created_at=NOW,
+    )
+
+    with pytest.raises(OrchestrationServiceError, match="escalation-required"):
+        service.prepare_execution(
+            str(TASK_ID), plan, expected_version=4
+        )
+
+    assert repo.prepared == []

@@ -5,6 +5,7 @@ from .contracts import (
     CapabilityEvidence,
     EvidenceStatus,
     ExecutionCompatibility,
+    ExecutionRecoveryCapability,
     HarnessAdapter,
     HarnessAdapterError,
     HarnessDescriptor,
@@ -29,6 +30,7 @@ __all__ = [
     "DEFAULT_HARNESS_REGISTRY",
     "EvidenceStatus",
     "ExecutionCompatibility",
+    "ExecutionRecoveryCapability",
     "HarnessAdapter",
     "HarnessAdapterError",
     "HarnessDescriptor",
@@ -43,6 +45,8 @@ __all__ = [
     "ModelDescriptor",
     "HermesAdapter",
     "OmpAdapter",
+    "WorkerService",
+    "WorkerServiceError",
     "build_default_harness_registry",
 ]
 
@@ -66,3 +70,5 @@ from .worker import (
 
 from .hermes import HermesAdapter
 from .omp import OmpAdapter
+
+from .worker_service import WorkerService, WorkerServiceError

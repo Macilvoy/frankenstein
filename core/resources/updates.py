@@ -495,17 +495,47 @@ class ResourceUpdateManager:
             f".{lock_path.name}.frankenstein.lock"
         )
 
+        if lock_path.is_symlink() or lock_path.parent.is_symlink():
+            raise ResourceUpdateError(
+                "Resource lock path and parent must not be symlinks."
+            )
+
+        if lock_file_path.is_symlink():
+            raise ResourceUpdateError(
+                "Resource transition lock file must not be a symlink."
+            )
+
         with lock_file_path.open("a+b") as lock_file:
             if os.name == "nt":
                 import msvcrt
+                import time
 
                 lock_file.seek(0, os.SEEK_END)
                 if lock_file.tell() == 0:
                     lock_file.write(b"\\0")
                     lock_file.flush()
 
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                # LK_LOCK gives up after a bounded number of retries on
+                # Windows and raises PermissionError under ordinary
+                # contention. Retry non-blocking acquisition instead so
+                # concurrent callers serialize for as long as the owner
+                # legitimately holds the transition lock.
+                deadline = time.monotonic() + 60.0
+                while True:
+                    lock_file.seek(0)
+                    try:
+                        msvcrt.locking(
+                            lock_file.fileno(), msvcrt.LK_NBLCK, 1
+                        )
+                        break
+                    except PermissionError:
+                        if time.monotonic() >= deadline:
+                            raise ResourceUpdateError(
+                                "Timed out waiting for the resource "
+                                "transition lock after 60 seconds."
+                            )
+                        time.sleep(0.05)
+
                 try:
                     yield
                 finally:
@@ -755,11 +785,26 @@ class ResourceUpdateManager:
         history = ResourceLockHistory(self._history_root(lock_path))
 
         try:
+            # Link this activation to the latest committed transition only
+            # when that transition's resulting snapshot is exactly the
+            # currently active lock. If the lock was edited outside the
+            # lifecycle manager, do not invent a provenance relationship.
+            committed_entries = tuple(
+                item for item in history.list_entries()
+                if item.status == "committed"
+            )
+            parent_history_id = None
+            if committed_entries:
+                latest_committed = committed_entries[-1]
+                if latest_committed.after_sha256 == plan.original_lock_sha256:
+                    parent_history_id = latest_committed.history_id
+
             entry = history.prepare_transition(
                 current_bytes,
                 serialized,
                 operation="activate",
                 summary=summary,
+                parent_history_id=parent_history_id,
             )
         except (ResourceLockHistoryError, OSError, ValueError) as exc:
             raise ResourceUpdateError(

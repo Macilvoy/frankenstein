@@ -54,6 +54,7 @@ class TaskPreparationCoordinator:
         roles: Sequence[RoleDefinition],
         required_context_tokens: int = 0,
         project_context_builder: Callable[[Any], Any] | None = None,
+        project_resource_compatibility_validator: Callable[[Any, str], None] | None = None,
     ) -> None:
         if orchestration is None:
             raise ValueError("orchestration is required")
@@ -90,6 +91,12 @@ class TaskPreparationCoordinator:
             raise TypeError("project_context_builder must be callable")
         self._required_context_tokens = required_context_tokens
         self._project_context_builder = project_context_builder
+        if (
+            project_resource_compatibility_validator is not None
+            and not callable(project_resource_compatibility_validator)
+        ):
+            raise TypeError("project_resource_compatibility_validator must be callable")
+        self._project_resource_compatibility_validator = project_resource_compatibility_validator
 
     def analyze(
         self,
@@ -112,8 +119,6 @@ class TaskPreparationCoordinator:
                 raise RuntimeError(
                     "Project-scoped preparation requires trusted project context validation."
                 )
-            # Resolve the registered project/checkout before analysis or state
-            # mutation. Context is re-resolved again at worker dispatch.
             self._project_context_builder(task)
 
         validating = self._orchestration.transition_task(
@@ -222,6 +227,12 @@ class TaskPreparationCoordinator:
                 f"Task version changed: expected {expected_version}, found {task.version}"
             )
         validate_approved_task_analysis(task.request, analysis, approval)
+        if task.request.project_id is not None:
+            if self._project_context_builder is None:
+                raise RuntimeError(
+                    "Project-scoped preparation requires trusted project context validation."
+                )
+            self._project_context_builder(task)
         inventory = self._discover_capabilities()
         plan = build_approved_discovered_execution_plan(
             inventory=inventory,
@@ -230,6 +241,15 @@ class TaskPreparationCoordinator:
             approval=approval,
             required_context_tokens=self._required_context_tokens,
         )
+        selected = plan.route.selected
+        if (
+            task.request.project_id is not None
+            and selected is not None
+            and self._project_resource_compatibility_validator is not None
+        ):
+            self._project_resource_compatibility_validator(
+                task, selected.harness_id
+            )
         return self._orchestration.prepare_execution(
             task_id,
             plan,

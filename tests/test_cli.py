@@ -1,10 +1,11 @@
 from __future__ import annotations
 from pathlib import Path
+import hashlib
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from core.cli import _build_parser, _dispatch, main
+from core.cli import _build_parser, _dispatch, _write_artifact_export, main
 from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
 from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecutionTarget
 from core.orchestrator.service import TaskSubmission
@@ -52,6 +53,19 @@ class StubServices:
             state="stopped",
             diagnostic="stopped",
         )
+
+
+def test_worker_run_defaults_to_on_demand_idle_exit():
+    args = _build_parser().parse_args(["worker", "run", "--worker-id", "worker-test"])
+    assert args.idle_timeout == 10.0
+    assert args.persistent is False
+
+
+def test_worker_run_can_explicitly_request_persistent_mode():
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-test", "--persistent",
+    ])
+    assert args.persistent is True
 
 
 def test_cli_parses_service_start_command():
@@ -140,6 +154,148 @@ def test_cli_task_show_reads_authoritative_task_snapshot(capsys):
     assert f"Task: {task.id}" in output
     assert "Status: ready" in output
     assert "Request: Inspect current task" in output
+
+
+def test_cli_task_progress_uses_authorized_orchestration_snapshot(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Inspect task progress"),
+        status=TaskStatus.EXECUTING,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    attempt = SimpleNamespace(
+        id="attempt-1", status=SimpleNamespace(value="running"),
+        harness_id="codex", model_id="qwen",
+    )
+    event = SimpleNamespace(
+        sequence=4, event_type="execution.started",
+        occurred_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    snapshot = SimpleNamespace(
+        task=task, attempts=(attempt,), recent_events=(event,),
+        succeeded_attempts=0, failed_attempts=0, running_attempts=1,
+        queued_attempts=0, last_activity_at=event.occurred_at,
+        latest_event_sequence=4,
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task_progress(self, task_id, *, event_limit):
+            calls.append((task_id, event_limit))
+            return snapshot
+
+    args = _build_parser().parse_args([
+        "task", "progress", task.id, "--event-limit", "10",
+    ])
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert calls == [(task.id, 10)]
+    assert "Status: executing" in output
+    assert "running=1" in output
+    assert "harness=codex" in output
+    assert "execution.started" in output
+
+
+def test_cli_task_result_shows_only_persisted_safe_metadata(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Inspect completed result"),
+        status=TaskStatus.COMPLETED,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    attempt = SimpleNamespace(
+        id="attempt-result", status=SimpleNamespace(value="succeeded"),
+        harness_id="codex", model_id="qwen",
+        started_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        finished_at=datetime(2026, 12, 20, 0, 5, tzinfo=timezone.utc),
+        failure_category=None,
+        metadata={"native_output_path": "C:\\\\private\\\\secret.txt", "output": "must not leak"},
+    )
+    result = SimpleNamespace(attempt_id="attempt-result", output="safe redacted output")
+    snapshot = SimpleNamespace(task=task, attempts=(attempt,), results=(result,))
+    calls = []
+
+    class StubOrchestration:
+        def get_task_progress(self, task_id, *, event_limit):
+            calls.append((task_id, event_limit))
+            return snapshot
+
+        def get_task_results(self, task_id):
+            assert task_id == task.id
+            return (result,)
+
+    args = _build_parser().parse_args(["task", "result", task.id])
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert calls == [(task.id, 1)]
+    assert "Outcome: completed" in output
+    assert "Status: succeeded" in output
+    assert "Harness: codex" in output
+    assert "safe redacted output" in output
+    assert "task artifacts TASK_ID ATTEMPT_ID" in output
+    assert "private" not in output
+    assert "must not leak" not in output
+
+
+def test_cli_task_cancel_uses_versioned_audited_transition(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Cancel stale validation task"),
+        status=TaskStatus.READY,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    calls = []
+
+    class StubOrchestration:
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return task
+
+        def transition_task(self, task_id, target, *, expected_version, reason, actor):
+            calls.append((task_id, target, expected_version, reason, actor))
+            return TaskRecord(
+                request=task.request,
+                id=task.id,
+                status=target,
+                created_at=task.created_at,
+                updated_at=task.updated_at,
+                version=task.version + 1,
+            )
+
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args([
+        "task", "cancel", task.id, "--cancelled-by", "operator",
+        "--reason", "Stale task lacks durable task-analysis approval evidence",
+    ])
+
+    assert _dispatch(args, environment, StubOrchestration()) == 0
+    assert calls == [(
+        task.id, TaskStatus.CANCELLED, task.version,
+        "Stale task lacks durable task-analysis approval evidence", "operator",
+    )]
+    assert f"Task {task.id}: cancelled" in capsys.readouterr().out
+
+
+def test_cli_task_ready_inspects_next_dispatch_candidate(capsys):
+    task = TaskRecord(
+        request=TaskRequest(request="Inspect queued task"),
+        status=TaskStatus.READY,
+        created_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+
+    class StubOrchestration:
+        def find_ready_task(self):
+            return task
+
+    environment = SimpleNamespace(services=StubServices())
+    args = _build_parser().parse_args(["task", "ready"])
+
+    assert _dispatch(args, environment, StubOrchestration()) == 0
+    output = capsys.readouterr().out
+    assert f"Task: {task.id}" in output
+    assert "Status: ready" in output
+    assert "Request: Inspect queued task" in output
 
 
 def test_cli_task_commands_fail_closed_without_orchestration(capsys):
@@ -346,6 +502,7 @@ def test_cli_parses_foreground_worker_options():
         "--poll-interval", "2.5", "--max-active-executions", "3",
         "--max-recoveries-per-cycle", "4",
         "--authorization-policy", "D:/deployment/task-policy.json",
+        "--shutdown-timeout", "45",
     ])
 
     assert args.command == "worker"
@@ -355,6 +512,7 @@ def test_cli_parses_foreground_worker_options():
     assert args.max_active_executions == 3
     assert args.max_recoveries_per_cycle == 4
     assert args.authorization_policy == Path("D:/deployment/task-policy.json")
+    assert args.shutdown_timeout == 45.0
 
 
 def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
@@ -376,7 +534,11 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
         def __init__(self, received):
             assert received is service
 
-        def run(self, *, on_ready):
+        def run(self, *, on_ready, on_status, should_stop, on_shutdown_overdue, shutdown_timeout_seconds):
+            assert callable(on_status)
+            assert callable(should_stop)
+            assert callable(on_shutdown_overdue)
+            assert shutdown_timeout_seconds == 60.0
             on_ready({"state": "running", "ready": True})
             return WorkerHostResult(
                 exit_code=0,
@@ -414,7 +576,11 @@ def test_cli_worker_run_uses_application_service_and_host(monkeypatch, capsys):
         "max_recoveries_per_cycle": 2,
         "max_consecutive_failures": 5,
         "maximum_backoff_seconds": 30.0,
+        "idle_timeout_seconds": 10.0,
+        "startup_recovery": None,
+        "recover_before_ready": False,
     }]
+    assert "On-demand mode: worker will exit after 10 idle seconds." in output
     assert "Worker ready:" in output
     assert "Worker stopped:" in output
 
@@ -437,7 +603,9 @@ def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
         def __init__(self, service):
             pass
 
-        def run(self, *, on_ready):
+        def run(self, *, on_ready, on_status, should_stop, on_shutdown_overdue, shutdown_timeout_seconds):
+            assert callable(on_status)
+            assert callable(should_stop)
             return WorkerHostResult(
                 exit_code=1,
                 snapshot={
@@ -453,7 +621,7 @@ def test_main_does_not_close_runtime_when_worker_did_not_drain(monkeypatch):
         def policy_context(self, task, attempt, context_result):
             return {"deployment_worker": {"worker_id": "worker-test"}}
 
-    monkeypatch.setattr("core.cli._create_cli_application", StubApplication)
+    monkeypatch.setattr("core.cli._create_cli_application", lambda _args=None: StubApplication())
     monkeypatch.setattr(
         "core.cli.JsonTaskAuthorizationPolicy.from_file",
         lambda path, *, expected_worker_id: StubPolicy(),
@@ -631,6 +799,544 @@ def test_cli_authorization_revocation_records_actor_and_reason(capsys):
         },
     )]
     assert "authorization revoked" in capsys.readouterr().out
+
+
+
+def test_cli_parses_worker_status():
+    args = _build_parser().parse_args(["worker", "status", "--worker-id", "worker-a"])
+    assert args.command == "worker"
+    assert args.worker_action == "status"
+    assert args.worker_id == "worker-a"
+
+
+def test_worker_status_is_read_without_starting_application(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 0.5,
+            "heartbeat_stale": False,
+            "process_alive": True,
+            "service": {"state": "running", "ready": True},
+            "health": {"worker": {"healthy": True}},
+        }),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("application must not start")),
+    )
+
+    assert main(["worker", "status", "--worker-id", "worker-a"]) == 0
+    output = capsys.readouterr().out
+    assert "Status: running" in output
+    assert "PID: 123" in output
+    assert "Health:" in output
+
+
+def test_worker_status_reports_cleanly_stopped_worker(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 18.9,
+            "heartbeat_stale": True,
+            "process_alive": False,
+            "service": {"state": "stopped"},
+            "health": None,
+        }),
+    )
+    assert main(["worker", "status", "--worker-id", "worker-a"]) == 0
+    assert "Status: stopped" in capsys.readouterr().out
+
+
+def test_worker_status_returns_failure_for_stale_record(monkeypatch, capsys):
+    from integrations.worker_status import WorkerStatusStore
+
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "worker_id": worker_id,
+            "pid": 123,
+            "heartbeat_age_seconds": 30.0,
+            "heartbeat_stale": True,
+            "process_alive": False,
+            "service": {"state": "running"},
+            "health": None,
+        }),
+    )
+    assert main(["worker", "status", "--worker-id", "worker-a"]) == 1
+    assert "Status: stale" in capsys.readouterr().out
+
+
+
+def test_cli_parses_worker_stop_command():
+    args = _build_parser().parse_args([
+        "worker", "stop", "--worker-id", "worker-main",
+    ])
+    assert args.command == "worker"
+    assert args.worker_action == "stop"
+    assert args.worker_id == "worker-main"
+
+
+def test_worker_stop_requests_graceful_shutdown_without_starting_runtime(monkeypatch, capsys):
+    from integrations.worker_control import WorkerControlStore
+    from integrations.worker_status import WorkerStatusStore
+
+    requested = []
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "running"},
+            "process_alive": True,
+            "heartbeat_stale": False,
+        }),
+    )
+    monkeypatch.setattr(
+        WorkerControlStore,
+        "request_stop",
+        lambda self: requested.append(self.worker_id),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
+    )
+
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 0
+    assert requested == ["worker-main"]
+    assert "graceful shutdown requested" in capsys.readouterr().out
+
+
+def test_worker_stop_refuses_stale_worker_without_control_request(monkeypatch, capsys):
+    from integrations.worker_control import WorkerControlStore
+    from integrations.worker_status import WorkerStatusStore
+
+    requested = []
+    monkeypatch.setattr(
+        WorkerStatusStore,
+        "read",
+        classmethod(lambda cls, worker_id, directory=None: {
+            "service": {"state": "running"},
+            "process_alive": True,
+            "heartbeat_stale": True,
+        }),
+    )
+    monkeypatch.setattr(
+        WorkerControlStore,
+        "request_stop",
+        lambda self: requested.append(self.worker_id),
+    )
+
+    assert main(["worker", "stop", "--worker-id", "worker-main"]) == 1
+    assert requested == []
+    assert "stale heartbeat" in capsys.readouterr().err
+
+
+
+def test_cli_parses_scheduled_worker_lifecycle_commands():
+    install = _build_parser().parse_args([
+        "worker", "install", "--worker-id", "worker-a",
+        "--authorization-policy", "D:/policy.json",
+    ])
+    start = _build_parser().parse_args(["worker", "start", "--worker-id", "worker-a"])
+    status = _build_parser().parse_args([
+        "worker", "scheduled-status", "--worker-id", "worker-a",
+    ])
+    uninstall = _build_parser().parse_args([
+        "worker", "uninstall", "--worker-id", "worker-a",
+    ])
+    assert install.worker_action == "install"
+    assert install.authorization_policy == Path("D:/policy.json")
+    assert start.worker_action == "start"
+    assert status.worker_action == "scheduled-status"
+    assert uninstall.worker_action == "uninstall"
+
+
+def test_worker_install_uses_scheduler_without_starting_application(monkeypatch, tmp_path, capsys):
+    policy = tmp_path / "policy.json"
+    policy.write_text("{}", encoding="utf-8")
+    calls = []
+
+    class StubScheduler:
+        def __init__(self, worker_id, **kwargs):
+            calls.append(("init", worker_id, kwargs))
+
+        def install(self):
+            calls.append(("install",))
+
+    monkeypatch.setattr("integrations.windows_task_scheduler.WindowsTaskScheduler", StubScheduler)
+    monkeypatch.setattr(
+        "integrations.windows_supervisor_deployment.load_trusted_deployment_config",
+        lambda path, **kwargs: SimpleNamespace(resolve_root=lambda root_id: object()),
+    )
+    monkeypatch.setattr(
+        "core.cli._create_cli_application",
+        lambda: (_ for _ in ()).throw(AssertionError("runtime must not start")),
+    )
+    assert main([
+        "worker", "install", "--worker-id", "worker-a",
+        "--authorization-policy", str(policy),
+        "--supervisor-deployment-config", str(tmp_path / "supervisor.json"),
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    ]) == 0
+    assert calls[0][0:2] == ("init", "worker-a")
+    assert "--supervisor-deployment-config" in calls[0][2]["supervisor_options"]
+    assert calls[-1] == ("install",)
+    assert "no password is stored" in capsys.readouterr().out.casefold()
+
+
+
+def test_cli_lists_task_artifacts_through_authorized_service(capsys):
+    from integrations.artifacts import HarnessArtifact
+
+    content = b"verified deliverable"
+    artifact = HarnessArtifact.identify(
+        "report.txt", "text/plain", len(content),
+        hashlib.sha256(content).hexdigest(),
+    )
+    calls = []
+
+    class Orchestration:
+        def list_task_artifacts(self, task_id, attempt_id):
+            calls.append((task_id, attempt_id))
+            return (artifact,)
+
+    args = _build_parser().parse_args([
+        "task", "artifacts", "task-a", "attempt-a",
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), Orchestration(),
+    ) == 0
+    output = capsys.readouterr().out
+    assert calls == [("task-a", "attempt-a")]
+    assert artifact.artifact_id in output
+    assert "report.txt" in output
+    assert "text/plain" in output
+    assert "native" not in output.lower()
+
+
+def test_cli_exports_task_artifact_to_explicit_new_destination(tmp_path, capsys):
+    from integrations.artifacts import HarnessArtifact
+
+    content = b"verified deliverable"
+    artifact = HarnessArtifact.identify(
+        "report.txt", "text/plain", len(content),
+        hashlib.sha256(content).hexdigest(),
+    )
+    destination = tmp_path / "exported-report.txt"
+    calls = []
+
+    class Orchestration:
+        def get_task_artifact(self, task_id, attempt_id, artifact_id):
+            calls.append((task_id, attempt_id, artifact_id))
+            return artifact, content
+
+    args = _build_parser().parse_args([
+        "task", "artifact", "task-a", "attempt-a", artifact.artifact_id,
+        "--output", str(destination),
+    ])
+    assert _dispatch(
+        args, SimpleNamespace(services=StubServices()), Orchestration(),
+    ) == 0
+    assert calls == [("task-a", "attempt-a", artifact.artifact_id)]
+    assert destination.read_bytes() == content
+    assert "Exported report.txt" in capsys.readouterr().out
+
+
+def test_artifact_export_refuses_to_overwrite_existing_file(tmp_path):
+    destination = tmp_path / "existing.txt"
+    destination.write_bytes(b"keep me")
+    try:
+        _write_artifact_export(destination, b"replacement")
+    except ValueError as exc:
+        assert "already exists" in str(exc)
+    else:
+        raise AssertionError("artifact export must not overwrite an existing file")
+    assert destination.read_bytes() == b"keep me"
+
+
+def test_artifact_export_rejects_symlinked_parent_directory(tmp_path):
+    real_parent = tmp_path / "real"
+    real_parent.mkdir()
+    linked_parent = tmp_path / "linked"
+    try:
+        linked_parent.symlink_to(real_parent, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        return
+    try:
+        _write_artifact_export(linked_parent / "artifact.txt", b"data")
+    except ValueError as exc:
+        assert "symlinked" in str(exc)
+    else:
+        raise AssertionError("artifact export must reject a symlinked parent")
+    assert not (real_parent / "artifact.txt").exists()
+
+
+def test_cli_parses_task_artifact_commands():
+    listing = _build_parser().parse_args([
+        "task", "artifacts", "task-a", "attempt-a",
+    ])
+    export = _build_parser().parse_args([
+        "task", "artifact", "task-a", "attempt-a", "artifact-a",
+        "--output", "D:/exports/report.txt",
+    ])
+    assert (listing.task_action, listing.task_id, listing.attempt_id) == (
+        "artifacts", "task-a", "attempt-a",
+    )
+    assert (export.task_action, export.artifact_id) == ("artifact", "artifact-a")
+    assert export.output == Path("D:/exports/report.txt")
+
+def test_worker_run_parses_and_serializes_installer_supervisor_trust():
+    from core.cli import _supervisor_deployment_cli_options
+
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-a",
+        "--supervisor-deployment-config", str(Path("C:/ProgramData/Frankenstein/supervisor.json")),
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    ])
+
+    options = _supervisor_deployment_cli_options(args)
+    assert options == (
+        "--supervisor-deployment-config", str(Path("C:/ProgramData/Frankenstein/supervisor.json")),
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    )
+
+
+def test_worker_run_rejects_partial_supervisor_trust_configuration():
+    import pytest
+    from core.cli import _supervisor_deployment_cli_options
+
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-a",
+        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+    ])
+    with pytest.raises(ValueError, match="all installer trust anchors"):
+        _supervisor_deployment_cli_options(args)
+
+def test_cli_application_composes_installed_supervisors_before_execution_coordinator(monkeypatch):
+    from integrations.registry import build_default_harness_registry
+    import core.cli as cli
+
+    args = _build_parser().parse_args([
+        "worker", "run", "--worker-id", "worker-a",
+        "--supervisor-deployment-config", "C:/ProgramData/Frankenstein/supervisor.json",
+        "--supervisor-root-id", "root-a",
+        "--supervisor-trusted-directory-volume-serial", "123",
+        "--supervisor-trusted-directory-file-index", "456",
+        "--supervisor-trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--supervisor-trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+    ])
+    database = object()
+    registry = build_default_harness_registry()
+    recovery = lambda: "recovered"
+    captured = {}
+
+    class Application:
+        diagnostics = []
+
+        def start_required_services(self):
+            captured["services_started"] = True
+
+        def close(self):
+            pass
+
+    def compose(**kwargs):
+        captured["composition_kwargs"] = kwargs
+        return SimpleNamespace(
+            harness_registry=registry,
+            startup_recovery=recovery,
+        )
+
+    monkeypatch.setattr(
+        "integrations.windows_supervisor_deployment.load_trusted_deployment_config",
+        lambda path, **kwargs: captured.setdefault("deployment", object()),
+    )
+    monkeypatch.setattr(
+        "integrations.windows_supervisor_worker_composition.build_installed_windows_supervisor_worker_composition",
+        compose,
+    )
+
+    def create_app(**kwargs):
+        captured["application_kwargs"] = kwargs
+        if kwargs["harness_registry_factory"] is not None:
+            assert kwargs["harness_registry_factory"](database) is registry
+        return Application()
+
+    monkeypatch.setattr(cli, "create_application", create_app)
+    application = cli._create_cli_application(args)
+
+    assert application._windows_supervisor_startup_recovery is recovery
+    assert application._windows_supervisor_recover_before_ready is True
+    assert captured["composition_kwargs"]["database"] is database
+    assert captured["composition_kwargs"]["worker_id"] == "worker-a"
+    assert captured["composition_kwargs"]["root_id"] == "root-a"
+    assert captured["services_started"] is True
+def test_worker_provision_supervisor_parses_explicit_root_id():
+    args = _build_parser().parse_args([
+        "worker", "provision-supervisor", "--root-id", "frankenstein-worker-01",
+    ])
+    assert args.command == "worker"
+    assert args.worker_action == "provision-supervisor"
+    assert args.root_id == "frankenstein-worker-01"
+
+
+def test_cli_parses_environment_inspection_and_installation_commands():
+    parser = _build_parser()
+    inspect = parser.parse_args(["environment", "inspect"])
+    plan = parser.parse_args(["environment", "plan", "hindsight"])
+    install = parser.parse_args([
+        "environment", "install", "hindsight", "--offline",
+        "--wheelhouse", "C:/packages/wheels",
+    ])
+
+    assert (inspect.command, inspect.environment_action) == ("environment", "inspect")
+    assert plan.integrations == ["hindsight"]
+    assert install.integrations == ["hindsight"]
+    assert install.offline is True
+    assert install.wheelhouse == Path("C:/packages/wheels")
+
+
+def test_cli_environment_inspect_uses_application_snapshot(capsys):
+    snapshot = SimpleNamespace(
+        dependencies=(), integrations=(), services=(), closed=False,
+    )
+    calls = []
+
+    class Application:
+        def inspect_environment(self):
+            calls.append("inspect")
+            return snapshot
+
+    args = _build_parser().parse_args(["environment", "inspect"])
+    environment = SimpleNamespace(diagnose_environment=lambda: None)
+
+    assert _dispatch(args, environment, application=Application()) == 0
+    assert calls == ["inspect"]
+    assert '"closed": false' in capsys.readouterr().out
+
+
+def test_cli_environment_plan_is_read_only(capsys):
+    calls = []
+
+    class Environment:
+        def plan_installation(self, identifiers):
+            calls.append(("plan", identifiers))
+            return ({"integration": "hindsight", "action": "reuse"},)
+
+        def ensure_integrations(self, *args, **kwargs):
+            raise AssertionError("planning must not install dependencies")
+
+    args = _build_parser().parse_args(["environment", "plan", "hindsight"])
+    assert _dispatch(args, Environment()) == 0
+    assert calls == [("plan", ["hindsight"])]
+    assert '"action": "reuse"' in capsys.readouterr().out
+
+
+def test_cli_environment_install_returns_failure_for_partial_installation(capsys):
+    calls = []
+
+    class Environment:
+        def ensure_integrations(self, identifiers, *, wheelhouse, offline):
+            calls.append((identifiers, wheelhouse, offline))
+            return ({"integration": "hindsight", "success": False, "status": "failed"},)
+
+    args = _build_parser().parse_args([
+        "environment", "install", "hindsight", "--offline",
+    ])
+    assert _dispatch(args, Environment()) == 1
+    assert calls == [(["hindsight"], None, True)]
+    assert '"status": "failed"' in capsys.readouterr().out
+
+
+def test_cli_service_start_uses_application_boundary(capsys):
+    calls = []
+    result = SimpleNamespace(identifier="postgresql", success=True, state="ready", diagnostic="started")
+    inspection = SimpleNamespace(state="ready", diagnostic="healthy")
+
+    class Application:
+        def start_managed_service(self, identifier):
+            calls.append(identifier)
+            return result, inspection
+
+    args = _build_parser().parse_args(["services", "start", "postgresql"])
+    assert _dispatch(args, SimpleNamespace(services=StubServices()), application=Application()) == 0
+    assert calls == ["postgresql"]
+    output = capsys.readouterr().out
+    assert "postgresql: ready" in output
+    assert "healthy" in output
+
+
+def test_cli_environment_install_delegates_to_application_boundary(capsys):
+    calls = []
+
+    class Application:
+        def ensure_integrations(self, identifiers, *, wheelhouse, offline):
+            calls.append((identifiers, wheelhouse, offline))
+            return ({"integration": "hindsight", "success": True, "status": "ready"},)
+
+    args = _build_parser().parse_args(["environment", "install", "hindsight"])
+    assert _dispatch(args, SimpleNamespace(), application=Application()) == 0
+    assert calls == [(["hindsight"], None, False)]
+    assert '"status": "ready"' in capsys.readouterr().out
+
+
+def test_cli_parses_bounded_service_recovery():
+    args = _build_parser().parse_args([
+        "services", "recover", "postgresql", "--attempts", "3",
+    ])
+    assert args.command == "services"
+    assert args.service_action == "recover"
+    assert args.identifier == "postgresql"
+    assert args.attempts == 3
+
+
+def test_cli_parses_control_operation_inspection_reconnect_and_mutations():
+    parser = _build_parser()
+    listed = parser.parse_args(["control", "operations", "list", "--state", "running", "--limit", "25"])
+    inspected = parser.parse_args(["control", "operations", "get", "op-123"])
+    events = parser.parse_args(["control", "operations", "events", "op-123", "--after-sequence", "4"])
+    reconnect = parser.parse_args(["control", "operations", "reconnect", "op-123", "--limit", "50"])
+    cancelled = parser.parse_args(["control", "operations", "cancel", "op-123", "--confirm"])
+    reconciled = parser.parse_args(["control", "operations", "reconcile", "op-123", "--confirm"])
+
+    assert (listed.command, listed.control_action, listed.operation_action) == ("control", "operations", "list")
+    assert (listed.state, listed.limit) == ("running", 25)
+    assert inspected.operation_id == "op-123"
+    assert (events.after_sequence, events.limit) == (4, 100)
+    assert reconnect.limit == 50
+    assert cancelled.confirm is True
+    assert reconciled.confirm is True
+
+
+def test_cli_requires_explicit_confirmation_for_control_mutations():
+    import pytest
+
+    parser = _build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["control", "operations", "cancel", "op-123"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["control", "operations", "reconcile", "op-123"])
 
 
 def test_cli_authorization_rejection_uses_pending_request(capsys):

@@ -6,7 +6,23 @@ import pytest
 
 import integrations.codex as codex_module
 from integrations.codex import CodexAdapter
-from integrations.contracts import HarnessExecutionError
+from integrations.contracts import (
+    ExecutionRecoveryCapability,
+    HarnessExecutionError,
+)
+
+
+
+def test_codex_declares_only_platform_verified_recovery_capabilities():
+    capabilities = CodexAdapter().recovery_capabilities
+
+    assert (
+        ExecutionRecoveryCapability.TERMINAL_STATE_RECONCILIATION
+        in capabilities
+    )
+    assert (
+        ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT in capabilities
+    ) is (codex_module.os.name == "nt")
 
 
 def _make_execution(tmp_path, monkeypatch, events, *, warning=False, partial=False):
@@ -165,3 +181,52 @@ def test_rejects_incomplete_trailing_jsonl_record(tmp_path, monkeypatch):
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["state"] == "running"
+
+
+
+def test_credential_bearing_interrupted_execution_is_not_reattached(
+    tmp_path, monkeypatch
+):
+    execution_id, manifest_path = _make_execution(
+        tmp_path, monkeypatch, _valid_events()
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["credential_bearing"] = True
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(
+        HarnessExecutionError,
+        match="Credential-bearing Codex execution cannot be reattached",
+    ):
+        CodexAdapter()._reattach(execution_id)
+
+    # Interrupted managed-secret runs remain unresolved, never silently resumed.
+    unchanged = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert unchanged["state"] == "running"
+
+
+
+def test_completed_credential_execution_recovers_only_redacted_event_output(
+    tmp_path, monkeypatch
+):
+    events = [
+        {"type": "thread.started", "thread_id": "codex-session-recovery-test"},
+        {
+            "type": "item.completed",
+            "item": {"type": "agent_message", "text": "safe [REDACTED] result"},
+        },
+        {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 2}},
+    ]
+    execution_id, manifest_path = _make_execution(
+        tmp_path, monkeypatch, events
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["credential_bearing"] = True
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    (manifest_path.parent / "last-message.txt").unlink()
+
+    result = CodexAdapter().get_result(execution_id)
+
+    assert result.status == "succeeded"
+    assert result.output == "safe [REDACTED] result"
+    assert "secret" not in result.output

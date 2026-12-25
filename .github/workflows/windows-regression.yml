@@ -1,12 +1,18 @@
 name: Windows regression suite
 
 on:
-  push:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - "**"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-regression-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   windows-tests:
@@ -28,6 +34,24 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install project and test dependencies
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,postgres]"
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,postgres,windows-service]"
+          python -m playwright install chromium
+      - name: Validate target-Windows acceptance script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "scripts/accept_m35_6_windows.ps1"),
+            [ref]$tokens,
+            [ref]$parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List *
+            throw "PowerShell parser rejected scripts/accept_m35_6_windows.ps1"
+          }
+          Write-Host "PowerShell syntax: OK"
       - name: Run complete regression suite
-        run: python -m pytest -q
+        run: python -m pytest -q --tb=short

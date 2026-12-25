@@ -32,6 +32,7 @@ EVENT_TYPES = frozenset({
     "credential.lease_invalidated",
     "credential.lease_closed",
     "credential.audit_integrity_failure",
+    "credential.broker_operation",
 })
 
 SCOPES = frozenset({"user-global", "project", "task", "session"})

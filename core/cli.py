@@ -7,19 +7,25 @@ not implement task lifecycle, planning, or execution independently.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
+from dataclasses import asdict, replace
 import json
+import os
 import shlex
 import sys
+from uuid import uuid4
 from collections.abc import Sequence
 from pathlib import Path
 
 from core.application import ApplicationRuntime, create_application
 from core.environment import EnvironmentManager
-from core.orchestrator.models import TaskRequest
-from core.orchestrator.planning import RoutingPolicy, assign_role, select_route
+from core.orchestrator.models import TaskRequest, TaskStatus
+from core.orchestrator.planning import RoutingCandidate, RoutingPolicy, assign_role, select_route
 from core.orchestrator.capability_routing import build_routing_candidates
 from core.orchestrator.planning_config import load_planning_configuration
-from core.orchestrator.task_analysis import ExplicitTaskAnalyzer
+from core.orchestrator.task_analysis import (
+    ApprovedTaskAnalysis, ExplicitTaskAnalyzer, TaskAnalysis, TaskEvidence,
+)
 from core.policies.authorization import validate_approver_identity
 from integrations.worker_host import WorkerHost, WorkerHostResult
 from core.policies.task_authorization import JsonTaskAuthorizationPolicy
@@ -35,18 +41,217 @@ def _build_parser() -> argparse.ArgumentParser:
     commands.add_parser("status", help="Show managed service status.")
     commands.add_parser("doctor", help="Inspect managed services and runtime health.")
 
+    control = commands.add_parser("control", help="Operate the shared Control API and local interfaces.")
+    control_actions = control.add_subparsers(dest="control_action", required=True)
+    serve = control_actions.add_parser(
+        "serve", help="Start the authenticated loopback HTTP API and local dashboard.",
+    )
+    serve.add_argument("--port", type=int, default=8765, help="Loopback TCP port (default: 8765).")
+    operations = control_actions.add_parser(
+        "operations", help="Inspect, reconnect, cancel, or reconcile durable operations.",
+    ).add_subparsers(dest="operation_action", required=True)
+    operations_list = operations.add_parser("list", help="List recent durable operations.")
+    operations_list.add_argument("--state", choices=("queued", "running", "succeeded", "failed", "cancelled"))
+    operations_list.add_argument("--limit", type=int, default=100)
+    operations_get = operations.add_parser("get", help="Inspect one durable operation.")
+    operations_get.add_argument("operation_id")
+    for action in ("events", "reconnect"):
+        action_parser = operations.add_parser(action, help=f"{action.title()} one operation's event history.")
+        action_parser.add_argument("operation_id")
+        action_parser.add_argument("--after-sequence", type=int, default=0)
+        action_parser.add_argument("--limit", type=int, default=100)
+    for action in ("cancel", "reconcile"):
+        help_text = (
+            "Cancel a queued operation."
+            if action == "cancel"
+            else "Reconcile a running operation from authoritative evidence."
+        )
+        action_parser = operations.add_parser(action, help=help_text)
+        action_parser.add_argument("operation_id")
+        action_parser.add_argument(
+            "--confirm", action="store_true", required=True,
+            help="Explicitly authorize this state-changing local operation.",
+        )
+
+    evaluation = commands.add_parser(
+        "evaluation", help="Manage durable workflow evaluation experiments.",
+    ).add_subparsers(dest="evaluation_group", required=True)
+    experiments = evaluation.add_parser(
+        "experiments", help="Create and inspect persisted evaluation experiments.",
+    ).add_subparsers(dest="evaluation_action", required=True)
+    fixture_commands = evaluation.add_parser(
+        "fixtures", help="Inspect local executable evaluation fixtures.",
+    ).add_subparsers(dest="fixture_action", required=True)
+    fixture_fingerprints = fixture_commands.add_parser(
+        "fingerprints", help="Compute fixture fingerprints for experiment pinning.",
+    )
+    fixture_fingerprints.add_argument("--directory", type=Path, required=True)
+    route_commands = evaluation.add_parser(
+        "routes", help="Inspect and fingerprint explicit native evaluation routes.",
+    ).add_subparsers(dest="route_action", required=True)
+    route_fingerprints = route_commands.add_parser(
+        "fingerprints", help="Compute route fingerprints for experiment variant pinning.",
+    )
+    route_fingerprints.add_argument("--routes", type=Path, required=True)
+    experiments.add_parser("list", help="List persisted evaluation experiments.").add_argument(
+        "--limit", type=int, default=100,
+    )
+    create_experiment = experiments.add_parser("create", help="Persist an experiment from a JSON definition.")
+    create_experiment.add_argument("definition", type=Path)
+    run_experiment = experiments.add_parser(
+        "run", help="Run pinned local fixtures through explicitly selected Hermes/OMP adapters.",
+    )
+    run_experiment.add_argument("experiment_id")
+    run_experiment.add_argument("--fixtures", type=Path, required=True)
+    run_experiment.add_argument("--routes", type=Path, required=True,
+                                help="JSON mapping each experiment variant to harness_id, model_id, and optional execution_mode.")
+    run_experiment.add_argument("--runs-per-workload", type=int, default=1)
+    run_experiment.add_argument("--poll-interval", type=float, default=1.0)
+    run_experiment.add_argument("--timeout", type=float, default=1800.0)
+    get_experiment = experiments.add_parser("get", help="Show one experiment definition.")
+    get_experiment.add_argument("experiment_id")
+    samples = experiments.add_parser("samples", help="List persisted task metric samples.")
+    samples.add_argument("experiment_id")
+    samples.add_argument("--variant")
+    samples.add_argument("--limit", type=int, default=1000)
+    reviews = experiments.add_parser("reviews", help="List append-only human quality reviews.")
+    reviews.add_argument("experiment_id")
+    reviews.add_argument("--run-id")
+    reviews.add_argument("--limit", type=int, default=1000)
+    review = experiments.add_parser("review", help="Record a human quality review against a completed Frankenstein sample.")
+    review.add_argument("experiment_id")
+    review.add_argument("run_id")
+    review.add_argument("--criteria-file", type=Path, required=True)
+    review.add_argument("--confirm", action="store_true", required=True)
+    compare = experiments.add_parser("compare", help="Compare persisted baseline and comparison samples.")
+    compare.add_argument("experiment_id")
+    compare.add_argument("--variant", dest="comparison_variant")
+    compare.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
+    feedback = experiments.add_parser(
+        "feedback", help="Build an evidence-gated routing profile recommendation without activating it.",
+    )
+    feedback.add_argument("experiment_id")
+    feedback.add_argument("--variant", required=True)
+    feedback.add_argument("--routes", type=Path, required=True)
+    feedback.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="latest-human")
+    feedback.add_argument("--minimum-samples", type=int, default=5)
+    feedback.add_argument("--write-profile", type=Path,
+                          help="Write an eligible candidate profile to a new JSON file for explicit promotion.")
+
+    evaluate = experiments.add_parser("evaluate", help="Apply conservative paired regression and improvement gates.")
+    evaluate.add_argument("experiment_id")
+    evaluate.add_argument("--variant", dest="comparison_variant")
+    evaluate.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
+
+    experiments.add_parser("runs", help="Inspect durable evaluation run reservations and terminal states.").add_argument(
+        "experiment_id",
+    )
+    native_attempt = experiments.add_parser(
+        "native-attempt", help="Inspect persisted native execution identity for one evaluation run.",
+    )
+    native_attempt.add_argument("experiment_id")
+    native_attempt.add_argument("run_id")
+    reconcile_run = experiments.add_parser(
+        "reconcile-run", help="Close an abandoned run after confirming its native process is no longer active.",
+    )
+    reconcile_run.add_argument("experiment_id")
+    reconcile_run.add_argument("run_id")
+    reconcile_run.add_argument(
+        "--confirm", action="store_true", required=True,
+        help="Confirm that the native harness execution is no longer running.",
+    )
+    uncertainty = experiments.add_parser("uncertainty", help="Report deterministic paired-bootstrap uncertainty intervals.")
+    uncertainty.add_argument("experiment_id")
+    uncertainty.add_argument("--variant", dest="comparison_variant")
+    uncertainty.add_argument("--iterations", type=int, default=5000)
+    uncertainty.add_argument("--quality-source", choices=("deterministic", "latest-human"), default="deterministic")
+    promote = experiments.add_parser("promote", help="Record an evidence-gated promotion; optionally activate a pinned routing profile.")
+    promote.add_argument("experiment_id")
+    promote.add_argument("--decision-id", required=True)
+    promote.add_argument("--variant", required=True)
+    promote.add_argument("--previous-fingerprint")
+    promote.add_argument("--activate-routing", action="store_true",
+                         help="Activate the supplied evidence-backed profile for opt-in task preparation.")
+    promote.add_argument("--profile-file", type=Path,
+                         help="Candidate profile JSON emitted by the feedback command.")
+    promote.add_argument("--confirm", action="store_true", required=True, help="Confirm this promotion or activation action.")
+    rollback = experiments.add_parser("rollback", help="Record rollback of an active evaluation promotion.")
+    rollback.add_argument("experiment_id")
+    rollback.add_argument("promotion_id")
+    rollback.add_argument("--reason", required=True)
+    rollback.add_argument("--confirm", action="store_true", required=True, help="Confirm this rollback audit action.")
+
+    environment_commands = commands.add_parser(
+        "environment", help="Inspect and prepare managed runtime dependencies."
+    ).add_subparsers(dest="environment_action", required=True)
+    environment_commands.add_parser("inspect", help="Show dependency, integration, and service state.")
+    environment_plan = environment_commands.add_parser("plan", help="Preview integration installation without changes.")
+    environment_plan.add_argument("integrations", nargs="*", help="Optional integration identifiers.")
+    environment_install = environment_commands.add_parser("install", help="Install declared integration dependencies.")
+    environment_install.add_argument("integrations", nargs="*", help="Optional integration identifiers.")
+    environment_install.add_argument("--offline", action="store_true", help="Do not access package indexes.")
+    environment_install.add_argument("--wheelhouse", type=Path, help="Use this local wheelhouse.")
+
     services = commands.add_parser("services", help="Inspect or operate managed services.")
     service_actions = services.add_subparsers(dest="service_action")
     service_actions.add_parser("list", help="List registered managed services.")
     for action in ("start", "stop"):
         action_parser = service_actions.add_parser(action, help=f"{action.title()} a managed service.")
         action_parser.add_argument("identifier", help="Registered service identifier.")
+    recover_service = service_actions.add_parser("recover", help="Retry transient service startup failures safely.")
+    recover_service.add_argument("identifier", help="Registered service identifier.")
+    recover_service.add_argument("--attempts", type=int, choices=(1, 2, 3), default=2)
 
     workers = commands.add_parser("worker", help="Run an independent task worker.")
     worker_actions = workers.add_subparsers(dest="worker_action", required=True)
+    worker_provision_supervisor = worker_actions.add_parser(
+        "provision-supervisor",
+        help="Create a fresh protected per-user Windows detached-supervisor deployment.",
+    )
+    worker_provision_supervisor.add_argument(
+        "--root-id", required=True,
+        help="Stable deployment identifier for the newly provisioned execution root.",
+    )
     worker_run = worker_actions.add_parser(
         "run", help="Run a foreground worker until it is stopped."
     )
+    worker_status = worker_actions.add_parser(
+        "status", help="Read the latest cross-process worker health snapshot."
+    )
+    worker_status.add_argument("--worker-id", required=True)
+    worker_stop = worker_actions.add_parser(
+        "stop", help="Request graceful shutdown of a running worker."
+    )
+    worker_stop.add_argument("--worker-id", required=True)
+    worker_install = worker_actions.add_parser(
+        "install", help="Register same-user Windows logon startup and restart behavior."
+    )
+    worker_install.add_argument("--worker-id", required=True)
+    worker_install.add_argument(
+        "--authorization-policy", type=Path,
+        default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+    )
+    def add_supervisor_deployment_arguments(target):
+        target.add_argument("--supervisor-deployment-config", type=Path)
+        target.add_argument("--supervisor-root-id")
+        target.add_argument("--supervisor-trusted-directory-volume-serial", type=int)
+        target.add_argument("--supervisor-trusted-directory-file-index", type=int)
+        target.add_argument("--supervisor-trusted-directory-dacl-sddl")
+        target.add_argument("--supervisor-trusted-file-dacl-sddl")
+
+    add_supervisor_deployment_arguments(worker_install)
+    worker_start = worker_actions.add_parser(
+        "start", help="Start the installed Windows scheduled worker now."
+    )
+    worker_start.add_argument("--worker-id", required=True)
+    worker_status_task = worker_actions.add_parser(
+        "scheduled-status", help="Show Windows Task Scheduler state for an installed worker."
+    )
+    worker_status_task.add_argument("--worker-id", required=True)
+    worker_uninstall = worker_actions.add_parser(
+        "uninstall", help="Remove an installed Windows scheduled worker after it has stopped."
+    )
+    worker_uninstall.add_argument("--worker-id", required=True)
     worker_run.add_argument(
         "--worker-id", required=True,
         help="Stable worker identity used for leases and recovery.",
@@ -56,12 +261,26 @@ def _build_parser() -> argparse.ArgumentParser:
     worker_run.add_argument("--max-recoveries-per-cycle", type=int, default=2)
     worker_run.add_argument("--max-consecutive-failures", type=int, default=5)
     worker_run.add_argument("--maximum-backoff", type=float, default=30.0)
+    run_mode = worker_run.add_mutually_exclusive_group()
+    run_mode.add_argument(
+        "--idle-timeout", type=float, default=10.0,
+        help="Exit after this many idle seconds once no execution is active (default: 10).",
+    )
+    run_mode.add_argument(
+        "--persistent", action="store_true",
+        help="Keep the worker running until explicitly stopped.",
+    )
+    worker_run.add_argument(
+        "--shutdown-timeout", type=float, default=60.0,
+        help="Seconds before reporting overdue graceful shutdown; does not kill active executions.",
+    )
     worker_run.add_argument(
         "--authorization-policy",
         type=Path,
         default=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
         help="Deployment-owned task authorization policy JSON file.",
     )
+    add_supervisor_deployment_arguments(worker_run)
 
     tasks = commands.add_parser("task", help="Create or inspect orchestration tasks.")
     task_actions = tasks.add_subparsers(dest="task_action", required=True)
@@ -79,6 +298,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     show = task_actions.add_parser("show", help="Show a persisted task.")
     show.add_argument("task_id", help="Task identifier.")
+    task_actions.add_parser("ready", help="Inspect the next task eligible for worker dispatch.")
     task_actions.add_parser("targets", help="Discover verified harness/model targets.")
     prepare = task_actions.add_parser(
         "prepare", help="Analyze, explicitly approve, plan and queue a task (never dispatch)."
@@ -98,10 +318,38 @@ def _build_parser() -> argparse.ArgumentParser:
         "--config", dest="planning_config",
         help="Planning configuration JSON (defaults to config/orchestration-planning.json).",
     )
+    prepare.add_argument(
+        "--use-promoted-routes", action="store_true",
+        help="Include explicitly activated evaluation promotion profiles in routing selection.",
+    )
+    cancel = task_actions.add_parser("cancel", help="Cancel a task that must not be dispatched.")
+    cancel.add_argument("task_id", help="Task identifier.")
+    cancel.add_argument("--cancelled-by", required=True, help="Human operator identity.")
+    cancel.add_argument("--reason", required=True, help="Audited cancellation reason.")
+    progress = task_actions.add_parser(
+        "progress", help="Show persisted task and execution-attempt progress."
+    )
+    progress.add_argument("task_id", help="Task identifier.")
+    progress.add_argument("--event-limit", type=int, default=20)
+    task_actions.add_parser(
+        "result", help="Show the safe, persisted outcome summary for a task."
+    ).add_argument("task_id", help="Task identifier.")
     events = task_actions.add_parser("events", help="Show append-only task event history.")
     events.add_argument("task_id", help="Task identifier.")
     events.add_argument("--after-sequence", type=int, default=0)
     events.add_argument("--limit", type=int, default=100)
+    artifacts = task_actions.add_parser(
+        "artifacts", help="List verified artifact metadata for a terminal attempt."
+    )
+    artifacts.add_argument("task_id", help="Task identifier.")
+    artifacts.add_argument("attempt_id", help="Execution attempt identifier.")
+    artifact = task_actions.add_parser(
+        "artifact", help="Export one verified artifact to an explicit new file."
+    )
+    artifact.add_argument("task_id", help="Task identifier.")
+    artifact.add_argument("attempt_id", help="Execution attempt identifier.")
+    artifact.add_argument("artifact_id", help="Opaque artifact identifier.")
+    artifact.add_argument("--output", required=True, type=Path, help="New destination file path; existing files are never overwritten.")
 
     authorization = task_actions.add_parser(
         "authorize", help="Approve, reject, or revoke execution authorization."
@@ -131,14 +379,25 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_services(environment: EnvironmentManager) -> int:
-    services = environment.services.list_services()
+def _print_services(
+    environment: EnvironmentManager,
+    application: ApplicationRuntime | None = None,
+) -> int:
+    services = (
+        application.list_managed_services()
+        if application is not None
+        else environment.services.list_services()
+    )
     if not services:
         print("No managed services are registered.")
         return 0
 
     for spec in services:
-        inspection = environment.services.inspect(spec.identifier)
+        inspection = (
+            application.inspect_managed_service(spec.identifier)
+            if application is not None
+            else environment.services.inspect(spec.identifier)
+        )
         health = (
             "healthy" if inspection.healthy is True
             else "unhealthy" if inspection.healthy is False
@@ -162,24 +421,708 @@ def _print_task(task) -> None:
     print(f"Request: {task.request.request}")
 
 
+def _write_artifact_export(destination: Path, content: bytes) -> Path:
+    """Create an explicit artifact destination without following links or overwriting."""
+    destination = Path(destination)
+    if not isinstance(content, bytes):
+        raise ValueError("Artifact export requires verified byte content.")
+    parent = destination.parent
+    try:
+        resolved_parent = parent.resolve(strict=True)
+        absolute_parent = Path(os.path.abspath(parent))
+        if os.path.normcase(str(absolute_parent)) != os.path.normcase(str(resolved_parent)):
+            raise ValueError("Artifact export refuses a symlinked or redirected parent directory.")
+        if not resolved_parent.is_dir():
+            raise ValueError("Artifact export parent must be an existing directory.")
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("Artifact export destination already exists.")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        descriptor = os.open(str(destination), flags, 0o600)
+    except FileExistsError:
+        raise ValueError("Artifact export destination already exists.") from None
+    except ValueError:
+        raise
+    except OSError:
+        raise ValueError("Artifact export destination is unavailable or unsafe.") from None
+
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except OSError:
+        try:
+            destination.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise ValueError("Artifact export could not be completed.") from None
+    return destination
+
+
+
+
+def _evaluation_experiment_from_file(path: Path):
+    from core.evaluation import EvaluationExperiment
+
+    def reject_duplicate_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON key.")
+            result[key] = value
+        return result
+
+    try:
+        payload = json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError("The evaluation experiment definition could not be read as valid JSON.") from None
+    if not isinstance(payload, dict):
+        raise ValueError("The evaluation experiment definition must be a JSON object.")
+    tuple_fields = {
+        "comparison_variants", "control_conditions", "metric_names",
+        "success_criteria", "regression_criteria",
+    }
+    pair_fields = {"variant_fingerprints", "workload_versions", "fixture_fingerprints"}
+    allowed = {
+        "experiment_id", "objective", "hypothesis", "baseline_variant",
+        "comparison_variants", "variant_fingerprints", "fixture_fingerprints", "variable_under_test",
+        "control_conditions", "workload_versions", "metric_names",
+        "success_criteria", "regression_criteria", "max_runs",
+        "rollback_strategy", "created_at", "max_cost_usd", "max_duration_ms",
+    }
+    if set(payload) - allowed:
+        raise ValueError("The evaluation experiment definition contains unsupported fields.")
+    try:
+        for name in tuple_fields:
+            if name in payload:
+                if not isinstance(payload[name], list):
+                    raise ValueError("Experiment collection fields must be JSON arrays.")
+                payload[name] = tuple(payload[name])
+        for name in pair_fields:
+            if name in payload:
+                if not isinstance(payload[name], list) or any(
+                    not isinstance(item, list) or len(item) != 2 for item in payload[name]
+                ):
+                    raise ValueError("Experiment reference fields must be arrays of pairs.")
+                payload[name] = tuple(tuple(item) for item in payload[name])
+        if isinstance(payload.get("created_at"), str):
+            payload["created_at"] = datetime.fromisoformat(payload["created_at"])
+        return EvaluationExperiment(**payload)
+    except (TypeError, ValueError, KeyError):
+        raise ValueError("The evaluation experiment definition failed contract validation.") from None
+
+
+def _dispatch_evaluation(args: argparse.Namespace, application: ApplicationRuntime) -> int:
+    if args.evaluation_group == "fixtures":
+        from core.evaluation import (
+            get_frankenstein_baseline_workloads,
+            load_evaluation_fixtures,
+        )
+        registry = load_evaluation_fixtures(
+            args.directory, get_frankenstein_baseline_workloads(),
+        )
+        rendered = {
+            "workload_versions": registry.workload_versions,
+            "fixture_fingerprints": registry.fingerprints,
+        }
+        print(json.dumps(rendered, indent=2, sort_keys=True))
+        return 0
+    if args.evaluation_group == "routes":
+        from core.evaluation import EvaluationRoute
+        if (
+            args.routes.is_symlink()
+            or (callable(getattr(args.routes, "is_junction", None)) and args.routes.is_junction())
+            or not args.routes.is_file()
+            or args.routes.stat().st_size > 1024 * 1024
+        ):
+            raise ValueError("The routes file must be a regular file no larger than 1 MiB.")
+        def reject_route_duplicates(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("Duplicate route JSON keys are not permitted.")
+                value[key] = item
+            return value
+        try:
+            payload = json.loads(
+                args.routes.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_route_duplicates,
+            )
+            if not isinstance(payload, dict):
+                raise ValueError("Routes must be a JSON object.")
+            routes = {
+                variant: EvaluationRoute(
+                    harness_id=item["harness_id"], model_id=item["model_id"],
+                    execution_mode=item.get("execution_mode", "local"),
+                    estimated_cost_usd_per_run=item.get("estimated_cost_usd_per_run"),
+                )
+                for variant, item in payload.items()
+                if isinstance(item, dict)
+                and not (set(item) - {"harness_id", "model_id", "execution_mode", "estimated_cost_usd_per_run"})
+                and {"harness_id", "model_id"} <= set(item)
+            }
+            if len(routes) != len(payload) or not routes:
+                raise ValueError("Each route must define harness_id, model_id, and optional execution_mode.")
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+            raise ValueError("The routes file is unreadable or invalid.") from None
+        rendered = {"variant_fingerprints": {
+            variant: route.fingerprint for variant, route in sorted(routes.items())
+        }}
+        print(json.dumps(rendered, indent=2, sort_keys=True))
+        return 0
+    if application is None or application.database_runtime is None:
+        raise RuntimeError("Evaluation operations require configured PostgreSQL.")
+    from core.evaluation import PostgresEvaluationStore
+
+    store = PostgresEvaluationStore(application.database_runtime)
+    action = args.evaluation_action
+    if action == "create":
+        experiment = _evaluation_experiment_from_file(args.definition)
+        result = store.create_experiment(experiment)
+        rendered = asdict(result)
+    elif action == "run":
+        from core.evaluation import (
+            EvaluationRoute, EvaluationService, LiveHarnessEvaluationExecutor,
+            get_frankenstein_baseline_workloads, load_evaluation_fixtures,
+        )
+        if application.harness_registry is None:
+            raise RuntimeError("The application has no configured native harness registry.")
+        experiment = store.get_experiment(args.experiment_id)
+        workloads_by_key = {
+            (item.workload_id, item.dataset_version): item
+            for item in get_frankenstein_baseline_workloads()
+        }
+        try:
+            workloads = tuple(workloads_by_key[key] for key in experiment.workload_versions)
+        except KeyError:
+            raise ValueError("The experiment references a workload version not available in this Frankenstein build.") from None
+        if (
+            args.routes.is_symlink()
+            or (callable(getattr(args.routes, "is_junction", None)) and args.routes.is_junction())
+            or not args.routes.is_file()
+            or args.routes.stat().st_size > 1024 * 1024
+        ):
+            raise ValueError("The routes file must be a regular file no larger than 1 MiB.")
+        def reject_route_duplicates(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("Duplicate route JSON keys are not permitted.")
+                value[key] = item
+            return value
+        try:
+            route_payload = json.loads(
+                args.routes.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_route_duplicates,
+            )
+            if not isinstance(route_payload, dict) or any(
+                not isinstance(item, dict) or set(item) - {"harness_id", "model_id", "execution_mode", "estimated_cost_usd_per_run"}
+                or not {"harness_id", "model_id"} <= set(item)
+                for item in route_payload.values()
+            ):
+                raise ValueError("Routes must map variant names to harness_id, model_id, and optional execution_mode.")
+            routes = {
+                variant: EvaluationRoute(
+                    harness_id=item["harness_id"], model_id=item["model_id"],
+                    execution_mode=item.get("execution_mode", "local"),
+                    estimated_cost_usd_per_run=item.get("estimated_cost_usd_per_run"),
+                )
+                for variant, item in route_payload.items()
+            }
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+            raise ValueError("The routes file is unreadable or invalid.") from None
+        fixtures = load_evaluation_fixtures(args.fixtures, workloads)
+        executor = LiveHarnessEvaluationExecutor(
+            fixtures=fixtures, harness_registry=application.harness_registry,
+            routes=routes, poll_interval_seconds=args.poll_interval,
+            timeout_seconds=args.timeout,
+            database_runtime=application.database_runtime,
+            experiment_id=args.experiment_id,
+        )
+        service = EvaluationService(store, executor)
+        result = service.run_experiment(
+            args.experiment_id, workloads, runs_per_workload=args.runs_per_workload,
+        )
+        rendered = asdict(result)
+    elif action == "list":
+        rendered = [asdict(item) for item in store.list_experiments(limit=args.limit)]
+    elif action == "get":
+        rendered = asdict(store.get_experiment(args.experiment_id))
+    elif action == "samples":
+        rendered = [
+            asdict(item) for item in store.list_samples(
+                args.experiment_id, variant=args.variant, limit=args.limit,
+            )
+        ]
+    elif action == "reviews":
+        rendered = list(store.list_quality_reviews(
+            args.experiment_id, run_id=args.run_id, limit=args.limit,
+        ))
+    elif action == "review":
+        from core.evaluation import (
+            AcceptanceCriterionResult,
+            create_human_quality_assessment,
+            get_frankenstein_baseline_workloads,
+        )
+        def reject_review_duplicates(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate quality review JSON key.")
+                result[key] = value
+            return result
+        if (
+            args.criteria_file.is_symlink()
+            or not args.criteria_file.is_file()
+            or args.criteria_file.stat().st_size > 1024 * 1024
+        ):
+            raise ValueError("The quality review file must be a regular file no larger than 1 MiB.")
+        try:
+            review_payload = json.loads(
+                args.criteria_file.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_review_duplicates,
+            )
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("The quality review file is unreadable or invalid JSON.") from None
+        if not isinstance(review_payload, list) or not 1 <= len(review_payload) <= 1000:
+            raise ValueError("The quality review file must contain 1–1000 criterion results.")
+        criteria = []
+        for item in review_payload:
+            if not isinstance(item, dict) or set(item) != {"criterion", "passed", "evidence_reference"}:
+                raise ValueError("Each review criterion must contain criterion, passed, and evidence_reference.")
+            criteria.append(AcceptanceCriterionResult(
+                item["criterion"], item["passed"], item["evidence_reference"],
+            ))
+        samples = store.list_samples(args.experiment_id, limit=100000)
+        sample = next((item for item in samples if item.run_id == args.run_id), None)
+        if sample is None:
+            raise ValueError("The requested completed evaluation run was not found.")
+        workload = next((
+            item for item in get_frankenstein_baseline_workloads()
+            if (item.workload_id, item.dataset_version)
+            == (sample.workload_id, sample.dataset_version)
+        ), None)
+        if workload is None:
+            raise ValueError("No built-in Frankenstein workload definition matches this sample.")
+        if os.name != "nt":
+            raise RuntimeError("Human quality reviews through the CLI currently require a Windows process-token identity.")
+        from integrations.windows_control_identity import WindowsProcessTokenPrincipalProvider
+        reviewer = WindowsProcessTokenPrincipalProvider().resolve_current_principal()
+        assessment = create_human_quality_assessment(
+            workload, sample, reviewer_id=reviewer.subject, criteria=tuple(criteria),
+        )
+        rendered = {"review_id": store.record_quality_review(
+            args.experiment_id, workload, assessment,
+        )}
+    elif action == "compare":
+        rendered = asdict(store.compare_variants(
+            args.experiment_id, comparison_variant=args.comparison_variant,
+            quality_source=args.quality_source,
+        ))
+    elif action == "feedback":
+        from core.evaluation import (
+            EvaluationDecisionPolicy, EvaluationRoute,
+            build_evaluation_routing_feedback, evaluate_workflow_comparison,
+        )
+        experiment = store.get_experiment(args.experiment_id)
+        if isinstance(args.minimum_samples, bool) or not 5 <= args.minimum_samples <= 100000:
+            raise ValueError("--minimum-samples must be between 5 and 100000.")
+        if args.variant not in experiment.comparison_variants:
+            raise ValueError("The feedback variant is not a declared comparison variant.")
+        if (
+            args.routes.is_symlink()
+            or (callable(getattr(args.routes, "is_junction", None)) and args.routes.is_junction())
+            or not args.routes.is_file()
+            or args.routes.stat().st_size > 1024 * 1024
+        ):
+            raise ValueError("The routes file must be a regular file no larger than 1 MiB.")
+        def reject_feedback_route_duplicates(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("Duplicate route JSON keys are not permitted.")
+                value[key] = item
+            return value
+        try:
+            route_payload = json.loads(
+                args.routes.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_feedback_route_duplicates,
+            )
+            if not isinstance(route_payload, dict):
+                raise ValueError("Routes must be a JSON object.")
+            routes = {
+                variant: EvaluationRoute(
+                    harness_id=item["harness_id"], model_id=item["model_id"],
+                    execution_mode=item.get("execution_mode", "local"),
+                    estimated_cost_usd_per_run=item.get("estimated_cost_usd_per_run"),
+                )
+                for variant, item in route_payload.items()
+                if isinstance(item, dict)
+                and not (set(item) - {"harness_id", "model_id", "execution_mode", "estimated_cost_usd_per_run"})
+                and {"harness_id", "model_id"} <= set(item)
+            }
+            if len(routes) != len(route_payload):
+                raise ValueError("Every route must define a valid harness and model.")
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+            raise ValueError("The routes file is unreadable or invalid.") from None
+        pinned = dict(experiment.variant_fingerprints)
+        if {name: route.fingerprint for name, route in routes.items()} != pinned:
+            raise ValueError("Route configuration fingerprints do not match the experiment pins.")
+        snapshot_marker = store.get_snapshot_marker(args.experiment_id)
+        if snapshot_marker[1] != 0:
+            raise ValueError("An evaluation run is active; wait for all runs to reach a terminal state.")
+        samples = store.list_samples(
+            args.experiment_id, limit=100000, quality_source=args.quality_source,
+        )
+        comparison = store.compare_variants(
+            args.experiment_id, comparison_variant=args.variant,
+            quality_source=args.quality_source,
+        )
+        policy = EvaluationDecisionPolicy()
+        decision = evaluate_workflow_comparison(comparison, policy)
+        decision_id = store.record_decision(
+            args.experiment_id, comparison_variant=args.variant,
+            decision=decision, policy=policy, snapshot_marker=snapshot_marker,
+            quality_source=args.quality_source,
+        )
+        report = build_evaluation_routing_feedback(
+            samples, baseline_variant=experiment.baseline_variant,
+            variant=args.variant, route=routes[args.variant],
+            decision=replace(decision, decision_id=decision_id),
+            minimum_samples=args.minimum_samples,
+            quality_source=args.quality_source,
+        )
+        rendered = asdict(report)
+        if args.write_profile is not None:
+            if not report.eligible_for_operator_review or report.candidate_profile is None:
+                raise ValueError("An ineligible routing feedback report cannot be written as a promotion profile.")
+            target = args.write_profile
+            if (
+                target.exists() or target.is_symlink()
+                or (callable(getattr(target, "is_junction", None)) and target.is_junction())
+                or not target.parent.is_dir()
+            ):
+                raise ValueError("The profile output must be a new file in an existing directory.")
+            with target.open("x", encoding="utf-8", newline="\n") as stream:
+                json.dump(report.candidate_profile, stream, ensure_ascii=False, indent=2, sort_keys=True)
+                stream.write("\n")
+            rendered["profile_file"] = str(target)
+    elif action == "evaluate":
+        from core.evaluation import EvaluationDecisionPolicy, evaluate_workflow_comparison
+        experiment = store.get_experiment(args.experiment_id)
+        selected_variant = args.comparison_variant or experiment.comparison_variants[0]
+        snapshot_marker = store.get_snapshot_marker(args.experiment_id)
+        if snapshot_marker[1] != 0:
+            raise ValueError("An evaluation run is active; wait for all runs to reach a terminal state.")
+        comparison = store.compare_variants(
+            args.experiment_id, comparison_variant=selected_variant,
+            quality_source=args.quality_source,
+        )
+        decision = evaluate_workflow_comparison(comparison, EvaluationDecisionPolicy())
+        decision_id = store.record_decision(
+            args.experiment_id, comparison_variant=selected_variant,
+            decision=decision, policy=EvaluationDecisionPolicy(),
+            snapshot_marker=snapshot_marker, quality_source=args.quality_source,
+        )
+        rendered = asdict(replace(decision, decision_id=decision_id))
+    elif action == "runs":
+        rendered = list(store.list_runs(args.experiment_id))
+    elif action == "native-attempt":
+        from core.evaluation.live_executor import PostgresEvaluationAttemptRepository
+        rendered = PostgresEvaluationAttemptRepository.inspect(
+            application.database_runtime,
+            experiment_id=args.experiment_id,
+            run_id=args.run_id,
+        )
+    elif action == "reconcile-run":
+        rendered = {
+            "reconciled": store.reconcile_interrupted_run(
+                args.experiment_id, args.run_id,
+            ),
+            "warning": "Only use after confirming the native process is no longer active.",
+        }
+    elif action == "uncertainty":
+        from core.evaluation import paired_bootstrap_uncertainty
+        experiment = store.get_experiment(args.experiment_id)
+        selected_variant = args.comparison_variant or experiment.comparison_variants[0]
+        rendered = asdict(paired_bootstrap_uncertainty(
+            store.list_samples(
+                args.experiment_id, limit=100000, quality_source=args.quality_source,
+            ),
+            baseline_variant=experiment.baseline_variant,
+            comparison_variant=selected_variant,
+            experiment_id=args.experiment_id,
+            iterations=args.iterations,
+        ))
+    elif action == "promote":
+        experiment = store.get_experiment(args.experiment_id)
+        fingerprints = dict(experiment.variant_fingerprints)
+        if args.variant not in fingerprints:
+            raise ValueError("The requested variant is not pinned by this experiment.")
+        routing_profile = None
+        if args.activate_routing:
+            if args.profile_file is None:
+                raise ValueError("--activate-routing requires --profile-file from an eligible feedback report.")
+            profile_path = args.profile_file
+            if (
+                profile_path.is_symlink()
+                or (callable(getattr(profile_path, "is_junction", None)) and profile_path.is_junction())
+                or not profile_path.is_file()
+                or profile_path.stat().st_size > 1024 * 1024
+            ):
+                raise ValueError("The promotion profile must be a regular file no larger than 1 MiB.")
+            def reject_profile_duplicates(pairs):
+                value = {}
+                for key, item in pairs:
+                    if key in value:
+                        raise ValueError("Duplicate promotion profile JSON keys are not permitted.")
+                    value[key] = item
+                return value
+            try:
+                routing_profile = json.loads(
+                    profile_path.read_text(encoding="utf-8"),
+                    object_pairs_hook=reject_profile_duplicates,
+                )
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                raise ValueError("The promotion profile file is unreadable or invalid JSON.") from None
+        elif args.profile_file is not None:
+            raise ValueError("--profile-file requires --activate-routing.")
+        rendered = {"promotion_id": store.promote_variant(
+            args.experiment_id,
+            decision_id=args.decision_id,
+            variant=args.variant,
+            target_fingerprint=fingerprints[args.variant],
+            previous_fingerprint=args.previous_fingerprint,
+            routing_profile=routing_profile,
+        )}
+    elif action == "rollback":
+        rendered = {"rolled_back": store.rollback_promotion(
+            args.experiment_id, args.promotion_id, reason=args.reason,
+        )}
+    else:
+        raise ValueError("Unsupported evaluation command.")
+    print(json.dumps(rendered, indent=2, sort_keys=True, default=str))
+    return 0
+
+
+def _dispatch_control_server(args: argparse.Namespace, application: ApplicationRuntime) -> int:
+    """Run the explicitly requested loopback HTTP API and operator dashboard."""
+    if application is None or application.database_runtime is None:
+        raise RuntimeError("The Control HTTP interface requires configured PostgreSQL.")
+    if os.name != "nt":
+        raise RuntimeError("The configured Control CLI identity adapter is currently Windows-only.")
+    token = os.environ.get("FRANKENSTEIN_CONTROL_HTTP_TOKEN")
+    if not token:
+        raise RuntimeError(
+            "Set FRANKENSTEIN_CONTROL_HTTP_TOKEN to a locally generated 32–512 character URL-safe secret.",
+        )
+    from core.control import (
+        AuthenticatedControlAuthorizer, ControlApi, ControlCommandPolicy,
+        ControlOperationReconciler, PostgresControlStore,
+    )
+    from core.control.http import BearerTokenAuthenticator, ControlHttpServer
+    from core.control.recovery import create_environment_operation_resolver_registry
+    from integrations.windows_control_identity import WindowsProcessTokenPrincipalProvider
+
+    store = PostgresControlStore(application.database_runtime)
+    provider = WindowsProcessTokenPrincipalProvider()
+    policy = ControlCommandPolicy(
+        allowed_commands={
+            "operations.list", "operations.get", "operations.events",
+            "operations.reconnect", "operations.cancel", "services.list",
+            "environment.inspect", "tasks.list", "tasks.get", "tasks.submit",
+            "tasks.prepare", "tasks.cancel", "tasks.progress", "tasks.events",
+            "tasks.results", "tasks.artifacts.list", "capabilities.discover",
+            "evaluation.experiments.list", "evaluation.experiments.get",
+            "projects.list", "projects.get", "workers.status",
+            "tasks.approvals.list", "tasks.approve", "tasks.reject",
+        },
+        trusted_issuers={provider.issuer},
+        trusted_provider_ids={provider.provider_id},
+    )
+    authorizer = AuthenticatedControlAuthorizer(provider, policy)
+    registry = create_environment_operation_resolver_registry(application.environment)
+    reconciler = ControlOperationReconciler(store, outcome_resolver=registry)
+    from integrations.worker_status import WorkerStatusStore
+    api = ControlApi(
+        application, authorizer=authorizer, operation_store=store,
+        operation_reconciler=reconciler,
+        worker_status_provider=WorkerStatusStore.read,
+    )
+    authenticator = BearerTokenAuthenticator(token, actor=provider.resolve_current_principal().subject)
+    try:
+        server = ControlHttpServer(api, authenticator, port=args.port)
+    except OSError as exc:
+        raise RuntimeError("The local Control HTTP listener could not bind the requested port.") from exc
+    host, port = server.address
+    print(f"Frankenstein Control dashboard: http://{host}:{port}/")
+    print("HTTP API: /v1/commands | Ctrl+C stops the listener.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping Frankenstein Control HTTP listener.")
+    finally:
+        server.close()
+    return 0
+
+
+def _dispatch_control_operation(args: argparse.Namespace, application: ApplicationRuntime) -> int:
+    """Run durable operation commands exclusively through the shared Control API."""
+    if application is None or application.database_runtime is None:
+        raise RuntimeError("Durable Control operations require configured PostgreSQL.")
+    if os.name != "nt":
+        raise RuntimeError("The current Control CLI identity adapter is available only on Windows.")
+
+    from core.control import (
+        AuthenticatedControlAuthorizer, ControlApi, ControlCommand,
+        ControlCommandPolicy, ControlOperationReconciler, PostgresControlStore,
+    )
+    from core.control.recovery import create_environment_operation_resolver_registry
+    from integrations.windows_control_identity import WindowsProcessTokenPrincipalProvider
+
+    store = PostgresControlStore(application.database_runtime)
+    provider = WindowsProcessTokenPrincipalProvider()
+    action = args.operation_action
+    command_name = f"operations.{action}"
+    allowed_commands = {
+        "operations.list", "operations.get", "operations.events", "operations.reconnect",
+    }
+    if action in {"cancel", "reconcile"} and args.confirm:
+        allowed_commands.add(command_name)
+    policy = ControlCommandPolicy(
+        allowed_commands=allowed_commands,
+        trusted_issuers={provider.issuer},
+        trusted_provider_ids={provider.provider_id},
+    )
+    authorizer = AuthenticatedControlAuthorizer(provider, policy)
+    resolver_registry = create_environment_operation_resolver_registry(application.environment)
+    reconciler = ControlOperationReconciler(store, outcome_resolver=resolver_registry)
+    api = ControlApi(
+        application,
+        authorizer=authorizer,
+        operation_store=store,
+        operation_reconciler=reconciler,
+    )
+
+    payload = {}
+    if action == "list":
+        payload = {"state": args.state, "limit": args.limit}
+    elif action == "get":
+        payload = {"operation_id": args.operation_id}
+    elif action in {"events", "reconnect"}:
+        payload = {
+            "operation_id": args.operation_id,
+            "after_sequence": args.after_sequence,
+            "limit": args.limit,
+        }
+    elif action in {"cancel", "reconcile"}:
+        if not args.confirm:
+            raise PermissionError("State-changing Control commands require --confirm.")
+        payload = {"operation_id": args.operation_id}
+    else:
+        raise ValueError("Unsupported Control operation command.")
+
+    try:
+        principal = provider.resolve_current_principal()
+    except Exception:
+        # Identity acquisition is a fail-closed security boundary. Native API
+        # failures, malformed provider output, and adapter errors all produce
+        # the same concise denial instead of leaking a traceback to the CLI.
+        raise RuntimeError(
+            "Windows process-token identity could not be established; Control command denied.",
+        ) from None
+    command = ControlCommand(
+        command_id=f"cli-{uuid4().hex}",
+        name=command_name,
+        actor=principal.subject,
+        payload=payload,
+        confirmed=getattr(args, "confirm", False),
+    )
+    result = api.dispatch(command)
+    rendered = {
+        "success": result.success,
+        "data": ControlApi._plain(result.data),
+        "error": ControlApi._plain(result.error),
+    }
+    print(json.dumps(rendered, indent=2, sort_keys=True, default=str))
+    return 0 if result.success else 1
+
+
 def _dispatch(
     args: argparse.Namespace,
     environment: EnvironmentManager,
     orchestration=None,
     application: ApplicationRuntime | None = None,
 ) -> int:
+    if args.command == "evaluation":
+        return _dispatch_evaluation(args, application)
+
+    if args.command == "control":
+        if args.control_action == "serve":
+            return _dispatch_control_server(args, application)
+        return _dispatch_control_operation(args, application)
+
     if args.command in (None, "status"):
-        return _print_services(environment)
+        return _print_services(environment, application)
+
+    if args.command == "environment":
+        action = args.environment_action
+        if action == "inspect":
+            snapshot = (
+                application.inspect_environment()
+                if application is not None
+                else environment.diagnose_environment()
+            )
+            if hasattr(snapshot, "__dataclass_fields__"):
+                rendered_snapshot = asdict(snapshot)
+            elif isinstance(snapshot, dict):
+                rendered_snapshot = snapshot
+            elif hasattr(snapshot, "__dict__"):
+                rendered_snapshot = vars(snapshot)
+            else:
+                rendered_snapshot = snapshot
+            print(json.dumps(rendered_snapshot, indent=2, sort_keys=True, default=str))
+            return 0
+        if action == "plan":
+            plan = (
+                application.plan_environment_installation(args.integrations or None)
+                if application is not None
+                else environment.plan_installation(args.integrations or None)
+            )
+            print(json.dumps(plan, indent=2, sort_keys=True, default=str))
+            return 0
+        if action == "install":
+            results = (
+                application.ensure_integrations(
+                    args.integrations or None,
+                    wheelhouse=args.wheelhouse,
+                    offline=args.offline,
+                )
+                if application is not None
+                else environment.ensure_integrations(
+                    args.integrations or None,
+                    wheelhouse=args.wheelhouse,
+                    offline=args.offline,
+                )
+            )
+            print(json.dumps(results, indent=2, sort_keys=True, default=str))
+            return 0 if all(item.get("success") for item in results) else 1
 
     if args.command == "doctor":
         failures = []
-        for spec in environment.services.list_services():
-            inspection = environment.services.health_check(spec.identifier)
-            print(f"{spec.identifier}: {inspection.state}")
+        inspections = (
+            application.diagnose_managed_services()
+            if application is not None
+            else environment.services.diagnose_services()
+        )
+        for inspection in inspections:
+            print(f"{inspection.identifier}: {inspection.state}")
             if inspection.diagnostic:
                 print(f"  {inspection.diagnostic}")
-            if inspection.state in {"degraded", "unhealthy", "failed"}:
-                failures.append(spec.identifier)
+            if inspection.state in {"unknown", "degraded", "unhealthy", "failed"}:
+                failures.append(inspection.identifier)
         if failures:
             print("Health problems: " + ", ".join(failures), file=sys.stderr)
             return 1
@@ -188,21 +1131,159 @@ def _dispatch(
     if args.command == "services":
         action = args.service_action or "list"
         if action == "list":
-            return _print_services(environment)
+            return _print_services(environment, application)
         if action == "start":
-            result = environment.services.start(args.identifier)
-            print(f"{result.identifier}: {result.state}")
+            if application is not None:
+                starter = getattr(application, "start_managed_service", None)
+                if callable(starter):
+                    result, inspection = starter(args.identifier)
+                else:
+                    result = environment.services.start(args.identifier)
+                    inspection = environment.services.health_check(args.identifier)
+            else:
+                result = environment.services.start(args.identifier)
+                inspection = environment.services.health_check(args.identifier)
+            observed_health = getattr(inspection, "healthy", None)
+            observed_state = str(getattr(inspection, "state", "")).lower()
+            health = (
+                "healthy" if observed_health is True or (
+                    observed_health is None and observed_state in {"healthy", "ready"}
+                )
+                else "unhealthy" if observed_health is False
+                else "health=unknown"
+            )
+            print(f"{result.identifier}: {result.state} ({health})")
+            if result.diagnostic:
+                print(result.diagnostic)
+            return 0 if result.success else 1
+        if action == "recover":
+            if application is not None:
+                result, inspection = application.recover_managed_service(
+                    args.identifier, max_attempts=args.attempts,
+                )
+            else:
+                result = environment.services.recover(
+                    args.identifier, max_attempts=args.attempts,
+                )
+                inspection = environment.services.inspect(args.identifier)
+            health = "healthy" if inspection.healthy is True else "unhealthy" if inspection.healthy is False else "health=unknown"
+            print(f"{result.identifier}: {result.state} ({health})")
             if result.diagnostic:
                 print(result.diagnostic)
             return 0 if result.success else 1
         if action == "stop":
-            result = environment.services.stop(args.identifier)
-            print(f"{result.identifier}: {result.state}")
+            if application is not None:
+                result, inspection = application.stop_managed_service(args.identifier)
+            else:
+                result = environment.services.stop(args.identifier)
+                inspection = environment.services.inspect(args.identifier)
+            print(f"{result.identifier}: {inspection.state}")
             if result.diagnostic:
                 print(result.diagnostic)
             return 0 if result.success else 1
 
     if args.command == "worker":
+        if args.worker_action == "provision-supervisor":
+            from integrations.windows_supervisor_provisioning import (
+                provision_current_user_supervisor_deployment,
+            )
+            result = provision_current_user_supervisor_deployment(root_id=args.root_id)
+            print("Supervisor deployment provisioned.")
+            print(f"Deployment config: {result.deployment_config}")
+            print(f"Supervisor root: {result.root_path}")
+            print("Use these exact arguments for worker install and worker run:")
+            print(" ".join(result.to_cli_arguments()))
+            return 0
+        from integrations.worker_status import WorkerStatusStore
+        if args.worker_action in {"install", "start", "scheduled-status", "uninstall"}:
+            from integrations.windows_task_scheduler import WindowsTaskScheduler
+            policy_path = getattr(
+                args, "authorization_policy",
+                Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+            )
+            supervisor_options = _supervisor_deployment_cli_options(args)
+            if args.worker_action == "install" and supervisor_options:
+                from integrations.windows_acl_handles import WindowsDirectoryIdentity
+                from integrations.windows_supervisor_deployment import load_trusted_deployment_config
+                deployment = load_trusted_deployment_config(
+                    args.supervisor_deployment_config,
+                    trusted_directory_identity=WindowsDirectoryIdentity(
+                        args.supervisor_trusted_directory_volume_serial,
+                        args.supervisor_trusted_directory_file_index,
+                    ),
+                    trusted_directory_dacl_sddl=args.supervisor_trusted_directory_dacl_sddl,
+                    trusted_file_dacl_sddl=args.supervisor_trusted_file_dacl_sddl,
+                )
+                if deployment.resolve_root(args.supervisor_root_id) is None:
+                    raise ValueError("Selected supervisor root is not present in the trusted deployment.")
+            manager = WindowsTaskScheduler(
+                args.worker_id,
+                policy_path=policy_path,
+                working_directory=Path.cwd(),
+                supervisor_options=supervisor_options if args.worker_action == "install" else (),
+            )
+            if args.worker_action == "install":
+                if not policy_path.is_file():
+                    raise ValueError(f"Authorization policy does not exist: {policy_path}")
+                manager.install()
+                print(f"Worker {args.worker_id}: installed for current-user logon.")
+                print("The task uses an interactive token; no password is stored.")
+                return 0
+            if args.worker_action == "start":
+                manager.start()
+                print(f"Worker {args.worker_id}: scheduled task start requested.")
+                return 0
+            if args.worker_action == "scheduled-status":
+                print(manager.status())
+                return 0
+            manager.uninstall()
+            print(f"Worker {args.worker_id}: scheduled task uninstalled.")
+            return 0
+        if args.worker_action == "stop":
+            from integrations.worker_control import WorkerControlStore
+            record = WorkerStatusStore.read(args.worker_id)
+            if record is None:
+                print(f"Worker {args.worker_id}: no status record", file=sys.stderr)
+                return 1
+            service = record["service"]
+            state = service.get("state", "unknown")
+            if state in {"stopped", "failed"} or not record["process_alive"]:
+                print(f"Worker {args.worker_id}: already {state}")
+                return 0 if state == "stopped" else 1
+            if record["heartbeat_stale"]:
+                print(
+                    f"Worker {args.worker_id}: stale heartbeat; refusing stop request.",
+                    file=sys.stderr,
+                )
+                return 1
+            if os.name == "nt":
+                from integrations.windows_task_scheduler import WindowsTaskScheduler
+                scheduler = WindowsTaskScheduler(
+                    args.worker_id,
+                    policy_path=Path(__file__).resolve().parents[1] / "config" / "task-authorization-policy.json",
+                    working_directory=Path.cwd(),
+                )
+                scheduler.disable()
+            WorkerControlStore(args.worker_id).request_stop()
+            print(f"Worker {args.worker_id}: graceful shutdown requested.")
+            return 0
+        if args.worker_action == "status":
+            record = WorkerStatusStore.read(args.worker_id)
+            if record is None:
+                print(f"Worker {args.worker_id}: no status record")
+                return 1
+            service = record["service"]
+            state = service.get("state", "unknown")
+            terminal = state in {"stopped", "failed"}
+            stale = not terminal and (record["heartbeat_stale"] or not record["process_alive"])
+            print(f"Worker: {args.worker_id}")
+            print(f"Status: {'stale' if stale else state}")
+            print(f"PID: {record['pid']}")
+            print(f"Heartbeat age: {record['heartbeat_age_seconds']}s")
+            print("Service: " + json.dumps(service, sort_keys=True))
+            if record.get("health") is not None:
+                print("Health: " + json.dumps(record["health"], sort_keys=True))
+            return 1 if stale or state == "failed" else 0
         if args.worker_action != "run":
             return 2
         if application is None:
@@ -220,13 +1301,68 @@ def _dispatch(
             max_recoveries_per_cycle=args.max_recoveries_per_cycle,
             max_consecutive_failures=args.max_consecutive_failures,
             maximum_backoff_seconds=args.maximum_backoff,
+            idle_timeout_seconds=(None if args.persistent else args.idle_timeout),
+            startup_recovery=getattr(application, "_windows_supervisor_startup_recovery", None),
+            recover_before_ready=bool(getattr(application, "_windows_supervisor_recover_before_ready", False)),
         )
 
         def _ready(snapshot):
             print("Worker ready: " + json.dumps(snapshot, sort_keys=True), flush=True)
-            print("Press Ctrl+C to request graceful shutdown.", flush=True)
+            if args.persistent:
+                print("Persistent mode: press Ctrl+C to request graceful shutdown.", flush=True)
+            else:
+                print(
+                    f"On-demand mode: worker will exit after {args.idle_timeout:g} idle seconds.",
+                    flush=True,
+                )
 
-        result = WorkerHost(service).run(on_ready=_ready)
+        def _shutdown_overdue(snapshot):
+            print(
+                "Worker shutdown overdue; continuing to drain active executions: "
+                + json.dumps(snapshot, sort_keys=True),
+                file=sys.stderr,
+                flush=True,
+            )
+
+        from integrations.worker_control import WorkerControlStore
+        status_store = WorkerStatusStore(args.worker_id)
+        control_store = WorkerControlStore(args.worker_id)
+        status_store.acquire()
+        try:
+            control_store.clear()
+            status_store.publish({"state": "starting", "ready": False})
+
+            def _publish_status(snapshot):
+                health = snapshot.pop("health", None)
+                status_store.publish(snapshot, health=health)
+
+            def _on_ready(snapshot):
+                _ready(snapshot)
+                _publish_status(snapshot)
+
+            result = WorkerHost(service).run(
+                on_ready=_on_ready,
+                on_status=_publish_status,
+                should_stop=control_store.consume_stop_request,
+                on_shutdown_overdue=_shutdown_overdue,
+                shutdown_timeout_seconds=args.shutdown_timeout,
+            )
+        except Exception as exc:
+            status_store.close({
+                "state": "failed",
+                "ready": False,
+                "can_exit": True,
+                "startup_error": type(exc).__name__,
+            })
+            raise
+        finally:
+            final_snapshot = result.snapshot if "result" in locals() else None
+            health_method = getattr(service, "health_snapshot", None)
+            try:
+                final_health = health_method() if callable(health_method) else None
+            except Exception:
+                final_health = None
+            status_store.close(final_snapshot, health=final_health)
         print(
             "Worker stopped: " + json.dumps(result.snapshot, sort_keys=True),
             flush=True,
@@ -275,6 +1411,108 @@ def _dispatch(
             return 0
         if args.task_action == "show":
             _print_task(orchestration.get_task(args.task_id))
+            return 0
+        if args.task_action == "ready":
+            task = orchestration.find_ready_task()
+            if task is None:
+                print("No task is currently eligible for worker dispatch.")
+                return 0
+            _print_task(task)
+            return 0
+        if args.task_action == "cancel":
+            task = orchestration.get_task(args.task_id)
+            updated = orchestration.transition_task(
+                task.id,
+                TaskStatus.CANCELLED,
+                expected_version=task.version,
+                reason=args.reason,
+                actor=args.cancelled_by,
+            )
+            print(f"Task {updated.id}: {updated.status.value}")
+            return 0
+        if args.task_action == "progress":
+            snapshot = orchestration.get_task_progress(
+                args.task_id, event_limit=args.event_limit,
+            )
+            task = snapshot.task
+            print(f"Task: {task.id}")
+            print(f"Status: {task.status.value}")
+            print(f"Attempts: {len(snapshot.attempts)}")
+            print(
+                "Attempt states: "
+                f"succeeded={snapshot.succeeded_attempts} "
+                f"failed={snapshot.failed_attempts} "
+                f"running={snapshot.running_attempts} "
+                f"queued={snapshot.queued_attempts}"
+            )
+            print(f"Last activity: {snapshot.last_activity_at.isoformat()}")
+            print(
+                f"Recent events: {len(snapshot.recent_events)} "
+                f"(latest sequence {snapshot.latest_event_sequence})"
+            )
+            for attempt in snapshot.attempts:
+                print(
+                    f"  Attempt {attempt.id}: {attempt.status.value} "
+                    f"harness={attempt.harness_id or '-'} "
+                    f"model={attempt.model_id or '-'}"
+                )
+            for event in snapshot.recent_events:
+                print(
+                    f"  Event {event.sequence}: {event.event_type} "
+                    f"[{event.occurred_at.isoformat()}]"
+                )
+            return 0
+        if args.task_action == "result":
+            snapshot = orchestration.get_task_progress(
+                args.task_id, event_limit=1,
+            )
+            task = snapshot.task
+            print(f"Task: {task.id}")
+            print(f"Outcome: {task.status.value}")
+            if not snapshot.attempts:
+                print("Execution: no persisted attempts.")
+            results_by_attempt = {
+                item.attempt_id: item
+                for item in orchestration.get_task_results(args.task_id)
+            }
+            for attempt in snapshot.attempts:
+                print(f"Attempt: {attempt.id}")
+                print(f"  Status: {attempt.status.value}")
+                print(f"  Harness: {attempt.harness_id or '-'}")
+                print(f"  Model: {attempt.model_id or '-'}")
+                print(f"  Started: {attempt.started_at.isoformat() if attempt.started_at else '-'}")
+                print(f"  Finished: {attempt.finished_at.isoformat() if attempt.finished_at else '-'}")
+                print(f"  Failure category: {attempt.failure_category or '-'}")
+                result = results_by_attempt.get(str(attempt.id))
+                if result is not None:
+                    print("  Output:")
+                    print(result.output if result.output else "  (empty)")
+            if not results_by_attempt:
+                print("Output: not available; no persisted redacted result exists.")
+            print("Artifacts: use task artifacts TASK_ID ATTEMPT_ID to list verified deliverables.")
+            return 0
+        if args.task_action == "artifacts":
+            artifacts = orchestration.list_task_artifacts(
+                args.task_id, args.attempt_id,
+            )
+            if not artifacts:
+                print("No artifacts are available for this attempt.")
+                return 0
+            for item in artifacts:
+                print(
+                    f"{item.artifact_id}  {item.name}  "
+                    f"{item.media_type}  {item.size_bytes} bytes  sha256={item.sha256}"
+                )
+            return 0
+        if args.task_action == "artifact":
+            stored = orchestration.get_task_artifact(
+                args.task_id, args.attempt_id, args.artifact_id,
+            )
+            if stored is None:
+                raise ValueError("Artifact not found for this task and attempt.")
+            artifact, content = stored
+            destination = _write_artifact_export(args.output, content)
+            print(f"Exported {artifact.name} ({artifact.size_bytes} bytes) to {destination}")
             return 0
         if args.task_action == "events":
             for event in orchestration.list_task_events(
@@ -384,18 +1622,30 @@ def _dispatch(
                 else Path(__file__).resolve().parents[1] / "config" / "orchestration-planning.json"
             )
             roles, profiles, context_tokens = load_planning_configuration(config_path)
+            if args.use_promoted_routes:
+                if application.database_runtime is None:
+                    raise RuntimeError("Promoted routing profiles require configured PostgreSQL.")
+                from core.evaluation import PostgresEvaluationStore
+                promoted_profiles = PostgresEvaluationStore(
+                    application.database_runtime,
+                ).list_active_routing_profiles()
+                merged_profiles = {
+                    (profile.harness_id.casefold(), profile.model_id.casefold()): profile
+                    for profile in profiles
+                }
+                for item in promoted_profiles:
+                    promoted = RoutingCandidate(
+                        harness_id=item["harness_id"],
+                        model_id=item["model_id"],
+                        local=item["local"],
+                        quality_score=float(item["quality_score"]),
+                        latency_seconds=float(item["latency_seconds"]),
+                        estimated_cost=float(item["estimated_cost"]),
+                        metadata=item.get("metadata", {}),
+                    )
+                    merged_profiles[(promoted.harness_id.casefold(), promoted.model_id.casefold())] = promoted
+                profiles = tuple(merged_profiles.values())
             task = orchestration.get_task(args.task_id)
-            if task.status.value != "created":
-                raise ValueError(
-                    f"Task must be CREATED before this one-shot preparation command; found {task.status.value}."
-                )
-            inventory = application.discover_capabilities()
-            candidates = build_routing_candidates(inventory, profiles)
-            if not candidates:
-                raise ValueError(
-                    "No configured routing profile matches a currently verified target. "
-                    "Run 'frank task targets' and update the planning configuration."
-                )
             approved_by = validate_approver_identity(args.approved_by)
             if args.task_type is not None and not args.task_type.strip():
                 raise ValueError("--task-type must be non-empty when supplied.")
@@ -407,26 +1657,105 @@ def _dispatch(
             acceptance_criteria = tuple(args.acceptance_criteria)
             if any(not value.strip() for value in acceptance_criteria):
                 raise ValueError("--acceptance-criteria values must be non-empty.")
-            role = assign_role(
-                roles,
-                required_capabilities=approved_capabilities,
-                task_type=args.task_type,
-            )
-            if role is None:
+
+            analysis = approval = None
+            if task.status == TaskStatus.PLANNING:
+                history = []
+                after_sequence = 0
+                while True:
+                    page = orchestration.list_task_events(
+                        task.id, after_sequence=after_sequence, limit=1000,
+                    )
+                    history.extend(page)
+                    if len(page) < 1000:
+                        break
+                    after_sequence = page[-1].sequence
+                proposals = [e for e in history if e.event_type == "task_analysis.proposed"]
+                approvals = [e for e in history if e.event_type == "task_analysis.approved"]
+                if (
+                    len(proposals) != 1
+                    or len(approvals) != 1
+                    or approvals[0].sequence <= proposals[0].sequence
+                ):
+                    raise ValueError(
+                        "PLANNING task must have exactly one ordered durable analysis proposal "
+                        "and approval; ambiguous evidence cannot be resumed safely."
+                    )
+                proposal, approval_event = proposals[0].payload, approvals[0]
+                approval_payload = approval_event.payload
+                if not isinstance(proposal, dict) or not isinstance(approval_payload, dict):
+                    raise ValueError("Persisted task-analysis evidence is malformed.")
+                evidence_payload = proposal.get("evidence")
+                if not isinstance(evidence_payload, list):
+                    raise ValueError("Persisted task-analysis evidence excerpts are malformed.")
+                try:
+                    analysis = TaskAnalysis(
+                        suggested_task_type=proposal.get("suggested_task_type"),
+                        suggested_capabilities=tuple(proposal.get("suggested_capabilities", ())),
+                        acceptance_criteria=tuple(proposal.get("acceptance_criteria", ())),
+                        evidence=tuple(TaskEvidence(**item) for item in evidence_payload),
+                        confidence=proposal["confidence"],
+                        analyzer_id=proposal["analyzer_id"],
+                    )
+                    approval = ApprovedTaskAnalysis(
+                        task_type=approval_payload["task_type"],
+                        required_capabilities=tuple(approval_payload["required_capabilities"]),
+                        acceptance_criteria=tuple(approval_payload["acceptance_criteria"]),
+                        approved_by=approval_event.actor,
+                        analyzer_id=approval_payload["analyzer_id"],
+                        request_fingerprint=approval_payload["request_fingerprint"],
+                        analysis_fingerprint=approval_payload["analysis_fingerprint"],
+                    )
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError("Persisted task-analysis approval evidence is invalid.") from exc
+                if (
+                    proposal.get("schema_version") != 1
+                    or approval_payload.get("schema_version") != 1
+                    or proposal.get("analysis_fingerprint") != approval.analysis_fingerprint
+                    or proposal.get("request_fingerprint") != approval.request_fingerprint
+                    or proposal.get("analyzer_id") != approval.analyzer_id
+                ):
+                    raise ValueError("Persisted task-analysis fingerprints or schema versions do not match.")
+                if (
+                    (args.task_type is not None and args.task_type != approval.task_type)
+                    or (args.require_capability and approved_capabilities != approval.required_capabilities)
+                    or (args.acceptance_criteria and acceptance_criteria != approval.acceptance_criteria)
+                ):
+                    raise ValueError("Resume options conflict with the persisted human approval.")
+                print("Resuming PLANNING task from its persisted analysis and approval.")
+            elif task.status != TaskStatus.CREATED:
                 raise ValueError(
-                    "No configured role satisfies the explicitly approved task type/capabilities."
+                    "Task preparation requires CREATED or an approved PLANNING task; "
+                    f"found {task.status.value}."
                 )
-            route = select_route(
-                candidates,
-                RoutingPolicy(
-                    required_capabilities=frozenset(approved_capabilities),
-                    required_context_tokens=context_tokens,
-                ),
-            )
-            if route.selected is None:
+            inventory = application.discover_capabilities()
+            candidates = build_routing_candidates(inventory, profiles)
+            if not candidates:
                 raise ValueError(
-                    "No verified target satisfies the approved capabilities and context requirement."
+                    "No configured routing profile matches a currently verified target. "
+                    "Run 'frank task targets' and update the planning configuration."
                 )
+            if task.status == TaskStatus.CREATED:
+                role = assign_role(
+                    roles,
+                    required_capabilities=approved_capabilities,
+                    task_type=args.task_type,
+                )
+                if role is None:
+                    raise ValueError(
+                        "No configured role satisfies the explicitly approved task type/capabilities."
+                    )
+                route = select_route(
+                    candidates,
+                    RoutingPolicy(
+                        required_capabilities=frozenset(approved_capabilities),
+                        required_context_tokens=context_tokens,
+                    ),
+                )
+                if route.selected is None:
+                    raise ValueError(
+                        "No verified target satisfies the approved capabilities and context requirement."
+                    )
 
             coordinator = application.create_task_preparation_coordinator(
                 analyzer=ExplicitTaskAnalyzer(),
@@ -434,24 +1763,27 @@ def _dispatch(
                 roles=roles,
                 required_context_tokens=context_tokens,
             )
-            analyzed = coordinator.analyze(
-                task.id, expected_version=task.version, actor=approved_by,
-            )
-            approved = coordinator.approve(
-                task.id,
-                analyzed.analysis,
-                expected_version=analyzed.task.version,
-                approved_by=approved_by,
-                task_type=args.task_type,
-                required_capabilities=approved_capabilities,
-                acceptance_criteria=acceptance_criteria,
-            )
+            if task.status == TaskStatus.CREATED:
+                analyzed = coordinator.analyze(
+                    task.id, expected_version=task.version, actor=approved_by,
+                )
+                approved = coordinator.approve(
+                    task.id,
+                    analyzed.analysis,
+                    expected_version=analyzed.task.version,
+                    approved_by=approved_by,
+                    task_type=args.task_type,
+                    required_capabilities=approved_capabilities,
+                    acceptance_criteria=acceptance_criteria,
+                )
+                analysis = analyzed.analysis
+                approval = approved.approval
+                expected_version = approved.task.version
+            else:
+                expected_version = task.version
             submission = coordinator.prepare(
-                task.id,
-                analyzed.analysis,
-                approved.approval,
-                expected_version=approved.task.version,
-                actor=approved_by,
+                task.id, analysis, approval,
+                expected_version=expected_version, actor=approved_by,
             )
             print(f"Task prepared: {submission.task.id}")
             print(f"Status: {submission.task.status.value}")
@@ -483,11 +1815,13 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             return 0
         if line.casefold() in {"help", "?"}:
             print("Commands: status, services [list|start ID|stop ID], doctor")
-            print("          worker run --worker-id ID")
+            print("          worker run --worker-id ID [--idle-timeout SECONDS | --persistent]")
+            print("          worker status|stop|install|start|scheduled-status|uninstall --worker-id ID")
             print("          task submit \"INSTRUCTION\" [--project ID] [--checkout UUID]")
             print("          task show TASK_ID | task events TASK_ID | task targets")
             print("          task prepare TASK_ID --approved-by ID [--task-type TYPE] [--require-capability CAP]")
             print("          task authorize approve|reject|revoke TASK_ID [identity/reason options]")
+            print("          control operations list|get|events|reconnect|cancel|reconcile ...")
             continue
 
         try:
@@ -506,7 +1840,48 @@ def _interactive(environment: EnvironmentManager, orchestration=None, applicatio
             print(f"Error: {exc}", file=sys.stderr)
 
 
-def _create_cli_application() -> ApplicationRuntime:
+def _supervisor_deployment_cli_options(args) -> tuple[str, ...]:
+    """Validate and serialize explicit installer trust anchors for worker CLI."""
+    names = (
+        "supervisor_deployment_config", "supervisor_root_id",
+        "supervisor_trusted_directory_volume_serial",
+        "supervisor_trusted_directory_file_index",
+        "supervisor_trusted_directory_dacl_sddl",
+        "supervisor_trusted_file_dacl_sddl",
+    )
+    values = {name: getattr(args, name, None) for name in names}
+    if values["supervisor_deployment_config"] is None:
+        if any(value is not None for name, value in values.items() if name != "supervisor_deployment_config"):
+            raise ValueError("Supervisor trust anchors require --supervisor-deployment-config.")
+        return ()
+    missing = [name for name, value in values.items() if value is None]
+    if missing:
+        raise ValueError("Detached supervisor configuration requires all installer trust anchors.")
+    config_path = Path(values["supervisor_deployment_config"])
+    if not config_path.is_absolute():
+        raise ValueError("Supervisor deployment config path must be absolute.")
+    if not isinstance(values["supervisor_root_id"], str) or not values["supervisor_root_id"].strip():
+        raise ValueError("Supervisor root ID must be non-empty.")
+    for name in ("supervisor_trusted_directory_volume_serial", "supervisor_trusted_directory_file_index"):
+        if type(values[name]) is not int or values[name] < 0:
+            raise ValueError("Supervisor directory identity values must be non-negative integers.")
+    if values["supervisor_trusted_directory_file_index"] == 0:
+        raise ValueError("Supervisor directory file index must be positive.")
+    for name in ("supervisor_trusted_directory_dacl_sddl", "supervisor_trusted_file_dacl_sddl"):
+        if not isinstance(values[name], str) or not values[name].strip():
+            raise ValueError("Supervisor trust DACL anchors must be non-empty strings.")
+    pairs = (
+        ("--supervisor-deployment-config", str(values["supervisor_deployment_config"])),
+        ("--supervisor-root-id", values["supervisor_root_id"]),
+        ("--supervisor-trusted-directory-volume-serial", str(values["supervisor_trusted_directory_volume_serial"])),
+        ("--supervisor-trusted-directory-file-index", str(values["supervisor_trusted_directory_file_index"])),
+        ("--supervisor-trusted-directory-dacl-sddl", values["supervisor_trusted_directory_dacl_sddl"]),
+        ("--supervisor-trusted-file-dacl-sddl", values["supervisor_trusted_file_dacl_sddl"]),
+    )
+    return tuple(item for pair in pairs for item in pair)
+
+
+def _create_cli_application(args=None) -> ApplicationRuntime:
     """Compose the shared runtime and start configured required services."""
     config_root = Path(__file__).resolve().parents[1] / "config"
     required_configuration = (
@@ -516,10 +1891,55 @@ def _create_cli_application() -> ApplicationRuntime:
     )
     database_configured = all(path.is_file() for path in required_configuration)
 
+    registry_factory = None
+    composition_holder = {}
+    if args is not None and getattr(args, "command", None) == "worker" and getattr(args, "worker_action", None) == "run":
+        supervisor_options = _supervisor_deployment_cli_options(args)
+        if supervisor_options:
+            from integrations.windows_acl_handles import WindowsDirectoryIdentity
+            from integrations.windows_supervisor_deployment import load_trusted_deployment_config
+            from integrations.windows_supervisor_worker_composition import (
+                build_installed_windows_supervisor_worker_composition,
+            )
+
+            def registry_factory(database):
+                if database is None:
+                    raise RuntimeError("Detached Windows supervisors require configured PostgreSQL.")
+                deployment = load_trusted_deployment_config(
+                    args.supervisor_deployment_config,
+                    trusted_directory_identity=WindowsDirectoryIdentity(
+                        args.supervisor_trusted_directory_volume_serial,
+                        args.supervisor_trusted_directory_file_index,
+                    ),
+                    trusted_directory_dacl_sddl=args.supervisor_trusted_directory_dacl_sddl,
+                    trusted_file_dacl_sddl=args.supervisor_trusted_file_dacl_sddl,
+                )
+                composition = build_installed_windows_supervisor_worker_composition(
+                    database=database,
+                    deployment=deployment,
+                    worker_id=args.worker_id,
+                    root_id=args.supervisor_root_id,
+                    deployment_config_path=args.supervisor_deployment_config,
+                    database_config_root=config_root,
+                    trusted_directory_identity=WindowsDirectoryIdentity(
+                        args.supervisor_trusted_directory_volume_serial,
+                        args.supervisor_trusted_directory_file_index,
+                    ),
+                    trusted_directory_dacl_sddl=args.supervisor_trusted_directory_dacl_sddl,
+                    trusted_file_dacl_sddl=args.supervisor_trusted_file_dacl_sddl,
+                )
+                composition_holder["value"] = composition
+                return composition.harness_registry
+
     application = create_application(
         auto_activate_integrations=False,
         database_bootstrap_config_root=(config_root if database_configured else None),
+        harness_registry_factory=registry_factory,
     )
+    composition = composition_holder.get("value")
+    if composition is not None:
+        application._windows_supervisor_startup_recovery = composition.startup_recovery
+        application._windows_supervisor_recover_before_ready = True
     try:
         application.start_required_services()
     except Exception:
@@ -539,8 +1959,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "evaluation" and args.evaluation_group in {"fixtures", "routes"}:
+        try:
+            return _dispatch_evaluation(args, None)
+        except (KeyError, OSError, PermissionError, RuntimeError, TypeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+    if args.command == "worker" and args.worker_action in {
+        "status", "stop", "install", "start", "scheduled-status", "uninstall",
+    }:
+        try:
+            return _dispatch(args, None)
+        except (KeyError, PermissionError, RuntimeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
     try:
-        application = _create_cli_application()
+        if args.command == "worker" and args.worker_action == "run":
+            application = _create_cli_application(args)
+        else:
+            application = _create_cli_application()
     except Exception as exc:
         print(
             f"Frankenstein startup failed: {type(exc).__name__}: {exc}",

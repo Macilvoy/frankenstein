@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import json
 from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
@@ -13,6 +14,7 @@ from core.context.evaluation import ContextPreparationMetrics
 from core.context.models import ContextRequest, ContextResult
 from core.context.providers import KnowledgeProvider, MemoryProvider
 from core.context.retrieval import RepositoryRetriever
+from core.resources.task_store import TaskResourceStore
 from core.context.hindsight import (
     HindsightMemoryConfig,
     HindsightMemoryProvider,
@@ -21,6 +23,8 @@ from core.context.openwiki import OpenWikiKnowledgeProvider
 from core.context.llmlingua import LLMLinguaCompressor
 from core.context.llmlingua_runtime import LLMLinguaRuntimeAdapter
 from core.environment import EnvironmentManager
+from core.environment.manager import EnvironmentDiagnosticSnapshot
+from core.environment.services import ServiceInspection, ServiceOperationResult
 from core.projects.location_registry import ProjectLocationRegistry
 from core.projects.runtime import load_registered_project_runtime
 from core.orchestrator.database import DatabaseRuntime
@@ -42,6 +46,8 @@ from integrations.registry import (
 )
 from integrations.execution import HarnessExecutionCoordinator
 from integrations.worker import HarnessWorker
+from integrations.worker_service import WorkerService
+from integrations.task_request import TaskExecutionRequestFactory
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,7 @@ class ApplicationRuntime:
     _closed: bool = False
     database_runtime: DatabaseRuntime | None = None
     task_repository: PostgresTaskRepository | None = None
+    task_resource_store: TaskResourceStore | None = None
     worker_coordinator: WorkerCoordinator | None = None
     task_control_service: TaskControlService | None = None
     orchestration: OrchestrationService | None = None
@@ -72,11 +79,262 @@ class ApplicationRuntime:
     harness_execution_coordinator: HarnessExecutionCoordinator | None = None
     authorization_evaluator: AuthorizationPolicyEvaluator | None = None
     policy_context_provider: Any = None
+    project_authorization_resolver: Any = None
+
+    def inspect_environment(self) -> EnvironmentDiagnosticSnapshot:
+        """Return a read-only environment snapshot for headless interfaces."""
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.diagnose_environment()
+
+    def diagnose_managed_services(self) -> tuple[ServiceInspection, ...]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.services.diagnose_services()
+
+    def plan_environment_installation(self, identifiers=None) -> tuple[dict, ...]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.plan_installation(identifiers)
+
+    def ensure_integrations(self, identifiers=None, *, wheelhouse=None, offline=False):
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.ensure_integrations(
+            identifiers, wheelhouse=wheelhouse, offline=offline,
+        )
+
+    def list_managed_services(self):
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.services.list_services()
+
+    def inspect_managed_service(self, identifier: str) -> ServiceInspection:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        return self.environment.services.inspect(identifier)
+
+    def start_managed_service(self, identifier: str) -> tuple[ServiceOperationResult, ServiceInspection]:
+        """Start a service and return its separately observed health state."""
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        operation = self.environment.services.start(identifier)
+        inspection = self.environment.services.health_check(identifier)
+        if operation.success and (inspection.state != "ready" or inspection.healthy is not True):
+            raise RuntimeError(
+                f"Service {identifier!r} did not become healthy after startup: "
+                f"{inspection.diagnostic or inspection.state}."
+            )
+        return operation, inspection
+
+    def recover_managed_service(
+        self, identifier: str, *, max_attempts: int = 2,
+    ) -> tuple[ServiceOperationResult, ServiceInspection]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        operation = self.environment.services.recover(
+            identifier, max_attempts=max_attempts,
+        )
+        inspection = self.environment.services.inspect(identifier)
+        if operation.success and (inspection.state != "ready" or inspection.healthy is not True):
+            raise RuntimeError(
+                f"Service {identifier!r} recovery did not establish readiness: "
+                f"{inspection.diagnostic or inspection.state}."
+            )
+        return operation, inspection
+
+    def stop_managed_service(self, identifier: str) -> tuple[ServiceOperationResult, ServiceInspection]:
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        operation = self.environment.services.stop(identifier)
+        inspection = self.environment.services.inspect(identifier)
+        if operation.success and inspection.state not in {"stopped", "not_installed"}:
+            raise RuntimeError(
+                f"Service {identifier!r} did not reach a stopped state: "
+                f"{inspection.diagnostic or inspection.state}."
+            )
+        return operation, inspection
+
+    def start_required_services(
+        self,
+        required_service_ids: tuple[str, ...] | None = None,
+    ) -> tuple:
+        """Start and verify services required by the configured application.
+
+        By default, PostgreSQL is required only when orchestration is
+        configured. Callers may provide an explicit service list for other
+        capability-specific startup paths. Existing healthy services are
+        reused; installation and database migrations remain separate steps.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+
+        if required_service_ids is None:
+            required_service_ids = (
+                ("postgresql",) if self.orchestration is not None else ()
+            )
+
+        if not isinstance(required_service_ids, tuple) or any(
+            not isinstance(item, str) or not item.strip()
+            for item in required_service_ids
+        ):
+            raise TypeError("required_service_ids must be a tuple of non-empty strings.")
+
+        if len({item.casefold() for item in required_service_ids}) != len(
+            required_service_ids
+        ):
+            raise ValueError("Required service identifiers must be unique.")
+
+        if not required_service_ids:
+            return ()
+
+        service_manager = getattr(self.environment, "services", None)
+        if service_manager is None:
+            raise RuntimeError(
+                "Required services cannot be started: Environment Manager "
+                "does not expose a service manager."
+            )
+
+        results = []
+        for identifier in required_service_ids:
+            operation = service_manager.start(identifier)
+            inspection = service_manager.health_check(identifier)
+            if (
+                not operation.success
+                or inspection.state != "ready"
+                or inspection.healthy is not True
+            ):
+                diagnostic = inspection.diagnostic or operation.diagnostic
+                raise RuntimeError(
+                    f"Required service {identifier!r} is not ready: "
+                    f"{diagnostic or inspection.state}."
+                )
+            results.append(operation)
+            self.diagnostics.append(
+                f"Required service {identifier} is ready."
+            )
+
+        return tuple(results)
+
+    def discover_capabilities(self):
+        """Discover currently available harness/model targets on explicit request.
+
+        Model discovery is intentionally lazy: application startup does not
+        invoke external CLIs or refresh provider catalogs.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        if self.harness_registry is None:
+            raise RuntimeError("Harness registry is not configured.")
+
+        from core.orchestrator.capabilities import CapabilityCatalog
+        from integrations.model_discovery import (
+            CodexModelDiscoveryProvider,
+            CompositeModelDiscoveryProvider,
+            HermesModelDiscoveryProvider,
+            OmpModelDiscoveryProvider,
+        )
+
+        provider = CompositeModelDiscoveryProvider((
+            CodexModelDiscoveryProvider(),
+            HermesModelDiscoveryProvider(),
+            OmpModelDiscoveryProvider(),
+        ))
+        catalog = CapabilityCatalog(
+            registry=self.harness_registry,
+            model_provider=provider,
+            compatibility_provider=provider,
+        )
+        return catalog.discover()
+
+    def create_task_preparation_coordinator(
+        self,
+        *,
+        analyzer,
+        routing_profiles: Sequence,
+        roles: Sequence,
+        required_context_tokens: int = 0,
+    ):
+        """Compose durable task preparation with this runtime's verified discovery.
+
+        The returned coordinator can analyze, obtain explicit approval and
+        prepare a queued attempt. It does not start a worker or dispatch a harness.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        if self.orchestration is None:
+            raise RuntimeError("PostgreSQL orchestration is not configured.")
+        if self.harness_registry is None:
+            raise RuntimeError("Harness registry is not configured.")
+
+        from core.orchestrator.preparation import TaskPreparationCoordinator
+
+        def _validate_project_context(task: TaskRecord) -> ContextResult:
+            location_id = (
+                UUID(task.request.checkout_id)
+                if task.request.checkout_id is not None
+                else None
+            )
+            return self._build_context_result(
+                ContextRequest(
+                    task_id=str(task.id),
+                    task_description=task.request.request,
+                    project_id=task.request.project_id,
+                    checkout_location_id=task.request.checkout_id,
+                    task_resources=task.request.task_resources,
+                ),
+                location_id=location_id,
+            )
+
+        def _validate_project_resource_compatibility(
+            task: TaskRecord, harness_id: str,
+        ) -> None:
+            if task.request.project_id is None:
+                return
+            if self.location_registry is None:
+                raise RuntimeError("Project location registry is not configured.")
+            if self.builtin_resource_root is None or self.global_resource_root is None:
+                raise RuntimeError("Resource roots are not configured.")
+            location_id = (
+                UUID(task.request.checkout_id)
+                if task.request.checkout_id is not None
+                else None
+            )
+            runtime = load_registered_project_runtime(
+                task.request.project_id,
+                builtin_root=self.builtin_resource_root,
+                global_root=self.global_resource_root,
+                location_registry=self.location_registry,
+                location_id=location_id,
+            )
+            for resource in runtime.resources.resources:
+                compatibility = resource.manifest.get("compatibility", {})
+                supported_harnesses = compatibility.get("harnesses", ())
+                if supported_harnesses and harness_id.casefold() not in {
+                    item.casefold() for item in supported_harnesses
+                }:
+                    raise RuntimeError(
+                        f"Project resource '{resource.manifest['id']}@{resource.manifest['version']}' "
+                        f"does not support selected harness '{harness_id}'."
+                    )
+
+        return TaskPreparationCoordinator(
+            orchestration=self.orchestration,
+            analyzer=analyzer,
+            capability_catalog=self,
+            routing_profiles=routing_profiles,
+            roles=roles,
+            required_context_tokens=required_context_tokens,
+            project_context_builder=_validate_project_context,
+            project_resource_compatibility_validator=(
+                _validate_project_resource_compatibility
+            ),
+        )
 
     def create_harness_worker(
         self,
         *,
-        request_factory,
+        request_factory=None,
         worker_id: str,
         lease_seconds: int = 60,
         authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
@@ -89,6 +347,50 @@ class ApplicationRuntime:
         """
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
+
+        if request_factory is None:
+            if self.location_registry is None:
+                raise RuntimeError(
+                    "Default harness request construction requires the trusted "
+                    "project-location registry."
+                )
+
+            def _validate_dispatch_resource_compatibility(
+                task: TaskRecord, harness_id: str,
+            ) -> None:
+                if task.request.project_id is None:
+                    return
+                if self.builtin_resource_root is None or self.global_resource_root is None:
+                    raise RuntimeError("Resource roots are not configured.")
+                location_id = (
+                    UUID(task.request.checkout_id)
+                    if task.request.checkout_id is not None
+                    else None
+                )
+                runtime = load_registered_project_runtime(
+                    task.request.project_id,
+                    builtin_root=self.builtin_resource_root,
+                    global_root=self.global_resource_root,
+                    location_registry=self.location_registry,
+                    location_id=location_id,
+                )
+                for resource in runtime.resources.resources:
+                    compatibility = resource.manifest.get("compatibility", {})
+                    supported_harnesses = compatibility.get("harnesses", ())
+                    if supported_harnesses and harness_id.casefold() not in {
+                        item.casefold() for item in supported_harnesses
+                    }:
+                        raise RuntimeError(
+                            f"Project resource '{resource.manifest['id']}@{resource.manifest['version']}' "
+                            f"does not support selected harness '{harness_id}'."
+                        )
+
+            request_factory = TaskExecutionRequestFactory(
+                location_registry=self.location_registry,
+                project_resource_compatibility_validator=(
+                    _validate_dispatch_resource_compatibility
+                ),
+            )
 
         evaluator = (
             authorization_evaluator
@@ -119,7 +421,20 @@ class ApplicationRuntime:
             else self.policy_context_provider
         )
 
-        def _prepare_context(task: TaskRecord) -> ContextResult:
+        def _prepare_context(
+            task: TaskRecord,
+            *,
+            events=(),
+        ) -> ContextResult:
+            approved_capabilities = ()
+            approved_criteria = ()
+            if any(
+                getattr(event, "event_type", None) == "task_analysis.approved"
+                for event in events
+            ):
+                _, approved_capabilities, approved_criteria = (
+                    TaskExecutionRequestFactory.approved_inputs(task, events)
+                )
             location_id = (
                 UUID(task.request.checkout_id)
                 if task.request.checkout_id is not None
@@ -130,6 +445,13 @@ class ApplicationRuntime:
                 task_description=task.request.request,
                 project_id=task.request.project_id,
                 checkout_location_id=task.request.checkout_id,
+                acceptance_criteria=tuple(dict.fromkeys(
+                    (*task.request.acceptance_criteria, *approved_criteria)
+                )),
+                context_requirements=tuple(dict.fromkeys(
+                    (*task.request.explicit_requirements, *approved_capabilities)
+                )),
+                task_resources=task.request.task_resources,
             )
             return self._build_context_result(
                 context_request,
@@ -148,6 +470,51 @@ class ApplicationRuntime:
             context_builder=_prepare_context,
             policy_context_provider=resolved_provider,
             enforce_trusted_dispatch=True,
+        )
+
+    def create_worker_service(
+        self,
+        *,
+        request_factory=None,
+        worker_id: str,
+        lease_seconds: int = 60,
+        poll_interval_seconds: float = 1.0,
+        max_active_executions: int = 1,
+        max_recoveries_per_cycle: int = 2,
+        max_consecutive_failures: int = 5,
+        maximum_backoff_seconds: float = 30.0,
+        idle_timeout_seconds: float | None = None,
+        authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
+        policy_context_provider: Any = None,
+        startup_recovery=None,
+        recover_before_ready: bool = False,
+    ) -> WorkerService:
+        """Create an independently hosted worker process service.
+
+        The returned service owns the supervision loop, not ApplicationRuntime.
+        Its host must request shutdown and allow active native executions to
+        drain before closing this application runtime.
+        """
+        # Validate the trusted authorization and execution composition before
+        # starting external services or opening their process lifecycles.
+        worker = self.create_harness_worker(
+            request_factory=request_factory,
+            worker_id=worker_id,
+            lease_seconds=lease_seconds,
+            authorization_evaluator=authorization_evaluator,
+            policy_context_provider=policy_context_provider,
+        )
+        self.start_required_services()
+        return WorkerService(
+            worker,
+            poll_interval_seconds=poll_interval_seconds,
+            max_active_executions=max_active_executions,
+            max_recoveries_per_cycle=max_recoveries_per_cycle,
+            max_consecutive_failures=max_consecutive_failures,
+            maximum_backoff_seconds=maximum_backoff_seconds,
+            idle_timeout_seconds=idle_timeout_seconds,
+            startup_recovery=startup_recovery,
+            recover_before_ready=recover_before_ready,
         )
 
     def close(self) -> None:
@@ -224,6 +591,26 @@ class ApplicationRuntime:
             global_root=self.global_resource_root,
             registry=self.location_registry,
             location_id=location_id,
+        )
+
+    def resource_retention_inventory(self):
+        """Return a read-only inventory using all configured reference sources.
+
+        The task repository and task resource store are always forwarded
+        together when configured. Supplying only one deliberately produces
+        an incomplete inventory in ProjectResourceService; the application
+        never silently omits task references from a configured subsystem.
+        """
+        if self._closed:
+            raise RuntimeError("Application runtime is closed.")
+        if self.location_registry is None:
+            raise RuntimeError("Project location registry is not configured.")
+        from core.resources.service import ProjectResourceService
+
+        return ProjectResourceService.retention_inventory(
+            registry=self.location_registry,
+            task_repository=self.task_repository,
+            task_resource_store=self.task_resource_store,
         )
 
     def _build_context_result(
@@ -307,6 +694,7 @@ def create_application(
     python_executable: str | None = None,
     llmlingua_python_executable: str | None = None,
     retriever: RepositoryRetriever | None = None,
+    task_resource_store: TaskResourceStore | None = None,
     memory_provider: MemoryProvider | None = None,
     knowledge_provider: KnowledgeProvider | None = None,
     location_registry: ProjectLocationRegistry | None = None,
@@ -323,6 +711,10 @@ def create_application(
     database_bootstrap_config_root: str | Path | None = None,
     authorization_evaluator: AuthorizationPolicyEvaluator | None = None,
     policy_context_provider: Any = None,
+    project_authorization_resolver: Any = None,
+    artifact_redactor: Any = None,
+    harness_registry: HarnessRegistry | None = None,
+    harness_registry_factory: Callable[[DatabaseRuntime | None], HarnessRegistry] | None = None,
 ) -> ApplicationRuntime:
     """Compose shared application services without loading models at startup.
 
@@ -456,13 +848,17 @@ def create_application(
             memory_provider=memory_provider,
             knowledge_provider=knowledge_provider,
             environment_manager=environment,
+            task_resource_store=task_resource_store,
         )
 
         task_repository = None
         worker_coordinator = None
         task_control_service = None
         orchestration = None
-        harness_registry = build_default_harness_registry()
+        if harness_registry is not None and harness_registry_factory is not None:
+            raise ValueError("Supply either harness_registry or harness_registry_factory, not both.")
+        if harness_registry_factory is not None and not callable(harness_registry_factory):
+            raise TypeError("harness_registry_factory must be callable")
         harness_execution_coordinator = None
 
         credential_configuration = (
@@ -539,10 +935,23 @@ def create_application(
                 "Connection establishment and migrations remain caller-managed."
             )
 
+        if harness_registry_factory is not None:
+            resolved_harness_registry = harness_registry_factory(resolved_database_runtime)
+        else:
+            resolved_harness_registry = (
+                harness_registry if harness_registry is not None
+                else build_default_harness_registry()
+            )
+        if not isinstance(resolved_harness_registry, HarnessRegistry):
+            raise TypeError("harness registry composition must return a HarnessRegistry")
+
         if resolved_database_runtime is not None:
             # Construction is lazy: no database connection or migration
             # is performed by create_application().
-            task_repository = PostgresTaskRepository(resolved_database_runtime)
+            task_repository = PostgresTaskRepository(
+                resolved_database_runtime,
+                project_authorization_resolver=project_authorization_resolver,
+            )
             worker_coordinator = WorkerCoordinator(resolved_database_runtime)
             task_control_service = TaskControlService(resolved_database_runtime)
 
@@ -550,11 +959,14 @@ def create_application(
                 task_repository=task_repository,
                 worker_coordinator=worker_coordinator,
                 control_service=task_control_service,
+                project_authorization_resolver=project_authorization_resolver,
+                task_resource_store=task_resource_store,
             )
 
             harness_execution_coordinator = HarnessExecutionCoordinator(
                 repository=task_repository,
-                registry=harness_registry,
+                registry=resolved_harness_registry,
+                artifact_redactor=artifact_redactor,
             )
 
             diagnostics.append(
@@ -572,13 +984,15 @@ def create_application(
             global_resource_root=resolved_global_root,
             database_runtime=resolved_database_runtime,
             task_repository=task_repository,
+            task_resource_store=task_resource_store,
             worker_coordinator=worker_coordinator,
             task_control_service=task_control_service,
             orchestration=orchestration,
-            harness_registry=harness_registry,
+            harness_registry=resolved_harness_registry,
             harness_execution_coordinator=harness_execution_coordinator,
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
+            project_authorization_resolver=project_authorization_resolver,
         )
 
     except Exception:
