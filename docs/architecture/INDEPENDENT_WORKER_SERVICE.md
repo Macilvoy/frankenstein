@@ -710,3 +710,14 @@ A duplicate recovery result is classified as a task-scoped deferred recovery
 counted in the deferred-recovery diagnostics, and the service continues polling
 already-supervised work. A duplicate result from new dispatch is a service
 coordination failure and is not accepted as another active session.
+
+
+## Recovery diagnostics
+
+The service snapshot exposes the latest recovery outcome, UTC observation time,
+exception category, and bounded authored diagnostic. A clean scan with no
+recoverable execution does not erase a prior deferred-recovery reason; a
+successful reattachment clears that transient error. These fields are
+observational only and do not change lease, authorization, dispatch, or
+reconciliation policy. See `../operations/WORKER_RECOVERY_DIAGNOSTICS.md` for
+operator interpretation and safety guidance.

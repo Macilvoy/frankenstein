@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import threading
+from datetime import datetime, timezone
 import time
 from typing import Any, Callable
 
@@ -106,6 +107,9 @@ class WorkerService:
         self._last_error: str | None = None
         self._deferred_recoveries = 0
         self._last_recovery_error: str | None = None
+        self._last_recovery_error_type: str | None = None
+        self._last_recovery_at: str | None = None
+        self._last_recovery_outcome = "not_attempted"
         self._recovery_deferred_this_cycle = False
         self._consecutive_failures = 0
         self._cycles = 0
@@ -215,20 +219,33 @@ class WorkerService:
                     recovery_deferred = True
                     with self._lock:
                         self._deferred_recoveries += 1
-                        self._last_recovery_error = type(exc).__name__
+                        self._last_recovery_at = datetime.now(timezone.utc).isoformat()
+                        self._last_recovery_outcome = "deferred"
+                        self._last_recovery_error_type = type(exc).__name__
+                        # HarnessWorkerError text is an authored, bounded
+                        # operational diagnostic. Never persist arbitrary
+                        # adapter exception text or exception reprs here.
+                        self._last_recovery_error = (
+                            " ".join(str(exc).split())[:800]
+                        )
                     break
                 if session is None:
-                    # A clean recovery scan can also mean the prior item was
-                    # reconciled to a terminal state without a live session.
+                    # An empty scan is not proof that a previously deferred
+                    # execution was reconciled. Retain the last actionable
+                    # error until a later execution is successfully reattached.
                     with self._lock:
-                        self._last_recovery_error = None
+                        self._last_recovery_at = datetime.now(timezone.utc).isoformat()
+                        self._last_recovery_outcome = "no_recoverable_execution"
                     break
                 with self._lock:
                     self._sessions[key] = session
                     # A successful reattachment supersedes the previous
                     # transient recovery error; the deferred counter remains
                     # cumulative for operational history.
+                    self._last_recovery_at = datetime.now(timezone.utc).isoformat()
+                    self._last_recovery_outcome = "reattached"
                     self._last_recovery_error = None
+                    self._last_recovery_error_type = None
                     self._recovered += 1
                 recovered += 1
 
@@ -362,6 +379,9 @@ class WorkerService:
                 "deferred_recoveries": self._deferred_recoveries,
                 "recovery_deferred": self._recovery_deferred_this_cycle,
                 "last_recovery_error": self._last_recovery_error,
+                "last_recovery_error_type": self._last_recovery_error_type,
+                "last_recovery_at": self._last_recovery_at,
+                "last_recovery_outcome": self._last_recovery_outcome,
                 "consecutive_failures": self._consecutive_failures,
                 "last_error": self._last_error,
                 "idle_timeout_seconds": self._idle_timeout,
