@@ -97,7 +97,7 @@ def test_diagnostic_bounds_text_and_omits_unapproved_session_fields():
 
 
 def test_stopped_worker_is_healthy_and_human_output_is_concise():
-    record = _record()
+    record = _record(process_alive=False)
     record["service"].update({
         "state": "stopped",
         "active_execution_count": 0,
