@@ -3297,7 +3297,7 @@ tests and full Windows Python 3.12/3.13 CI.
 Final Windows CI [run #164](https://github.com/Macilvoy/frankenstein/actions/runs/51829640885): Python 3.12 — **2,766 passed, 55 skipped, 2 existing warnings**; Python 3.13 — **2,766 passed, 55 skipped, 2 existing warnings**. PowerShell acceptance-script syntax validation passed on both jobs.
 
 
-## M37 — Phase 7 target-Windows acceptance preparation (in progress)
+## M37 — Phase 7 target-Windows acceptance preparation (merged; local acceptance pending)
 
 The foreground native Hermes/OMP evaluation executor, pinned fixture and route
 fingerprints, durable run ledger, native-attempt inspection, human review,
@@ -3308,7 +3308,7 @@ operator entrypoint rather than duplicating those subsystems:
 - `scripts/accept_m37_phase7_windows.ps1` fingerprints the selected local
   fixtures and routes, runs one explicitly selected pinned experiment through
   the foreground native adapters, then inspects durable run reservations and
-  samples. It stops on the first failed stage.
+  all persisted samples. It stops on the first failed stage.
 - `docs/operations/PHASE_7_WINDOWS_ACCEPTANCE.md` defines prerequisites,
   privacy and cancellation boundaries, post-run human-review steps, evidence
   requirements, and Phase 7 exit criteria.
