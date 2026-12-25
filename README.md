@@ -198,7 +198,7 @@ state and never replays the original side effect. The process-token identity
 represents the current Windows process account, not interactive
 re-authentication.
 
-The local browser dashboard is a first-class product surface and has a dedicated completion track (M35) in [ROADMAP.md](ROADMAP.md). The current interface is an initial operator surface, not the finished dashboard: the roadmap covers a complete overview, task workspace, projects/workers/harnesses/services, evaluation evidence, responsive interaction design, and end-to-end acceptance. All development and validation scope remains within Frankenstein.
+The local browser dashboard is a first-class product surface. M35.1–M35.6 are implemented and accepted: the responsive operator workspace covers tasks, projects, workers, services, verified harness/model capability discovery, approvals, and read-only evaluation evidence. Playwright browser acceptance passed on the target Windows machine, and the full Windows CI regression suite passed on Python 3.12 and 3.13. See [ROADMAP.md](ROADMAP.md) for the exact target-machine and CI evidence. All development and validation scope remains within Frankenstein.
 
 An optional local HTTP interface and browser dashboard are also available.
 Start them explicitly from PowerShell with a locally generated URL-safe
@@ -214,14 +214,15 @@ does not start automatically, and reuses the shared Control API and Windows
 process-token authorization. The dashboard provides a responsive workspace with an overview,
 navigation, durable operation inspection, event history/live streaming, queued
 cancellation, task lookup/progress/events, project registry inspection, worker
-health snapshots, service/environment inspection, in-memory bearer-token
+health snapshots, service/environment inspection, task submission and
+preparation, verified harness/model inventory, persisted task results and
+artifact metadata, read-only evaluation evidence, in-memory bearer-token
 rotation, and an authenticated pending-approval queue with evidence-backed
 approve/reject actions. The overview composes authorized reads and preserves
-unknown/unavailable states rather than inventing health or metrics. Task
-submission/preparation, harness/model inventory, and evaluation evidence views
-are not yet exposed by the dashboard Control API; the UI identifies these
-limitations instead of presenting mock controls. Update the launching
-environment secret before restarting after a rotation. See
+unknown/unavailable states rather than inventing health or metrics. Mutations
+use the shared Control API, authorization policy, explicit confirmation, and
+version checks; preparation queues work but does not dispatch a harness.
+Update the launching environment secret before restarting after a rotation. See
 [`DASHBOARD_PRODUCT_SPEC.md`](docs/architecture/DASHBOARD_PRODUCT_SPEC.md)
 and [`CONTROL_CLI_OPERATIONS.md`](docs/CONTROL_CLI_OPERATIONS.md).
 
