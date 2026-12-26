@@ -21,13 +21,15 @@ from core.credentials.preparation import prepare_credential_delivery
 from core.credentials.providers import CredentialValue
 
 
-def request(tmp_path: Path, **metadata: str) -> HarnessExecutionRequest:
+def request(
+    tmp_path: Path, *, model_id: str | None = "test-model", **metadata: str
+) -> HarnessExecutionRequest:
     return HarnessExecutionRequest(
         task_id="task-1",
         attempt_id="attempt-1",
         role_id="implementer",
         prompt="Do the task",
-        model_id="test-model",
+        model_id=model_id,
         metadata={"cwd": str(tmp_path), **metadata},
     )
 
@@ -72,6 +74,43 @@ def test_omp_command_uses_text_print_without_auto_approval(tmp_path):
     ]
     assert "--auto-approve" not in command
     assert "--approval-mode=yolo" not in command
+
+
+def test_omp_command_translates_harness_qualified_model_id(tmp_path):
+    adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
+    command = adapter._build_command(
+        request(
+            tmp_path,
+            model_id="omp/unsloth/Qwen4-35B-A3B-GGUF",
+            native_session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        )
+    )
+    assert "--model=unsloth/Qwen4-35B-A3B-GGUF" in command
+    assert "omp/unsloth/Qwen4-35B-A3B-GGUF" not in command
+
+
+def test_omp_command_translates_harness_qualified_metadata_model(tmp_path):
+    adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
+    command = adapter._build_command(
+        request(
+            tmp_path,
+            model="omp/unsloth/Qwen4-35B-A3B-GGUF",
+            native_session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        )
+    )
+    assert "--model=unsloth/Qwen4-35B-A3B-GGUF" in command
+
+
+def test_omp_command_preserves_native_model_id(tmp_path):
+    adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
+    command = adapter._build_command(
+        request(
+            tmp_path,
+            model_id="unsloth/Qwen4-35B-A3B-GGUF",
+            native_session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        )
+    )
+    assert "--model=unsloth/Qwen4-35B-A3B-GGUF" in command
 
 
 def test_metadata_model_overrides_request_model(tmp_path):

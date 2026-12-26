@@ -99,6 +99,10 @@ class OmpAdapter(ProcessHarnessAdapter):
         # Explicit text/print mode; never enable automatic approval or yolo.
         command = [self.executable, "--mode=text", "--print", f"--session-id={session_id}"]
         model = request.metadata.get("model") or request.model_id
+        # Frankenstein model IDs are harness-qualified (omp/<native-id>),
+        # while OMP expects only its native model identifier.
+        if model and model.startswith("omp/"):
+            model = model.removeprefix("omp/")
         if model:
             command.append(f"--model={model}")
         command.append(request.prompt)
