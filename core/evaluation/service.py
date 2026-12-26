@@ -168,6 +168,13 @@ class EvaluationService:
                 # The native process may still be active. Keep the reservation
                 # running so a subsequent invocation cannot duplicate dispatch.
                 raise
+            except TimeoutError:
+                # The executor reached its explicit wall-clock budget and
+                # cancelled native work; preserve that actionable cause.
+                self._store.fail_run(
+                    experiment_id, run_id, failure_category="execution_timeout",
+                )
+                raise
             except BaseException:
                 self._store.fail_run(
                     experiment_id, run_id, failure_category="executor_or_evaluation_error",

@@ -211,3 +211,21 @@ def test_service_blocks_new_native_dispatch_while_prior_run_is_unresolved():
     with pytest.raises(EvaluationRecordConflict, match="still marked running"):
         service.run_experiment(experiment.experiment_id, (_workload(),))
     assert calls == []
+
+
+
+def test_evaluation_service_records_execution_timeout_separately():
+    store = _MemoryStore(_experiment())
+
+    def timeout(workload, variant, task_id, run_id):
+        raise TimeoutError("native execution exceeded its wall-clock budget")
+
+    service = EvaluationService(store, timeout)
+    with pytest.raises(TimeoutError, match="wall-clock budget"):
+        service.run_experiment("service-experiment", (_workload(),))
+
+    assert len(store.runs) == 1
+    run = next(iter(store.runs.values()))
+    assert run["state"] == "failed"
+    assert run["failure_category"] == "execution_timeout"
+    assert store.samples == []
