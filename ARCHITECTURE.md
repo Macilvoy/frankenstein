@@ -43,12 +43,14 @@ Optimize total task efficiency, not prompt size in isolation. Useful measurement
        v
     Execution and managed resources
 
-The CLI is the only supported operator interface in the current scope.
-HTTP transport and the optional web dashboard are deferred. Future
-interfaces must reuse the shared Control API and application services;
-they must not duplicate orchestration logic or authoritative state.
-Frankenstein operates fully through the CLI without a browser, web
-server, or network listener.
+Frankenstein currently supports its standalone CLI and an explicitly
+started, authenticated HTTP Control interface with a dependency-free local
+operator dashboard. The HTTP listener is opt-in and binds only to IPv4
+loopback; it requires a deployment-provided bearer token and does not expose
+a LAN or wildcard listener. Both interfaces reuse the shared Control API
+and application services; neither duplicates orchestration logic or
+authoritative state. Frankenstein remains fully operable through the CLI
+without a browser, web server, or network listener.
 
 The Environment Manager prepares dependencies and manages supporting
 services. It reuses compatible installations and activates services
@@ -64,11 +66,14 @@ See:
 
 ### 3.1 User interfaces and Control API
 
-Frankenstein currently provides a standalone CLI over shared application
-services and the transport-neutral Control API. HTTP transport and the
-optional web dashboard are deferred; neither is part of the current
-acceptance scope. Future interfaces must use the same contracts,
-authorization boundary, and authoritative state.
+Frankenstein provides a standalone CLI and an optional local browser
+dashboard over the shared application services and transport-neutral
+Control API. The dashboard is served by an explicitly started HTTP
+transport bound to IPv4 loopback and protected by a deployment-provided
+bearer token. It is an operator presentation client, not an independent
+orchestration or persistence layer. Both interfaces use the same contracts,
+authorization boundary, and authoritative state. The CLI remains fully
+supported and does not require the dashboard or HTTP listener.
 
 The CLI is not a dashboard launcher and requires no browser, web server,
 or network listener. Closing the CLI must not implicitly interrupt
@@ -327,7 +332,11 @@ Phase 4 Context Engine implementation is complete. Phase 5 has durable task pers
 
 Phase 6 has Codex, Hermes, and OMP adapters. Codex has live end-to-end validation; Hermes and OMP have live coordinator validation. Model discovery is evidence-aware; current discovery does not imply every provider capability or execution mode is verified. Managed credential delivery remains disabled until a trusted, model-isolated broker and real output-sink protections are implemented and verified.
 
-Project/resource and credential subsystems are substantially implemented, but remaining lifecycle, retention, deployment-specific authorization, managed credential delivery, and real-harness output security requirements remain tracked. The Environment/Runtime Manager and shared Control API/interface architecture are specified. The application runtime and Environment Manager provide the managed service lifecycle. The shared transport-neutral Control API, durable operation/event store, authenticated Windows CLI identity boundary, operation inspection/reconnect/cancel/reconciliation commands, and operator documentation are implemented. HTTP transport and the optional dashboard remain explicitly deferred.
+Project/resource and credential subsystems are substantially implemented, but remaining lifecycle, retention, deployment-specific authorization, managed credential delivery, and real-harness output security requirements remain tracked. The Environment/Runtime Manager and shared Control API/interface architecture are specified. The application runtime and Environment Manager provide the managed service lifecycle. The shared transport-neutral Control API, durable operation/event store, authenticated Windows CLI identity boundary, operation inspection/reconnect/cancel/reconciliation commands, and operator documentation are implemented. The optional HTTP transport and local browser dashboard are implemented:
+the listener is explicitly started, loopback-only, authenticated, and
+reuses the shared Control API. Dashboard acceptance is documented in the
+roadmap; live PostgreSQL and native-harness acceptance remain separate
+validation requirements.
 
 Latest user-reported local regression verification (2026-12-20): **1,349 passed, 18 skipped, 2 expected project-registry recovery warnings**. This does not establish that opt-in live integrations were enabled or that production readiness has been achieved.
 
