@@ -65,6 +65,7 @@ See the architecture documents:
 - `docs/architecture/CONTROL_PLANE_AND_INTERFACES.md`
 - `docs/CONTROL_CLI_OPERATIONS.md`
 - `docs/architecture/ENVIRONMENT_AND_RUNTIME_MANAGEMENT.md`
+- `docs/architecture/MODEL_AND_HARNESS_ROUTING.md`
 - `docs/architecture/WORKFLOW_EVALUATION_AND_EXPERIMENTATION.md`
 - `docs/operations/HARNESS_REQUEST_DELIVERY.md`
 
