@@ -3355,7 +3355,7 @@ identity. Adapter discovery reports the common Frankenstein delivery
 capabilities while leaving native tool inventories explicitly unknown.
 
 The contract does not normalize native agent loops, system prompts, tool
-surfaces, context windows, inference settings, or model-server requests.
+surfaces, context windows, inference settings, or model-server requests. The `frank task targets` operator output exposes verified adapter delivery and these remaining unknowns.
 Verification is pending exact-head Windows CI and target-machine smoke
 acceptance; no Phase 7 benchmark rerun or routing change is part of this
 milestone.
