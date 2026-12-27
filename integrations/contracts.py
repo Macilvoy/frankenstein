@@ -194,6 +194,10 @@ class HarnessExecutionRequest:
                 raise ValueError(
                     "Prepared credentials must match the request execution_id"
                 )
+        if not isinstance(self.context, Mapping):
+            raise TypeError("context must be a mapping of reference data.")
+        if not isinstance(self.required_capabilities, tuple):
+            raise TypeError("required_capabilities must be an immutable tuple.")
         if any(
             not isinstance(value, str) or not value.strip()
             for value in self.required_capabilities
