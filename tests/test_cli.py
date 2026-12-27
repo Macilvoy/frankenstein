@@ -1787,3 +1787,29 @@ def test_worker_stop_does_not_accept_process_exit_without_can_exit(monkeypatch, 
     )
     assert main(["worker", "stop", "--worker-id", "worker-main"]) == 1
     assert "did not confirm a clean shutdown" in capsys.readouterr().err
+
+
+def test_doctor_does_not_bootstrap_application_or_start_postgresql(monkeypatch):
+    from core import cli
+
+    inspections = ()
+    closed = []
+    class ReadOnlyServices:
+        def diagnose_services(self):
+            return inspections
+
+    class ReadOnlyEnvironment:
+        services = ReadOnlyServices()
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(cli, "EnvironmentManager", ReadOnlyEnvironment)
+    monkeypatch.setattr(
+        cli, "_create_cli_application",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("doctor must not create the application runtime")
+        ),
+    )
+
+    assert cli.main(["doctor"]) == 0
+    assert closed == [True]
