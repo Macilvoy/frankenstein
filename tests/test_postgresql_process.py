@@ -72,6 +72,16 @@ def test_stale_pid_recovery_refuses_live_pid_or_occupied_port(
     assert pid_file.exists()
 
 
+def test_stale_pid_recovery_refuses_out_of_range_windows_pid(tmp_path):
+    manager = _manager(tmp_path)
+    pid_file = _pid_file(manager, pid=0x100000000)
+
+    with pytest.raises(PostgreSQLProcessError, match="does not identify"):
+        manager._remove_verified_stale_pid_file()
+
+    assert pid_file.exists()
+
+
 def test_stale_pid_recovery_refuses_pid_file_for_another_data_directory(
     tmp_path, monkeypatch
 ):
