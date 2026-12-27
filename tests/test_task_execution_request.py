@@ -168,6 +168,9 @@ def test_factory_pins_project_execution_to_verified_checkout():
     assert request.project_id == "trendscope"
     assert request.checkout_id == str(checkout_id)
     assert request.metadata["cwd"] == "C:/projects/trendscope"
+    delivered = request.render_prompt()
+    assert "Project ID: trendscope" in delivered
+    assert f"Verified checkout ID: {checkout_id}" in delivered
     assert registry.calls == [("trendscope", checkout_id)]
 
 
