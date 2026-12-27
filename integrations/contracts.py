@@ -311,7 +311,9 @@ class HarnessExecutionRequest:
             **self.metadata,
             "frank_request_delivery_version": _NATIVE_DELIVERY_VERSION,
             "frank_request_delivery_sha256": digest,
+            "frank_request_delivery_base_sha256": digest,
             "frank_request_delivery_prompt_chars": str(len(rendered)),
+            "frank_request_delivery_base_prompt_chars": str(len(rendered)),
             "frank_request_delivery_context_entries": str(len(self.context)),
             "frank_request_delivery_context_chars": str(context_chars),
             "frank_request_delivery_capability_count": str(len(self.required_capabilities)),
@@ -323,6 +325,44 @@ class HarnessExecutionRequest:
             "frank_request_delivery_transport": transport,
         }
         return replace(self, prompt=rendered, context={}, metadata=metadata)
+
+    def append_native_prompt_suffix(
+        self, suffix: str, *, suffix_id: str
+    ) -> "HarnessExecutionRequest":
+        """Record an adapter-owned prompt suffix in the final delivery fingerprint."""
+        if (
+            self.metadata.get("frank_request_delivery_version") != _NATIVE_DELIVERY_VERSION
+            or self.metadata.get("frank_request_delivery_sha256")
+            != hashlib.sha256(self.prompt.encode("utf-8")).hexdigest()
+            or self.context
+        ):
+            raise ValueError("Prepare the native request before appending an adapter suffix.")
+        if not isinstance(suffix, str) or not suffix:
+            raise ValueError("Native prompt suffix must be non-empty text.")
+        if not isinstance(suffix_id, str) or not suffix_id.strip():
+            raise ValueError("Native prompt suffix ID must be non-empty.")
+        suffix_digest = hashlib.sha256(suffix.encode("utf-8")).hexdigest()
+        existing_id = self.metadata.get("frank_request_delivery_adapter_suffix_id")
+        if existing_id:
+            if (
+                existing_id == suffix_id
+                and self.metadata.get("frank_request_delivery_adapter_suffix_sha256")
+                == suffix_digest
+            ):
+                return self
+            raise ValueError("Only one distinct adapter-owned prompt suffix is supported.")
+        prompt = self.prompt + suffix
+        metadata = {
+            **self.metadata,
+            "frank_request_delivery_sha256": hashlib.sha256(
+                prompt.encode("utf-8")
+            ).hexdigest(),
+            "frank_request_delivery_prompt_chars": str(len(prompt)),
+            "frank_request_delivery_adapter_suffix_id": suffix_id.strip(),
+            "frank_request_delivery_adapter_suffix_sha256": suffix_digest,
+            "frank_request_delivery_adapter_suffix_chars": str(len(suffix)),
+        }
+        return replace(self, prompt=prompt, metadata=metadata)
 
     def delivery_metadata(self) -> dict[str, str]:
         """Return bounded, content-free request-delivery evidence."""
