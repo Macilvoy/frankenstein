@@ -57,9 +57,14 @@ For a persisted evaluation run, inspect the content-free delivery evidence with:
 frank evaluation experiments native-attempt EXPERIMENT_ID RUN_ID
 ```
 
-The returned metadata includes the renderer version, prompt fingerprint,
-context counts, approved capability/constraint counts, and project-scoped
-flag. It does not include the prompt or context contents.
+The returned metadata includes the renderer version, base and final prompt
+fingerprints, transport, context counts, approved capability/constraint
+counts, project scope, and any adapter-owned suffix identifier. It does not
+include the prompt or context contents. Codex currently has a verified
+Frankenstein artifact collector and therefore appends a Codex-only artifact
+destination instruction; compare `frank_request_delivery_base_sha256` for
+common-input parity and the final SHA-256 to see adapter-specific prompt
+differences. Hermes/OMP artifact collection is not yet verified.
 
 Each execution records the renderer version, SHA-256 of the rendered prompt,
 prompt character count, context entry/character counts, approved capability
