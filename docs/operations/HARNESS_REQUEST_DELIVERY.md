@@ -15,6 +15,15 @@ Context is JSON-encoded and explicitly marked as untrusted reference material.
 It cannot override task scope, approved requirements, permissions, or security
 policy. The project working directory is separately pinned by Frankenstein.
 
+The ordinary local Codex/Hermes/OMP process paths deliver prompts through
+stdin, avoiding Windows command-line length limits. Hermes uses its
+`--query-file -` mode; OMP uses headless print-mode stdin; Codex already reads
+its prompt from stdin. The optional detached Windows supervisor still launches
+with argv and therefore rejects a command line above a conservative 30,000
+UTF-16-code-unit budget before creating the native process. Injected execution
+providers receive the prepared request object and must honor its rendered
+prompt contract.
+
 A 4 MiB context-delivery limit, maximum nesting depth, deterministic JSON
 encoding, and content-free SHA-256 delivery fingerprint make the boundary
 bounded and inspectable. Unsupported context objects fail closed before native
