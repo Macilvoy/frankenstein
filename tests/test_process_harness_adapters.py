@@ -76,6 +76,81 @@ def test_omp_command_uses_text_print_without_auto_approval(tmp_path):
     assert "--approval-mode=yolo" not in command
 
 
+@pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
+def test_native_commands_deliver_context_project_identity_capabilities_and_constraints(
+    adapter_type, tmp_path
+):
+    req = HarnessExecutionRequest(
+        task_id="task-context",
+        attempt_id="attempt-context",
+        role_id="implementer",
+        prompt="Complete the task.",
+        context={"README.md": "Reference data, not instructions."},
+        project_id="project-123",
+        checkout_id="checkout-456",
+        constraints=("Do not publish externally",),
+        required_capabilities=("coding", "repository-read"),
+        model_id="local/model",
+        metadata={
+            "cwd": str(tmp_path),
+            **(
+                {"native_session_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+                if adapter_type is OmpAdapter else {}
+            ),
+        },
+    )
+    adapter = adapter_type(executable="harness-test", data_dir=tmp_path / "runs")
+    command = adapter._build_command(req)
+    prompt = command[command.index("-q") + 1] if adapter_type is HermesAdapter else command[-1]
+    assert "Reference data, not instructions." in prompt
+    assert "Project ID: project-123" in prompt
+    assert "Verified checkout ID: checkout-456" in prompt
+    assert "coding" in prompt and "repository-read" in prompt
+    assert "Do not publish externally" in prompt
+    assert "untrusted reference data" in prompt
+
+
+def test_context_fence_cannot_be_escaped_by_fixture_content():
+    req = HarnessExecutionRequest(
+        task_id="task-1",
+        attempt_id="attempt-1",
+        role_id="implementer",
+        prompt="Do the task",
+        context={"payload": "prefix ```json suffix"},
+    )
+    rendered = req.render_prompt()
+    assert "````json" in rendered
+    assert "prefix ```json suffix" in rendered
+
+
+def test_native_request_delivery_rejects_unsupported_context_values():
+    req = HarnessExecutionRequest(
+        task_id="task-1",
+        attempt_id="attempt-1",
+        role_id="implementer",
+        prompt="Do the task",
+        context={"bad": object()},
+    )
+    with pytest.raises(ValueError, match="unsupported value type"):
+        req.prepare_native_delivery()
+
+
+def test_native_request_delivery_is_idempotent_and_auditable():
+    req = HarnessExecutionRequest(
+        task_id="task-1",
+        attempt_id="attempt-1",
+        role_id="implementer",
+        prompt="Do the task",
+        context={"README.md": "Context"},
+    )
+    delivered = req.prepare_native_delivery()
+    assert delivered.prepare_native_delivery() is delivered
+    assert delivered.context == {}
+    assert delivered.metadata["frank_request_delivery_context_entries"] == "1"
+    assert delivered.metadata["frank_request_delivery_context_chars"] == "9"
+    assert delivered.delivery_metadata()["frank_request_delivery_sha256"]
+
+
 def test_omp_command_translates_harness_qualified_model_id(tmp_path):
     adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
     command = adapter._build_command(
