@@ -66,6 +66,7 @@ See the architecture documents:
 - `docs/CONTROL_CLI_OPERATIONS.md`
 - `docs/architecture/ENVIRONMENT_AND_RUNTIME_MANAGEMENT.md`
 - `docs/architecture/WORKFLOW_EVALUATION_AND_EXPERIMENTATION.md`
+- `docs/operations/HARNESS_REQUEST_DELIVERY.md`
 
 
 ## Core principles
