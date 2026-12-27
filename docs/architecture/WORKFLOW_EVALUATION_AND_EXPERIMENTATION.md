@@ -1055,9 +1055,11 @@ The live evaluation executor places fixture files in
 `HarnessExecutionRequest.context`. All active native adapters now pass the
 shared request renderer's complete prompt to their native CLI. This closes
 the prior gap where fixture context was loaded and attached to the request
-but Hermes/OMP command builders sent only the prompt field. The content-free
-request fingerprint and context counts are retained with the native execution
-metadata; raw fixture contents are not added to the durable evaluation ledger.
+but Hermes/OMP command builders sent only the prompt field. Ordinary local
+native execution now delivers the rendered prompt through stdin rather than a
+long command-line argument. The content-free request fingerprint, transport,
+and context counts are retained with the native execution metadata; raw
+fixture contents are not added to the durable evaluation ledger.
 
 Matching request fingerprints establish parity of Frankenstein-owned
 rendered inputs only. They do not establish identical native system prompts,
