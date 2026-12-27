@@ -90,6 +90,9 @@ class OmpAdapter(ProcessHarnessAdapter):
         metadata["native_session_id_required"] = True
         return replace(request, metadata=metadata)
 
+    def _stdin_payload(self, request: HarnessExecutionRequest) -> bytes:
+        return request.render_prompt().encode("utf-8")
+
     def _build_command(self, request: HarnessExecutionRequest) -> list[str]:
         if not self.executable:
             raise HarnessExecutionError("Oh My Pi executable was not found")
@@ -105,7 +108,6 @@ class OmpAdapter(ProcessHarnessAdapter):
             model = model.removeprefix("omp/")
         if model:
             command.append(f"--model={model}")
-        command.append(request.render_prompt())
         return command
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
