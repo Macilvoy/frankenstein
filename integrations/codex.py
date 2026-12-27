@@ -760,6 +760,15 @@ class CodexAdapter:
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
         request = request.prepare_native_delivery(transport="stdin")
+        artifact_note = (
+            "\n\nIf this task creates deliverable files, place the final files "
+            "in the directory specified by the FRANKENSTEIN_ARTIFACTS_DIR "
+            "environment variable. Do not place temporary files there. "
+            "Only files in that directory are exposed as task artifacts.\n"
+        )
+        request = request.append_native_prompt_suffix(
+            artifact_note, suffix_id="codex_artifact_destination"
+        )
         delivery = request.prepared_credentials
         if delivery is not None:
             delivery.close()
@@ -901,13 +910,7 @@ class CodexAdapter:
                 self._executions[execution_id] = record
 
             assert process.stdin is not None
-            artifact_note = (
-                "\n\nIf this task creates deliverable files, place the final files "
-                "in the directory specified by the FRANKENSTEIN_ARTIFACTS_DIR "
-                "environment variable. Do not place temporary files there. "
-                "Only files in that directory are exposed as task artifacts.\n"
-            )
-            process.stdin.write((request.prompt + artifact_note).encode("utf-8"))
+            process.stdin.write(request.prompt.encode("utf-8"))
             process.stdin.close()
 
             timeout = self._metadata(request, "start_timeout_seconds")
