@@ -1579,6 +1579,7 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added content-free delivery fingerprint/count metadata to execution identity; raw prompt and context are not copied into the metadata.
 - Capability discovery distinguishes verified Frankenstein-owned request delivery from unknown harness-native tool inventories. Approved capability requirements are explicitly not treated as permission grants.
 - Codex, Hermes, and OMP normalize their harness-qualified model IDs to the native CLI selector; native system-prompt, tool-inventory, context-window, inference-setting, and model-server request parity remain explicitly unknown.
+- Codex artifact-destination instructions are now included in its final prompt fingerprint with a separate common-input base fingerprint. `frank task targets` exposes Codex's verified artifact collector versus the unverified Hermes/OMP artifact path.
 - `frank task targets` now prints verified Frankenstein adapter-delivery capabilities and explicit unknown statuses for native tools, system prompts, context windows, inference settings, and model-server request parity.
 - Added regression coverage for evaluation fixture context, task preparation, Hermes/OMP command delivery, deterministic/idempotent delivery, unsupported context values, and Markdown-fence injection.
 - **Verification status:** tests have not yet been executed. Exact-head Windows CI and target-Windows Hermes/OMP/Codex smoke checks remain required. The Phase 7 experiment is not rerun and no routing profile is promoted.
