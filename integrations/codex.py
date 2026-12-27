@@ -735,7 +735,7 @@ class CodexAdapter:
 
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
-        request = request.prepare_native_delivery()
+        request = request.prepare_native_delivery(transport="stdin")
         delivery = request.prepared_credentials
         if delivery is not None:
             delivery.close()
