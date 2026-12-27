@@ -3342,3 +3342,20 @@ definition. It never copies repository content or secrets, guesses model
 identities, executes a model, or changes routing. The generated data is useful
 for adapter/operations comparison only; representative task quality, human
 review, resource telemetry, and release acceptance remain open.
+
+## M38.1 — Native harness request-delivery parity
+
+Implement one shared request-delivery contract for Codex, Hermes, and OMP.
+The renderer sends prompt, Context Engine/evaluation context, project and
+verified-checkout identity, approved capability requirements, and execution
+constraints through every active adapter. Context is untrusted JSON reference
+data, bounded to 4 MiB, and invalid payloads fail before dispatch. A
+content-free SHA-256 and delivery-count summary is retained with execution
+identity. Adapter discovery reports the common Frankenstein delivery
+capabilities while leaving native tool inventories explicitly unknown.
+
+The contract does not normalize native agent loops, system prompts, tool
+surfaces, context windows, inference settings, or model-server requests.
+Verification is pending exact-head Windows CI and target-machine smoke
+acceptance; no Phase 7 benchmark rerun or routing change is part of this
+milestone.
