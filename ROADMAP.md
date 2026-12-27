@@ -3360,3 +3360,8 @@ Exact-head Windows CI passed on Python 3.12 and 3.13 (2,785 passed, 55
 skipped, 0 failed on each); the target-Windows smoke check with the user's
 installed harnesses remains pending. No Phase 7 benchmark rerun or routing
 change is part of this milestone.
+
+
+## M38.2 — Start managed PostgreSQL during application activation
+
+The CLI application activation path invokes the required-service gate whenever PostgreSQL orchestration is configured. The Windows PostgreSQL adapter reuses a healthy managed cluster or starts an existing initialized cluster with `pg_ctl`, then verifies readiness before database-backed commands continue. Missing installation/cluster state, stale or unverified PID files, and ambiguous ownership fail closed; no PID cleanup, process killing, or competing startup is attempted. Added focused application-activation regression tests and an operator guide. Hosted CI verifies the activation policy; target-Windows clean-stop/start, already-running reuse, and stale-PID checks remain to be performed on the user's machine. Installation, initialization, credential setup, and migrations remain separate operations.
