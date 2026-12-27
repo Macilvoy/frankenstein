@@ -89,9 +89,14 @@ starting its native agent loop. `HarnessExecutionRequest.prepare_native_delivery
 renders the task prompt, reference context, project/checkout identity, approved
 capability requirements, and execution constraints into one deterministic
 native prompt. Context is JSON-encoded inside a dynamically sized fence and is
-explicitly labelled untrusted reference data. Unsupported context values,
-non-finite numbers, excessive nesting, and context larger than 4 MiB fail
-before process launch.
+explicitly labelled untrusted reference data. Ordinary local Codex, Hermes,
+and OMP processes receive the prompt through stdin (Hermes query-file stdin,
+OMP print-mode stdin, and Codex stdin), avoiding Windows command-line limits.
+The optional detached Windows supervisor retains argv transport and rejects
+command lines above a conservative 30,000 UTF-16-code-unit budget. Injected
+execution providers receive the prepared request object and must honor its
+rendered prompt. Unsupported context values, non-finite numbers, excessive
+nesting, and context larger than 4 MiB fail before process launch.
 
 The request carries a content-free delivery fingerprint and bounded counts:
 renderer version, prompt SHA-256, prompt/context sizes, context-entry count,
