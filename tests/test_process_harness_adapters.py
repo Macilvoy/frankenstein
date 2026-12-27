@@ -196,7 +196,7 @@ def test_metadata_model_overrides_request_model(tmp_path):
     omp = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
     assert hermes._build_command(req)[-1] == "provider/model-x"
     omp_req = request(tmp_path, model="provider/model-x", native_session_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-    assert omp._build_command(omp_req)[-2] == "--model=provider/model-x"
+    assert omp._build_command(omp_req)[-1] == "--model=provider/model-x"
 
 
 @pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
