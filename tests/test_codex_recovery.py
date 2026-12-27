@@ -9,6 +9,7 @@ from integrations.codex import CodexAdapter
 from integrations.contracts import (
     ExecutionRecoveryCapability,
     HarnessExecutionError,
+    HarnessExecutionRequest,
 )
 
 
@@ -23,6 +24,23 @@ def test_codex_declares_only_platform_verified_recovery_capabilities():
     assert (
         ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT in capabilities
     ) is (codex_module.os.name == "nt")
+
+
+def test_codex_command_translates_harness_qualified_model_id(tmp_path):
+    adapter = CodexAdapter(executable="codex-test")
+    request = HarnessExecutionRequest(
+        task_id="task-model",
+        attempt_id="attempt-model",
+        role_id="implementer",
+        prompt="Run the task",
+        model_id="codex/gpt-6-luna",
+        metadata={"cwd": str(tmp_path)},
+    )
+
+    command, cwd = adapter._command(request, tmp_path / "last-message.txt")
+
+    assert command[command.index("--model") + 1] == "gpt-6-luna"
+    assert cwd == tmp_path.resolve()
 
 
 def _make_execution(tmp_path, monkeypatch, events, *, warning=False, partial=False):
