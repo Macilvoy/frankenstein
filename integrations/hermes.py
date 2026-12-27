@@ -93,6 +93,10 @@ class HermesAdapter(ProcessHarnessAdapter):
         if session_id:
             command.extend(["--resume", session_id])
         model = request.metadata.get("model") or request.model_id
+        # Frankenstein target IDs are harness-qualified; Hermes expects its
+        # native provider/model selector without the leading harness segment.
+        if model and model.startswith("hermes/"):
+            model = model.removeprefix("hermes/")
         if model:
             command.extend(["-m", model])
         return command
