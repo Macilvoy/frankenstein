@@ -1,3 +1,4 @@
+import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
@@ -24,6 +25,34 @@ def test_codex_declares_only_platform_verified_recovery_capabilities():
     assert (
         ExecutionRecoveryCapability.LIVE_PROCESS_REATTACHMENT in capabilities
     ) is (codex_module.os.name == "nt")
+
+
+def test_adapter_prompt_suffix_is_in_final_fingerprint():
+    request = HarnessExecutionRequest(
+        task_id="task-suffix",
+        attempt_id="attempt-suffix",
+        role_id="implementer",
+        prompt="Run the task",
+        context={"README.md": "Reference"},
+    )
+    base = request.prepare_native_delivery(transport="stdin")
+    suffix = "\\n\\nCodex artifact destination instruction.\\n"
+    delivered = base.append_native_prompt_suffix(
+        suffix, suffix_id="codex_artifact_destination"
+    )
+
+    assert delivered.metadata["frank_request_delivery_base_sha256"] == hashlib.sha256(
+        base.prompt.encode("utf-8")
+    ).hexdigest()
+    assert delivered.metadata["frank_request_delivery_sha256"] == hashlib.sha256(
+        delivered.prompt.encode("utf-8")
+    ).hexdigest()
+    assert delivered.metadata["frank_request_delivery_adapter_suffix_id"] == (
+        "codex_artifact_destination"
+    )
+    assert delivered.append_native_prompt_suffix(
+        suffix, suffix_id="codex_artifact_destination"
+    ) is delivered
 
 
 def test_codex_command_translates_harness_qualified_model_id(tmp_path):
