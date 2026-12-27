@@ -81,6 +81,11 @@ def test_live_harness_executor_runs_fixture_through_native_adapter_contract():
     assert result.execution_result.output == "Evaluation output"
     assert registry.adapter.request.prompt == fixture.prompt
     assert registry.adapter.request.context == {"README.md": "Local fixture context."}
+    assert "Local fixture context." in registry.adapter.request.render_prompt()
+    delivered = registry.adapter.request.prepare_native_delivery()
+    assert delivered.context == {}
+    assert delivered.metadata["frank_request_delivery_mode"] == "prompt_embedded_json"
+    assert delivered.metadata["frank_request_delivery_sha256"]
     assert registry.adapter.request.metadata["evaluation_fixture_id"] == "fixture-1"
 
 
