@@ -271,7 +271,7 @@ class HarnessExecutionRequest:
                     encoded,
                     fence,
                 ])
-        return "\n".join(sections).rstrip() + "\n"
+        return "\n".join(sections).rstrip()
 
     def prepare_native_delivery(self) -> "HarnessExecutionRequest":
         """Freeze the complete request into the prompt consumed by native CLIs."""
@@ -300,7 +300,9 @@ class HarnessExecutionRequest:
             "frank_request_delivery_context_chars": str(context_chars),
             "frank_request_delivery_capability_count": str(len(self.required_capabilities)),
             "frank_request_delivery_constraint_count": str(len(self.constraints)),
-            "frank_request_delivery_project_scoped": str(self.project_id is not None).lower(),
+            "frank_request_delivery_project_scoped": str(
+                self.project_id is not None or self.checkout_id is not None
+            ).lower(),
             "frank_request_delivery_mode": "prompt_embedded_json",
         }
         return replace(self, prompt=rendered, context={}, metadata=metadata)
