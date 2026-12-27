@@ -111,6 +111,34 @@ def test_native_commands_deliver_context_project_identity_capabilities_and_const
     assert "untrusted reference data" in prompt
 
 
+@pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
+def test_detached_adapters_keep_prompt_in_argv_transport(adapter_type, tmp_path):
+    adapter = adapter_type(
+        executable="harness-test",
+        data_dir=tmp_path / "runs",
+        detached_launch=lambda *_: None,
+        detached_persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
+    )
+    req = HarnessExecutionRequest(
+        task_id="task-detached",
+        attempt_id="attempt-detached",
+        role_id="implementer",
+        prompt="Detached prompt content",
+        context={"README.md": "Detached context content"},
+        metadata={
+            "cwd": str(tmp_path),
+            **(
+                {"native_session_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+                if adapter_type is OmpAdapter else {}
+            ),
+        },
+    )
+    prepared = adapter._prepare_request(req).prepare_native_delivery(transport="argv")
+    command = adapter._build_command(prepared)
+    assert "Detached context content" in " ".join(command)
+    assert prepared.metadata["frank_request_delivery_transport"] == "argv"
+
+
 def test_context_fence_cannot_be_escaped_by_fixture_content():
     req = HarnessExecutionRequest(
         task_id="task-1",
