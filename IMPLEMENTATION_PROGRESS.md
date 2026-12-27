@@ -1584,3 +1584,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added regression coverage for evaluation fixture context, task preparation, Hermes/OMP command delivery, deterministic/idempotent delivery, unsupported context values, and Markdown-fence injection.
 - **Verification status:** exact-head Windows CI passed on Python 3.12 and 3.13: 2,785 passed, 55 skipped, 0 failed on each; PowerShell acceptance-script syntax validation passed. Target-Windows smoke checks with the installed Hermes/OMP/Codex versions remain required. The Phase 7 experiment is not rerun and no routing profile is promoted.
 - Ordinary local Codex, Hermes, and OMP execution now transports the rendered prompt through stdin, avoiding Windows command-line argument limits. Hermes uses `--query-file -`; OMP uses print-mode stdin. The detached Windows supervisor remains argv-based and rejects command lines above a conservative 30,000 UTF-16-code-unit budget before launch. Injected providers receive the prepared request object and are marked explicitly in delivery metadata.
+
+
+## M38.2 — Managed PostgreSQL activation startup (implementation/tests/docs added; target-machine verification pending)
+
+- Documented and regression-tested the application activation contract: when PostgreSQL orchestration is configured, a stopped Frankenstein-managed cluster is started and readiness-checked; an already healthy cluster is reused without restart; failed readiness blocks activation.
+- PostgreSQL startup remains ownership-scoped to the managed runtime/data directory. Stale or unverified PID files fail closed; no automatic PID deletion, process killing, or competing server launch is permitted.
+- Added `docs/operations/POSTGRESQL_ACTIVATION.md` and linked it from the README. Installation, cluster initialization, credentials, connections, and migrations remain distinct from activation.
+- Hosted CI evidence is pending for the new exact-head tests. Target-Windows checks against the user's PostgreSQL runtime remain required.
