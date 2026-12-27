@@ -10,6 +10,7 @@ import pytest
 
 from integrations.contracts import (
     ExecutionRecoveryCapability,
+    HarnessExecution,
     HarnessExecutionError,
     HarnessExecutionRequest,
 )
@@ -145,6 +146,67 @@ def test_detached_adapters_keep_prompt_in_argv_transport(adapter_type, tmp_path)
     command = adapter._build_command(prepared)
     assert "Detached context content" in " ".join(command)
     assert prepared.metadata["frank_request_delivery_transport"] == "argv"
+
+
+@pytest.mark.parametrize("adapter_type", [HermesAdapter, OmpAdapter])
+def test_injected_execution_providers_receive_prepared_request(adapter_type, tmp_path):
+    class FakeProvider:
+        def __init__(self):
+            self.request = None
+
+        def start(self, request):
+            self.request = request
+            return HarnessExecution(
+                execution_id="provider-execution",
+                harness_id="hermes" if adapter_type is HermesAdapter else "omp",
+                task_id=request.task_id,
+                attempt_id=request.attempt_id,
+                status="running",
+                metadata={"provider_marker": "preserved"},
+            )
+
+        def get_result(self, _execution_id):
+            raise AssertionError("not used")
+
+        def cancel(self, _execution_id):
+            return None
+
+    provider = FakeProvider()
+    adapter = adapter_type(
+        executable="harness-test",
+        data_dir=tmp_path / "runs",
+        execution_provider=provider,
+    )
+    req = HarnessExecutionRequest(
+        task_id="task-provider",
+        attempt_id="attempt-provider",
+        role_id="implementer",
+        prompt="Complete the task.",
+        context={"README.md": "Provider reference context."},
+        project_id="project-provider",
+        constraints=("Do not publish",),
+    )
+
+    execution = adapter.start(
+        HarnessExecutionRequest(
+            task_id=req.task_id,
+            attempt_id=req.attempt_id,
+            role_id=req.role_id,
+            prompt=req.prompt,
+            context=req.context,
+            project_id=req.project_id,
+            constraints=req.constraints,
+            metadata={"cwd": str(tmp_path)},
+        )
+    )
+
+    assert provider.request.context == {}
+    assert "Provider reference context." in provider.request.prompt
+    assert "Project ID: project-provider" in provider.request.prompt
+    assert "Do not publish" in provider.request.prompt
+    assert provider.request.metadata["frank_request_delivery_transport"] == "provider_request"
+    assert execution.metadata["provider_marker"] == "preserved"
+    assert execution.metadata["frank_request_delivery_sha256"]
 
 
 def test_context_fence_cannot_be_escaped_by_fixture_content():
