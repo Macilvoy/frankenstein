@@ -536,6 +536,35 @@ class CodexAdapter:
                     EvidenceStatus.DETECTED if available else EvidenceStatus.UNKNOWN,
                     source="codex_exec_json",
                 ),
+                CapabilityEvidence(
+                    "request_context_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Request context is serialized into the native prompt as untrusted JSON reference data.",
+                ),
+                CapabilityEvidence(
+                    "project_identity_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Project and verified checkout IDs are included; cwd is independently pinned.",
+                ),
+                CapabilityEvidence(
+                    "approved_capability_requirement_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Approved capability requirements are included as requirements, not permission grants.",
+                ),
+                CapabilityEvidence(
+                    "execution_constraint_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                ),
+                CapabilityEvidence(
+                    "native_tool_inventory",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_harness",
+                    details="Native tools remain harness-managed and are not exposed through a shared Frankenstein tool catalog.",
+                ),
             ),
             diagnostic=diagnostic,
         )
@@ -706,6 +735,7 @@ class CodexAdapter:
 
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
+        request = request.prepare_native_delivery()
         delivery = request.prepared_credentials
         if delivery is not None:
             delivery.close()
@@ -890,6 +920,7 @@ class CodexAdapter:
                             "manifest_path": str(manifest_path),
                             "event_log_path": str(event_log_path),
                             "output_path": str(output_path),
+                            **request.delivery_metadata(),
                         },
                     )
 
@@ -914,6 +945,7 @@ class CodexAdapter:
                                 "manifest_path": str(manifest_path),
                                 "event_log_path": str(event_log_path),
                                 "output_path": str(output_path),
+                                **request.delivery_metadata(),
                             },
                         )
                     raise HarnessExecutionError(
