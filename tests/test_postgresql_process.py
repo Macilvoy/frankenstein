@@ -208,6 +208,8 @@ def test_windows_pid_probe_treats_only_invalid_parameter_as_missing(monkeypatch)
     class FakeKernel32:
         def __init__(self):
             self.OpenProcess = FakeFunction()
+            self.GetExitCodeProcess = FakeFunction()
+            self.CloseHandle = FakeFunction()
 
     monkeypatch.setattr(
         postgresql_process_module.ctypes,
@@ -233,6 +235,8 @@ def test_windows_pid_probe_fails_closed_on_access_denied(monkeypatch):
     class FakeKernel32:
         def __init__(self):
             self.OpenProcess = FakeFunction()
+            self.GetExitCodeProcess = FakeFunction()
+            self.CloseHandle = FakeFunction()
 
     monkeypatch.setattr(
         postgresql_process_module.ctypes,
