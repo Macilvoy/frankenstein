@@ -36,6 +36,16 @@ Do not describe the adapters as exposing one common tool catalog.
 
 ## Delivery evidence
 
+For a persisted evaluation run, inspect the content-free delivery evidence with:
+
+```powershell
+frank evaluation experiments native-attempt EXPERIMENT_ID RUN_ID
+```
+
+The returned metadata includes the renderer version, prompt fingerprint,
+context counts, approved capability/constraint counts, and project-scoped
+flag. It does not include the prompt or context contents.
+
 Each execution records the renderer version, SHA-256 of the rendered prompt,
 prompt character count, context entry/character counts, approved capability
 and constraint counts, and whether the request is project-scoped. These fields
