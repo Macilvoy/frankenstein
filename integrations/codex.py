@@ -625,6 +625,10 @@ class CodexAdapter:
         ]
 
         model = self._metadata(request, "model") or request.model_id
+        # Frankenstein target IDs are harness-qualified; Codex expects its
+        # native model identifier without the leading harness segment.
+        if model and model.startswith("codex/"):
+            model = model.removeprefix("codex/")
         if model:
             command.extend(["--model", model])
 
