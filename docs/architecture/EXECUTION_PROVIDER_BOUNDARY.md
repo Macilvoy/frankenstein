@@ -81,3 +81,28 @@ sufficient. Do not introduce infrastructure for hypothetical scale.
 Do not expand the detached Windows provider, add another supervisor layer, or
 require OMP restart acceptance unless a concrete local reliability or security
 requirement demonstrates that the simpler native process path is insufficient.
+
+## Native request-delivery contract
+
+Every adapter consumes the same Frankenstein-owned request envelope before
+starting its native agent loop. `HarnessExecutionRequest.prepare_native_delivery()`
+renders the task prompt, reference context, project/checkout identity, approved
+capability requirements, and execution constraints into one deterministic
+native prompt. Context is JSON-encoded inside a dynamically sized fence and is
+explicitly labelled untrusted reference data. Unsupported context values,
+non-finite numbers, excessive nesting, and context larger than 4 MiB fail
+before process launch.
+
+The request carries a content-free delivery fingerprint and bounded counts:
+renderer version, prompt SHA-256, prompt/context sizes, context-entry count,
+capability/constraint counts, and project-scoped flag. The coordinator stores
+these fields with the native execution identity; raw context and prompt content
+are not copied into execution metadata. The native process still receives its
+verified project working directory independently of the prompt.
+
+The approved capability list describes task requirements; it is not a grant of
+native tool permissions. Native tools and their approval/sandbox controls
+remain owned by each harness. `native_tool_inventory` therefore remains
+unknown until a harness-specific discovery provider supplies evidence. This
+contract makes Frankenstein-owned input delivery consistent; it does not make
+native agent loops, system prompts, or model-server requests identical.
