@@ -318,3 +318,8 @@ The default start remains non-blocking. Wait mode succeeds only when the
 worker publishes a fresh heartbeat, a live process, service state `running`,
 and `ready=true`. Timeout or an unhealthy startup returns a nonzero exit
 code; it does not stop or kill the scheduled worker.
+
+
+## Managed PostgreSQL activation
+
+When database orchestration is configured, CLI application activation checks the Frankenstein-managed PostgreSQL cluster, starts it if it is stopped, and verifies readiness before continuing. A healthy instance is reused. Unverified PID files and uncertain process states fail closed; Frankenstein never deletes them or launches a competing server. Installation, cluster initialization, credentials, and migrations remain separate. See [PostgreSQL activation](docs/operations/POSTGRESQL_ACTIVATION.md).
