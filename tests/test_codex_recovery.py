@@ -36,7 +36,7 @@ def test_adapter_prompt_suffix_is_in_final_fingerprint():
         context={"README.md": "Reference"},
     )
     base = request.prepare_native_delivery(transport="stdin")
-    suffix = "\\n\\nCodex artifact destination instruction.\\n"
+    suffix = "\n\nCodex artifact destination instruction.\n"
     delivered = base.append_native_prompt_suffix(
         suffix, suffix_id="codex_artifact_destination"
     )
