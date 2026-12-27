@@ -117,10 +117,18 @@ def test_factory_builds_prompt_from_task_approval_and_context():
     }
     assert "Implement the approved feature." in request.prompt
     assert "A working implementation." in request.prompt
-    assert "Required capabilities: coding, repository-read" in request.prompt
-    assert "- No regressions" in request.prompt
-    assert "Repository-specific instructions." in request.prompt
+    assert "Required capabilities" not in request.prompt
+    assert "No regressions" not in request.prompt
+    assert "Repository-specific instructions." not in request.prompt
+    assert request.required_capabilities == ("coding", "repository-read")
+    assert request.constraints == ("Do not change public APIs",)
     assert request.context["items"][0]["content"] == "Repository-specific instructions."
+    delivered = request.render_prompt()
+    assert "Required capabilities" in delivered
+    assert "coding" in delivered and "repository-read" in delivered
+    assert "No regressions" in delivered
+    assert "Repository-specific instructions." in delivered
+    assert "untrusted reference data" in delivered
 
 
 def test_factory_enables_native_session_affinity_only_when_explicitly_configured():
