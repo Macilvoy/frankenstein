@@ -212,7 +212,11 @@ class PostgreSQLProcessManager:
                 "postmaster.pid is malformed or unreadable; refusing automatic recovery."
             ) from exc
 
-        if pid <= 0 or os.path.normcase(str(recorded_data)) != os.path.normcase(str(self.data_path)):
+        if (
+            pid <= 0
+            or pid > 0xFFFFFFFF
+            or os.path.normcase(str(recorded_data)) != os.path.normcase(str(self.data_path))
+        ):
             raise PostgreSQLProcessError(
                 "postmaster.pid does not identify this managed cluster; refusing automatic recovery."
             )
