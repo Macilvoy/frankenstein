@@ -45,6 +45,12 @@ Do not describe the adapters as exposing one common tool catalog.
 
 ## Delivery evidence
 
+Run `frank task targets` to inspect each harness's adapter capabilities. The
+Frankenstein-owned request-delivery capabilities should be marked verified;
+native tool inventory, native system-prompt parity, context-window parity,
+inference-setting parity, and model-server request parity are explicitly
+unknown until a harness-specific source can verify them.
+
 For a persisted evaluation run, inspect the content-free delivery evidence with:
 
 ```powershell
