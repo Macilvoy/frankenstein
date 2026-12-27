@@ -1569,3 +1569,14 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Updated `docs/operations/PHASE_7_WINDOWS_ACCEPTANCE.md` with exact preparation and execution commands and an explicit limitation: synthetic results are not representative quality evidence.
 - Added the script to Windows CI PowerShell parser validation for Python 3.12 and 3.13 jobs.
 - **Acceptance status:** implementation is in PR; target-Windows execution, live model calls, human review, and measured resource baselines remain unverified until run on the user's machine.
+
+## M38.1 — Native harness request-delivery parity (implementation added; verification pending)
+
+- Added a shared deterministic renderer to `HarnessExecutionRequest`. It delivers prompt, structured context, project/verified-checkout identity, approved capability requirements, and execution constraints to native harnesses.
+- Context is serialized as untrusted JSON reference data with dynamic fencing, a 4 MiB bound, maximum nesting depth, deterministic key ordering, and fail-closed handling for unsupported values and non-finite numbers.
+- Updated Codex, Hermes, and OMP native execution paths, including injected execution providers and detached bridges, to consume the rendered request.
+- Task request construction now preserves approved capabilities and Context Engine items as structured fields until the shared adapter boundary instead of embedding context in only one construction path.
+- Added content-free delivery fingerprint/count metadata to execution identity; raw prompt and context are not copied into the metadata.
+- Capability discovery distinguishes verified Frankenstein-owned request delivery from unknown harness-native tool inventories. Approved capability requirements are explicitly not treated as permission grants.
+- Added regression coverage for evaluation fixture context, task preparation, Hermes/OMP command delivery, deterministic/idempotent delivery, unsupported context values, and Markdown-fence injection.
+- **Verification status:** tests have not yet been executed. Exact-head Windows CI and target-Windows Hermes/OMP/Codex smoke checks remain required. The Phase 7 experiment is not rerun and no routing profile is promoted.
