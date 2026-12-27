@@ -3356,6 +3356,7 @@ capabilities while leaving native tool inventories explicitly unknown.
 
 The contract does not normalize native agent loops, system prompts, tool
 surfaces, context windows, inference settings, or model-server requests. The `frank task targets` operator output exposes verified adapter delivery and these remaining unknowns.
-Verification is pending exact-head Windows CI and target-machine smoke
-acceptance; no Phase 7 benchmark rerun or routing change is part of this
-milestone.
+Exact-head Windows CI passed on Python 3.12 and 3.13 (2,785 passed, 55
+skipped, 0 failed on each); the target-Windows smoke check with the user's
+installed harnesses remains pending. No Phase 7 benchmark rerun or routing
+change is part of this milestone.
