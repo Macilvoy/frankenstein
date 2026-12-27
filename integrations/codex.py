@@ -565,6 +565,26 @@ class CodexAdapter:
                     source="native_harness",
                     details="Native tools remain harness-managed and are not exposed through a shared Frankenstein tool catalog.",
                 ),
+                CapabilityEvidence(
+                    "native_system_prompt_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_harness_configuration",
+                ),
+                CapabilityEvidence(
+                    "native_context_window_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_model_configuration",
+                ),
+                CapabilityEvidence(
+                    "native_inference_settings_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_model_configuration",
+                ),
+                CapabilityEvidence(
+                    "model_server_request_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_model_transport",
+                ),
             ),
             diagnostic=diagnostic,
         )
