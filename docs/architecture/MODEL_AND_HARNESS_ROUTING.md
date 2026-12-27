@@ -724,3 +724,18 @@ Model and Harness Routing is ready when:
 - End-to-end tests demonstrate quality-preserving efficiency.
 
 The routing subsystem succeeds when Frankenstein consistently selects the simplest, most efficient execution capability that can reliably satisfy the user's requirements, without exposing the user to unnecessary technical decisions.
+
+## Native model identifier translation
+
+Frankenstein routing targets are harness-qualified (for example,
+`codex/<model>`, `hermes/<provider-model>`, and `omp/<provider-model>`).
+The Codex, Hermes, and OMP adapters remove only their own leading harness
+segment before invoking the native CLI. Provider/model selectors remain intact.
+This keeps routing identity namespaced while ensuring the native harness
+receives the identifier it understands. Regression tests cover all three
+translations.
+
+A shared request fingerprint proves parity only for Frankenstein-owned task
+inputs. Native system prompts, tool inventories, context windows, inference
+parameters, and actual model-server payloads remain harness/provider-owned
+and are explicitly reported as unknown until separately inspected.
