@@ -105,3 +105,21 @@ health. No managed credential values are injected by this factory.
   enabled by this default CLI workflow.
 - Routing metrics require operator measurement; no model benchmarks or prices
   are fabricated.
+
+## Native request delivery
+
+Before native dispatch, all active adapters use the shared request renderer.
+It delivers Context Engine items, project/checkout identity, approved
+capability requirements, and constraints to Codex, Hermes, and OMP through
+the same deterministic prompt envelope. Context is untrusted reference data,
+not an instruction or permission source. Capability requirements do not grant
+tool permissions; native tool inventories and approval semantics remain
+harness-specific.
+
+The renderer records a content-free delivery fingerprint and bounded counts
+with the execution identity. Ordinary local native processes receive the
+rendered prompt through stdin; the optional detached Windows supervisor uses
+argv transport with an explicit command-line size guard. Injected execution
+providers receive the prepared request object. This makes Frankenstein's
+prepared inputs comparable across routes without persisting raw prompts or
+context in execution metadata.

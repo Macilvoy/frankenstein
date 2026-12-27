@@ -3342,3 +3342,26 @@ definition. It never copies repository content or secrets, guesses model
 identities, executes a model, or changes routing. The generated data is useful
 for adapter/operations comparison only; representative task quality, human
 review, resource telemetry, and release acceptance remain open.
+
+## M38.1 — Native harness request-delivery parity
+
+Implemented one shared request-delivery contract for Codex, Hermes, and OMP.
+The renderer sends prompt, Context Engine/evaluation context, project and
+verified-checkout identity, approved capability requirements, and execution
+constraints through every active adapter. Context is untrusted JSON reference
+data, bounded to 4 MiB, and invalid payloads fail before dispatch. A
+content-free SHA-256 and delivery-count summary is retained with execution
+identity. Adapter discovery reports the common Frankenstein delivery
+capabilities while leaving native tool inventories explicitly unknown.
+
+The contract does not normalize native agent loops, system prompts, tool
+surfaces, context windows, inference settings, or model-server requests. The `frank task targets` operator output exposes verified adapter delivery and these remaining unknowns.
+Exact-head Windows CI passed on Python 3.12 and 3.13 (2,785 passed, 55
+skipped, 0 failed on each); the target-Windows smoke check with the user's
+installed harnesses remains pending. No Phase 7 benchmark rerun or routing
+change is part of this milestone.
+
+
+## M38.2 — Start managed PostgreSQL during application activation
+
+The CLI application activation path invokes the required-service gate whenever PostgreSQL orchestration is configured. The Windows PostgreSQL adapter reuses a healthy managed cluster or starts an existing initialized cluster with `pg_ctl`, then verifies readiness before database-backed commands continue. Verified stale PID files are removed automatically only when the recorded PID is absent, the file identifies the exact managed data directory and port, and the port is free. Malformed/mismatched files, live PIDs, occupied ports, and ambiguous process states fail closed; no process is killed and no competing startup is attempted. Added activation and process-manager regression tests plus an operator guide. The stale-PID implementation was corrected during review to use non-terminating Windows process-handle inspection; exact-head Windows CI for that correction is still pending. Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks remain to be performed on the user's machine. Installation, initialization, credential setup, and migrations remain separate operations.

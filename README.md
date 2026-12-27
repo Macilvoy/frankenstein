@@ -65,7 +65,9 @@ See the architecture documents:
 - `docs/architecture/CONTROL_PLANE_AND_INTERFACES.md`
 - `docs/CONTROL_CLI_OPERATIONS.md`
 - `docs/architecture/ENVIRONMENT_AND_RUNTIME_MANAGEMENT.md`
+- `docs/architecture/MODEL_AND_HARNESS_ROUTING.md`
 - `docs/architecture/WORKFLOW_EVALUATION_AND_EXPERIMENTATION.md`
+- `docs/operations/HARNESS_REQUEST_DELIVERY.md`
 
 
 ## Core principles
@@ -316,3 +318,8 @@ The default start remains non-blocking. Wait mode succeeds only when the
 worker publishes a fresh heartbeat, a live process, service state `running`,
 and `ready=true`. Timeout or an unhealthy startup returns a nonzero exit
 code; it does not stop or kill the scheduled worker.
+
+
+## Managed PostgreSQL activation
+
+When database orchestration is configured, CLI application activation checks the Frankenstein-managed PostgreSQL cluster, starts it if it is stopped, and verifies readiness before continuing. A healthy instance is reused. A stale PID file is removed automatically only after Frankenstein proves its PID is absent, its data-directory/port identity matches, and the port is free. Ambiguous states fail closed; Frankenstein never kills processes or launches a competing server. Installation, cluster initialization, credentials, and migrations remain separate. See [PostgreSQL activation](docs/operations/POSTGRESQL_ACTIVATION.md).

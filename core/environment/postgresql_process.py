@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import socket
 import subprocess
 import time
 
+from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -130,6 +132,119 @@ class PostgreSQLProcessManager:
             sock.settimeout(1.0)
             return sock.connect_ex((self.host, self.port)) != 0
 
+    @staticmethod
+    def _pid_process_is_alive(pid: int) -> bool:
+        """Check a Windows PID without ever signalling or terminating it.
+
+        os.kill(pid, 0) is unsafe on Windows: non-console signal values are
+        implemented with TerminateProcess. Use OpenProcess and
+        GetExitCodeProcess instead. Access-denied and other ambiguous states
+        fail closed; only ERROR_INVALID_PARAMETER proves the PID is absent.
+        """
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        process_query_limited_information = 0x1000
+        still_active = 259
+        error_invalid_parameter = 87
+
+        kernel32.OpenProcess.argtypes = (
+            wintypes.DWORD,
+            wintypes.BOOL,
+            wintypes.DWORD,
+        )
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = (
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.DWORD),
+        )
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.OpenProcess(
+            process_query_limited_information, False, pid
+        )
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == error_invalid_parameter:
+                return False
+            raise PostgreSQLProcessError(
+                "Cannot safely determine whether the PostgreSQL PID is alive "
+                f"(Windows error {error})."
+            )
+
+        try:
+            exit_code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(
+                handle, ctypes.byref(exit_code)
+            ):
+                error = ctypes.get_last_error()
+                raise PostgreSQLProcessError(
+                    "Cannot safely determine whether the PostgreSQL PID is alive "
+                    f"(Windows error {error})."
+                )
+            return exit_code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+
+    def _remove_verified_stale_pid_file(self) -> bool:
+        """Remove a PID file only after proving it is stale and cluster-owned.
+
+        The PID file must identify this exact data directory and configured
+        port, the recorded PID must not exist, and the TCP port must be free.
+        Any malformed, changed, or ambiguous state is left untouched.
+        """
+        pid_file = self.data_path / "postmaster.pid"
+        if not pid_file.is_file():
+            return False
+
+        try:
+            original = pid_file.read_bytes()
+            lines = original.decode("utf-8", errors="strict").splitlines()
+            if len(lines) < 4:
+                raise PostgreSQLProcessError(
+                    "postmaster.pid is incomplete; refusing automatic recovery."
+                )
+            pid = int(lines[0].strip())
+            recorded_data = Path(lines[1].strip()).resolve()
+            recorded_port = int(lines[3].strip())
+        except (OSError, UnicodeError, ValueError, IndexError) as exc:
+            raise PostgreSQLProcessError(
+                "postmaster.pid is malformed or unreadable; refusing automatic recovery."
+            ) from exc
+
+        if (
+            pid <= 0
+            or pid > 0xFFFFFFFF
+            or os.path.normcase(str(recorded_data)) != os.path.normcase(str(self.data_path))
+        ):
+            raise PostgreSQLProcessError(
+                "postmaster.pid does not identify this managed cluster; refusing automatic recovery."
+            )
+        if recorded_port != self.port:
+            raise PostgreSQLProcessError(
+                "postmaster.pid port does not match this managed cluster; refusing automatic recovery."
+            )
+        if self._pid_process_is_alive(pid):
+            raise PostgreSQLProcessError(
+                "The PID recorded in postmaster.pid still exists; refusing to remove it."
+            )
+        if not self._port_is_available():
+            raise PostgreSQLProcessError(
+                "PostgreSQL's port is occupied; refusing to remove postmaster.pid."
+            )
+
+        try:
+            if pid_file.read_bytes() != original:
+                raise PostgreSQLProcessError(
+                    "postmaster.pid changed during recovery; refusing to remove it."
+                )
+            pid_file.unlink()
+        except OSError as exc:
+            raise PostgreSQLProcessError(
+                "Could not remove the verified stale postmaster.pid."
+            ) from exc
+        return True
+
     def _ready(self) -> bool:
         result = self._run(
             [
@@ -187,11 +302,9 @@ class PostgreSQLProcessManager:
                 "Port is occupied. Refusing to start PostgreSQL."
             )
 
-        if (self.data_path / "postmaster.pid").exists():
-            raise PostgreSQLProcessError(
-                "Stale or unverified postmaster.pid exists. "
-                "Manual recovery is required."
-            )
+        # Recover only a proven stale PID file. A live PID, mismatched cluster
+        # identity, occupied port, or ambiguous OS error remains untouched.
+        self._remove_verified_stale_pid_file()
 
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
 

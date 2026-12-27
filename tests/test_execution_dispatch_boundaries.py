@@ -327,6 +327,30 @@ def test_successful_dispatch_persists_execution_identity():
     assert persisted.metadata["existing_marker"] == "preserve"
 
 
+def test_successful_dispatch_persists_content_free_request_delivery_evidence():
+    adapter = FakeAdapter(
+        execution=SimpleNamespace(
+            execution_id="fake-execution-delivery",
+            native_session_id="fake-session-delivery",
+            metadata={
+                "frank_request_delivery_version": "1",
+                "frank_request_delivery_sha256": "a" * 64,
+                "frank_request_delivery_context_entries": "2",
+            },
+        )
+    )
+    coordinator, repository, _, _ = make_coordinator(make_attempt(), adapter)
+
+    coordinator.start(make_request())
+
+    metadata = repository.attempt.metadata
+    assert metadata["frank_request_delivery_version"] == "1"
+    assert metadata["frank_request_delivery_sha256"] == "a" * 64
+    assert metadata["frank_request_delivery_context_entries"] == "2"
+    assert "prompt" not in metadata
+    assert "context_content" not in metadata
+
+
 def test_successful_dispatch_uses_persisted_harness_assignment():
     attempt = make_attempt()
     request = HarnessExecutionRequest(

@@ -11,8 +11,8 @@ from core.orchestrator.capabilities import CapabilityInventory, DiscoveredExecut
 from core.orchestrator.service import TaskSubmission
 from integrations.worker_host import WorkerHostResult
 from integrations.contracts import (
-    AvailabilityStatus, ExecutionCompatibility, HarnessDescriptor,
-    HarnessInspection, ModelDescriptor,
+    AvailabilityStatus, CapabilityEvidence, EvidenceStatus,
+    ExecutionCompatibility, HarnessDescriptor, HarnessInspection, ModelDescriptor,
 )
 
 
@@ -352,6 +352,16 @@ def test_task_targets_are_discoverable_without_database(capsys):
         descriptor=HarnessDescriptor(
             identifier="codex", display_name="Codex",
             availability=AvailabilityStatus.AVAILABLE,
+            capabilities=(
+                CapabilityEvidence(
+                    "request_context_delivery", EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                ),
+                CapabilityEvidence(
+                    "native_tool_inventory", EvidenceStatus.UNKNOWN,
+                    source="native_harness",
+                ),
+            ),
         ),
         availability=AvailabilityStatus.AVAILABLE,
     )
@@ -368,7 +378,9 @@ def test_task_targets_are_discoverable_without_database(capsys):
         verified_capabilities=frozenset({"coding"}),
     )
     application = SimpleNamespace(
-        discover_capabilities=lambda: CapabilityInventory(targets=(target,))
+        discover_capabilities=lambda: CapabilityInventory(
+            targets=(target,), harness_inspections=(harness,)
+        )
     )
     args = _build_parser().parse_args(["task", "targets"])
 
@@ -376,6 +388,8 @@ def test_task_targets_are_discoverable_without_database(capsys):
     output = capsys.readouterr().out
     assert "codex/model-a" in output
     assert "coding" in output
+    assert "adapter capability request_context_delivery: verified" in output
+    assert "adapter capability native_tool_inventory: unknown" in output
 
 
 def test_task_prepare_uses_explicit_approval_and_only_queues(tmp_path, capsys):

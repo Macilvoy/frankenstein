@@ -5,6 +5,7 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -92,6 +93,10 @@ class ProcessHarnessAdapter:
     def _build_command(self, request: HarnessExecutionRequest) -> list[str]:
         raise NotImplementedError
 
+    def _stdin_payload(self, request: HarnessExecutionRequest) -> bytes | None:
+        """Return an optional private prompt payload delivered through stdin."""
+        return None
+
     def _prepare_request(self, request: HarnessExecutionRequest) -> HarnessExecutionRequest:
         return request
 
@@ -163,6 +168,61 @@ class ProcessHarnessAdapter:
                     source="native_harness_policy",
                     details="No approval-bypass flags are supplied by this adapter.",
                 ),
+                CapabilityEvidence(
+                    "request_context_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Request context is serialized into the native prompt as untrusted JSON reference data.",
+                ),
+                CapabilityEvidence(
+                    "project_identity_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Project and verified checkout IDs are included; cwd is independently pinned.",
+                ),
+                CapabilityEvidence(
+                    "approved_capability_requirement_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Approved capability requirements are included as requirements, not permission grants.",
+                ),
+                CapabilityEvidence(
+                    "execution_constraint_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                ),
+                CapabilityEvidence(
+                    "native_tool_inventory",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_harness",
+                    details="Native tools remain harness-managed and are not exposed through a shared Frankenstein tool catalog.",
+                ),
+                CapabilityEvidence(
+                    "native_artifact_collection",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_harness",
+                    details="No shared Frankenstein artifact collector is configured for this adapter.",
+                ),
+                CapabilityEvidence(
+                    "native_system_prompt_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_harness_configuration",
+                ),
+                CapabilityEvidence(
+                    "native_context_window_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_model_configuration",
+                ),
+                CapabilityEvidence(
+                    "native_inference_settings_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_model_configuration",
+                ),
+                CapabilityEvidence(
+                    "model_server_request_parity",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_model_transport",
+                ),
             ),
             diagnostic=diagnostic,
         )
@@ -181,9 +241,12 @@ class ProcessHarnessAdapter:
                 f"{self.display_name} executable was not found"
             )
 
-        request = self._prepare_request(request)
+        request = self._prepare_request(request).prepare_native_delivery(transport="stdin")
         cwd = self._working_directory(request)
         command = self._build_command(request)
+        stdin_payload = self._stdin_payload(request)
+        if stdin_payload is not None and not isinstance(stdin_payload, bytes):
+            raise HarnessExecutionError("Native stdin payload must be bytes.")
         delivery = request.prepared_credentials
         if delivery is not None:
             delivery.close()
@@ -223,12 +286,21 @@ class ProcessHarnessAdapter:
         else:
             process_options["start_new_session"] = True
 
+        stdin_stream = None
         try:
+            if stdin_payload is not None:
+                # A temporary file avoids Windows command-line length limits and
+                # pipe-write deadlocks while keeping prompt bytes off disk after
+                # the child has inherited its standard-input handle.
+                stdin_stream = tempfile.TemporaryFile(mode="w+b")
+                stdin_stream.write(stdin_payload)
+                stdin_stream.flush()
+                stdin_stream.seek(0)
             process = subprocess.Popen(
                 command,
                 cwd=str(cwd),
                 env=environment,
-                stdin=subprocess.DEVNULL,
+                stdin=stdin_stream if stdin_stream is not None else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 shell=False,
@@ -245,6 +317,9 @@ class ProcessHarnessAdapter:
             raise HarnessExecutionError(
                 f"Could not start {self.display_name} process: {type(exc).__name__}"
             ) from exc
+        finally:
+            if stdin_stream is not None:
+                stdin_stream.close()
 
         record = _ProcessRecord(
             execution_id=execution_id,
@@ -277,6 +352,7 @@ class ProcessHarnessAdapter:
                 "process_id": str(process.pid),
                 "dispatch_mode": f"{self.identifier}_one_shot",
                 "output_path": str(output_path),
+                **request.delivery_metadata(),
             },
         )
 

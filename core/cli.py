@@ -1530,6 +1530,29 @@ def _dispatch(
                     f"[{target.model.provider}; context={target.model.context_window or 'unknown'}]"
                 )
                 print(f"  verified capabilities: {capabilities}")
+            inspections = {
+                item.descriptor.identifier: item
+                for item in inventory.harness_inspections
+            }
+            for target in inventory.targets:
+                inspections.setdefault(
+                    target.harness.descriptor.identifier, target.harness
+                )
+            for identifier, inspection in sorted(inspections.items()):
+                descriptor = inspection.descriptor
+                availability = getattr(
+                    inspection.availability, "value", inspection.availability
+                )
+                print(f"  adapter inspection: {identifier} [{availability}]")
+                for evidence in descriptor.capabilities:
+                    status = getattr(evidence.status, "value", evidence.status)
+                    print(
+                        f"    adapter capability {evidence.capability}: {status}"
+                    )
+                    if evidence.source:
+                        print(f"      evidence source: {evidence.source}")
+                    if evidence.details:
+                        print(f"      details: {evidence.details}")
             for diagnostic in inventory.diagnostics:
                 print(f"  diagnostic: {diagnostic}")
             return 0

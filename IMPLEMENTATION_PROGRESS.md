@@ -1569,3 +1569,26 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Updated `docs/operations/PHASE_7_WINDOWS_ACCEPTANCE.md` with exact preparation and execution commands and an explicit limitation: synthetic results are not representative quality evidence.
 - Added the script to Windows CI PowerShell parser validation for Python 3.12 and 3.13 jobs.
 - **Acceptance status:** implementation is in PR; target-Windows execution, live model calls, human review, and measured resource baselines remain unverified until run on the user's machine.
+
+## M38.1 — Native harness request-delivery parity (implementation added; verification pending)
+
+- Added a shared deterministic renderer to `HarnessExecutionRequest`. It delivers prompt, structured context, project/verified-checkout identity, approved capability requirements, and execution constraints to native harnesses.
+- Context is serialized as untrusted JSON reference data with dynamic fencing, a 4 MiB bound, maximum nesting depth, deterministic key ordering, and fail-closed handling for unsupported values and non-finite numbers.
+- Updated Codex, Hermes, and OMP native execution paths, including injected execution providers and detached bridges, to consume the rendered request.
+- Task request construction now preserves approved capabilities and Context Engine items as structured fields until the shared adapter boundary instead of embedding context in only one construction path.
+- Added content-free delivery fingerprint/count metadata to execution identity; raw prompt and context are not copied into the metadata.
+- Capability discovery distinguishes verified Frankenstein-owned request delivery from unknown harness-native tool inventories. Approved capability requirements are explicitly not treated as permission grants.
+- Codex, Hermes, and OMP normalize their harness-qualified model IDs to the native CLI selector; native system-prompt, tool-inventory, context-window, inference-setting, and model-server request parity remain explicitly unknown.
+- Codex artifact-destination instructions are now included in its final prompt fingerprint with a separate common-input base fingerprint. `frank task targets` exposes Codex's verified artifact collector versus the unverified Hermes/OMP artifact path.
+- `frank task targets` now prints verified Frankenstein adapter-delivery capabilities and explicit unknown statuses for native tools, system prompts, context windows, inference settings, and model-server request parity.
+- Added regression coverage for evaluation fixture context, task preparation, Hermes/OMP command delivery, deterministic/idempotent delivery, unsupported context values, and Markdown-fence injection.
+- **Verification status:** exact-head Windows CI passed on Python 3.12 and 3.13: 2,785 passed, 55 skipped, 0 failed on each; PowerShell acceptance-script syntax validation passed. Target-Windows smoke checks with the installed Hermes/OMP/Codex versions remain required. The Phase 7 experiment is not rerun and no routing profile is promoted.
+- Ordinary local Codex, Hermes, and OMP execution now transports the rendered prompt through stdin, avoiding Windows command-line argument limits. Hermes uses `--query-file -`; OMP uses print-mode stdin. The detached Windows supervisor remains argv-based and rejects command lines above a conservative 30,000 UTF-16-code-unit budget before launch. Injected providers receive the prepared request object and are marked explicitly in delivery metadata.
+
+
+## M38.2 — Managed PostgreSQL activation startup (implementation/tests/docs added; target-machine verification pending)
+
+- Documented and regression-tested the application activation contract: when PostgreSQL orchestration is configured, a stopped Frankenstein-managed cluster is started and readiness-checked; an already healthy cluster is reused without restart; failed readiness blocks activation.
+- PostgreSQL startup remains ownership-scoped to the managed runtime/data directory. A stale PID file is removed only after a Windows process-handle query proves the recorded PID is absent, the file identifies the exact managed data directory and configured port, and the port is free. Access-denied and other ambiguous process states fail closed. The probe uses `OpenProcess`/`GetExitCodeProcess`; it must never use `os.kill(pid, 0)` on Windows because that calls `TerminateProcess` for non-console signal values.
+- Added `docs/operations/POSTGRESQL_ACTIVATION.md` and linked it from the README. Installation, cluster initialization, credentials, connections, and migrations remain distinct from activation.
+- Added regression coverage for Windows process-handle probing, missing PIDs, access-denied handling, and the guarantee that no process is terminated during stale-PID verification. The first exact-head CI run after the process-handle change found two failures in the test doubles (missing mocked `GetExitCodeProcess`/`CloseHandle` attributes), while 2,797 tests passed on each Python version. The test doubles were corrected in commit `bc36a63b9ab2d44ae47aa81ee4bfab179a359b98`; rerun exact-head Windows CI before merge. Target-Windows checks against the user's PostgreSQL runtime remain required.

@@ -470,3 +470,18 @@ are rendered as text, not interpolated into HTML, and the response policy
 retains CSP, no-store behavior, redaction, and bounded request/event handling.
 Browser acceptance exercises these boundaries through the real loopback HTTP
 server; it does not replace live PostgreSQL or native-harness acceptance.
+
+## Native harness request delivery
+
+Codex, Hermes, and Oh My Pi consume a shared Frankenstein request renderer.
+Before native dispatch it combines the task prompt with supplied context,
+project/verified-checkout identity, approved capability requirements, and
+execution constraints. Context is serialized as untrusted reference data;
+unsupported or oversized context fails closed. Each execution records a
+content-free prompt fingerprint and delivery counts for diagnosis.
+
+This guarantees parity for Frankenstein-owned request inputs, not identical
+native system prompts, agent loops, tool inventories, context windows,
+inference settings, or model-server payloads. Native harness tools and their
+approval/sandbox semantics remain harness-managed. Approved capabilities are
+task requirements, not automatic permission grants.

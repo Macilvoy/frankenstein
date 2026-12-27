@@ -75,16 +75,28 @@ class HermesAdapter(ProcessHarnessAdapter):
     def command_name(self) -> str:
         return "hermes"
 
+    def _stdin_payload(self, request: HarnessExecutionRequest) -> bytes:
+        return request.render_prompt().encode("utf-8")
+
     def _build_command(self, request: HarnessExecutionRequest) -> list[str]:
         if not self.executable:
             raise HarnessExecutionError("Hermes executable was not found")
         # stream-json is required to obtain the native session ID without
         # scraping human-readable terminal output. Keep native approvals intact.
-        command = [self.executable, "chat", "-q", request.prompt, "--format", "stream-json"]
+        command = [self.executable, "chat"]
+        if self._detached_bridge is not None:
+            command.extend(["-q", request.prompt])
+        else:
+            command.extend(["--query-file", "-", "--oneshot"])
+        command.extend(["--format", "stream-json"])
         session_id = request.metadata.get("native_session_id")
         if session_id:
             command.extend(["--resume", session_id])
         model = request.metadata.get("model") or request.model_id
+        # Frankenstein target IDs are harness-qualified; Hermes expects its
+        # native provider/model selector without the leading harness segment.
+        if model and model.startswith("hermes/"):
+            model = model.removeprefix("hermes/")
         if model:
             command.extend(["-m", model])
         return command
@@ -94,10 +106,18 @@ class HermesAdapter(ProcessHarnessAdapter):
             return super().start(request)
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
-        prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
+        transport = "argv" if self._detached_bridge is not None else "provider_request"
+        prepared = replace(
+            prepared, metadata={**prepared.metadata, "cwd": str(cwd)}
+        ).prepare_native_delivery(transport=transport)
         if self._detached_bridge is not None:
-            return self._detached_bridge.start(prepared)
-        return self._execution_provider.start(prepared)
+            execution = self._detached_bridge.start(prepared)
+        else:
+            execution = self._execution_provider.start(prepared)
+        return replace(
+            execution,
+            metadata={**execution.metadata, **prepared.delivery_metadata()},
+        )
 
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
         if self._execution_provider is None and self._detached_bridge is None:

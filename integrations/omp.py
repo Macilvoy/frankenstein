@@ -90,6 +90,9 @@ class OmpAdapter(ProcessHarnessAdapter):
         metadata["native_session_id_required"] = True
         return replace(request, metadata=metadata)
 
+    def _stdin_payload(self, request: HarnessExecutionRequest) -> bytes:
+        return request.render_prompt().encode("utf-8")
+
     def _build_command(self, request: HarnessExecutionRequest) -> list[str]:
         if not self.executable:
             raise HarnessExecutionError("Oh My Pi executable was not found")
@@ -105,7 +108,8 @@ class OmpAdapter(ProcessHarnessAdapter):
             model = model.removeprefix("omp/")
         if model:
             command.append(f"--model={model}")
-        command.append(request.prompt)
+        if self._detached_bridge is not None:
+            command.append(request.prompt)
         return command
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
@@ -113,10 +117,18 @@ class OmpAdapter(ProcessHarnessAdapter):
             return super().start(request)
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
-        prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
+        transport = "argv" if self._detached_bridge is not None else "provider_request"
+        prepared = replace(
+            prepared, metadata={**prepared.metadata, "cwd": str(cwd)}
+        ).prepare_native_delivery(transport=transport)
         if self._detached_bridge is not None:
-            return self._detached_bridge.start(prepared)
-        return self._execution_provider.start(prepared)
+            execution = self._detached_bridge.start(prepared)
+        else:
+            execution = self._execution_provider.start(prepared)
+        return replace(
+            execution,
+            metadata={**execution.metadata, **prepared.delivery_metadata()},
+        )
 
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
         if self._execution_provider is None and self._detached_bridge is None:

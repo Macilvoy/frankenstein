@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from integrations.contracts import HarnessExecutionRequest
+from integrations import windows_supervisor_adapter as supervisor_adapter_module
 from integrations.windows_supervisor_adapter import (
     DetachedSupervisorAdapterBridge,
     DetachedSupervisorAdapterError,
@@ -61,6 +62,30 @@ def test_bridge_starts_with_trusted_launch_and_returns_supervisor_metadata(tmp_p
     assert execution.metadata["dispatch_mode"] == "detached_windows_supervisor"
     assert execution.metadata["supervisor_pid"] == "1234"
     assert bridge.recovery_capabilities == frozenset()
+
+
+def test_bridge_rejects_oversized_windows_argv_prompt_before_launch(tmp_path, monkeypatch):
+    request = make_request(tmp_path)
+    request = HarnessExecutionRequest(
+        task_id=request.task_id,
+        attempt_id=request.attempt_id,
+        role_id=request.role_id,
+        prompt="x" * 30001,
+        metadata=request.metadata,
+    )
+    launched = []
+    bridge = DetachedSupervisorAdapterBridge(
+        harness_id="omp",
+        launch=lambda *args: launched.append(args),
+        command_builder=lambda current: ("omp", "--print", current.prompt),
+        persistence_factory=lambda _execution_id: lambda _payload, _sequence: True,
+    )
+    monkeypatch.setattr(supervisor_adapter_module.os, "name", "nt")
+
+    with pytest.raises(DetachedSupervisorAdapterError, match="command-line budget"):
+        bridge.start(request)
+
+    assert launched == []
 
 
 def test_bridge_rejects_invalid_command_and_missing_cwd(tmp_path, monkeypatch):

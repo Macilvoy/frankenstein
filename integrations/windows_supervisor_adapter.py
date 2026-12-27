@@ -8,6 +8,8 @@ task metadata or a durable manifest.
 """
 from __future__ import annotations
 
+import os
+import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -191,6 +193,14 @@ class DetachedSupervisorAdapterBridge:
         command = self._command_builder(request)
         if not isinstance(command, tuple) or not command or any(not isinstance(arg, str) or not arg for arg in command):
             raise DetachedSupervisorAdapterError("Harness command builder returned an invalid command.")
+        if os.name == "nt":
+            command_line = subprocess.list2cmdline(command)
+            command_units = len(command_line.encode("utf-16-le")) // 2
+            if command_units > 30000:
+                raise DetachedSupervisorAdapterError(
+                    "Detached native prompt exceeds the safe Windows command-line budget; "
+                    "use the ordinary stdin-backed adapter path or reduce supplied context."
+                )
         cwd = request.metadata.get("cwd")
         if not cwd:
             raise DetachedSupervisorAdapterError("Harness working directory is required.")
