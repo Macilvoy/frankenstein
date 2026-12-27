@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import ctypes
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from core.environment import postgresql_process as postgresql_process_module
 from core.environment.postgresql_process import (
     PostgreSQLProcessError,
     PostgreSQLProcessManager,
@@ -134,3 +137,86 @@ def test_unverifiable_pid_process_state_is_not_treated_as_stale(
         manager._remove_verified_stale_pid_file()
 
     assert pid_file.exists()
+
+
+def test_windows_pid_probe_uses_query_api_and_never_os_kill(monkeypatch):
+    calls = []
+
+    class FakeKernel32:
+        def OpenProcess(self, access, inherit, pid):
+            calls.append(("open", access, inherit, pid))
+            return 123
+
+        def GetExitCodeProcess(self, handle, output):
+            calls.append(("query", handle))
+            output._obj.value = 259
+            return 1
+
+        def CloseHandle(self, handle):
+            calls.append(("close", handle))
+            return 1
+
+    kernel32 = FakeKernel32()
+    monkeypatch.setattr(
+        postgresql_process_module.ctypes,
+        "WinDLL",
+        lambda *_args, **_kwargs: kernel32,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        postgresql_process_module.ctypes,
+        "get_last_error",
+        lambda: 0,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        postgresql_process_module.os,
+        "kill",
+        lambda *_args: pytest.fail("os.kill must never be used for Windows PID checks"),
+    )
+
+    assert PostgreSQLProcessManager._pid_process_is_alive(7284) is True
+    assert [call[0] for call in calls] == ["open", "query", "close"]
+
+
+def test_windows_pid_probe_treats_only_invalid_parameter_as_missing(monkeypatch):
+    class FakeKernel32:
+        def OpenProcess(self, *_args):
+            return 0
+
+    monkeypatch.setattr(
+        postgresql_process_module.ctypes,
+        "WinDLL",
+        lambda *_args, **_kwargs: FakeKernel32(),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        postgresql_process_module.ctypes,
+        "get_last_error",
+        lambda: 87,
+        raising=False,
+    )
+
+    assert PostgreSQLProcessManager._pid_process_is_alive(7284) is False
+
+
+def test_windows_pid_probe_fails_closed_on_access_denied(monkeypatch):
+    class FakeKernel32:
+        def OpenProcess(self, *_args):
+            return 0
+
+    monkeypatch.setattr(
+        postgresql_process_module.ctypes,
+        "WinDLL",
+        lambda *_args, **_kwargs: FakeKernel32(),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        postgresql_process_module.ctypes,
+        "get_last_error",
+        lambda: 5,
+        raising=False,
+    )
+
+    with pytest.raises(PostgreSQLProcessError, match="Windows error 5"):
+        PostgreSQLProcessManager._pid_process_is_alive(7284)
