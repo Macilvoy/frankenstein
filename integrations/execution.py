@@ -475,6 +475,18 @@ class HarnessExecutionCoordinator:
             raise HarnessExecutionCoordinatorError(
                 "Adapter returned invalid persisted execution metadata."
             )
+        # Request-delivery evidence is a shared, content-free contract field.
+        # Preserve it even when a provider supplies its own identity serializer.
+        native_metadata = getattr(execution, "metadata", None)
+        if isinstance(native_metadata, dict):
+            for key, value in native_metadata.items():
+                if (
+                    isinstance(key, str)
+                    and key.startswith("frank_request_delivery_")
+                    and isinstance(value, str)
+                    and value.strip()
+                ):
+                    persisted_metadata[key] = value
         for key, value in persisted_metadata.items():
             if (
                 isinstance(key, str)
