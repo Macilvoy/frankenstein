@@ -1048,3 +1048,17 @@ The Windows CLI review command derives the reviewer identifier from the current 
 ### Partial token telemetry accounting
 
 Aggregate measured token consumption includes every independently reported input/output token component, including a partial measurement from a run whose counterpart is unavailable. The token-measurement sample count and per-successful-task token rate remain stricter: a run contributes to complete coverage only when both input and output token counts are known. Missing telemetry is never converted into a zero-valued measurement.
+
+### Native fixture-context delivery
+
+The live evaluation executor places fixture files in
+`HarnessExecutionRequest.context`. All active native adapters now pass the
+shared request renderer's complete prompt to their native CLI. This closes
+the prior gap where fixture context was loaded and attached to the request
+but Hermes/OMP command builders sent only the prompt field. The content-free
+request fingerprint and context counts are retained with the native execution
+metadata; raw fixture contents are not added to the durable evaluation ledger.
+
+Matching request fingerprints establish parity of Frankenstein-owned
+rendered inputs only. They do not establish identical native system prompts,
+tool surfaces, context windows, inference parameters, or model-server payloads.
