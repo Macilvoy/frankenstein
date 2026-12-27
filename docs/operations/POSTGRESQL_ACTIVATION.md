@@ -14,9 +14,13 @@ This happens before the command proceeds to database-backed task operations.
    `pg_ctl` and the process manager waits for PostgreSQL readiness.
 4. The application performs a separate health/readiness check. Commands do not
    proceed with database-backed orchestration unless PostgreSQL is healthy.
-5. If startup fails, the stale PID file is unverified, or a process is present
-   but cannot be verified as ready, activation fails closed. Frankenstein does
-   not delete PID files, kill processes, or launch a competing instance.
+5. If a PID file remains after an unclean shutdown, startup verifies that its
+   PID is definitively absent, that the file identifies this exact managed data
+   directory and configured port, and that the PostgreSQL port is free. Only
+   then does it remove the stale file and proceed with normal `pg_ctl` startup.
+   A live PID, occupied port, mismatched/malformed file, or ambiguous process
+   state is left untouched and activation fails closed. Frankenstein never
+   kills a process or launches a competing instance.
 
 PostgreSQL is not started when database orchestration is not configured.
 Database installation, cluster initialization, credential configuration,
@@ -41,8 +45,9 @@ On the target Windows machine, verify:
   `frank` command starts it and waits for readiness.
 - With PostgreSQL already healthy, another `frank` command reuses it without
   creating another postmaster process.
-- With an unverified/stale `postmaster.pid`, activation reports the
-  verification failure and leaves the data directory untouched.
+- With a verified stale `postmaster.pid` (dead PID, matching managed data
+  directory/port, free port), activation removes only that stale file and starts
+  PostgreSQL. If any check is ambiguous, it leaves the file untouched.
 
 Hosted unit tests cover activation policy and service-manager behavior. The
 last three machine-level checks require the user's Windows PostgreSQL runtime
