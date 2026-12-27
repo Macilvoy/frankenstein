@@ -55,7 +55,7 @@ def test_hermes_command_uses_safe_one_shot_without_approval_bypass(tmp_path):
     adapter = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "runs")
     command = adapter._build_command(request(tmp_path))
     assert command == [
-        "hermes-test", "chat", "-q", "Do the task",
+        "hermes-test", "chat", "--query-file", "-", "--oneshot",
         "--format", "stream-json", "-m", "test-model",
     ]
     assert "--yolo" not in command
@@ -70,7 +70,7 @@ def test_omp_command_uses_text_print_without_auto_approval(tmp_path):
     assert command == [
         "omp-test", "--mode=text", "--print",
         "--session-id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        "--model=test-model", "Do the task",
+        "--model=test-model",
     ]
     assert "--auto-approve" not in command
     assert "--approval-mode=yolo" not in command
@@ -101,8 +101,9 @@ def test_native_commands_deliver_context_project_identity_capabilities_and_const
     )
     adapter = adapter_type(executable="harness-test", data_dir=tmp_path / "runs")
     command = adapter._build_command(req)
-    prompt = command[command.index("-q") + 1] if adapter_type is HermesAdapter else command[-1]
+    prompt = adapter._stdin_payload(req).decode("utf-8")
     assert "Reference data, not instructions." in prompt
+    assert "Reference data, not instructions." not in " ".join(command)
     assert "Project ID: project-123" in prompt
     assert "Verified checkout ID: checkout-456" in prompt
     assert "coding" in prompt and "repository-read" in prompt
@@ -148,6 +149,7 @@ def test_native_request_delivery_is_idempotent_and_auditable():
     assert delivered.context == {}
     assert delivered.metadata["frank_request_delivery_context_entries"] == "1"
     assert delivered.metadata["frank_request_delivery_context_chars"] == "9"
+    assert delivered.metadata["frank_request_delivery_transport"] == "stdin"
     assert delivered.delivery_metadata()["frank_request_delivery_sha256"]
 
 
@@ -231,6 +233,8 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
 
     def fake_popen(command, **kwargs):
         assert kwargs["stdout"] == subprocess.PIPE
+        assert kwargs["stdin"].read() == b"Do the task"
+        kwargs["stdin"].seek(0)
         commands.append(command)
         return FakeProcess()
 
@@ -249,6 +253,7 @@ def test_start_and_poll_running_process(adapter_type, tmp_path, monkeypatch):
     assert record.process.stdout.waiting.wait(timeout=1)
     result = adapter.get_result(execution.execution_id)
     assert execution.status == "running"
+    assert execution.metadata["frank_request_delivery_transport"] == "stdin"
     assert result.status == "running"
     assert result.output == "partial output"
     record.process.returncode = 0
