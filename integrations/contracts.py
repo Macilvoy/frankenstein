@@ -277,15 +277,27 @@ class HarnessExecutionRequest:
                 ])
         return "\n".join(sections).rstrip()
 
-    def prepare_native_delivery(self) -> "HarnessExecutionRequest":
-        """Freeze the complete request into the prompt consumed by native CLIs."""
+    def prepare_native_delivery(
+        self, *, transport: str = "stdin"
+    ) -> "HarnessExecutionRequest":
+        """Freeze the request and record the adapter's native transport."""
+        if transport not in {"stdin", "argv", "provider_request"}:
+            raise ValueError("Unsupported native request-delivery transport.")
         if (
             self.metadata.get("frank_request_delivery_version") == _NATIVE_DELIVERY_VERSION
             and self.metadata.get("frank_request_delivery_sha256")
             == hashlib.sha256(self.prompt.encode("utf-8")).hexdigest()
             and not self.context
         ):
-            return self
+            if self.metadata.get("frank_request_delivery_transport") == transport:
+                return self
+            return replace(
+                self,
+                metadata={
+                    **self.metadata,
+                    "frank_request_delivery_transport": transport,
+                },
+            )
         rendered = self.render_prompt()
         context_chars = sum(
             len(json.dumps(
@@ -308,6 +320,7 @@ class HarnessExecutionRequest:
                 self.project_id is not None or self.checkout_id is not None
             ).lower(),
             "frank_request_delivery_mode": "prompt_embedded_json",
+            "frank_request_delivery_transport": transport,
         }
         return replace(self, prompt=rendered, context={}, metadata=metadata)
 
