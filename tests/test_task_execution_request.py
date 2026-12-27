@@ -118,7 +118,7 @@ def test_factory_builds_prompt_from_task_approval_and_context():
     assert "Implement the approved feature." in request.prompt
     assert "A working implementation." in request.prompt
     assert "Required capabilities" not in request.prompt
-    assert "No regressions" not in request.prompt
+    assert "No regressions" in request.prompt
     assert "Repository-specific instructions." not in request.prompt
     assert request.required_capabilities == ("coding", "repository-read")
     assert request.constraints == ("Do not change public APIs",)
