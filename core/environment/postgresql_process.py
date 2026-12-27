@@ -140,13 +140,17 @@ class PostgreSQLProcessManager:
             os.kill(pid, 0)
         except ProcessLookupError:
             return False
+        except OSError as exc:
+            # Windows reports ERROR_INVALID_PARAMETER (87) when the PID does
+            # not identify a process. Other errors remain ambiguous.
+            if getattr(exc, "winerror", None) == 87:
+                return False
+            raise PostgreSQLProcessError(
+                "Cannot safely determine whether the PostgreSQL PID is alive."
+            ) from exc
         except PermissionError as exc:
             raise PostgreSQLProcessError(
                 "Cannot verify the process recorded in postmaster.pid."
-            ) from exc
-        except OSError as exc:
-            raise PostgreSQLProcessError(
-                "Cannot safely determine whether the PostgreSQL PID is alive."
             ) from exc
         return True
 
