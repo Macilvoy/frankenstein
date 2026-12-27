@@ -270,7 +270,7 @@ class HarnessExecutionRequest:
                 fence = tick * max(3, longest_fence + 1)
                 sections.extend([
                     "",
-                    f"### Context item: {key}",
+                    f"### Context item: {json.dumps(key, ensure_ascii=True)}",
                     f"{fence}json",
                     encoded,
                     fence,
