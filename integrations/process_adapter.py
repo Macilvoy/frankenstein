@@ -163,6 +163,35 @@ class ProcessHarnessAdapter:
                     source="native_harness_policy",
                     details="No approval-bypass flags are supplied by this adapter.",
                 ),
+                CapabilityEvidence(
+                    "request_context_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Request context is serialized into the native prompt as untrusted JSON reference data.",
+                ),
+                CapabilityEvidence(
+                    "project_identity_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Project and verified checkout IDs are included; cwd is independently pinned.",
+                ),
+                CapabilityEvidence(
+                    "approved_capability_requirement_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                    details="Approved capability requirements are included as requirements, not permission grants.",
+                ),
+                CapabilityEvidence(
+                    "execution_constraint_delivery",
+                    EvidenceStatus.VERIFIED,
+                    source="frankenstein_native_request_renderer",
+                ),
+                CapabilityEvidence(
+                    "native_tool_inventory",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_harness",
+                    details="Native tools remain harness-managed and are not exposed through a shared Frankenstein tool catalog.",
+                ),
             ),
             diagnostic=diagnostic,
         )
@@ -181,7 +210,7 @@ class ProcessHarnessAdapter:
                 f"{self.display_name} executable was not found"
             )
 
-        request = self._prepare_request(request)
+        request = self._prepare_request(request).prepare_native_delivery()
         cwd = self._working_directory(request)
         command = self._build_command(request)
         delivery = request.prepared_credentials
@@ -277,6 +306,7 @@ class ProcessHarnessAdapter:
                 "process_id": str(process.pid),
                 "dispatch_mode": f"{self.identifier}_one_shot",
                 "output_path": str(output_path),
+                **request.delivery_metadata(),
             },
         )
 
