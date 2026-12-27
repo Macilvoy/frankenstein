@@ -142,19 +142,30 @@ def test_unverifiable_pid_process_state_is_not_treated_as_stale(
 def test_windows_pid_probe_uses_query_api_and_never_os_kill(monkeypatch):
     calls = []
 
+    class FakeFunction:
+        def __init__(self, callback):
+            self.callback = callback
+
+        def __call__(self, *args):
+            return self.callback(*args)
+
     class FakeKernel32:
-        def OpenProcess(self, access, inherit, pid):
-            calls.append(("open", access, inherit, pid))
-            return 123
+        def __init__(self):
+            self.OpenProcess = FakeFunction(
+                lambda access, inherit, pid: (
+                    calls.append(("open", access, inherit, pid)) or 123
+                )
+            )
 
-        def GetExitCodeProcess(self, handle, output):
-            calls.append(("query", handle))
-            output._obj.value = 259
-            return 1
+            def query(handle, output):
+                calls.append(("query", handle))
+                output._obj.value = 259
+                return 1
 
-        def CloseHandle(self, handle):
-            calls.append(("close", handle))
-            return 1
+            self.GetExitCodeProcess = FakeFunction(query)
+            self.CloseHandle = FakeFunction(
+                lambda handle: calls.append(("close", handle)) or 1
+            )
 
     kernel32 = FakeKernel32()
     monkeypatch.setattr(
