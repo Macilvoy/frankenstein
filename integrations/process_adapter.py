@@ -215,7 +215,7 @@ class ProcessHarnessAdapter:
                 f"{self.display_name} executable was not found"
             )
 
-        request = self._prepare_request(request).prepare_native_delivery()
+        request = self._prepare_request(request).prepare_native_delivery(transport="stdin")
         cwd = self._working_directory(request)
         command = self._build_command(request)
         stdin_payload = self._stdin_payload(request)
