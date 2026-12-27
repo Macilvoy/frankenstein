@@ -105,6 +105,12 @@ these fields with the native execution identity; raw context and prompt content
 are not copied into execution metadata. The native process still receives its
 verified project working directory independently of the prompt.
 
+Adapter-owned prompt suffixes are included in the final prompt fingerprint and
+are separately identified. For example, Codex appends its artifact-destination
+instruction because its artifact collector is currently Codex-specific; the
+base fingerprint remains available for comparing common Frankenstein-owned
+inputs across harnesses.
+
 The approved capability list describes task requirements; it is not a grant of
 native tool permissions. Native tools and their approval/sandbox controls
 remain owned by each harness. `native_tool_inventory` therefore remains
