@@ -347,7 +347,9 @@ def test_successful_dispatch_persists_content_free_request_delivery_evidence():
     assert metadata["frank_request_delivery_version"] == "1"
     assert metadata["frank_request_delivery_sha256"] == "a" * 64
     assert metadata["frank_request_delivery_context_entries"] == "2"
-    assert not any("prompt" in key or "context_content" in key for key in metadata)
+    assert metadata["frank_request_delivery_prompt_chars"]
+    assert "prompt" not in metadata
+    assert "context_content" not in metadata
 
 
 def test_successful_dispatch_uses_persisted_harness_assignment():
