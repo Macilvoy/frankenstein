@@ -3345,7 +3345,7 @@ review, resource telemetry, and release acceptance remain open.
 
 ## M38.1 — Native harness request-delivery parity
 
-Implement one shared request-delivery contract for Codex, Hermes, and OMP.
+Implemented one shared request-delivery contract for Codex, Hermes, and OMP.
 The renderer sends prompt, Context Engine/evaluation context, project and
 verified-checkout identity, approved capability requirements, and execution
 constraints through every active adapter. Context is untrusted JSON reference
