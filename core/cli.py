@@ -2144,6 +2144,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 
+    # Diagnostics must never bootstrap the orchestration runtime or start
+    # PostgreSQL. Keep this path read-only and independent of database config.
+    if args.command == "doctor":
+        environment = None
+        try:
+            environment = EnvironmentManager()
+            return _dispatch(args, environment, None, None)
+        except (KeyError, PermissionError, RuntimeError, ValueError, OSError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            if environment is not None:
+                environment.close()
+
     try:
         if args.command == "worker" and args.worker_action == "run":
             application = _create_cli_application(args)
