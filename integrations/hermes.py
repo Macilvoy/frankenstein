@@ -83,10 +83,12 @@ class HermesAdapter(ProcessHarnessAdapter):
             raise HarnessExecutionError("Hermes executable was not found")
         # stream-json is required to obtain the native session ID without
         # scraping human-readable terminal output. Keep native approvals intact.
-        command = [
-            self.executable, "chat", "--query-file", "-", "--oneshot",
-            "--format", "stream-json",
-        ]
+        command = [self.executable, "chat"]
+        if self._detached_bridge is not None:
+            command.extend(["-q", request.prompt])
+        else:
+            command.extend(["--query-file", "-", "--oneshot"])
+        command.extend(["--format", "stream-json"])
         session_id = request.metadata.get("native_session_id")
         if session_id:
             command.extend(["--resume", session_id])
@@ -100,9 +102,10 @@ class HermesAdapter(ProcessHarnessAdapter):
             return super().start(request)
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
+        transport = "argv" if self._detached_bridge is not None else "provider_request"
         prepared = replace(
             prepared, metadata={**prepared.metadata, "cwd": str(cwd)}
-        ).prepare_native_delivery()
+        ).prepare_native_delivery(transport=transport)
         if self._detached_bridge is not None:
             execution = self._detached_bridge.start(prepared)
         else:
