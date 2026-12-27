@@ -117,6 +117,9 @@ tool permissions; native tool inventories and approval semantics remain
 harness-specific.
 
 The renderer records a content-free delivery fingerprint and bounded counts
-with the execution identity. This makes Frankenstein's prepared inputs
-comparable across routes without persisting raw prompts or context in
-execution metadata.
+with the execution identity. Ordinary local native processes receive the
+rendered prompt through stdin; the optional detached Windows supervisor uses
+argv transport with an explicit command-line size guard. Injected execution
+providers receive the prepared request object. This makes Frankenstein's
+prepared inputs comparable across routes without persisting raw prompts or
+context in execution metadata.
