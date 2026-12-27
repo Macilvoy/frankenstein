@@ -105,7 +105,7 @@ class OmpAdapter(ProcessHarnessAdapter):
             model = model.removeprefix("omp/")
         if model:
             command.append(f"--model={model}")
-        command.append(request.prompt)
+        command.append(request.render_prompt())
         return command
 
     def start(self, request: HarnessExecutionRequest) -> HarnessExecution:
@@ -113,10 +113,17 @@ class OmpAdapter(ProcessHarnessAdapter):
             return super().start(request)
         prepared = self._prepare_request(request)
         cwd = self._working_directory(prepared)
-        prepared = replace(prepared, metadata={**prepared.metadata, "cwd": str(cwd)})
+        prepared = replace(
+            prepared, metadata={**prepared.metadata, "cwd": str(cwd)}
+        ).prepare_native_delivery()
         if self._detached_bridge is not None:
-            return self._detached_bridge.start(prepared)
-        return self._execution_provider.start(prepared)
+            execution = self._detached_bridge.start(prepared)
+        else:
+            execution = self._execution_provider.start(prepared)
+        return replace(
+            execution,
+            metadata={**execution.metadata, **prepared.delivery_metadata()},
+        )
 
     def restore_existing(self, request: HarnessExecutionRequest) -> HarnessExecution:
         if self._execution_provider is None and self._detached_bridge is None:
