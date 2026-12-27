@@ -75,13 +75,16 @@ class HermesAdapter(ProcessHarnessAdapter):
     def command_name(self) -> str:
         return "hermes"
 
+    def _stdin_payload(self, request: HarnessExecutionRequest) -> bytes:
+        return request.render_prompt().encode("utf-8")
+
     def _build_command(self, request: HarnessExecutionRequest) -> list[str]:
         if not self.executable:
             raise HarnessExecutionError("Hermes executable was not found")
         # stream-json is required to obtain the native session ID without
         # scraping human-readable terminal output. Keep native approvals intact.
         command = [
-            self.executable, "chat", "-q", request.render_prompt(),
+            self.executable, "chat", "--query-file", "-", "--oneshot",
             "--format", "stream-json",
         ]
         session_id = request.metadata.get("native_session_id")
