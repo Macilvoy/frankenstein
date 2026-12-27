@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import socket
 import subprocess
 import time
 
+from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -132,27 +134,57 @@ class PostgreSQLProcessManager:
 
     @staticmethod
     def _pid_process_is_alive(pid: int) -> bool:
-        """Return False only when Windows confirms that the PID is absent.
+        """Check a Windows PID without ever signalling or terminating it.
 
-        Permission and other OS errors are ambiguous and therefore fail closed.
+        os.kill(pid, 0) is unsafe on Windows: non-console signal values are
+        implemented with TerminateProcess. Use OpenProcess and
+        GetExitCodeProcess instead. Access-denied and other ambiguous states
+        fail closed; only ERROR_INVALID_PARAMETER proves the PID is absent.
         """
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError as exc:
-            raise PostgreSQLProcessError(
-                "Cannot verify the process recorded in postmaster.pid."
-            ) from exc
-        except OSError as exc:
-            # Windows reports ERROR_INVALID_PARAMETER (87) when the PID does
-            # not identify a process. Other errors remain ambiguous.
-            if getattr(exc, "winerror", None) == 87:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        process_query_limited_information = 0x1000
+        still_active = 259
+        error_invalid_parameter = 87
+
+        kernel32.OpenProcess.argtypes = (
+            wintypes.DWORD,
+            wintypes.BOOL,
+            wintypes.DWORD,
+        )
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = (
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.DWORD),
+        )
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.OpenProcess(
+            process_query_limited_information, False, pid
+        )
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == error_invalid_parameter:
                 return False
             raise PostgreSQLProcessError(
-                "Cannot safely determine whether the PostgreSQL PID is alive."
-            ) from exc
-        return True
+                "Cannot safely determine whether the PostgreSQL PID is alive "
+                f"(Windows error {error})."
+            )
+
+        try:
+            exit_code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(
+                handle, ctypes.byref(exit_code)
+            ):
+                error = ctypes.get_last_error()
+                raise PostgreSQLProcessError(
+                    "Cannot safely determine whether the PostgreSQL PID is alive "
+                    f"(Windows error {error})."
+                )
+            return exit_code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
 
     def _remove_verified_stale_pid_file(self) -> bool:
         """Remove a PID file only after proving it is stale and cluster-owned.
