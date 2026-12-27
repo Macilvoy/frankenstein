@@ -198,6 +198,12 @@ class ProcessHarnessAdapter:
                     details="Native tools remain harness-managed and are not exposed through a shared Frankenstein tool catalog.",
                 ),
                 CapabilityEvidence(
+                    "native_artifact_collection",
+                    EvidenceStatus.UNKNOWN,
+                    source="native_harness",
+                    details="No shared Frankenstein artifact collector is configured for this adapter.",
+                ),
+                CapabilityEvidence(
                     "native_system_prompt_parity",
                     EvidenceStatus.UNKNOWN,
                     source="native_harness_configuration",
