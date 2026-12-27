@@ -124,7 +124,7 @@ def test_factory_builds_prompt_from_task_approval_and_context():
     assert request.constraints == ("Do not change public APIs",)
     assert request.context["items"][0]["content"] == "Repository-specific instructions."
     delivered = request.render_prompt()
-    assert "Required capabilities" in delivered
+    assert "Approved capability requirements" in delivered
     assert "coding" in delivered and "repository-read" in delivered
     assert "No regressions" in delivered
     assert "Repository-specific instructions." in delivered
