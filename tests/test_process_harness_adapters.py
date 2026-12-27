@@ -62,6 +62,14 @@ def test_hermes_command_uses_safe_one_shot_without_approval_bypass(tmp_path):
     assert "--accept-hooks" not in command
 
 
+def test_hermes_command_translates_harness_qualified_model_id(tmp_path):
+    adapter = HermesAdapter(executable="hermes-test", data_dir=tmp_path / "runs")
+    command = adapter._build_command(
+        request(tmp_path, model_id="hermes/unsloth/Qwen4-35B-A3B-GGUF")
+    )
+    assert command[-2:] == ["-m", "unsloth/Qwen4-35B-A3B-GGUF"]
+
+
 def test_omp_command_uses_text_print_without_auto_approval(tmp_path):
     adapter = OmpAdapter(executable="omp-test", data_dir=tmp_path / "runs")
     command = adapter._build_command(
