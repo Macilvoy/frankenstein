@@ -223,8 +223,10 @@ class HindsightMemoryProvider:
                 environment["PG0_HOME"] = str(pg0_home)
 
                 # Hindsight 1.4.x loads a discovered .env file with override=True.
-                # Run it outside the caller's repository so project .env files
-                # cannot silently replace the managed provider configuration.
+                # Disable python-dotenv entirely so no file found in the caller's
+                # working-directory ancestry can replace managed configuration.
+                environment["PYTHON_DOTENV_DISABLED"] = "true"
+
                 # Its embedded pg0 database is also an explicit ownership boundary:
                 # never inherit a caller's external/read-replica database settings.
                 environment["HINDSIGHT_API_DATABASE_BACKEND"] = "postgresql"
