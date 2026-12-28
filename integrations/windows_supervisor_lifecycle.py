@@ -645,17 +645,18 @@ class WindowsSupervisorExecutionLifecycle:
                     pass
             raise
         finally:
+            cleanup_error: BaseException | None = None
             try:
                 self._stop_inference_server()
-            except Exception:
+            except Exception as exc:
                 if primary_error is None:
-                    raise
+                    cleanup_error = exc
             if self._inference_handler is not None:
                 try:
                     self._inference_handler.close()
-                except Exception:
-                    if primary_error is None:
-                        raise
+                except Exception as exc:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = exc
                 finally:
                     self._inference_handler = None
             if self._broker_server is not None and self._broker_thread is not None and self._broker_thread.is_alive():
@@ -667,21 +668,23 @@ class WindowsSupervisorExecutionLifecycle:
             if child is not None:
                 try:
                     child.close()
-                except Exception:
-                    if primary_error is None:
-                        raise
+                except Exception as exc:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = exc
             if capture is not None:
                 try:
                     capture.close()
-                except Exception:
-                    if primary_error is None:
-                        raise
+                except Exception as exc:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = exc
             elif stream is not None:
                 try:
                     stream.close()
-                except Exception:
-                    if primary_error is None:
-                        raise
+                except Exception as exc:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = exc
+            if cleanup_error is not None:
+                raise cleanup_error
 
     def _stop_inference_server(self) -> None:
         if self._inference_server is None or self._inference_thread is None:
