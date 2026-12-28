@@ -149,6 +149,18 @@ handler factory is configured. The installed worker composition exposes
 `enable_local_model_inference`, which remains false by default pending
 acceptance.
 
+Before launching an inference-enabled AppContainer, the supervisor grants its
+package SID temporary read/execute access to the wrapper Python runtime, the
+selected harness installation directory, and (for Hermes) its embedded Python
+runtime plus the single Python entry-point file. Hermes parent directories
+receive traversal-only access; the global Hermes configuration/data directory
+is not granted read access. Grants are applied to the exact resolved paths,
+rejected when a path traverses a reparse point, and revoked after the
+kill-on-close Job Object has terminated the complete process tree. If revocation
+cannot be confirmed, teardown fails closed and the profile is retained. This
+runtime-access lease is separate from project-file permissions and does not
+grant network, credential, or general user-profile access.
+
 `integrations/windows_inference_harness_wrapper.py` is the AppContainer-side
 HTTP adapter entrypoint. It opens `WindowsInferencePipeClient`, hosts
 `WindowsInferenceHttpBridge` inside the AppContainer, creates the
