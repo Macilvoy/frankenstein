@@ -134,7 +134,7 @@ def encode_control(kind: FrameKind, stream_id: UUID, value: dict[str, object]) -
         payload = json.dumps(
             value, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
         ).encode("utf-8", errors="strict")
-    except (TypeError, ValueError, UnicodeError):
+    except (TypeError, ValueError, UnicodeError, RecursionError):
         raise InferenceProtocolError("invalid_control_payload") from None
     return encode_frame(InferenceFrame(kind, stream_id, payload))
 
