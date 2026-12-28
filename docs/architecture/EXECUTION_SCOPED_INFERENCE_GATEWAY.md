@@ -96,8 +96,9 @@ transport, and an `apiKey` environment-variable reference. The wrapper writes
 a task-scoped `models.yml` under `PI_CODING_AGENT_DIR`; the profile root is
 stable across attempts for the same task, preserving OMP session data while
 keeping the user's global registry and credentials separate. The selected
-provider/model is `unsloth/unsloth/Qwen4-35B-A3B-GGUF`. The exact config schema
-and request behavior still need verification against installed OMP 19.8.6.
+provider/model entry is generated from the endpoint's current model catalog.
+The exact config schema and request behavior still need verification against
+installed OMP 19.8.6.
 
 ## Streaming frame protocol
 
