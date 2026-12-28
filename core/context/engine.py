@@ -749,14 +749,60 @@ class ContextEngine:
             )
         )
 
+    def start(self) -> tuple[str, ...]:
+        """Activate available local providers once for the application session.
+
+        Provider startup failures remain visible diagnostics. A provider that
+        is required by a particular request still fails that request through
+        its normal required-source contract; optional providers do not prevent
+        the worker from becoming ready.
+        """
+        diagnostics: list[str] = []
+        for name, provider in (
+            ("Hindsight", self.memory_provider),
+            ("OpenWiki", self.knowledge_provider),
+        ):
+            activate = getattr(provider, "start", None)
+            if not callable(activate):
+                continue
+            try:
+                message = activate()
+                if isinstance(message, str) and message.strip():
+                    diagnostics.append(message)
+            except Exception as exc:
+                diagnostics.append(
+                    f"{name} startup unavailable: {type(exc).__name__}."
+                )
+        return tuple(diagnostics)
+
     def close(self) -> None:
         """Release resources owned by this ContextEngine."""
         self.invalidate_cache()
+
+        provider_failures = []
+        for name, provider in (
+            ("Hindsight", self.memory_provider),
+            ("OpenWiki", self.knowledge_provider),
+        ):
+            close = getattr(provider, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception as exc:
+                    provider_failures.append(
+                        f"{name}: {type(exc).__name__}"
+                    )
 
         if self._owns_semantic_compressor:
             close = getattr(self.semantic_compressor, "close", None)
             if callable(close):
                 close()
+
+        if provider_failures:
+            raise RuntimeError(
+                "Context provider shutdown encountered errors: "
+                + "; ".join(provider_failures)
+            )
 
     def __enter__(self) -> "ContextEngine":
         return self
