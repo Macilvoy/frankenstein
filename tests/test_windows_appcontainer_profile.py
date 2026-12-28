@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from integrations.windows_appcontainer_profile import (
@@ -15,7 +17,7 @@ class FakeProfileApi:
         self.created = []
         self.deleted = []
         self.task_created = []
-        self.folder_path = "C:\\AppContainer\\LocalState"
+        self.folder_path = os.path.abspath("AppContainerLocalState")
 
     def create_profile(self, name):
         self.created.append(name)
