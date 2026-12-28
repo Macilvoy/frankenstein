@@ -481,3 +481,45 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
         }
     finally:
         application.close()
+
+
+
+def test_create_application_configures_hindsight_without_project_bank_env_flag(
+    monkeypatch,
+):
+    from core.application import create_application
+
+    class LocalEnvironment(StubEnvironment):
+        def integration_activation_allowed(self, identifier):
+            return False
+
+        def get_runtime_adapter(self, identifier):
+            return None
+
+    class FakeHindsight:
+        def __init__(self, config):
+            self.config = config
+
+    monkeypatch.setattr(
+        "core.application.EnvironmentManager",
+        lambda **kwargs: LocalEnvironment(),
+    )
+    monkeypatch.setattr(
+        "core.application.HindsightMemoryProvider",
+        FakeHindsight,
+    )
+    monkeypatch.setattr("core.application.shutil.which", lambda name: None)
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_ENABLED", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_ENABLED", raising=False)
+
+    application = create_application(auto_activate_integrations=True)
+    try:
+        provider = application.context.memory_provider
+        assert isinstance(provider, FakeHindsight)
+        assert provider.config.bank_id_for_project("frankenstein-system") == (
+            "project-frankenstein-system"
+        )
+    finally:
+        application.close()
