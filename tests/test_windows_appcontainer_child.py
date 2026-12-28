@@ -5,7 +5,13 @@ import sys
 
 import pytest
 
-from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
+from integrations.windows_appcontainer_child import (
+    WindowsAppContainerChildError,
+    WindowsAppContainerChildProcess,
+)
+from integrations.windows_appcontainer_runtime_access import (
+    WindowsAppContainerRuntimeAccessError,
+)
 
 
 class FakeProfile:
@@ -239,3 +245,41 @@ def test_runtime_access_is_opened_before_child_and_revoked_after_child(tmp_path)
     ]
     wrapped.close()
     assert events[-3:] == ["child-close", "runtime-close", "profile-close"]
+
+
+
+def test_child_creation_and_acl_cleanup_failures_report_safe_primary_reason(tmp_path):
+    events = []
+    profile = FakeProfile(events)
+
+    class FailedRuntimeAccess:
+        def open(self):
+            events.append("runtime-open")
+
+        def close(self):
+            events.append("runtime-close")
+            raise WindowsAppContainerRuntimeAccessError(
+                "One or more temporary runtime ACL grants remain."
+            )
+
+    def fail_child(*args, **kwargs):
+        raise OSError(5, "CreateProcessW failed", r"C:\\private\\runtime.exe")
+
+    with pytest.raises(WindowsAppContainerChildError) as exc:
+        WindowsAppContainerChildProcess.create_suspended(
+            ["wrapper.exe"],
+            cwd=tmp_path,
+            environment={},
+            execution_id="c" * 32,
+            profile_factory=lambda _execution_id: profile,
+            child_factory=fail_child,
+            runtime_access_factory=lambda _sid: FailedRuntimeAccess(),
+        )
+
+    message = str(exc.value)
+    assert "CreateProcessW" in message
+    assert "runtime access cleanup also failed" in message
+    assert "temporary runtime ACL grants remain" in message
+    assert "private" not in message
+    assert "runtime.exe" not in message
+    assert events == ["runtime-open", "runtime-close"]
