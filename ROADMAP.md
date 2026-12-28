@@ -3575,7 +3575,7 @@ The HTTP compatibility path and supervisor wiring are now implemented:
   The option remains false by default until native acceptance and real
   Hermes/OMP compatibility are verified.
 - The Windows CI workflow runs the full Python 3.12/3.13 regression matrix and
-  a focused native task-profile LocalState lookup. The broader AppContainer
+  a focused native task-profile LocalAppData (AC) lookup. The broader AppContainer
   IPC tests remain opt-in target-machine acceptance because hosted CI does not
   provide the installed harness runtime environment.
 - `scripts/accept_m39_local_inference_windows.py` provides a target-machine
