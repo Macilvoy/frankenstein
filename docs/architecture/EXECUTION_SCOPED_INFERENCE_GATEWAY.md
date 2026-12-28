@@ -82,6 +82,34 @@ must map OMP's selected HTTP API transport to the local IPC protocol without
 exposing the upstream key or using OMP's independent auth broker as a second
 credential store.
 
+## Streaming frame protocol
+
+The first transport-independent framing implementation is
+`core/inference_ipc_protocol.py`. It defines a versioned binary frame with a
+length prefix, frame kind, UUID stream identifier, and opaque payload:
+
+- Control frames (`REQUEST_START`, `RESPONSE_START`, `ERROR`) carry strict
+  JSON objects, reject duplicate keys and non-finite numbers, and are limited
+  to 64 KiB.
+- Data frames (`REQUEST_DATA`, `RESPONSE_DATA`) carry opaque bytes and are
+  limited to 256 KiB per frame, allowing incremental streaming without
+  base64 expansion or requiring a complete response in memory.
+- End and cancellation frames carry no payload.
+- Unknown versions/kinds, truncated frames, mismatched lengths, and oversized
+  payloads fail with bounded error codes that do not include untrusted bytes.
+
+The companion `core/inference_stream_state.py` validates a single stream's
+legal transition sequence (request start/data/end, response start/data/end,
+cancellation, and terminal errors) and enforces aggregate request/response
+byte budgets in addition to per-frame limits. A transport dispatcher must
+create one validator per stream ID and apply it to every decoded frame.
+
+The framing and sequencing modules are protocol primitives only. They do not
+yet implement flow control, peer authentication, named-pipe I/O, HTTP
+translation, or supervisor lifecycle. Those must be implemented and tested
+before any harness can use the transport. The completed transport must also
+enforce concurrency limits, timeouts, and backpressure.
+
 ## Gateway security contract
 
 - Bind each endpoint to one execution and one authenticated harness process
