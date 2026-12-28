@@ -21,27 +21,24 @@ def test_stream_requires_request_then_response_and_terminal_end():
 
 
 @pytest.mark.parametrize(
-    ("frames", "code"),
+    ("prefix", "invalid_kind"),
     [
-        ([FrameKind.REQUEST_DATA], "invalid_stream_transition"),
-        ([FrameKind.REQUEST_START, FrameKind.RESPONSE_START], "invalid_stream_transition"),
-        ([FrameKind.REQUEST_START, FrameKind.REQUEST_END, FrameKind.REQUEST_END], "invalid_stream_transition"),
-        ([FrameKind.REQUEST_START, FrameKind.REQUEST_END, FrameKind.RESPONSE_START, FrameKind.REQUEST_DATA], "invalid_stream_transition"),
+        ([], FrameKind.REQUEST_DATA),
+        ([FrameKind.REQUEST_START], FrameKind.RESPONSE_START),
+        ([FrameKind.REQUEST_START, FrameKind.REQUEST_END], FrameKind.REQUEST_END),
+        (
+            [FrameKind.REQUEST_START, FrameKind.REQUEST_END, FrameKind.RESPONSE_START],
+            FrameKind.REQUEST_DATA,
+        ),
     ],
 )
-def test_invalid_stream_transitions_are_rejected(frames, code):
+def test_invalid_stream_transitions_are_rejected(prefix, invalid_kind):
     stream_id = uuid4()
     validator = InferenceStreamValidator(stream_id)
-    for kind in frames:
-        with pytest.raises(InferenceProtocolError, match=code):
-            validator.accept(InferenceFrame(kind, stream_id))
-            break
-        # Advance valid preceding frames; the failing transition is last.
-        if kind is FrameKind.REQUEST_START:
-            validator.accept(InferenceFrame(kind, stream_id))
-        elif kind is FrameKind.REQUEST_END:
-            validator.accept(InferenceFrame(kind, stream_id))
-
+    for kind in prefix:
+        validator.accept(InferenceFrame(kind, stream_id))
+    with pytest.raises(InferenceProtocolError, match="invalid_stream_transition"):
+        validator.accept(InferenceFrame(invalid_kind, stream_id))
 
 def test_stream_enforces_aggregate_request_and_response_budgets():
     stream_id = uuid4()
