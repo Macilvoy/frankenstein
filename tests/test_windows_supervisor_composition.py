@@ -176,3 +176,43 @@ def test_configured_bootstrap_bridge_invokes_real_entrypoint_with_trusted_factor
     assert observed["process_api"] == "process-api"
     assert observed["pipe_api"] == "pipe-api"
 
+
+
+def test_configured_factory_passes_inference_handler_and_pipe_api_as_trusted_dependencies(monkeypatch):
+    import integrations.windows_supervisor_composition as composition
+
+    request = make_request()
+    trust = make_trust()
+    database = object.__new__(DatabaseRuntime)
+    handler_factory = lambda task_id, attempt_id, harness_id, execution_id: object()
+    pipe_api_factory = lambda: object()
+    observed = {}
+
+    def build(received, **kwargs):
+        observed.update(kwargs)
+        return "host"
+
+    monkeypatch.setattr(composition, "build_detached_supervisor_host", build)
+    factory = configured_lifecycle_factory(
+        root_trust_resolver=lambda _root_id: trust,
+        database_factory=lambda: database,
+        user_sid_provider=lambda: "S-1-5-21-100",
+        redactor_factory_resolver=lambda *_args: lambda: object(),
+        inference_frame_handler_factory=handler_factory,
+        inference_pipe_api_factory=pipe_api_factory,
+    )
+
+    assert factory(request) == "host"
+    assert observed["inference_frame_handler_factory"] is handler_factory
+    assert observed["inference_pipe_api_factory"] is pipe_api_factory
+
+
+def test_configured_factory_rejects_non_callable_inference_provider():
+    with pytest.raises(TypeError, match="inference_frame_handler_factory"):
+        configured_lifecycle_factory(
+            root_trust_resolver=lambda _root_id: make_trust(),
+            database_factory=lambda: object.__new__(DatabaseRuntime),
+            user_sid_provider=lambda: "S-1-5-21-100",
+            redactor_factory_resolver=lambda *_args: lambda: object(),
+            inference_frame_handler_factory=object(),
+        )
