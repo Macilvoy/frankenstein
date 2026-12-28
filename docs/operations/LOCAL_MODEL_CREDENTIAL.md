@@ -26,7 +26,7 @@ Secret Service backends; there is no plaintext fallback.
 
 The Frankenstein-managed Hindsight child process receives this credential
 through a private child-only environment overlay. It uses the local OpenAI-compatible endpoint at
-`http://127.0.0.1:49994/v1`. Frankenstein detects the model currently served
+`http://127.0.0.1:8888/v1`. Frankenstein detects the model currently served
 by that endpoint instead of pinning a model ID in this document. The parent process environment, task records,
 configuration files, command lines, and logs do not receive the key. An
 explicitly reused external Hindsight endpoint does not receive the credential.
@@ -104,7 +104,7 @@ the target Windows machine and real Hermes/OMP inference has been verified.
 ### Real Hermes/OMP acceptance
 
 After syncing the branch and confirming the Unsloth endpoint is running on
-`127.0.0.1:49994`, run this from the repository root:
+`127.0.0.1:8888`, run this from the repository root:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\accept_m39_local_inference_windows.py --harness all
