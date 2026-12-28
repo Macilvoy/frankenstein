@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import os
 import signal
+import json
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Sequence
 
@@ -21,6 +23,9 @@ _PIPE_ENV = "FRANKENSTEIN_INFERENCE_PIPE"
 _TOKEN_ENV = "FRANKENSTEIN_INFERENCE_HTTP_TOKEN"
 _LOCAL_BASE_URL_ENV = "FRANKENSTEIN_LOCAL_MODEL_BASE_URL"
 _LOCAL_API_KEY_ENV = "FRANKENSTEIN_LOCAL_MODEL_API_KEY"
+_LOCAL_MODEL_ID = "unsloth/Qwen4-35B-A3B-GGUF"
+_LOCAL_CONTEXT_WINDOW = 69_000
+_LOCAL_MAX_TOKENS = 16_384
 
 
 class WindowsInferenceHarnessWrapperError(RuntimeError):
@@ -51,6 +56,67 @@ def build_harness_environment(
     return environment
 
 
+def build_private_harness_config(
+    root: str | os.PathLike[str],
+    *,
+    harness_id: str,
+    base_url: str,
+) -> dict[str, str]:
+    """Create a private, credential-free provider config for one harness run."""
+    directory = os.fspath(root)
+    if not isinstance(directory, str) or not os.path.isabs(directory):
+        raise WindowsInferenceHarnessWrapperError("Private inference config root must be absolute.")
+    if not isinstance(base_url, str) or not base_url.startswith("http://127.0.0.1:"):
+        raise WindowsInferenceHarnessWrapperError("Inference bridge URL is invalid.")
+
+    root_path = os.path.abspath(directory)
+    os.makedirs(root_path, exist_ok=True)
+    quoted_url = json.dumps(base_url)
+    quoted_model = json.dumps(_LOCAL_MODEL_ID)
+    key_env = json.dumps(_LOCAL_API_KEY_ENV)
+
+    if harness_id == "hermes":
+        config = (
+            "model:\\n"
+            f"  default: {quoted_model}\\n"
+            '  provider: "custom"\\n'
+            f"  base_url: {quoted_url}\\n"
+            f"  key_env: {key_env}\\n"
+            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\\n"
+        )
+        path = os.path.join(root_path, "config.yaml")
+        environment = {"HERMES_HOME": root_path}
+    elif harness_id == "omp":
+        config = (
+            "providers:\\n"
+            "  unsloth:\\n"
+            f"    baseUrl: {quoted_url}\\n"
+            '    api: "openai-completions"\\n'
+            f"    apiKey: {_LOCAL_API_KEY_ENV}\\n"
+            "    authHeader: true\\n"
+            "    models:\\n"
+            f"      - id: {quoted_model}\\n"
+            '        name: "Frankenstein Local Qwen4"\\n'
+            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\\n"
+            f"        maxTokens: {_LOCAL_MAX_TOKENS}\\n"
+        )
+        agent_directory = os.path.join(root_path, "omp-agent")
+        os.makedirs(agent_directory, exist_ok=True)
+        path = os.path.join(agent_directory, "models.yml")
+        environment = {"PI_CODING_AGENT_DIR": agent_directory}
+    else:
+        raise WindowsInferenceHarnessWrapperError("Harness has no private inference config adapter.")
+
+    try:
+        with open(path, "x", encoding="utf-8", newline="\\n") as stream:
+            stream.write(config)
+    except OSError:
+        raise WindowsInferenceHarnessWrapperError(
+            "Private inference configuration could not be created."
+        ) from None
+    return environment
+
+
 def run_wrapped_harness(
     command: Sequence[str],
     *,
@@ -75,16 +141,26 @@ def run_wrapped_harness(
         raise WindowsInferenceHarnessWrapperError("Execution inference capability is unavailable.")
 
     client = WindowsInferencePipeClient(pipe_name)
+    harness_id = source.pop("FRANKENSTEIN_HARNESS_ID", None)
+    if harness_id not in {"hermes", "omp"}:
+        raise WindowsInferenceHarnessWrapperError("Harness identity is not permitted.")
     bridge = WindowsInferenceHttpBridge(client=client, token=token)
     child = None
     previous_handlers: dict[int, object] = {}
     try:
         bridge.start()
-        child_environment = build_harness_environment(
-            source,
-            base_url=bridge.base_url,
-            token=token,
-        )
+        with tempfile.TemporaryDirectory(prefix="frankenstein-inference-") as config_root:
+            config_environment = build_private_harness_config(
+                config_root,
+                harness_id=harness_id,
+                base_url=bridge.base_url,
+            )
+            child_environment = build_harness_environment(
+                source,
+                base_url=bridge.base_url,
+                token=token,
+            )
+            child_environment.update(config_environment)
 
         def forward_signal(signum, _frame):
             process = child
@@ -101,16 +177,16 @@ def run_wrapped_harness(
             except (OSError, ValueError):
                 pass
 
-        child = subprocess.Popen(
-            list(command),
-            env=child_environment,
-            stdin=None,
-            stdout=None,
-            stderr=None,
-            shell=False,
-            close_fds=True,
-        )
-        return child.wait()
+            child = subprocess.Popen(
+                list(command),
+                env=child_environment,
+                stdin=None,
+                stdout=None,
+                stderr=None,
+                shell=False,
+                close_fds=True,
+            )
+            return child.wait()
     except WindowsInferenceHarnessWrapperError:
         raise
     except Exception:
