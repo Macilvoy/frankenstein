@@ -235,6 +235,15 @@ class ApplicationRuntime:
             )
         return operation, inspection
 
+    def _start_context_providers(self) -> None:
+        """Start configured context providers for this application session."""
+        start = getattr(self.context, "start", None)
+        if not callable(start):
+            return
+        for diagnostic in start():
+            if isinstance(diagnostic, str) and diagnostic.strip():
+                self.diagnostics.append(diagnostic)
+
     def start_required_services(
         self,
         required_service_ids: tuple[str, ...] | None = None,
@@ -266,6 +275,7 @@ class ApplicationRuntime:
             raise ValueError("Required service identifiers must be unique.")
 
         if not required_service_ids:
+            self._start_context_providers()
             return ()
 
         service_manager = getattr(self.environment, "services", None)
@@ -294,6 +304,7 @@ class ApplicationRuntime:
                 f"Required service {identifier} is ready."
             )
 
+        self._start_context_providers()
         return tuple(results)
 
     def discover_capabilities(self):
