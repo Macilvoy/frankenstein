@@ -285,6 +285,7 @@ def main(argv=None) -> int:
         parser.add_argument("--trusted-directory-file-index", required=True, type=int)
         parser.add_argument("--trusted-directory-dacl-sddl", required=True)
         parser.add_argument("--trusted-file-dacl-sddl", required=True)
+        parser.add_argument("--enable-local-model-inference", action="store_true")
         args = parser.parse_args(argv)
 
         deployment = load_trusted_deployment_config(
@@ -300,6 +301,7 @@ def main(argv=None) -> int:
             deployment=deployment,
             database_config_root=args.database_config_root,
             database_schema=args.database_schema,
+            enable_local_model_inference=args.enable_local_model_inference,
         )
         return 0
     except Exception as exc:
