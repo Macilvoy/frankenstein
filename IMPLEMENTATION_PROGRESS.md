@@ -1613,9 +1613,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
   OpenWiki is auto-discovered from local package/Node installation. Neither
   needs a separate ENABLED flag. Unavailable local providers produce
   diagnostics and do not block Frankenstein startup or task execution.
-- Harness request metadata now includes content-free context telemetry:
-  token budget and estimates, omission/compression counts, repository
-  retrieval counts/bytes, and provider status/admission counts.
+- The execution coordinator validates and persists content-free context
+  telemetry on the queued attempt before native dispatch: budget/estimated
+  tokens, omission/compression counts, repository retrieval counts/bytes,
+  cache metrics, and provider status/admission counts. Unknown or malformed
+  fields are discarded; retrieved content is never persisted in telemetry.
 - Added regression tests for attempt propagation, backwards-compatible
   context builders, budget derivation and invalid budget handling, and
   automatic repository path/symbol retrieval.
