@@ -3404,3 +3404,10 @@ The CLI application activation path invokes the required-service gate whenever P
 - Regression coverage was added for attempt propagation, custom-builder
   compatibility, model-aware budget calculation, and automatic code/path
   retrieval. CI and target-Windows validation are still required.
+
+
+### Local context provider lifecycle — implementation added; acceptance pending
+
+Worker startup now starts configured context providers after the required database gate. OpenWiki is a reusable application-session process rather than a per-retrieval subprocess. Hindsight can be installed into Frankenstein's isolated Python environment, then automatically started and health-checked on a dedicated loopback endpoint. Healthy user-owned Hindsight endpoints are reused and never stopped. Frankenstein-owned provider processes are closed when the application session ends. See [Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
+
+Hosted CI and target-Windows acceptance are still required before this lifecycle milestone is considered verified.
