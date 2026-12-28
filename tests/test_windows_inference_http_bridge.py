@@ -147,6 +147,7 @@ def test_http_bridge_streams_through_gateway_without_forwarding_bridge_token(tmp
         }
         assert "authorization" not in metadata["headers"]
         assert "b" * 48 not in repr(client.sent_frames)
+        assert "real-upstream-key" not in repr(client.sent_frames)
         assert "b" * 48 not in repr(bridge)
     finally:
         bridge.close()
