@@ -326,8 +326,15 @@ class WindowsSupervisorExecutionLifecycle:
 
             def selected_child_factory(command, *, cwd, environment):
                 return WindowsAppContainerChildProcess.create_suspended(
-                    command, cwd=cwd, environment=environment,
+                    command,
+                    cwd=cwd,
+                    environment=environment,
                     execution_id=execution_id,
+                    task_id=(
+                        spec.task_id
+                        if inference_frame_handler_factory is not None
+                        else None
+                    ),
                 )
         if selected_child_factory is None:
             selected_child_factory = WindowsSuspendedChildProcess.create_suspended
@@ -498,9 +505,6 @@ class WindowsSupervisorExecutionLifecycle:
                 )
                 child_environment["FRANKENSTEIN_HARNESS_ID"] = self.spec.harness_id
                 child_environment["FRANKENSTEIN_TASK_ID"] = self.spec.task_id
-                child_environment["FRANKENSTEIN_HARNESS_STATE_ROOT"] = str(
-                    Path(self.spec.working_directory) / ".frankenstein" / "harness-state"
-                )
                 module_root = str(Path(__file__).resolve().parents[1])
                 python_paths = [module_root]
                 python_paths.extend(
