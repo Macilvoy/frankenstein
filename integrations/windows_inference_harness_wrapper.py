@@ -77,28 +77,28 @@ def build_private_harness_config(
 
     if harness_id == "hermes":
         config = (
-            "model:\\n"
-            f"  default: {quoted_model}\\n"
-            '  provider: "custom"\\n'
-            f"  base_url: {quoted_url}\\n"
-            f"  key_env: {key_env}\\n"
-            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\\n"
+            "model:\n"
+            f"  default: {quoted_model}\n"
+            '  provider: "custom"\n'
+            f"  base_url: {quoted_url}\n"
+            f"  key_env: {key_env}\n"
+            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\n"
         )
         path = os.path.join(root_path, "config.yaml")
         environment = {"HERMES_HOME": root_path}
     elif harness_id == "omp":
         config = (
-            "providers:\\n"
-            "  unsloth:\\n"
-            f"    baseUrl: {quoted_url}\\n"
-            '    api: "openai-completions"\\n'
-            f"    apiKey: {_LOCAL_API_KEY_ENV}\\n"
-            "    authHeader: true\\n"
-            "    models:\\n"
-            f"      - id: {quoted_model}\\n"
-            '        name: "Frankenstein Local Qwen4"\\n'
-            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\\n"
-            f"        maxTokens: {_LOCAL_MAX_TOKENS}\\n"
+            "providers:\n"
+            "  unsloth:\n"
+            f"    baseUrl: {quoted_url}\n"
+            '    api: "openai-completions"\n'
+            f"    apiKey: {_LOCAL_API_KEY_ENV}\n"
+            "    authHeader: true\n"
+            "    models:\n"
+            f"      - id: {quoted_model}\n"
+            '        name: "Frankenstein Local Qwen4"\n'
+            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\n"
+            f"        maxTokens: {_LOCAL_MAX_TOKENS}\n"
         )
         agent_directory = os.path.join(root_path, "omp-agent")
         os.makedirs(agent_directory, exist_ok=True)
@@ -108,7 +108,7 @@ def build_private_harness_config(
         raise WindowsInferenceHarnessWrapperError("Harness has no private inference config adapter.")
 
     try:
-        with open(path, "x", encoding="utf-8", newline="\\n") as stream:
+        with open(path, "x", encoding="utf-8", newline="\n") as stream:
             stream.write(config)
     except OSError:
         raise WindowsInferenceHarnessWrapperError(
@@ -133,17 +133,17 @@ def run_wrapped_harness(
     source = dict(os.environ if environment is None else environment)
     pipe_name = source.pop(_PIPE_ENV, None)
     token = source.pop(_TOKEN_ENV, None)
+    harness_id = source.pop("FRANKENSTEIN_HARNESS_ID", None)
     if not isinstance(pipe_name, str) or not pipe_name.startswith(
         r"\\.\pipe\frankenstein-inference-"
     ):
         raise WindowsInferenceHarnessWrapperError("Execution inference pipe is unavailable.")
     if not isinstance(token, str) or not 32 <= len(token) <= 256:
         raise WindowsInferenceHarnessWrapperError("Execution inference capability is unavailable.")
-
-    client = WindowsInferencePipeClient(pipe_name)
-    harness_id = source.pop("FRANKENSTEIN_HARNESS_ID", None)
     if harness_id not in {"hermes", "omp"}:
         raise WindowsInferenceHarnessWrapperError("Harness identity is not permitted.")
+
+    client = WindowsInferencePipeClient(pipe_name)
     bridge = WindowsInferenceHttpBridge(client=client, token=token)
     child = None
     previous_handlers: dict[int, object] = {}
@@ -162,20 +162,20 @@ def run_wrapped_harness(
             )
             child_environment.update(config_environment)
 
-        def forward_signal(signum, _frame):
-            process = child
-            if process is not None and process.poll() is None:
-                try:
-                    process.send_signal(signum)
-                except OSError:
-                    pass
+            def forward_signal(signum, _frame):
+                process = child
+                if process is not None and process.poll() is None:
+                    try:
+                        process.send_signal(signum)
+                    except OSError:
+                        pass
 
-        for signum in (signal.SIGINT, signal.SIGTERM):
-            try:
-                previous_handlers[signum] = signal.getsignal(signum)
-                signal.signal(signum, forward_signal)
-            except (OSError, ValueError):
-                pass
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                try:
+                    previous_handlers[signum] = signal.getsignal(signum)
+                    signal.signal(signum, forward_signal)
+                except (OSError, ValueError):
+                    pass
 
             child = subprocess.Popen(
                 list(command),
@@ -210,7 +210,6 @@ def run_wrapped_harness(
                 pass
         bridge.close()
         source.clear()
-
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
