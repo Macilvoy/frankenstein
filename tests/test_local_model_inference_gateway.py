@@ -40,7 +40,7 @@ class FakeModelDiscovery:
                 local=True,
             ),
             "127.0.0.1",
-            49994,
+            8888,
         )
 
 
