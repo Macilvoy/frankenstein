@@ -157,7 +157,17 @@ class WindowsBrokerPipeApi:
             f"{operation} failed (Windows error {ctypes.get_last_error()})."
         )
 
-    def create_server(self, pipe_name: str, user_sid: str, package_sid: str) -> int:
+    def create_server(
+        self, pipe_name: str, user_sid: str, package_sid: str, *,
+        inbound_buffer_bytes: int = MAX_REQUEST_FRAME_BYTES + 4,
+        outbound_buffer_bytes: int = MAX_RESPONSE_FRAME_BYTES + 4,
+    ) -> int:
+        for name, value in (
+            ("inbound_buffer_bytes", inbound_buffer_bytes),
+            ("outbound_buffer_bytes", outbound_buffer_bytes),
+        ):
+            if type(value) is not int or not 4 <= value <= 1024 * 1024:
+                raise WindowsBrokerIpcError(f"{name} is outside the supported buffer range.")
         descriptor = ctypes.c_void_p()
         size = wintypes.DWORD()
         # Both principals are required by the AppContainer named-pipe access
@@ -177,8 +187,8 @@ class WindowsBrokerPipeApi:
                 PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT
                 | PIPE_REJECT_REMOTE_CLIENTS,
                 1,
-                MAX_RESPONSE_FRAME_BYTES + 4,
-                MAX_REQUEST_FRAME_BYTES + 4,
+                outbound_buffer_bytes,
+                inbound_buffer_bytes,
                 0,
                 ctypes.byref(attributes),
             )
