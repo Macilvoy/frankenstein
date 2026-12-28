@@ -59,9 +59,9 @@ authenticated named pipe, hosts the HTTP-to-pipe bridge on 127.0.0.1 inside
 that same AppContainer, then launches the actual Hermes/OMP process as a
 sibling in the same package and Job Object. Windows permits same-package
 AppContainer sibling loopback communication while denying the full-trust host.
-The Windows CI workflow runs native acceptance for the complete
-sibling-HTTP-to-supervisor-pipe path; real harness inference remains a
-target-machine gate.
+The Windows CI workflow validates the native task-profile LocalState lookup.
+The complete sibling-HTTP-to-supervisor-pipe and real harness inference
+acceptance remain opt-in target-machine gates.
 
 The wrapper receives only the pipe name and a fresh execution-scoped local
 bridge capability. It exposes that capability to the harness only as the
@@ -159,9 +159,11 @@ The bridge removes the local Authorization header before sending request
 metadata over the named pipe. The upstream key is still added only by the
 supervisor gateway.
 
-Opt-in native Windows AppContainer acceptance tests are provided in
-`tests/test_windows_inference_ipc_native.py`, and the Windows CI workflow now
-runs them. `scripts/accept_m39_local_inference_windows.py` provides the
+Opt-in native Windows AppContainer IPC acceptance tests are provided in
+`tests/test_windows_inference_ipc_native.py` for execution on a compatible
+target Windows installation. CI runs the focused native task-profile
+LocalState lookup; the full IPC tests are not run on hosted runners because
+their AppContainer child runtime depends on target-machine executable access. `scripts/accept_m39_local_inference_windows.py` provides the
 separate real-Hermes/OMP acceptance using the stored OS credential; it has not
 yet been run against the target user's installed binaries and Unsloth server.
 
@@ -196,7 +198,8 @@ and OMP traffic is fully compatible. Real protocol capture is still required.
 The installed worker bootstrap can create the trusted handler factory through
 the explicit `enable_local_model_inference` opt-in; the default remains
 disabled. The HTTP-to-pipe bridge and AppContainer harness wrapper have
-portable tests, and native acceptance runs in the Windows CI workflow. Keep
+portable tests. CI validates task-profile LocalState lookup; complete native
+IPC acceptance remains a target-machine gate. Keep
 the opt-in disabled until the installed Hermes/OMP protocols and real local
 inference have been verified.
 
@@ -240,9 +243,9 @@ inference have been verified.
    Fixtures must exclude prompts, completions, and credentials.
 2. **Transport protocol:** implemented with bounded streaming frames,
    per-stream sequencing/budgets, authenticated Windows named pipes,
-   cancellation, and supervisor lifecycle ownership. Native AppContainer
-   acceptance now runs in Windows CI; target-machine acceptance remains
-   pending.
+   cancellation, and supervisor lifecycle ownership. CI validates task-profile
+   LocalState lookup; complete native AppContainer IPC acceptance remains a
+   target-machine gate.
 3. **Gateway core:** implemented with fixed upstream routing, authenticated
    IPC, bounded I/O, streaming, redacted diagnostics, credential leases, and
    deterministic shutdown.
