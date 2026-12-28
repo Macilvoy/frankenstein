@@ -492,6 +492,41 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
 
 
 
+def test_create_application_reuses_hindsight_only_for_explicit_url(monkeypatch):
+    from core.application import create_application
+
+    class LocalEnvironment(StubEnvironment):
+        def integration_activation_allowed(self, identifier):
+            return False
+
+        def get_runtime_adapter(self, identifier):
+            return None
+
+    class FakeHindsight:
+        def __init__(self, config, **kwargs):
+            self.config = config
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(
+        "core.application.EnvironmentManager",
+        lambda **kwargs: LocalEnvironment(),
+    )
+    monkeypatch.setattr("core.application.HindsightMemoryProvider", FakeHindsight)
+    monkeypatch.setattr("core.application.shutil.which", lambda _name: None)
+    monkeypatch.setenv("FRANKENSTEIN_HINDSIGHT_URL", "http://127.0.0.1:8890")
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_ENABLED", raising=False)
+
+    application = create_application(auto_activate_integrations=True)
+    try:
+        assert application.context.memory_provider.kwargs[
+            "reuse_existing_endpoint"
+        ] is True
+    finally:
+        application.close()
+
+
 def test_create_application_configures_hindsight_without_project_bank_env_flag(
     monkeypatch,
 ):
