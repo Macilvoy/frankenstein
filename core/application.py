@@ -66,11 +66,17 @@ def _context_security_for_project(
     """Grant read-only memory scope only for an explicitly mapped project bank."""
     config = getattr(memory_provider, "config", None)
     scope = getattr(config, "authorization_scope", None)
+    resolver = getattr(config, "bank_id_for_project", None)
     banks = getattr(config, "project_bank_ids", {})
+    bank_id = None
+    if callable(resolver):
+        bank_id = resolver(project_id)
+    elif isinstance(banks, Mapping) and project_id is not None:
+        bank_id = banks.get(project_id)
     if (
         project_id is not None
-        and isinstance(banks, Mapping)
-        and project_id in banks
+        and isinstance(bank_id, str)
+        and bank_id.strip()
         and isinstance(scope, str)
         and scope.strip()
     ):
@@ -894,36 +900,36 @@ def create_application(
         # installation is present; no separate ENABLED switch is required.
         # A Hindsight bank mapping remains mandatory because it is the
         # project-isolation boundary, not an availability toggle.
-        hindsight_mapping = os.environ.get(
-            "FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", "{}"
-        )
-        hindsight_requested = (
-            bool(hindsight_mapping.strip() and hindsight_mapping.strip() != "{}")
-            or os.environ.get("FRANKENSTEIN_HINDSIGHT_ENABLED", "")
-            .strip().lower() in {"1", "true", "yes", "on"}
-        )
-        if auto_activate_integrations and hindsight_requested:
+        if auto_activate_integrations:
             if memory_provider is not None:
                 diagnostics.append(
-                    "Hindsight environment configuration skipped: "
-                    "an explicit memory provider was injected."
+                    "Local Hindsight discovery skipped: an explicit memory "
+                    "provider was injected."
                 )
             else:
+                bank_mapping = {}
+                mapping_text = os.environ.get(
+                    "FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", ""
+                ).strip()
+                if mapping_text and mapping_text != "{}":
+                    try:
+                        parsed_mapping = json.loads(mapping_text)
+                        if (
+                            not isinstance(parsed_mapping, dict)
+                            or any(
+                                not isinstance(project, str) or not project.strip()
+                                or not isinstance(bank, str) or not bank.strip()
+                                for project, bank in parsed_mapping.items()
+                            )
+                        ):
+                            raise ValueError("Invalid project bank mapping.")
+                        bank_mapping = parsed_mapping
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        diagnostics.append(
+                            "Local Hindsight project-bank overrides are invalid; "
+                            "using the deterministic project-<stable-project-id> convention."
+                        )
                 try:
-                    bank_mapping = json.loads(hindsight_mapping)
-                    if (
-                        not isinstance(bank_mapping, dict)
-                        or not bank_mapping
-                        or any(
-                            not isinstance(project, str) or not project.strip()
-                            or not isinstance(bank, str) or not bank.strip()
-                            for project, bank in bank_mapping.items()
-                        )
-                    ):
-                        raise ValueError(
-                            "Project bank mapping must be a non-empty JSON object "
-                            "of project IDs to bank IDs."
-                        )
                     memory_provider = HindsightMemoryProvider(
                         HindsightMemoryConfig(
                             base_url=os.environ.get(
@@ -935,7 +941,7 @@ def create_application(
                     )
                     diagnostics.append(
                         "Local Hindsight read-only memory provider configured "
-                        "for explicitly mapped projects."
+                        "with deterministic project-bank resolution."
                     )
                 except Exception as exc:
                     diagnostics.append(
