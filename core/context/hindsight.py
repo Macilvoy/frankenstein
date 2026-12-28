@@ -181,9 +181,12 @@ class HindsightMemoryProvider:
         self.local_model_base_url = local_model_base_url
         self.local_model_name = local_model_name
         parsed_model_url = urlsplit(local_model_base_url)
+        discovery_host = parsed_model_url.hostname or "127.0.0.1"
+        if discovery_host.casefold() == "localhost":
+            discovery_host = "127.0.0.1"
         self.local_model_discovery = local_model_discovery or LocalOpenAIModelDiscovery(
-            host=parsed_model_url.hostname or "127.0.0.1",
-            port=parsed_model_url.port or 80,
+            host=discovery_host,
+            port=parsed_model_url.port or 49994,
         )
         self._active_local_model_name: str | None = None
         self._opener = build_opener(_RejectRedirects())
