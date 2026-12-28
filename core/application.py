@@ -941,12 +941,15 @@ def create_application(
                     hindsight_scripts = (
                         "Scripts" if os.name == "nt" else "bin"
                     )
+                    runtime_root = getattr(environment, "runtime_root", None)
                     hindsight_executable = (
-                        environment.runtime_root
+                        Path(runtime_root)
                         / "python"
                         / "hindsight-api"
                         / hindsight_scripts
                         / ("hindsight-api.exe" if os.name == "nt" else "hindsight-api")
+                        if runtime_root is not None
+                        else None
                     )
                     memory_provider = HindsightMemoryProvider(
                         HindsightMemoryConfig(
@@ -958,7 +961,7 @@ def create_application(
                         ),
                         executable=(
                             str(hindsight_executable)
-                            if hindsight_executable.is_file()
+                            if hindsight_executable is not None and hindsight_executable.is_file()
                             else None
                         ),
                     )
