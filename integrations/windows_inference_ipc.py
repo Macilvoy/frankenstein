@@ -38,6 +38,10 @@ class WindowsInferenceIpcError(RuntimeError):
     """Safe inference transport or peer-authentication failure."""
 
 
+class WindowsInferencePeerDisconnected(WindowsInferenceIpcError):
+    """The authenticated harness closed its pipe connection cleanly."""
+
+
 class WindowsInferencePipeApi(WindowsBrokerPipeApi):
     """Native named-pipe I/O with bounded inference-sized message buffers."""
 
@@ -61,7 +65,7 @@ class WindowsInferencePipeApi(WindowsBrokerPipeApi):
             if error == ERROR_MORE_DATA:
                 raise WindowsInferenceIpcError("Inference frame exceeds the transport limit.")
             if error in (ERROR_BROKEN_PIPE, ERROR_NO_DATA):
-                raise WindowsInferenceIpcError("Inference peer disconnected.")
+                raise WindowsInferencePeerDisconnected("Inference peer disconnected.")
             raise WindowsInferenceIpcError(
                 f"ReadFile(inference pipe) failed (Windows error {error})."
             )
@@ -286,6 +290,10 @@ class WindowsInferencePipeServer:
                     self._track_io_thread(False)
                 self._accept(frame, outbound=False)
                 self._on_frame(frame)
+        except WindowsInferencePeerDisconnected:
+            # A harness that has consumed its terminal response closes its
+            # pipe. Treat that as the normal end of this connection.
+            pass
         except (WindowsInferenceIpcError, WindowsBrokerIpcError):
             if not self._cancel_requested:
                 raise
