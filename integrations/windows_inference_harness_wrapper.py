@@ -79,7 +79,7 @@ def build_private_harness_config(
             f"  default: {quoted_model}\n"
             '  provider: "custom"\n'
             f"  base_url: {quoted_url}\n"
-            f'  api_key: "${{_LOCAL_API_KEY_ENV}}"\n'
+            f'  api_key: "${{{_LOCAL_API_KEY_ENV}}}"\n'
             f"  context_length: {_LOCAL_CONTEXT_WINDOW}\n"
         )
         path = os.path.join(root_path, "config.yaml")
