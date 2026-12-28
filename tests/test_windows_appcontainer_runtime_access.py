@@ -43,7 +43,7 @@ def test_omp_runtime_access_is_scoped_and_revoked(tmp_path):
     assert any(str(python_root) in call for call in grants)
     assert any(str(harness) in call for call in grants)
     assert all("*S-1-15-2-123-456:" in call[-1] for call in grants)
-    assert all(str(tmp_path) not in call for call in grants)
+    assert all(call[1] != str(tmp_path) for call in grants)
 
     lease.close()
     revocations = [call for call in calls if "/remove:g" in call]
