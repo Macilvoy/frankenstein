@@ -9,6 +9,7 @@ The trusted root lease remains caller-owned and must outlive this host.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import threading
 import uuid
