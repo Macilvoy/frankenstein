@@ -27,9 +27,13 @@ def _checked_path(value: str | os.PathLike[str], *, directory: bool) -> Path:
         resolved = path.resolve(strict=True)
     except OSError:
         raise WindowsAppContainerRuntimeAccessError("A required runtime path is unavailable.") from None
-    for component in (path, *path.parents):
-        if component.exists() and _is_reparse(component):
-            raise WindowsAppContainerRuntimeAccessError("Runtime paths cannot traverse reparse points.")
+    # Resolve parent junctions/symlinks first, then operate only on the
+    # canonical target. Reject a reparse-point leaf, but do not reject common
+    # redirected ancestors such as Windows profile compatibility junctions.
+    if _is_reparse(path):
+        raise WindowsAppContainerRuntimeAccessError("Runtime target is a reparse point.")
+    if _is_reparse(resolved):
+        raise WindowsAppContainerRuntimeAccessError("Resolved runtime target is a reparse point.")
     if directory and not resolved.is_dir():
         raise WindowsAppContainerRuntimeAccessError("A runtime directory is invalid.")
     if not directory and not resolved.is_file():
@@ -97,10 +101,34 @@ class WindowsAppContainerRuntimeAccess:
                 check=False,
                 timeout=15,
             )
-        except Exception:
-            raise WindowsAppContainerRuntimeAccessError(message) from None
+        except subprocess.TimeoutExpired:
+            raise WindowsAppContainerRuntimeAccessError(
+                f"{message} (icacls timed out)."
+            ) from None
+        except OSError as exc:
+            reason = "icacls could not be started"
+            if getattr(exc, "winerror", None):
+                reason += f" (Windows error {exc.winerror})"
+            raise WindowsAppContainerRuntimeAccessError(
+                f"{message} ({reason})."
+            ) from None
+        except Exception as exc:
+            raise WindowsAppContainerRuntimeAccessError(
+                f"{message} ({type(exc).__name__})."
+            ) from None
         if getattr(result, "returncode", 1) != 0:
-            raise WindowsAppContainerRuntimeAccessError(message)
+            stderr = str(getattr(result, "stderr", "") or "").casefold()
+            if "access is denied" in stderr or "access denied" in stderr:
+                reason = "access denied; the current account cannot change this runtime ACL"
+            elif "invalid parameter" in stderr or "invalid parameter" in str(getattr(result, "stdout", "")).casefold():
+                reason = "Windows rejected the ACL permission syntax"
+            elif "no mapping" in stderr or "no mapping" in str(getattr(result, "stdout", "")).casefold():
+                reason = "Windows could not resolve the AppContainer package SID"
+            else:
+                reason = f"icacls exit code {getattr(result, 'returncode', 'unknown')}"
+            raise WindowsAppContainerRuntimeAccessError(
+                f"{message} ({reason})."
+            )
 
     def _grant(self, path: Path, permission: str) -> None:
         self._run_icacls(
