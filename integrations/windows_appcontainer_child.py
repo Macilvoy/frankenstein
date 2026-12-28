@@ -15,7 +15,13 @@ class WindowsAppContainerChildError(RuntimeError):
 
 
 def _safe_creation_failure(error: BaseException) -> str:
-    """Summarize native creation failures without exposing paths or arguments."""
+    """Summarize setup failures without exposing paths or arguments."""
+    from integrations.windows_appcontainer_runtime_access import (
+        WindowsAppContainerRuntimeAccessError,
+    )
+
+    if isinstance(error, WindowsAppContainerRuntimeAccessError):
+        return str(error)
     if isinstance(error, OSError):
         operation = None
         if len(error.args) > 1 and isinstance(error.args[1], str):
