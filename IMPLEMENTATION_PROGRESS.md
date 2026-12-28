@@ -1627,3 +1627,14 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
   hosted CI and target-Windows checks against the configured Hindsight bank
   and populated OpenWiki project remain pending. No local machine tests are
   claimed from this environment.
+
+
+## M40 — Session-scoped local context provider lifecycle
+
+- The worker startup gate now activates configured Context Engine providers after required database services are ready.
+- OpenWiki uses one persistent Node bridge per application session. The bridge imports its retrieval module once and handles serialized JSONL requests across tasks; application shutdown closes only the child process it started.
+- Hindsight is registered as an optional, explicitly installed Python integration in Frankenstein's isolated environment. When configured, the provider reuses a healthy local endpoint or starts the managed executable on a dedicated loopback endpoint and waits for API readiness.
+- Hindsight's managed process receives an isolated Windows profile/data home under the Frankenstein LocalAppData data directory; no other project's environment or data directory is used.
+- Context Engine shutdown closes provider-owned processes. Existing user-owned Hindsight services are never stopped.
+- Added provider lifecycle regression tests and operator documentation in `docs/operations/LOCAL_CONTEXT_SERVICES.md`.
+- **Verification status:** implementation and regression tests are committed to the feature branch; exact-head hosted CI and target-Windows acceptance remain pending. No local machine tests are claimed.
