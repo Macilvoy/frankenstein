@@ -231,6 +231,7 @@ class TaskExecutionRequestFactory:
         cache = getattr(context_result, "cache_metrics", None)
         metadata["context_engine"] = {
             "execution_role": getattr(context_result, "execution_role", None),
+            "preparation_ms": getattr(context_result, "preparation_ms", 0.0),
             "token_budget": getattr(context_result, "token_budget", None),
             "item_count": len(items),
             "estimated_tokens": getattr(optimization, "final_estimated_tokens", 0),
@@ -248,6 +249,7 @@ class TaskExecutionRequestFactory:
                 optimization, "compression_tokens_saved", 0
             ),
             "compression_ms": getattr(optimization, "compression_ms", 0.0),
+            "optimization_ms": getattr(optimization, "optimization_ms", 0.0),
             "budget_exceeded": getattr(optimization, "budget_exceeded", False),
             "retrieval_requested_path_count": getattr(
                 retrieval, "requested_path_count", 0
@@ -271,6 +273,8 @@ class TaskExecutionRequestFactory:
                 "required": diagnostic.required,
                 "records_received": diagnostic.records_received,
                 "records_admitted": diagnostic.records_admitted,
+                "records_rejected_scope": diagnostic.records_rejected_scope,
+                "records_rejected_invalid": diagnostic.records_rejected_invalid,
             } for diagnostic in getattr(
                 context_result, "provider_diagnostics", ()
             )),
