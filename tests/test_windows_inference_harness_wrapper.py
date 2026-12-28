@@ -65,10 +65,17 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_only_scoped_local_capabi
     monkeypatch.setattr(wrapper, "WindowsInferenceHttpBridge", _FakeBridge)
     output_path = tmp_path / "child-environment.json"
     source = {
-        "PATH": "C:\\Windows",
+        key: value for key, value in os.environ.items()
+        if key.upper() in {
+            "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+            "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "USERPROFILE",
+            "PATHEXT", "COMSPEC",
+        }
+    }
+    source.update({
         "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "z" * 48,
-    }
+    })
     child_code = (
         "import json,os,pathlib; "
         "pathlib.Path(os.environ['CAPTURE_PATH']).write_text(json.dumps(dict(os.environ)))"
