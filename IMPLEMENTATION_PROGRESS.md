@@ -1594,7 +1594,18 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added regression coverage for Windows process-handle probing, missing PIDs, access-denied handling, and the guarantee that no process is terminated during stale-PID verification. The first exact-head CI run after the process-handle change found two failures in the test doubles (missing mocked `GetExitCodeProcess`/`CloseHandle` attributes), while 2,797 tests passed on each Python version. The test doubles were corrected in commit `bc36a63b9ab2d44ae47aa81ee4bfab179a359b98`; rerun exact-head Windows CI before merge. Target-Windows checks against the user's PostgreSQL runtime remain required.
 
 
-## M39 — Dispatch-time Context Engine activation (implementation added; CI and target-Windows provider acceptance pending)
+## M38.3 — Live PostgreSQL worker and real Hermes acceptance (target-Windows verified, 2026-12-28)
+
+- User-reported read-only diagnostic: `frank.exe doctor` reports `postgresql: ready`. This confirms the existing managed PostgreSQL instance is healthy; it does not by itself exercise startup from a stopped state or stale-PID recovery.
+- User-reported live PostgreSQL integration command with `FRANKENSTEIN_POSTGRES_INTEGRATION=1` and `-k "not real_harness"`: **14 passed, 1 skipped, 2 deselected in 12.41s**. The selected tests exercised the live database/worker integration paths using the isolated test schema.
+- User-reported real Hermes worker execution with `FRANKENSTEIN_REAL_HARNESS_INTEGRATION=1`: `test_worker_service_executes_real_harness_and_persists_result` — **1 passed, 16 deselected in 471.31s**. A real model-backed Hermes task completed through the worker and its result was persisted.
+- User-reported sequential Hermes session continuity with `FRANKENSTEIN_REAL_HARNESS_SESSION_INTEGRATION=1`: `test_worker_reuses_real_harness_session_across_sequential_tasks` — **1 passed, 16 deselected in 716.81s**. The worker reused the native Hermes session across sequential tasks.
+- These are target-machine results reported from the user's Windows environment; they are not included in hosted CI totals. The tests used the live integration fixture's isolated schema and did not establish that the managed PostgreSQL cluster can be automatically restarted from a stopped state.
+- The separate M31 detached-supervisor worker-kill/replacement acceptance remains covered by the 2026-12-23 target-Windows Hermes and OMP results recorded in `docs/architecture/WINDOWS_SUPERVISOR_BOOTSTRAP.md`; it was not rerun as part of this milestone.
+- **Phase 7 experiment status: partially executed, not complete.** The prior Hermes/OMP experiment did execute real model-backed runs. In `phase7-hermes-omp-001`, the operator-workflow Hermes baseline completed, the OMP candidate was run against an incorrect model fingerprint, and the architecture-audit Hermes baseline timed out. In `phase7-hermes-omp-002`, the OMP candidate was corrected to route fingerprint `385ca0c2…`; the operator-workflow Hermes baseline and OMP candidate both completed. The architecture-audit Hermes baseline failed and was reconciled after native PID absence. The remaining nine runs could not be reserved because the experiment's immutable `max_runs=12` budget was insufficient. The first experiment retains stale OMP fingerprint `04f3f16f…`. Therefore, two paired operator-workflow runs completed, but the six-workload comparison, full telemetry, and human review did not. Create a fresh experiment with a sufficient immutable run budget and the corrected route fingerprint before continuing; do not treat the partial runs as benchmark acceptance or promote routing.
+
+
+## M39 — Dispatch-time Context Engine activation (hosted CI passed; target-Windows provider acceptance pending)
 
 - Fixed the worker-to-context integration boundary: the worker supplies the
   persisted execution attempt to context preparation while retaining
@@ -1623,10 +1634,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Added regression tests for attempt propagation, backwards-compatible
   context builders, budget derivation and invalid budget handling, and
   automatic repository path/symbol retrieval.
-- **Verification status:** code and tests are committed to the feature branch;
-  hosted CI and target-Windows checks against the configured Hindsight bank
-  and populated OpenWiki project remain pending. No local machine tests are
-  claimed from this environment.
+- **Verification status:** exact-head hosted Windows CI passed on Python 3.12
+  and 3.13: 2,830 passed and 55 skipped on each runtime; Windows acceptance-
+  script syntax validation also passed. Target-Windows checks against the
+  configured Hindsight bank and populated OpenWiki project remain pending.
+  No local machine tests are claimed from this environment.
 
 
 ## M40 — Session-scoped local context provider lifecycle
@@ -1635,6 +1647,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - OpenWiki uses one persistent Node bridge per application session. The bridge imports its retrieval module once and handles serialized JSONL requests across tasks; application shutdown closes only the child process it started.
 - Hindsight is registered as an optional, explicitly installed Python integration in Frankenstein's isolated environment. When configured, the provider reuses a healthy local endpoint or starts the managed executable on a dedicated loopback endpoint and waits for API readiness.
 - Hindsight's managed process receives an isolated Windows profile/data home under the Frankenstein LocalAppData data directory; no other project's environment or data directory is used.
+- Automatic Hindsight startup uses only the Frankenstein-managed executable or an explicit override; it never searches ambient PATH.
 - Context Engine shutdown closes provider-owned processes. Existing user-owned Hindsight services are never stopped.
 - Added provider lifecycle regression tests and operator documentation in `docs/operations/LOCAL_CONTEXT_SERVICES.md`.
-- **Verification status:** implementation and regression tests are committed to the feature branch; exact-head hosted CI and target-Windows acceptance remain pending. No local machine tests are claimed.
+- **Verification status:** exact-head hosted Windows CI passed on Python 3.12
+  and 3.13: 2,830 passed and 55 skipped on each runtime. Target-Windows
+  acceptance against the user's Hindsight bank and populated OpenWiki project
+  remains pending. No local machine tests are claimed.
