@@ -243,6 +243,7 @@ def run_installed_supervisor_bootstrap(
     broker_invocation_service_factory=None,
     inference_frame_handler_factory=None,
     inference_pipe_api_factory=None,
+    enable_local_model_inference: bool = False,
 ):
     """Run detached bootstrap with trusted database, redaction, broker, and inference providers."""
     if not isinstance(deployment, WindowsSupervisorDeploymentConfig):
