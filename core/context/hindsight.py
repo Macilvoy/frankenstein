@@ -227,9 +227,9 @@ class HindsightMemoryProvider:
             # Never inherit a process-wide key into the managed service. When
             # configured, resolve the shared local-model credential and pass it
             # only to this child process at the Popen boundary.
-            environment.pop("HINDSIGHT_API_LLM_API_KEY", None)
             credential_value = None
             if self.credential_provider is not None:
+                environment.pop("HINDSIGHT_API_LLM_API_KEY", None)
                 try:
                     credential_value = self.credential_provider.resolve(self.credential_reference)
                 except CredentialProviderError as exc:
