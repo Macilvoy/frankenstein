@@ -33,14 +33,12 @@ def test_hindsight_receives_stored_key_only_in_child_environment(monkeypatch, tm
     monkeypatch.setenv("HINDSIGHT_API_LLM_API_KEY", "inherited-untrusted-key")
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     captured = {}
-    child_environment = {}
+    child_environment = []
     process = _Process()
 
     def fake_popen(*args, **kwargs):
-        child_environment.update(kwargs["env"])
+        child_environment.append(kwargs["env"])
         captured.update(kwargs["env"])
-        child_environment.clear()
-        child_environment.update(kwargs["env"])
         return process
 
     provider = HindsightMemoryProvider(
@@ -65,7 +63,7 @@ def test_hindsight_receives_stored_key_only_in_child_environment(monkeypatch, tm
     assert captured["HINDSIGHT_API_LLM_BASE_URL"] == "http://127.0.0.1:49994/v1"
     assert captured["HINDSIGHT_API_LLM_MODEL"] == "unsloth/Qwen4-35B-A3B-GGUF"
     assert __import__("os").environ["HINDSIGHT_API_LLM_API_KEY"] == "inherited-untrusted-key"
-    assert "HINDSIGHT_API_LLM_API_KEY" not in child_environment
+    assert "HINDSIGHT_API_LLM_API_KEY" not in child_environment[0]
     provider.close()
 
 
