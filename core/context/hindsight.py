@@ -126,7 +126,7 @@ class HindsightMemoryConfig:
 
 
 class HindsightMemoryProvider:
-    """Read-only Hindsight recall with explicit project-to-bank isolation."""
+    """Read-only Hindsight recall with deterministic project-bank isolation."""
 
     def __init__(self, config: HindsightMemoryConfig) -> None:
         self.config = config
