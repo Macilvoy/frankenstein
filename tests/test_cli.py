@@ -1813,3 +1813,31 @@ def test_doctor_does_not_bootstrap_application_or_start_postgresql(monkeypatch):
 
     assert cli.main(["doctor"]) == 0
     assert closed == [True]
+
+
+def test_environment_plan_does_not_bootstrap_application_or_start_postgresql(monkeypatch, capsys):
+    from core import cli
+
+    calls = []
+    closed = []
+
+    class ReadOnlyEnvironment:
+        def plan_installation(self, identifiers):
+            calls.append(identifiers)
+            return ({"integration": "hindsight", "action": "inspect_dependencies"},)
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(cli, "EnvironmentManager", ReadOnlyEnvironment)
+    monkeypatch.setattr(
+        cli, "_create_cli_application",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("environment plan must not create the application runtime")
+        ),
+    )
+
+    assert cli.main(["environment", "plan", "hindsight"]) == 0
+    assert calls == [["hindsight"]]
+    assert closed == [True]
+    assert '"integration": "hindsight"' in capsys.readouterr().out
