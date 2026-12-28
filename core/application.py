@@ -916,6 +916,10 @@ def create_application(
                     "Local Hindsight discovery skipped: an explicit memory "
                     "provider was injected."
                 )
+            elif not environment.integration_activation_allowed("hindsight"):
+                diagnostics.append(
+                    "Local Hindsight activation skipped: integration policy disables it."
+                )
             else:
                 bank_mapping = {}
                 mapping_text = os.environ.get(
