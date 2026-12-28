@@ -3574,9 +3574,10 @@ The HTTP compatibility path and supervisor wiring are now implemented:
   `enable_local_model_inference` option in the installed worker composition.
   The option remains false by default until native acceptance and real
   Hermes/OMP compatibility are verified.
-- The Windows CI workflow now runs the opt-in native AppContainer inference
-  acceptance tests after the full regression suite, in addition to the
-  Python 3.12/3.13 regression matrix.
+- The Windows CI workflow runs the full Python 3.12/3.13 regression matrix and
+  a focused native task-profile LocalState lookup. The broader AppContainer
+  IPC tests remain opt-in target-machine acceptance because hosted CI does not
+  provide the installed harness runtime environment.
 - `scripts/accept_m39_local_inference_windows.py` provides a target-machine
   real-inference check using the already stored OS credential. It launches
   both installed harnesses in AppContainers, suppresses prompts/completions,
@@ -3588,8 +3589,8 @@ matching project/task profile. If operational testing requires non-secret
 user settings, add them through a narrow allowlist rather than copying whole
 user profiles.
 
-**Still pending:** PR #52 Windows CI and native AppContainer acceptance
-results; capture the actual installed Hermes 1.0.2 and OMP 19.8.6 wire
+**Still pending:** PR #52 Windows CI; target-machine AppContainer IPC
+acceptance; capture the actual installed Hermes 1.0.2 and OMP 19.8.6 wire
 protocols; verify the private configuration schemas against those installed
 versions; and run the real-inference acceptance script against the local
 Unsloth endpoint with both harnesses. Automatic delivery remains disabled
