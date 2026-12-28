@@ -3365,3 +3365,19 @@ change is part of this milestone.
 ## M38.2 — Start managed PostgreSQL during application activation
 
 The CLI application activation path invokes the required-service gate whenever PostgreSQL orchestration is configured. The Windows PostgreSQL adapter reuses a healthy managed cluster or starts an existing initialized cluster with `pg_ctl`, then verifies readiness before database-backed commands continue. Verified stale PID files are removed automatically only when the recorded PID is absent, the file identifies the exact managed data directory and port, and the port is free. Malformed/mismatched files, live PIDs, occupied ports, and ambiguous process states fail closed; no process is killed and no competing startup is attempted. Added activation and process-manager regression tests plus an operator guide. The stale-PID implementation was corrected during review to use non-terminating Windows process-handle inspection; exact-head Windows CI for that correction is still pending. Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks remain to be performed on the user's machine. Installation, initialization, credential setup, and migrations remain separate operations.
+
+
+## M38.3 — Live PostgreSQL worker and real Hermes acceptance (complete, 2026-12-28)
+
+Target-Windows user-reported evidence:
+
+- `frank.exe doctor` reports `postgresql: ready`, confirming the existing managed cluster is healthy. This read-only diagnostic does not exercise activation from a stopped state or stale-PID recovery.
+- Live PostgreSQL worker integration (excluding the two real-harness cases): **14 passed, 1 skipped, 2 deselected in 12.41s**.
+- Real Hermes worker execution and persisted result: **1 passed, 16 deselected in 471.31s**.
+- Sequential real Hermes session reuse across worker tasks: **1 passed, 16 deselected in 716.81s**.
+
+These results verify the live database/worker path, model-backed Hermes execution, durable result persistence, and native session continuity on the configured Windows machine. They are separate from hosted CI. They do not prove PostgreSQL auto-start from a stopped state, stale-PID recovery, representative Phase 7 quality, complete resource/token telemetry, or routing promotion safety.
+
+The detached-supervisor process-kill/replacement gate remains satisfied by the separately recorded 2026-12-23 Hermes and OMP target-Windows acceptance. Detached supervision remains explicit opt-in; the ordinary process-local path is unchanged.
+
+**Next:** execute the pinned M38 synthetic Phase 7 experiment through `scripts/accept_m37_phase7_windows.ps1`, then complete per-run human review and measured telemetry assessment. Synthetic results are operational comparison evidence only; representative repository workloads, statistical sufficiency, and routing activation/rollback require separate review and authorization. Do not promote a route based only on the synthetic bootstrap.

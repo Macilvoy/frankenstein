@@ -733,3 +733,35 @@ during WorkerService construction, before the service can become ready or
 perform claims, recovery, or polling. The optional idle timeout follows the
 same positive-finite rule. Invalid timing is a configuration error, not a
 runtime supervision failure.
+
+
+## Target-Windows live PostgreSQL and Hermes acceptance — 2026-12-28
+
+The user-reported target-machine checks establish the following distinct
+boundaries:
+
+- `frank.exe doctor` reported `postgresql: ready`. The diagnostic is
+  read-only and independent of orchestration startup; it confirms the existing
+  database service was healthy at the time of inspection.
+- The opt-in live PostgreSQL worker integration suite, excluding real-harness
+  cases, passed **14 tests**, with **1 skipped** and **2 deselected**, in
+  **12.41 seconds**. The fixture applies migrations in an isolated test schema.
+- The real Hermes worker execution/persistence acceptance passed **1 test**
+  in **471.31 seconds** (16 deselected). A model-backed task was dispatched
+  through WorkerService and its terminal result was persisted.
+- The sequential native Hermes session-reuse acceptance passed **1 test**
+  in **716.81 seconds** (16 deselected). Sequential worker tasks reused the
+  native session.
+
+These are user-reported Windows target-machine results, not hosted-CI tests.
+They verify existing live PostgreSQL connectivity, worker dispatch, real
+Hermes execution, result persistence, and sequential session continuity.
+They do not verify automatic startup from a stopped PostgreSQL cluster,
+stale-PID recovery, or Phase 7 benchmark quality/telemetry. Do not count the
+14-test run as covering the two separately executed real-harness tests.
+
+The detached-supervisor restart/replacement acceptance is separate: both
+Hermes and OMP passed on 2026-12-23, as recorded in
+[Windows Supervisor Bootstrap](WINDOWS_SUPERVISOR_BOOTSTRAP.md). Those results
+remain specific to the provisioned Windows deployment and do not enable
+detached supervision by default.
