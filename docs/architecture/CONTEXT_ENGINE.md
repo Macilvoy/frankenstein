@@ -936,18 +936,22 @@ admission remain in force.
 
 ### Local provider configuration
 
-Hindsight uses the loopback default `http://127.0.0.1:8890` and requires an
-explicit JSON mapping from Frankenstein project IDs to Hindsight bank IDs.
-For example, in PowerShell:
+Hindsight uses the loopback default `http://127.0.0.1:8890` and is
+configured automatically. By default, stable project ID `<stable-project-id>`
+resolves to bank `project-<stable-project-id>`. For the Frankenstein
+repository, the stable project ID is `frankenstein-system`, so the default
+bank is `project-frankenstein-system`. No bank listing/discovery or shared
+bank fallback is performed.
+
+Use an explicit override only when an existing project bank uses another ID:
 
 ```powershell
-$env:FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS = '{"<project-id>":"<bank-id>"}'
+$env:FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS = '{"<stable-project-id>":"<existing-bank-id>"}'
 $env:FRANKENSTEIN_HINDSIGHT_URL = 'http://127.0.0.1:8890'
 ```
 
-The bank ID is intentionally not guessed or discovered across projects.
-The mapping enables read-only recall only for the mapped project. Do not
-populate this value with a bank belonging to another project.
+The override is scoped to that project only. Do not map a project to another
+project's bank.
 
 OpenWiki is discovered from `FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT` when set,
 or from the local Node/npm global installation. Set
