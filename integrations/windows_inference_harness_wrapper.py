@@ -146,13 +146,16 @@ def run_wrapped_harness(
         raise WindowsInferenceHarnessWrapperError("Harness task identity is invalid.")
     if not isinstance(state_root, str) or not os.path.isabs(state_root):
         raise WindowsInferenceHarnessWrapperError("Persistent harness state root is invalid.")
-    working_directory = os.path.realpath(os.getcwd())
+    local_app_data = source.get("LOCALAPPDATA")
+    if not isinstance(local_app_data, str) or not os.path.isabs(local_app_data):
+        raise WindowsInferenceHarnessWrapperError("AppContainer local storage root is invalid.")
+    resolved_local_app_data = os.path.realpath(local_app_data)
     resolved_state_root = os.path.realpath(state_root)
     try:
-        common_root = os.path.commonpath((working_directory, resolved_state_root))
-        if os.path.normcase(common_root) != os.path.normcase(working_directory):
+        common_root = os.path.commonpath((resolved_local_app_data, resolved_state_root))
+        if os.path.normcase(common_root) != os.path.normcase(resolved_local_app_data):
             raise WindowsInferenceHarnessWrapperError(
-                "Persistent harness state must remain inside the project working directory."
+                "Persistent harness state must remain inside AppContainer local storage."
             )
     except ValueError:
         raise WindowsInferenceHarnessWrapperError("Persistent harness state path is invalid.") from None
