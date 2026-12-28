@@ -350,7 +350,8 @@ class ApplicationRuntime:
                 else None
             )
             token_budget, model_constraints = _context_budget_for_attempt(None)
-            return self._build_context_result(
+            started = perf_counter()
+            result = self._build_context_result(
                 ContextRequest(
                     task_id=str(task.id),
                     task_description=task.request.request,
@@ -365,6 +366,10 @@ class ApplicationRuntime:
                     task_resources=task.request.task_resources,
                 ),
                 location_id=location_id,
+            )
+            return replace(
+                result,
+                preparation_ms=(perf_counter() - started) * 1000.0,
             )
 
         def _validate_project_resource_compatibility(
@@ -544,9 +549,14 @@ class ApplicationRuntime:
                 security_context=memory_security,
                 task_resources=task.request.task_resources,
             )
-            return self._build_context_result(
+            started = perf_counter()
+            result = self._build_context_result(
                 context_request,
                 location_id=location_id,
+            )
+            return replace(
+                result,
+                preparation_ms=(perf_counter() - started) * 1000.0,
             )
 
         return HarnessWorker(
@@ -660,6 +670,7 @@ class ApplicationRuntime:
             location_id=location_id,
         )
         elapsed_ms = (perf_counter() - started) * 1000.0
+        result = replace(result, preparation_ms=elapsed_ms)
         metrics = ContextPreparationMetrics.from_result(
             result,
             preparation_ms=elapsed_ms,
