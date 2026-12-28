@@ -23,9 +23,9 @@ _PIPE_ENV = "FRANKENSTEIN_INFERENCE_PIPE"
 _TOKEN_ENV = "FRANKENSTEIN_INFERENCE_HTTP_TOKEN"
 _LOCAL_BASE_URL_ENV = "FRANKENSTEIN_LOCAL_MODEL_BASE_URL"
 _LOCAL_API_KEY_ENV = "FRANKENSTEIN_LOCAL_MODEL_API_KEY"
-_LOCAL_MODEL_ID = "unsloth/Qwen4-35B-A3B-GGUF"
-_LOCAL_CONTEXT_WINDOW = 69_000
-_LOCAL_MAX_TOKENS = 16_384
+_LOCAL_MODEL_ID_ENV = "FRANKENSTEIN_LOCAL_MODEL_ID"
+_LOCAL_CONTEXT_WINDOW_ENV = "FRANKENSTEIN_LOCAL_MODEL_CONTEXT_WINDOW"
+_LOCAL_MAX_TOKENS_ENV = "FRANKENSTEIN_LOCAL_MODEL_MAX_OUTPUT_TOKENS"
 
 
 class WindowsInferenceHarnessWrapperError(RuntimeError):
@@ -96,6 +96,9 @@ def build_private_harness_config(
     trusted_root: str | os.PathLike[str],
     harness_id: str,
     base_url: str,
+    model_id: str,
+    context_window: int | None = None,
+    max_output_tokens: int | None = None,
 ) -> dict[str, str]:
     """Atomically refresh a private, credential-free provider config for one harness run."""
     directory = os.fspath(root)
@@ -107,9 +110,19 @@ def build_private_harness_config(
     if not isinstance(base_url, str) or not base_url.startswith("http://127.0.0.1:"):
         raise WindowsInferenceHarnessWrapperError("Inference bridge URL is invalid.")
 
+    if not isinstance(model_id, str) or not model_id.strip() or len(model_id) > 512:
+        raise WindowsInferenceHarnessWrapperError("Detected local model identity is invalid.")
+    if any(ord(character) < 32 or ord(character) == 127 for character in model_id):
+        raise WindowsInferenceHarnessWrapperError("Detected local model identity is invalid.")
+    for value, label in ((context_window, "context window"), (max_output_tokens, "maximum output tokens")):
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 1
+        ):
+            raise WindowsInferenceHarnessWrapperError(f"Detected local model {label} is invalid.")
+
     root_path = _ensure_private_directory(trusted_directory, directory)
     quoted_url = json.dumps(base_url)
-    quoted_model = json.dumps(_LOCAL_MODEL_ID)
+    quoted_model = json.dumps(model_id)
 
     if harness_id == "hermes":
         config = (
@@ -219,11 +232,22 @@ def run_wrapped_harness(
     previous_handlers: dict[int, object] = {}
     try:
         bridge.start()
+        model_id = source.get(_LOCAL_MODEL_ID_ENV)
+        context_value = source.get(_LOCAL_CONTEXT_WINDOW_ENV)
+        output_value = source.get(_LOCAL_MAX_TOKENS_ENV)
+        try:
+            context_window = int(context_value) if context_value is not None else None
+            max_output_tokens = int(output_value) if output_value is not None else None
+        except (TypeError, ValueError):
+            raise WindowsInferenceHarnessWrapperError("Detected local model limits are invalid.") from None
         config_environment = build_private_harness_config(
             profile_root,
             trusted_root=resolved_state_root,
             harness_id=harness_id,
             base_url=bridge.base_url,
+            model_id=model_id,
+            context_window=context_window,
+            max_output_tokens=max_output_tokens,
         )
         child_environment = build_harness_environment(
             source,
@@ -231,6 +255,9 @@ def run_wrapped_harness(
             token=token,
         )
         child_environment.update(config_environment)
+        child_environment.pop(_LOCAL_MODEL_ID_ENV, None)
+        child_environment.pop(_LOCAL_CONTEXT_WINDOW_ENV, None)
+        child_environment.pop(_LOCAL_MAX_TOKENS_ENV, None)
         if harness_id == "omp":
             child_environment.pop("PI_CONFIG_DIR", None)
 
