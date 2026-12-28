@@ -899,8 +899,9 @@ assembly or task-state ownership.
 
 The ordinary worker path now passes the persisted `ExecutionAttempt` into
 context preparation. The request includes the assigned execution role and
-model constraints. Its token budget is derived from persisted model context
-metadata when available, subtracting output and harness reserves; otherwise
+model constraints. Verified model context-window and maximum-output metadata are propagated
+from model discovery through routing into the queued attempt. The token
+budget subtracts output and harness reserves; otherwise
 the application uses a configurable 16,000-token default
 (`FRANKENSTEIN_CONTEXT_TOKEN_BUDGET`). A context window too small to retain
 at least 1,024 prepared-context tokens after reserves is rejected before
@@ -937,7 +938,7 @@ explicit JSON mapping from Frankenstein project IDs to Hindsight bank IDs.
 For example, in PowerShell:
 
 ```powershell
-$env:FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS = '{"frankenstein":"<existing-bank-id>"}'
+$env:FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS = '{"<project-id>":"<bank-id>"}'
 $env:FRANKENSTEIN_HINDSIGHT_URL = 'http://127.0.0.1:8890'
 ```
 
