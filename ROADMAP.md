@@ -391,9 +391,10 @@ in Phase 4.
 5. Build the optional dashboard against the same API.
 6. Integrate managed dependencies as their consuming subsystems require them.
 
-Hindsight is an initial managed-service integration candidate. Its
-availability must not be assumed, and existing data stores must remain
-explicitly isolated.
+Hindsight and OpenWiki are local, read-only context providers. Their presence
+is discovered automatically when configured/installed; a stopped provider
+does not block Frankenstein startup. Hindsight requires an explicit
+project-to-bank mapping, and no project may read another project's bank.
 
 ---
 
@@ -449,10 +450,12 @@ Evaluate and integrate useful capabilities from:
 - LLMLingua / LLMLingua-2.
 - Repomix.
 - TokenSave.
-- Hindsight.
-- OpenWiki.
 - Instructify.
 - Shared agent skills.
+
+Hindsight and OpenWiki are already integrated as local, read-only memory and
+knowledge providers; their populated-data effectiveness and target-Windows
+isolation still require acceptance.
 
 Each capability must have clear ownership, measured value, and defined activation conditions.
 
