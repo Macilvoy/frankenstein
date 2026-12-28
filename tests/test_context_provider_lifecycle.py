@@ -88,7 +88,7 @@ def test_hindsight_missing_executable_is_diagnostic_not_startup_failure(monkeypa
 
 
 def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
-    state = {"started": False, "terminated": False}
+    state = {"started": False, "terminated": False, "popen_calls": 0}
 
     class Response:
         status = 200
@@ -126,6 +126,7 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
         assert Path(kwargs["env"]["PG0_HOME"]) == (
             tmp_path / "Frankenstein" / "data" / "hindsight" / "pg0"
         )
+        state["popen_calls"] += 1
         state["started"] = True
         return process
 
@@ -141,8 +142,11 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
     provider = HindsightMemoryProvider(
         HindsightMemoryConfig(),
         executable="C:/owned/Scripts/hindsight-api.exe",
+        reuse_existing_endpoint=False,
     )
     assert "Frankenstein-managed" in provider.start()
+    assert "Frankenstein-managed" in provider.start()
+    assert state["popen_calls"] == 1
     provider.close()
 
     assert state["terminated"] is True
