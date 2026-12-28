@@ -13,10 +13,15 @@ Use the credential utility from the repository virtual environment:
 .\.venv\Scripts\frank.exe credentials local-model revoke
 ```
 
-The `set` command prompts twice using masked input. Re-running it replaces
-the existing value. `status` reports only whether a value is present;
-`revoke` deletes it. On Windows the provider uses Windows Credential
-Manager. macOS and Linux use their explicitly selected native keychain or
+The `set` command prompts twice using masked input. Re-running it rotates the
+credential through the lifecycle manager and invalidates prior execution
+leases. `status` reports whether the provider value and lifecycle state are
+active without displaying the value. `revoke` marks the lifecycle record
+revoked, invalidates leases, and deletes the provider entry. Lifecycle state
+and append-only audit events are stored under
+`%LOCALAPPDATA%\\Frankenstein\\credentials\\lifecycle` and
+`%LOCALAPPDATA%\\Frankenstein\\credentials\\audit` on Windows. On macOS
+and Linux the provider uses their explicitly selected native keychain or
 Secret Service backends; there is no plaintext fallback.
 
 The Frankenstein-managed Hindsight child process receives this credential
@@ -33,12 +38,26 @@ execution-scoped inference gateway that keeps the upstream key inside the
 trusted supervisor and gives each harness only an authenticated, per-execution
 local IPC endpoint; no upstream key or reusable proxy token is exposed.
 
-The bounded streaming protocol, Windows named-pipe transport, and optional
-trusted detached-supervisor handler hook are implemented. The hook binds the
-pipe to the child AppContainer and Job Object, passes only the endpoint name to
-the harness, and owns handler teardown. No default inference handler or
-credential-lease gateway is configured, Hermes/OMP overlays are not wired,
-and automatic delivery remains disabled. See
+The bounded streaming protocol, authenticated Windows named-pipe transport,
+optional supervisor lifecycle hook, and local-model HTTP gateway core are
+implemented. The gateway resolves the key through all four credential policy
+layers into an execution-bound lease, permits only `/v1/chat/completions` and
+`/v1/models` against the fixed loopback origin, streams response chunks, and
+does not log prompts or credentials. The supervisor gives the harness only
+the authenticated pipe endpoint; the key stays in the trusted gateway.
+
+The installed Hermes/OMP worker composition does not yet configure the
+handler factory, and the harness-side HTTP-to-pipe adapter and private
+configuration overlays are not implemented. Native AppContainer loopback and
+streaming acceptance tests are opt-in and still require target-Windows
+execution. Automatic delivery remains disabled.
+
+Hindsight currently receives the key in its child environment at process
+startup. Rotating or revoking the stored value affects future starts, but does
+not erase a key already present in a running Hindsight process; stop that
+service to discard its launch-time copy. The future Hermes/OMP gateway uses
+lifecycle-checked leases for each inference request.
+See
 [Execution-scoped local inference gateway](../architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md)
 for the security contract and remaining implementation gates. Do not copy the
 key into global environment variables, harness configuration files, task

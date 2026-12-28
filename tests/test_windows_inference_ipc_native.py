@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -277,3 +278,105 @@ def test_native_appcontainer_from_another_execution_is_rejected(tmp_path):
             thread.join(timeout=5)
         client_child.close()
         expected_child.close()
+
+
+@pytest.mark.skipif(
+    not _NATIVE,
+    reason="requires explicit target-Windows inference IPC acceptance opt-in",
+)
+def test_native_appcontainer_sibling_process_can_use_private_loopback(tmp_path):
+    source = r'''
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+listener.bind(("127.0.0.1", 0))
+listener.listen(4)
+port = listener.getsockname()[1]
+received = []
+
+def serve():
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        listener.settimeout(1.5)
+        try:
+            connection, _address = listener.accept()
+        except socket.timeout:
+            if received:
+                break
+            continue
+        try:
+            received.append(connection.recv(32).decode("ascii"))
+            connection.sendall(b"loopback-ok")
+        finally:
+            connection.close()
+    listener.close()
+
+thread = threading.Thread(target=serve, daemon=True)
+thread.start()
+print(json.dumps({"port": port}), flush=True)
+time.sleep(0.5)
+client = (
+    "import socket,sys; "
+    "s=socket.create_connection(('127.0.0.1',int(sys.argv[1])),timeout=5); "
+    "s.sendall(b'sibling'); "
+    "print(s.recv(64).decode('ascii')); "
+    "s.close()"
+)
+environment = {
+    key: value for key, value in os.environ.items()
+    if key.upper() in {
+        "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+        "LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "USERPROFILE",
+        "PATHEXT", "COMSPEC",
+    }
+}
+result = subprocess.run(
+    [sys.executable, "-c", client, str(port)],
+    capture_output=True,
+    text=True,
+    timeout=10,
+    env=environment,
+)
+thread.join(timeout=5)
+print(json.dumps({
+    "returncode": result.returncode,
+    "stdout": result.stdout.strip(),
+    "received": received,
+}))
+sys.exit(result.returncode)
+'''
+    child = WindowsAppContainerChildProcess.create_suspended(
+        [sys.executable, "-c", source],
+        cwd=tmp_path,
+        environment=_environment(),
+        execution_id=uuid.uuid4().hex,
+    )
+    host_reachable = False
+    try:
+        child.resume()
+        port_line = child.stdout.readline()
+        port = json.loads(port_line)["port"]
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1) as host_socket:
+                host_socket.sendall(b"host")
+                host_reachable = host_socket.recv(64) == b"loopback-ok"
+        except OSError:
+            host_reachable = False
+
+        exit_code = child.wait(20)
+        output = child.stdout.read()
+        assert exit_code == 0, output
+        result = json.loads(output)
+        assert result["returncode"] == 0
+        assert result["stdout"] == "loopback-ok"
+        assert "sibling" in result["received"]
+        assert "host" not in result["received"]
+        assert host_reachable is False, "Host process reached the AppContainer loopback listener."
+    finally:
+        child.close()
