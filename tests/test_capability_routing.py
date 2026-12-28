@@ -52,6 +52,7 @@ class Models:
                 identifier="model-a",
                 provider="local",
                 context_window=32768,
+                max_output_tokens=8192,
                 local=True,
                 capabilities=(
                     CapabilityEvidence(
@@ -115,6 +116,7 @@ def test_profiles_are_bound_to_verified_identity_and_capabilities():
     assert candidate.latency_seconds == 4.5
     assert candidate.estimated_cost == 0.02
     assert candidate.max_context_tokens == 32768
+    assert candidate.max_output_tokens == 8192
 
 
 def test_unknown_model_locality_comes_from_explicit_profile():
