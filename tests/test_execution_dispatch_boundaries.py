@@ -434,3 +434,81 @@ def test_unverified_adapter_credential_delivery_is_rejected_before_dispatch():
     assert adapter.start_calls == []
     assert repository.update_calls == []
     assert repository.attempt is attempt
+
+
+
+def test_successful_dispatch_persists_only_validated_content_free_context_telemetry():
+    request = replace(
+        make_request(),
+        metadata={
+            "harness_id": HARNESS_ID,
+            "context_engine": {
+                "execution_role": "implementer",
+                "preparation_ms": 23.5,
+                "token_budget": 32000,
+                "item_count": 5,
+                "estimated_tokens": 12000,
+                "original_estimated_tokens": 18000,
+                "omitted_items": 2,
+                "compressed_items": 1,
+                "compression_tokens_saved": 3000,
+                "compression_ms": 12.5,
+                "optimization_ms": 7.25,
+                "budget_exceeded": False,
+                "retrieved_file_count": 3,
+                "retrieved_bytes": 8192,
+                "cache_hits": 4,
+                "providers": ({
+                    "category": "memory",
+                    "status": "success",
+                    "required": False,
+                    "records_received": 2,
+                    "records_admitted": 1,
+                    "records_rejected_scope": 1,
+                    "records_rejected_invalid": 0,
+                },),
+                "raw_content": "must never be persisted",
+            },
+        },
+    )
+    coordinator, repository, _, _ = make_coordinator(make_attempt())
+
+    coordinator.start(request)
+
+    telemetry = repository.attempt.metadata["context_engine"]
+    assert telemetry["execution_role"] == "implementer"
+    assert telemetry["preparation_ms"] == 23.5
+    assert telemetry["token_budget"] == 32000
+    assert telemetry["estimated_tokens"] == 12000
+    assert telemetry["optimization_ms"] == 7.25
+    assert telemetry["retrieved_file_count"] == 3
+    assert telemetry["providers"] == [{
+        "category": "memory",
+        "status": "success",
+        "required": False,
+        "records_received": 2,
+        "records_admitted": 1,
+        "records_rejected_scope": 1,
+        "records_rejected_invalid": 0,
+    }]
+    assert "raw_content" not in telemetry
+    assert "must never be persisted" not in repr(repository.attempt.metadata)
+
+
+def test_malformed_context_telemetry_is_ignored_without_blocking_dispatch():
+    request = replace(
+        make_request(),
+        metadata={
+            "harness_id": HARNESS_ID,
+            "context_engine": {
+                "item_count": "not-an-integer",
+                "raw_content": "private context",
+            },
+        },
+    )
+    coordinator, repository, _, adapter = make_coordinator(make_attempt())
+
+    result = coordinator.start(request)
+
+    assert result is adapter.execution
+    assert "context_engine" not in repository.attempt.metadata

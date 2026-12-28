@@ -66,6 +66,11 @@ def build_routing_candidates(
                     if model_context is not None
                     else profile.max_context_tokens
                 ),
+                max_output_tokens=(
+                    target.model.max_output_tokens
+                    if target.model.max_output_tokens is not None
+                    else profile.max_output_tokens
+                ),
                 metadata=dict(profile.metadata),
             )
         )

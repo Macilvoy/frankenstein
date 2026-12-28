@@ -135,8 +135,22 @@ def optimize_context(
     if token_budget is None:
         selected = unique
     else:
+        role_name = (execution_role or "").casefold().strip()
+        role_name = role_name.replace("role-", "").replace("role_", "")
+        role_name = role_name.rsplit("/", 1)[-1].rsplit(":", 1)[-1].rsplit(".", 1)[-1]
+        if role_name not in ROLE_PRIORITIES:
+            if any(term in role_name for term in ("review", "audit")):
+                role_name = "reviewer"
+            elif any(term in role_name for term in ("test", "qa", "quality")):
+                role_name = "tester"
+            elif "architect" in role_name or "architecture" in role_name:
+                role_name = "architect"
+            elif any(term in role_name for term in ("plan", "coordinator")):
+                role_name = "planner"
+            elif any(term in role_name for term in ("implement", "develop", "engineer", "coder")):
+                role_name = "implementer"
         priorities = ROLE_PRIORITIES.get(
-            (execution_role or "").casefold(),
+            role_name,
             {"task": 0, "project": 1, "resource": 2, "repository": 3},
         )
         ranked = sorted(

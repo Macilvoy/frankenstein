@@ -1433,12 +1433,16 @@ def _dispatch(
             return 2
         if application is None:
             raise RuntimeError("Worker hosting requires the application runtime.")
+        for diagnostic in getattr(application, "diagnostics", ()):
+            if "Hindsight" in diagnostic or "OpenWiki" in diagnostic:
+                print(f"Context provider: {diagnostic}", flush=True)
         policy = JsonTaskAuthorizationPolicy.from_file(
             args.authorization_policy,
             expected_worker_id=args.worker_id,
         )
         application.authorization_evaluator = policy
         application.policy_context_provider = policy.policy_context
+        provider_diagnostic_start = len(getattr(application, "diagnostics", ()))
         service = application.create_worker_service(
             worker_id=args.worker_id,
             poll_interval_seconds=args.poll_interval,
@@ -1450,6 +1454,8 @@ def _dispatch(
             startup_recovery=getattr(application, "_windows_supervisor_startup_recovery", None),
             recover_before_ready=bool(getattr(application, "_windows_supervisor_recover_before_ready", False)),
         )
+        for diagnostic in getattr(application, "diagnostics", ())[provider_diagnostic_start:]:
+            print(f"Context provider: {diagnostic}", flush=True)
 
         def _ready(snapshot):
             print("Worker ready: " + json.dumps(snapshot, sort_keys=True), flush=True)
@@ -2100,8 +2106,13 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
                 composition_holder["value"] = composition
                 return composition.harness_registry
 
+    worker_session = (
+        args is not None
+        and getattr(args, "command", None) == "worker"
+        and getattr(args, "worker_action", None) == "run"
+    )
     application = create_application(
-        auto_activate_integrations=False,
+        auto_activate_integrations=worker_session,
         database_bootstrap_config_root=(config_root if database_configured else None),
         harness_registry_factory=registry_factory,
     )

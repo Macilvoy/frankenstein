@@ -3,6 +3,7 @@ from functools import wraps
 import threading
 
 import hashlib
+import re
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -430,7 +431,67 @@ class ContextEngine:
         runtime: ProjectRuntime,
     ) -> ContextRequest:
         """Add bounded symbol-related paths without changing caller priority."""
-        if not request.requested_symbols:
+        description = "\n".join((
+            request.task_description,
+            *request.context_requirements,
+            *request.acceptance_criteria,
+        ))
+
+        # Paths explicitly named in backticks should be retrieved first.
+        # Only relative, traversal-free repository paths are admitted.
+        requested_paths = list(request.requested_paths)
+        path_suffixes = {
+            ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".rs", ".go",
+            ".java", ".cs", ".cpp", ".h", ".md", ".rst", ".txt", ".json",
+            ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml", ".sql",
+            ".ps1", ".bat", ".cmd", ".mjs", ".cjs", ".html", ".css", ".scss",
+            ".sh", ".vue", ".svelte",
+        }
+        seen_paths = {Path(value).as_posix().casefold() for value in requested_paths}
+        for raw_path in re.findall(r"`([^`]+)`", description):
+            candidate = Path(raw_path.strip())
+            normalized = candidate.as_posix()
+            if (
+                candidate.is_absolute()
+                or ".." in candidate.parts
+                or candidate.suffix.casefold() not in path_suffixes
+            ):
+                continue
+            if normalized.casefold() not in seen_paths:
+                requested_paths.append(normalized)
+                seen_paths.add(normalized.casefold())
+            if len(requested_paths) >= 16:
+                break
+        if tuple(requested_paths) != request.requested_paths:
+            request = replace(request, requested_paths=tuple(requested_paths))
+
+        symbol_queries = list(request.requested_symbols)
+        if not symbol_queries:
+            # Automatically activate the local symbol index when the task
+            # names code-like identifiers. Ordinary prose does not trigger a
+            # repository-wide index build.
+            explicit = re.findall(
+                r"`([A-Za-z_][A-Za-z0-9_.]*)`|"
+                r"(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)(?![A-Za-z0-9_])|"
+                r"(?<![A-Za-z0-9_])([A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])|"
+                r"(?<![A-Za-z0-9_])([a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])|"
+                r"(?<![A-Za-z0-9_])([a-z_][A-Za-z0-9_]{2,})\s*\(",
+                description,
+            )
+            ignored_calls = {"if", "for", "while", "switch", "catch", "return", "print"}
+            for groups in explicit:
+                candidate = next((value for value in groups if value), "")
+                if (
+                    candidate
+                    and candidate not in ignored_calls
+                    and "/" not in candidate
+                    and "\\" not in candidate
+                    and candidate not in symbol_queries
+                ):
+                    symbol_queries.append(candidate)
+                if len(symbol_queries) >= 8:
+                    break
+        if not symbol_queries:
             return request
 
         root = runtime.config.source_root.resolve()
@@ -461,7 +522,7 @@ class ContextEngine:
                     add(candidate.as_posix())
                     return
 
-        for query in request.requested_symbols[:8]:
+        for query in symbol_queries[:8]:
             for symbol in provider.search_symbols(query)[:8]:
                 add(symbol.file_path)
 
@@ -688,14 +749,62 @@ class ContextEngine:
             )
         )
 
+    def start(self) -> tuple[str, ...]:
+        """Activate available local providers once for the application session.
+
+        Provider startup failures remain visible diagnostics. A provider that
+        is required by a particular request still fails that request through
+        its normal required-source contract; optional providers do not prevent
+        the worker from becoming ready.
+        """
+        diagnostics: list[str] = []
+        for name, provider in (
+            ("Hindsight", self.memory_provider),
+            ("OpenWiki", self.knowledge_provider),
+        ):
+            activate = getattr(provider, "start", None)
+            if not callable(activate):
+                continue
+            try:
+                message = activate()
+                if isinstance(message, str) and message.strip():
+                    diagnostics.append(message)
+            except Exception as exc:
+                detail = " ".join(str(exc).split())[:300]
+                suffix = f": {detail}" if detail else ""
+                diagnostics.append(
+                    f"{name} startup unavailable: {type(exc).__name__}{suffix}"
+                )
+        return tuple(diagnostics)
+
     def close(self) -> None:
         """Release resources owned by this ContextEngine."""
         self.invalidate_cache()
+
+        provider_failures = []
+        for name, provider in (
+            ("Hindsight", self.memory_provider),
+            ("OpenWiki", self.knowledge_provider),
+        ):
+            close = getattr(provider, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception as exc:
+                    provider_failures.append(
+                        f"{name}: {type(exc).__name__}"
+                    )
 
         if self._owns_semantic_compressor:
             close = getattr(self.semantic_compressor, "close", None)
             if callable(close):
                 close()
+
+        if provider_failures:
+            raise RuntimeError(
+                "Context provider shutdown encountered errors: "
+                + "; ".join(provider_failures)
+            )
 
     def __enter__(self) -> "ContextEngine":
         return self

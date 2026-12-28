@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import os
 import json
+import shutil
 from dataclasses import dataclass, field, replace
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
@@ -11,7 +12,7 @@ from uuid import UUID
 from core.context.contracts import ContextEngineProtocol
 from core.context.engine import ContextEngine
 from core.context.evaluation import ContextPreparationMetrics
-from core.context.models import ContextRequest, ContextResult
+from core.context.models import ContextRequest, ContextResult, ContextSecurity
 from core.context.providers import KnowledgeProvider, MemoryProvider
 from core.context.retrieval import RepositoryRetriever
 from core.resources.task_store import TaskResourceStore
@@ -56,6 +57,85 @@ class ContextBuildOutcome:
 
     result: ContextResult
     metrics: ContextPreparationMetrics
+
+
+def _context_security_for_project(
+    memory_provider: Any,
+    project_id: str | None,
+) -> ContextSecurity:
+    """Grant read-only memory scope only for the resolved project bank."""
+    config = getattr(memory_provider, "config", None)
+    scope = getattr(config, "authorization_scope", None)
+    resolver = getattr(config, "bank_id_for_project", None)
+    banks = getattr(config, "project_bank_ids", {})
+    bank_id = None
+    if callable(resolver):
+        bank_id = resolver(project_id)
+    elif isinstance(banks, Mapping) and project_id is not None:
+        bank_id = banks.get(project_id)
+    if (
+        project_id is not None
+        and isinstance(bank_id, str)
+        and bank_id.strip()
+        and isinstance(scope, str)
+        and scope.strip()
+    ):
+        return ContextSecurity(authorization_scopes=(scope,))
+    return ContextSecurity()
+
+
+def _context_budget_for_attempt(attempt: Any | None) -> tuple[int, dict[str, object]]:
+    """Derive a bounded context allowance from the persisted model assignment."""
+    metadata = getattr(attempt, "metadata", {}) if attempt is not None else {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    def positive_int(*names: str) -> int | None:
+        for name in names:
+            value = metadata.get(name)
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                return value
+        return None
+
+    context_window = positive_int(
+        "effective_context_window", "context_window",
+        "context_window_tokens", "max_context_tokens", "max_context",
+    )
+    output_reserve = positive_int(
+        "output_token_reserve", "max_output_tokens", "output_tokens",
+    )
+    harness_overhead = positive_int("harness_context_overhead_tokens")
+    if context_window is not None:
+        output_reserve = output_reserve or min(8192, max(2048, context_window // 8))
+        harness_overhead = harness_overhead or min(4096, max(1024, context_window // 16))
+        budget = context_window - output_reserve - harness_overhead
+        if budget < 1024:
+            raise ValueError(
+                "Assigned model context window leaves less than 1,024 tokens "
+                "for prepared context after output and harness reserves."
+            )
+    else:
+        configured = os.environ.get("FRANKENSTEIN_CONTEXT_TOKEN_BUDGET", "16000")
+        try:
+            budget = int(configured)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "FRANKENSTEIN_CONTEXT_TOKEN_BUDGET must be a positive integer."
+            ) from exc
+        if budget < 1024:
+            raise ValueError(
+                "FRANKENSTEIN_CONTEXT_TOKEN_BUDGET must be at least 1,024."
+            )
+
+    constraints: dict[str, object] = {
+        "model_id": getattr(attempt, "model_id", None) if attempt is not None else None,
+        "harness_id": getattr(attempt, "harness_id", None) if attempt is not None else None,
+        "context_window": context_window,
+        "output_token_reserve": output_reserve,
+        "harness_overhead_tokens": harness_overhead,
+        "budget_source": "model_assignment" if context_window is not None else "application_default",
+    }
+    return budget, constraints
 
 
 @dataclass
@@ -155,6 +235,15 @@ class ApplicationRuntime:
             )
         return operation, inspection
 
+    def _start_context_providers(self) -> None:
+        """Start configured context providers for this application session."""
+        start = getattr(self.context, "start", None)
+        if not callable(start):
+            return
+        for diagnostic in start():
+            if isinstance(diagnostic, str) and diagnostic.strip():
+                self.diagnostics.append(diagnostic)
+
     def start_required_services(
         self,
         required_service_ids: tuple[str, ...] | None = None,
@@ -168,7 +257,6 @@ class ApplicationRuntime:
         """
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
-
         if required_service_ids is None:
             required_service_ids = (
                 ("postgresql",) if self.orchestration is not None else ()
@@ -275,15 +363,27 @@ class ApplicationRuntime:
                 if task.request.checkout_id is not None
                 else None
             )
-            return self._build_context_result(
+            token_budget, model_constraints = _context_budget_for_attempt(None)
+            started = perf_counter()
+            result = self._build_context_result(
                 ContextRequest(
                     task_id=str(task.id),
                     task_description=task.request.request,
                     project_id=task.request.project_id,
                     checkout_location_id=task.request.checkout_id,
+                    token_budget=token_budget,
+                    model_constraints=model_constraints,
+                    security_context=_context_security_for_project(
+                        getattr(self.context, "memory_provider", None),
+                        task.request.project_id,
+                    ),
                     task_resources=task.request.task_resources,
                 ),
                 location_id=location_id,
+            )
+            return replace(
+                result,
+                preparation_ms=(perf_counter() - started) * 1000.0,
             )
 
         def _validate_project_resource_compatibility(
@@ -425,6 +525,7 @@ class ApplicationRuntime:
             task: TaskRecord,
             *,
             events=(),
+            attempt=None,
         ) -> ContextResult:
             approved_capabilities = ()
             approved_criteria = ()
@@ -440,6 +541,11 @@ class ApplicationRuntime:
                 if task.request.checkout_id is not None
                 else None
             )
+            token_budget, model_constraints = _context_budget_for_attempt(attempt)
+            memory_security = _context_security_for_project(
+                getattr(self.context, "memory_provider", None),
+                task.request.project_id,
+            )
             context_request = ContextRequest(
                 task_id=str(task.id),
                 task_description=task.request.request,
@@ -448,14 +554,23 @@ class ApplicationRuntime:
                 acceptance_criteria=tuple(dict.fromkeys(
                     (*task.request.acceptance_criteria, *approved_criteria)
                 )),
+                execution_role=getattr(attempt, "role_id", None),
                 context_requirements=tuple(dict.fromkeys(
                     (*task.request.explicit_requirements, *approved_capabilities)
                 )),
+                token_budget=token_budget,
+                model_constraints=model_constraints,
+                security_context=memory_security,
                 task_resources=task.request.task_resources,
             )
-            return self._build_context_result(
+            started = perf_counter()
+            result = self._build_context_result(
                 context_request,
                 location_id=location_id,
+            )
+            return replace(
+                result,
+                preparation_ms=(perf_counter() - started) * 1000.0,
             )
 
         return HarnessWorker(
@@ -505,6 +620,7 @@ class ApplicationRuntime:
             policy_context_provider=policy_context_provider,
         )
         self.start_required_services()
+        self._start_context_providers()
         return WorkerService(
             worker,
             poll_interval_seconds=poll_interval_seconds,
@@ -569,6 +685,7 @@ class ApplicationRuntime:
             location_id=location_id,
         )
         elapsed_ms = (perf_counter() - started) * 1000.0
+        result = replace(result, preparation_ms=elapsed_ms)
         metrics = ContextPreparationMetrics.from_result(
             result,
             preparation_ms=elapsed_ms,
@@ -787,27 +904,53 @@ def create_application(
                     f"{type(exc).__name__}"
                 )
 
-        hindsight_enabled = (
-            os.environ.get("FRANKENSTEIN_HINDSIGHT_ENABLED", "")
-            .strip().lower() in {"1", "true", "yes", "on"}
-        )
-        if hindsight_enabled:
+        # Hindsight and OpenWiki are local context providers, not remote
+        # startup dependencies. Configure Hindsight automatically with its
+        # deterministic project-bank convention; explicit mappings only
+        # override that convention. Discover OpenWiki when locally installed.
+        if auto_activate_integrations:
             if memory_provider is not None:
                 diagnostics.append(
-                    "Hindsight environment configuration skipped: "
-                    "an explicit memory provider was injected."
+                    "Local Hindsight discovery skipped: an explicit memory "
+                    "provider was injected."
                 )
             else:
-                try:
-                    import json
-
-                    bank_mapping = json.loads(
-                        os.environ.get("FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", "{}")
-                    )
-                    if not isinstance(bank_mapping, dict) or not bank_mapping:
-                        raise ValueError(
-                            "Project bank mapping must be a non-empty JSON object."
+                bank_mapping = {}
+                mapping_text = os.environ.get(
+                    "FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", ""
+                ).strip()
+                if mapping_text and mapping_text != "{}":
+                    try:
+                        parsed_mapping = json.loads(mapping_text)
+                        if (
+                            not isinstance(parsed_mapping, dict)
+                            or any(
+                                not isinstance(project, str) or not project.strip()
+                                or not isinstance(bank, str) or not bank.strip()
+                                for project, bank in parsed_mapping.items()
+                            )
+                        ):
+                            raise ValueError("Invalid project bank mapping.")
+                        bank_mapping = parsed_mapping
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        diagnostics.append(
+                            "Local Hindsight project-bank overrides are invalid; "
+                            "using the deterministic project-<stable-project-id> convention."
                         )
+                try:
+                    hindsight_scripts = (
+                        "Scripts" if os.name == "nt" else "bin"
+                    )
+                    runtime_root = getattr(environment, "runtime_root", None)
+                    hindsight_executable = (
+                        Path(runtime_root)
+                        / "python"
+                        / "hindsight-api"
+                        / hindsight_scripts
+                        / ("hindsight-api.exe" if os.name == "nt" else "hindsight-api")
+                        if runtime_root is not None
+                        else None
+                    )
                     memory_provider = HindsightMemoryProvider(
                         HindsightMemoryConfig(
                             base_url=os.environ.get(
@@ -815,33 +958,64 @@ def create_application(
                                 "http://127.0.0.1:8890",
                             ),
                             project_bank_ids=bank_mapping,
-                        )
+                        ),
+                        executable=(
+                            str(hindsight_executable)
+                            if hindsight_executable is not None and hindsight_executable.is_file()
+                            else None
+                        ),
+                        discover_executable_from_path=False,
                     )
                     diagnostics.append(
-                        "Hindsight read-only memory provider configured."
+                        "Local Hindsight read-only memory provider configured "
+                        "with deterministic project-bank resolution."
                     )
                 except Exception as exc:
                     diagnostics.append(
-                        "Hindsight activation skipped: "
+                        "Local Hindsight configuration unavailable: "
                         f"{type(exc).__name__}"
                     )
 
-        openwiki_enabled = (
-            os.environ.get("FRANKENSTEIN_OPENWIKI_ENABLED", "")
-            .strip().lower() in {"1", "true", "yes", "on"}
+        openwiki_package_root = os.environ.get(
+            "FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT"
         )
-        if openwiki_enabled:
+        openwiki_requested = (
+            bool(openwiki_package_root)
+            or os.environ.get("FRANKENSTEIN_OPENWIKI_ENABLED", "")
+            .strip().lower() in {"1", "true", "yes", "on"}
+            or (
+                bool(os.environ.get("FRANKENSTEIN_OPENWIKI_NODE") or shutil.which("node"))
+                and bool(shutil.which("npm"))
+            )
+        )
+        if auto_activate_integrations and openwiki_requested:
             if knowledge_provider is not None:
-                diagnostics.append("OpenWiki environment configuration skipped: an explicit knowledge provider was injected.")
+                diagnostics.append(
+                    "OpenWiki environment configuration skipped: "
+                    "an explicit knowledge provider was injected."
+                )
             else:
                 try:
                     knowledge_provider = OpenWikiKnowledgeProvider(
-                        package_root=os.environ.get("FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT"),
-                        node_executable=os.environ.get("FRANKENSTEIN_OPENWIKI_NODE"),
+                        package_root=openwiki_package_root,
+                        node_executable=(
+                            os.environ.get("FRANKENSTEIN_OPENWIKI_NODE")
+                            or shutil.which("node")
+                        ),
                     )
-                    diagnostics.append("OpenWiki read-only knowledge provider configured.")
+                    diagnostics.append(
+                        "Local OpenWiki read-only project knowledge provider configured."
+                    )
                 except Exception as exc:
-                    diagnostics.append(f"OpenWiki activation skipped: {type(exc).__name__}")
+                    diagnostics.append(
+                        f"Local OpenWiki configuration unavailable: {type(exc).__name__}"
+                    )
+        elif auto_activate_integrations and knowledge_provider is None:
+            diagnostics.append(
+                "Local OpenWiki is not configured: Node.js, npm, or the OpenWiki "
+                "retrieval package was not discovered. Install/configure it to "
+                "enable project knowledge retrieval."
+            )
 
         context = ContextEngine(
             retriever=retriever,

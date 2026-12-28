@@ -108,13 +108,20 @@ Claude Code, Pi, Antigravity, and Mistral Vibe are deferred compatibility target
 
 The default Hermes and OMP adapters use one-shot native CLI processes; their normal local execution does not depend on detached supervision. An optional, explicitly composed execution provider can support durable process recovery. The optional Windows detached-supervisor provider remains opt-in, but its native worker-kill/replacement acceptance passed on the target machine for both Hermes/Qwen4 and OMP/Qwen4, including reattachment, durable output continuity, terminal task/attempt finalization, terminal acknowledgement, and no redispatch. Recovery is never inferred for adapters that do not declare the required capability.
 
-The broader ecosystem evaluation includes RTK, Caveman, LLMLingua, Repomix, TokenSave, Hindsight, OpenWiki, BMAD-METHOD, Instructify, OpenSpec, and shared agent skills. Their roles, overlap, activation policy, security implications, and operational status are documented separately.
+The broader ecosystem includes RTK, Caveman, LLMLingua, Repomix, TokenSave,
+Hindsight, OpenWiki, BMAD-METHOD, Instructify, OpenSpec, and shared agent
+skills. Local Hindsight and OpenWiki providers are auto-discovered and used for
+project-scoped context retrieval. Hindsight resolves
+`project-<stable-project-id>` by default, with optional per-project bank
+overrides. Unavailable providers are diagnostic rather than startup blockers. Their
+roles, overlap, security boundaries, and validation status are documented
+separately.
 
 ## Development status
 
 Frankenstein has established foundations for project configuration and runtime, project registration and checkout locations, versioned resources, resource composition and lifecycle, and credential-management infrastructure.
 
-Phase 4 Context Engine implementation is complete. Phase 5 has a substantial operational orchestration baseline, including durable task submission and lookup, typed task analysis, explicit approval, verified target discovery, planning/routing constraints, trusted project-context checks, atomic READY preparation, default approved-task request construction, a reusable worker service, and a foreground signal-aware worker host. The worker CLI loads a strict deployment-owned task authorization policy; missing or unclassified requirements fail closed. Task-scoped durable execution-authorization approval, rejection, revocation, and event-history controls are implemented. The foreground worker and optional same-user Windows Task Scheduler integration are implemented and target-machine verified; external identity attestation and broader production-readiness validation remain outstanding.
+Phase 4 Context Engine foundations are complete, and M39 activates role/model-aware dispatch-time context preparation, task-derived repository/code retrieval, local Hindsight/OpenWiki discovery, token budgeting, and content-free context telemetry. Phase 5 has a substantial operational orchestration baseline, including durable task submission and lookup, typed task analysis, explicit approval, verified target discovery, planning/routing constraints, trusted project-context checks, atomic READY preparation, default approved-task request construction, a reusable worker service, and a foreground signal-aware worker host. The worker CLI loads a strict deployment-owned task authorization policy; missing or unclassified requirements fail closed. Task-scoped durable execution-authorization approval, rejection, revocation, and event-history controls are implemented. The foreground worker and optional same-user Windows Task Scheduler integration are implemented and target-machine verified; external identity attestation and broader production-readiness validation remain outstanding.
 
 Phase 6 has three implemented adapters: Codex, Hermes, and Oh My Pi (OMP). Codex model/provider discovery and local context-window enrichment are implemented; live adapter validation levels and limitations are documented in the roadmap. Managed credential delivery is deliberately disabled pending a trusted, model-isolated broker.
 
@@ -319,6 +326,17 @@ worker publishes a fresh heartbeat, a live process, service state `running`,
 and `ready=true`. Timeout or an unhealthy startup returns a nonzero exit
 code; it does not stop or kill the scheduled worker.
 
+
+## Local context provider lifecycle
+
+Worker startup now activates configured local context providers alongside the
+required local database. Hindsight is installed explicitly into a
+Frankenstein-owned Python environment, then automatically started on the
+dedicated loopback endpoint when available. OpenWiki starts one reusable Node
+bridge per application session instead of spawning a process for every task.
+Only processes started by Frankenstein are stopped at application shutdown;
+healthy user-owned services are reused. See
+[Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
 
 ## Managed PostgreSQL activation
 

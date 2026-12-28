@@ -130,14 +130,38 @@ class ContextRequest:
                 raise ValueError("checkout_location_id must be non-empty.")
             if self.project_id is None:
                 raise ValueError("checkout_location_id requires project_id.")
-        if any(not isinstance(s, str) or not s.strip() for s in self.requested_symbols):
-            raise ValueError("requested_symbols must contain non-empty strings.")
-        if self.token_budget is not None and self.token_budget <= 0:
-            raise ValueError("token_budget must be greater than zero.")
+        for name, values in (
+            ("requested_paths", self.requested_paths),
+            ("requested_symbols", self.requested_symbols),
+        ):
+            if not isinstance(values, tuple) or any(
+                not isinstance(value, str) or not value.strip()
+                for value in values
+            ):
+                raise ValueError(f"{name} must contain non-empty strings.")
+        if self.execution_role is not None and (
+            not isinstance(self.execution_role, str) or not self.execution_role.strip()
+        ):
+            raise ValueError("execution_role must be None or a non-empty string.")
+        if self.token_budget is not None and (
+            isinstance(self.token_budget, bool)
+            or not isinstance(self.token_budget, int)
+            or self.token_budget <= 0
+        ):
+            raise ValueError("token_budget must be a positive integer.")
+        if not isinstance(self.model_constraints, Mapping):
+            raise ValueError("model_constraints must be a mapping.")
+        if not isinstance(self.source_restrictions, SourceRestrictions):
+            raise TypeError("source_restrictions must be SourceRestrictions.")
+        if not isinstance(self.security_context, ContextSecurity):
+            raise TypeError("security_context must be ContextSecurity.")
+        if not isinstance(self.required_sources, tuple):
+            raise TypeError("required_sources must be a tuple.")
 
         supported_required_sources = {"memory", "knowledge"}
         if any(
-            source not in supported_required_sources
+            not isinstance(source, str)
+            or source not in supported_required_sources
             for source in self.required_sources
         ):
             raise ValueError(
@@ -236,6 +260,7 @@ class ContextResult:
     provider_diagnostics: tuple[ProviderDiagnostic, ...] = ()
     cache_metrics: ContextCacheMetrics = field(default_factory=ContextCacheMetrics)
     retrieval_metrics: ContextRetrievalMetrics = field(default_factory=ContextRetrievalMetrics)
+    preparation_ms: float = 0.0
 
     @property
     def is_empty(self) -> bool:

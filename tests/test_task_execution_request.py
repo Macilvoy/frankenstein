@@ -111,10 +111,11 @@ def test_factory_builds_prompt_from_task_approval_and_context():
     assert request.task_id == task.id
     assert request.role_id == "implementation"
     assert request.model_id == "gpt-6-luna"
-    assert request.metadata == {
-        "harness_id": "codex",
-        "model": "gpt-6-luna",
-    }
+    assert request.metadata["harness_id"] == "codex"
+    assert request.metadata["model"] == "gpt-6-luna"
+    assert request.metadata["context_engine"]["item_count"] == 1
+    assert request.metadata["context_engine"]["estimated_tokens"] == 0
+    assert request.metadata["context_engine"]["providers"] == ()
     assert "Implement the approved feature." in request.prompt
     assert "A working implementation." in request.prompt
     assert "Required capabilities" not in request.prompt

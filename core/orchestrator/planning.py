@@ -152,6 +152,7 @@ class RoutingCandidate:
     estimated_cost: float = 0.0
     max_context_tokens: int | None = None
     metadata: Mapping[str, str] = field(default_factory=dict)
+    max_output_tokens: int | None = None
 
     def __post_init__(self) -> None:
         if not self.harness_id.strip() or not self.model_id.strip():
@@ -164,6 +165,8 @@ class RoutingCandidate:
             raise ValueError("latency and cost cannot be negative")
         if self.max_context_tokens is not None and self.max_context_tokens < 1:
             raise ValueError("max_context_tokens must be positive")
+        if self.max_output_tokens is not None and self.max_output_tokens < 1:
+            raise ValueError("max_output_tokens must be positive")
 
 
 @dataclass(frozen=True, slots=True)

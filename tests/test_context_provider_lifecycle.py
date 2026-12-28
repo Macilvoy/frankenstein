@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+import json
+import queue
+from pathlib import Path
+from types import SimpleNamespace
+from core.application import ApplicationRuntime
+from core.context.engine import ContextEngine
+from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
+from core.context.openwiki import OpenWikiKnowledgeProvider
+
+
+class _LifecycleProvider:
+    def __init__(self, message="ready"):
+        self.message = message
+        self.started = 0
+        self.closed = 0
+
+    def start(self):
+        self.started += 1
+        return self.message
+
+    def close(self):
+        self.closed += 1
+
+
+def test_context_engine_starts_and_closes_session_providers():
+    memory = _LifecycleProvider("memory ready")
+    knowledge = _LifecycleProvider("knowledge ready")
+    engine = ContextEngine(memory_provider=memory, knowledge_provider=knowledge)
+
+    assert engine.start() == ("memory ready", "knowledge ready")
+    assert memory.started == knowledge.started == 1
+
+    engine.close()
+    assert memory.closed == knowledge.closed == 1
+
+
+def test_hindsight_reuses_healthy_user_owned_endpoint_without_owning_it(monkeypatch):
+    provider = HindsightMemoryProvider(HindsightMemoryConfig())
+    monkeypatch.setattr(provider, "_ready", lambda **kwargs: True)
+
+    assert "reused" in provider.start()
+    provider.close()
+    assert provider._process is None
+
+
+def test_hindsight_can_disable_ambient_executable_discovery(monkeypatch):
+    monkeypatch.setattr(
+        "core.context.hindsight.shutil.which",
+        lambda _name: "C:/another-project/Scripts/hindsight-api.exe",
+    )
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        discover_executable_from_path=False,
+    )
+
+    assert provider.executable is None
+
+
+def test_hindsight_missing_executable_is_diagnostic_not_startup_failure(monkeypatch):
+    monkeypatch.setattr("core.context.hindsight.shutil.which", lambda _name: None)
+    provider = HindsightMemoryProvider(HindsightMemoryConfig())
+    monkeypatch.setattr(provider, "_ready", lambda **kwargs: False)
+
+    diagnostic = provider.start()
+
+    assert "hindsight-api was not found" in diagnostic
+    assert provider._process is None
+
+
+def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
+    state = {"started": False, "terminated": False}
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    class Process:
+        returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            state["terminated"] = True
+            self.returncode = 0
+
+        def wait(self, timeout=None):
+            self.returncode = 0
+            return 0
+
+        def kill(self):
+            self.returncode = -9
+
+    process = Process()
+
+    def fake_popen(args, **kwargs):
+        assert args[1:] == ["--host", "127.0.0.1", "--port", "8890"]
+        assert Path(kwargs["env"]["USERPROFILE"]) == (
+            tmp_path / "Frankenstein" / "data" / "hindsight" / "profile"
+        )
+        assert Path(kwargs["env"]["PG0_HOME"]) == (
+            tmp_path / "Frankenstein" / "data" / "hindsight" / "pg0"
+        )
+        state["started"] = True
+        return process
+
+    def fake_urlopen(_url, timeout=None):
+        if state["started"]:
+            return Response()
+        raise OSError("not running")
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr("core.context.hindsight.urlopen", fake_urlopen)
+    monkeypatch.setattr("core.context.hindsight.subprocess.Popen", fake_popen)
+
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        executable="C:/owned/Scripts/hindsight-api.exe",
+    )
+    assert "Frankenstein-managed" in provider.start()
+    provider.close()
+
+    assert state["terminated"] is True
+    assert provider._process is None
+
+
+def test_openwiki_reuses_one_bridge_process_for_multiple_requests(monkeypatch, tmp_path):
+    output = queue.Queue()
+    output.put(json.dumps({"status": "ready"}) + "\n")
+    calls = []
+
+    class Stdout:
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            line = output.get()
+            if line is None:
+                raise StopIteration
+            return line
+
+        def close(self):
+            output.put(None)
+
+    class Stdin:
+        def write(self, _line):
+            output.put(json.dumps({"status": "ok", "records": []}) + "\n")
+
+        def flush(self):
+            pass
+
+        def close(self):
+            output.put(None)
+
+    class Process:
+        stdin = Stdin()
+        stdout = Stdout()
+        returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            self.returncode = 0
+            return 0
+
+        def terminate(self):
+            self.returncode = 0
+
+        def kill(self):
+            self.returncode = -9
+
+    def fake_popen(*_args, **_kwargs):
+        calls.append(True)
+        return Process()
+
+    package = tmp_path / "openwiki"
+    module = package / "dist" / "integrations" / "core" / "retrieval-tools.js"
+    module.parent.mkdir(parents=True)
+    module.write_text("export {};\n", encoding="utf-8")
+    monkeypatch.setattr("core.context.openwiki.subprocess.Popen", fake_popen)
+
+    provider = OpenWikiKnowledgeProvider(
+        node_executable="node",
+        package_root=package,
+    )
+    provider.start()
+    provider.start()
+    assert provider._request({"query": "first"})["records"] == []
+    assert provider._request({"query": "second"})["records"] == []
+    provider.close()
+
+    assert len(calls) == 1
+    assert provider._process is None
+
+
+def test_application_starts_context_providers_only_when_requested():
+    provider = _LifecycleProvider()
+    context = SimpleNamespace(start=lambda: (provider.start(),))
+    application = ApplicationRuntime(
+        environment=SimpleNamespace(services=object()),
+        context=context,
+    )
+
+    application.start_required_services()
+    assert provider.started == 0
+
+    application._start_context_providers()
+    assert provider.started == 1
+
+
+def test_hindsight_is_an_explicitly_installed_optional_integration():
+    from core.environment.integrations import DEFAULT_INTEGRATION_REGISTRY
+
+    spec = DEFAULT_INTEGRATION_REGISTRY.get("hindsight")
+
+    assert spec.optional is True
+    assert spec.default_install is False
+    assert spec.activation_mode == "background_service"
+    assert spec.dependencies[0].identifier == "hindsight-api"
+    assert spec.dependencies[0].distribution == "hindsight-api"

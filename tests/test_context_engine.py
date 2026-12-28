@@ -166,3 +166,84 @@ def test_runtime_is_rejected_when_request_has_no_project():
             request,
             project_runtime=make_runtime(),
         )
+
+
+
+def test_project_task_automatically_retrieves_named_path_and_activates_symbol_index(tmp_path):
+    source = tmp_path / "src" / "engine.py"
+    source.parent.mkdir()
+    source.write_text(
+        "class ContextEngine:\n"
+        "    def build_context(self):\n"
+        "        return 'ready'\n",
+        encoding="utf-8",
+    )
+    runtime = make_runtime()
+    runtime.config.source_root = tmp_path
+
+    request = ContextRequest(
+        task_id="task-auto-code-context",
+        task_description="Update `ContextEngine` in `src/engine.py`.",
+        project_id="project-alpha",
+        checkout_location_id="12345678-1234-5678-1234-567812345678",
+    )
+    engine = ContextEngine()
+
+    result = engine.build(request, project_runtime=runtime)
+
+    assert any(
+        item.category == "repository"
+        and item.provenance.content_path == "src/engine.py"
+        for item in result.items
+    )
+    assert result.retrieval_metrics.requested_path_count == 1
+    assert result.retrieval_metrics.requested_paths_found == 1
+    assert result.retrieval_metrics.requested_paths_retrieved == 1
+    assert tmp_path.resolve() in engine._code_intelligence
+
+
+def test_context_priorities_normalize_role_ids():
+    from core.context.models import ContextItem, ContextProvenance
+    from core.context.optimization import optimize_context
+
+    def item(category, title):
+        return ContextItem(
+            id=title,
+            category=category,
+            title=title,
+            content="x" * 30,
+            provenance=ContextProvenance(
+                source_category=category,
+                source_name="test",
+            ),
+        )
+
+    result = optimize_context(
+        (item("project", "project"), item("repository", "repository")),
+        token_budget=15,
+        execution_role="role.implementer",
+    )
+
+    assert [entry.category for entry in result.items] == ["repository"]
+
+
+def test_local_context_provider_outage_is_non_fatal():
+    class UnavailableProvider:
+        def retrieve(self, request):
+            raise ConnectionError("local service is stopped")
+
+    engine = ContextEngine(
+        memory_provider=UnavailableProvider(),
+        knowledge_provider=UnavailableProvider(),
+    )
+    result = engine.build(ContextRequest(
+        task_id="task-provider-outage",
+        task_description="Continue the task even if local context services are down",
+    ))
+
+    assert any(item.category == "task" for item in result.items)
+    assert [item.status for item in result.provider_diagnostics] == [
+        "unavailable",
+        "unavailable",
+    ]
+    assert result.required_providers_satisfied

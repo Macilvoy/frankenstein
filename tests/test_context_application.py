@@ -382,3 +382,150 @@ def test_application_retention_inventory_fails_closed_when_task_repository_is_no
         assert inventory.safe_to_prune == ()
     finally:
         application.close()
+
+
+
+def test_worker_context_builder_receives_persisted_attempt():
+    from integrations.worker import HarnessWorker
+
+    captured = {}
+    worker = object.__new__(HarnessWorker)
+
+    def builder(task, *, events=(), attempt=None):
+        captured.update(task=task, events=events, attempt=attempt)
+        return "prepared"
+
+    worker._context_builder = builder
+    attempt = object()
+    events = (object(),)
+
+    result = worker._invoke_context_builder("task", events, attempt)
+
+    assert result == "prepared"
+    assert captured == {
+        "task": "task",
+        "events": events,
+        "attempt": attempt,
+    }
+
+
+def test_worker_context_builder_preserves_legacy_signature():
+    from integrations.worker import HarnessWorker
+
+    worker = object.__new__(HarnessWorker)
+    captured = {}
+
+    def legacy_builder(task, *, events=()):
+        captured.update(task=task, events=events)
+        return "legacy"
+
+    worker._context_builder = legacy_builder
+    events = (object(),)
+
+    assert worker._invoke_context_builder("task", events, object()) == "legacy"
+    assert captured == {"task": "task", "events": events}
+
+
+
+def test_create_application_discovers_local_context_providers_without_enable_flags(
+    monkeypatch, tmp_path,
+):
+    from core.application import create_application
+
+    captured = {}
+
+    class LocalEnvironment(StubEnvironment):
+        def integration_activation_allowed(self, identifier):
+            return False
+
+        def get_runtime_adapter(self, identifier):
+            return None
+
+    class FakeHindsight:
+        def __init__(self, config, **kwargs):
+            self.config = config
+            self.kwargs = kwargs
+
+    class FakeOpenWiki:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(
+        "core.application.EnvironmentManager",
+        lambda **kwargs: LocalEnvironment(),
+    )
+    monkeypatch.setattr(
+        "core.application.HindsightMemoryProvider",
+        lambda config, **kwargs: captured.setdefault("hindsight", FakeHindsight(config, **kwargs)),
+    )
+    monkeypatch.setattr(
+        "core.application.OpenWikiKnowledgeProvider",
+        lambda **kwargs: captured.setdefault("openwiki", FakeOpenWiki(**kwargs)),
+    )
+    monkeypatch.setenv(
+        "FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS",
+        '{"sample-project":"sample-project-bank"}',
+    )
+    monkeypatch.setenv(
+        "FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT",
+        str(tmp_path / "openwiki"),
+    )
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_ENABLED", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_ENABLED", raising=False)
+
+    application = create_application(auto_activate_integrations=True)
+    try:
+        assert isinstance(application.context.memory_provider, FakeHindsight)
+        assert isinstance(application.context.knowledge_provider, FakeOpenWiki)
+        assert application.context.memory_provider.config.project_bank_ids == {
+            "sample-project": "sample-project-bank",
+        }
+        assert application.context.memory_provider.kwargs[
+            "discover_executable_from_path"
+        ] is False
+    finally:
+        application.close()
+
+
+
+def test_create_application_configures_hindsight_without_project_bank_env_flag(
+    monkeypatch,
+):
+    from core.application import create_application
+
+    class LocalEnvironment(StubEnvironment):
+        def integration_activation_allowed(self, identifier):
+            return False
+
+        def get_runtime_adapter(self, identifier):
+            return None
+
+    class FakeHindsight:
+        def __init__(self, config, **kwargs):
+            self.config = config
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(
+        "core.application.EnvironmentManager",
+        lambda **kwargs: LocalEnvironment(),
+    )
+    monkeypatch.setattr(
+        "core.application.HindsightMemoryProvider",
+        FakeHindsight,
+    )
+    monkeypatch.setattr("core.application.shutil.which", lambda name: None)
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_ENABLED", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_ENABLED", raising=False)
+
+    application = create_application(auto_activate_integrations=True)
+    try:
+        provider = application.context.memory_provider
+        assert isinstance(provider, FakeHindsight)
+        assert provider.config.bank_id_for_project("frankenstein-system") == (
+            "project-frankenstein-system"
+        )
+        assert provider.kwargs["discover_executable_from_path"] is False
+    finally:
+        application.close()

@@ -180,3 +180,60 @@ def test_approved_analysis_rejects_unverified_capability_requirements():
 
     assert plan.route.selected is None
     assert plan.escalation.required is True
+
+
+
+def test_prepared_attempt_persists_verified_model_context_limits():
+    from dataclasses import replace
+
+    from core.orchestrator.models import TaskRecord, TaskRequest, TaskStatus
+    from core.orchestrator.planning import build_execution_plan
+    from core.orchestrator.service import OrchestrationService
+
+    task = TaskRecord(
+        request=TaskRequest("Implement the approved feature."),
+        status=TaskStatus.PLANNING,
+        version=3,
+    )
+
+    class Repository:
+        def __init__(self):
+            self.task = task
+            self.attempt = None
+
+        def get_task(self, task_id):
+            assert task_id == task.id
+            return self.task
+
+        def prepare_execution(self, attempt, *, expected_version, actor):
+            assert expected_version == 3
+            self.attempt = attempt
+            self.task = replace(
+                self.task,
+                status=TaskStatus.READY,
+                version=4,
+                current_attempt_id=attempt.id,
+            )
+
+    repository = Repository()
+    service = OrchestrationService(task_repository=repository)
+    plan = build_execution_plan(
+        roles=(RoleDefinition("implementer"),),
+        candidates=(RoutingCandidate(
+            "hermes",
+            "local/qwen",
+            max_context_tokens=65536,
+            max_output_tokens=8192,
+        ),),
+    )
+
+    submission = service.prepare_execution(
+        task.id,
+        plan,
+        expected_version=3,
+    )
+
+    assert submission.task.status == TaskStatus.READY
+    assert repository.attempt.metadata["context_window"] == 65536
+    assert repository.attempt.metadata["max_context_tokens"] == 65536
+    assert repository.attempt.metadata["max_output_tokens"] == 8192

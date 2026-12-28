@@ -3,7 +3,13 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
+import shutil
+import subprocess
+import threading
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
@@ -11,6 +17,7 @@ from urllib.request import (
     HTTPRedirectHandler,
     Request,
     build_opener,
+    urlopen,
 )
 
 from core.context.models import ContextRequest
@@ -61,8 +68,34 @@ class HindsightMemoryConfig:
                 or not project_id.strip()
                 or not isinstance(bank_id, str)
                 or not bank_id.strip()
+                or "/" in bank_id
+                or "\\" in bank_id
+                or any(ord(character) < 32 or ord(character) == 127 for character in bank_id)
             ):
-                raise ValueError("Project and bank mappings must be non-empty strings.")
+                raise ValueError(
+                    "Project and bank mappings must use non-empty bank IDs "
+                    "without path separators or control characters."
+                )
+
+    def bank_id_for_project(self, project_id: str | None) -> str | None:
+        """Resolve an explicit override or the stable project-bank convention.
+
+        The default bank namespace is project-<stable-project-id>. This is a
+        deterministic mapping, not bank discovery: it cannot select another
+        project's bank or fall back to a shared/user bank.
+        """
+        if not isinstance(project_id, str) or not project_id.strip():
+            return None
+        explicit = self.project_bank_ids.get(project_id)
+        if explicit is not None:
+            return explicit
+        if (
+            "/" in project_id
+            or "\\" in project_id
+            or any(ord(character) < 32 or ord(character) == 127 for character in project_id)
+         ):
+            return None
+        return f"project-{project_id}"
 
     def _validate_base_url(self) -> None:
         try:
@@ -100,11 +133,125 @@ class HindsightMemoryConfig:
 
 
 class HindsightMemoryProvider:
-    """Read-only Hindsight recall with explicit project-to-bank isolation."""
+    """Read-only Hindsight recall with deterministic project-bank isolation."""
 
-    def __init__(self, config: HindsightMemoryConfig) -> None:
+    def __init__(
+        self,
+        config: HindsightMemoryConfig,
+        *,
+        executable: str | None = None,
+        discover_executable_from_path: bool = True,
+        startup_timeout_seconds: float = 90.0,
+    ) -> None:
+        if startup_timeout_seconds <= 0:
+            raise ValueError("startup_timeout_seconds must be positive.")
         self.config = config
+        self.executable = (
+            executable
+            or os.environ.get("FRANKENSTEIN_HINDSIGHT_EXECUTABLE")
+            or (
+                shutil.which("hindsight-api")
+                if discover_executable_from_path
+                else None
+            )
+        )
+        self.startup_timeout_seconds = startup_timeout_seconds
         self._opener = build_opener(_RejectRedirects())
+        self._process: subprocess.Popen | None = None
+        self._lifecycle_lock = threading.RLock()
+
+    def _ready(self, timeout_seconds: float = 2.0) -> bool:
+        url = f"{self.config.base_url.rstrip('/')}/health/ready"
+        try:
+            with urlopen(url, timeout=timeout_seconds) as response:
+                return response.status == 200
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+            return False
+
+    def start(self) -> str:
+        """Reuse a healthy API or start an isolated local instance.
+
+        A healthy endpoint is treated as user-owned and is never stopped.
+        A child process is owned only when this provider starts it. Its pg0
+        state is isolated beneath Frankenstein's LocalAppData directory.
+        """
+        with self._lifecycle_lock:
+            if self._ready():
+                return "Hindsight API is already healthy; existing service reused."
+            parsed = urlsplit(self.config.base_url)
+            hostname = parsed.hostname or ""
+            try:
+                loopback = hostname.casefold() == "localhost" or ipaddress.ip_address(hostname).is_loopback
+            except ValueError:
+                loopback = False
+            if parsed.scheme != "http" or not loopback:
+                return "Hindsight endpoint is not a local HTTP service; automatic startup skipped."
+            if not self.executable:
+                return (
+                    "Hindsight is not running and hindsight-api was not found. "
+                    "Install it in a Frankenstein-owned environment or set "
+                    "FRANKENSTEIN_HINDSIGHT_EXECUTABLE."
+                )
+            if self._process is not None and self._process.poll() is None:
+                return "Frankenstein-managed Hindsight process is already running."
+
+            port = parsed.port or 80
+            environment = os.environ.copy()
+            environment["HINDSIGHT_API_HOST"] = hostname
+            environment["HINDSIGHT_API_PORT"] = str(port)
+            local_app_data = environment.get("LOCALAPPDATA")
+            if os.name == "nt" and local_app_data:
+                hindsight_data_root = (
+                    Path(local_app_data) / "Frankenstein" / "data" / "hindsight"
+                )
+                isolated_home = hindsight_data_root / "profile"
+                pg0_home = hindsight_data_root / "pg0"
+                isolated_home.mkdir(parents=True, exist_ok=True)
+                pg0_home.mkdir(parents=True, exist_ok=True)
+                environment["USERPROFILE"] = str(isolated_home)
+                environment["HOME"] = str(isolated_home)
+                environment["PG0_HOME"] = str(pg0_home)
+            self._process = subprocess.Popen(
+                [self.executable, "--host", hostname, "--port", str(port)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=environment,
+                shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            deadline = time.monotonic() + self.startup_timeout_seconds
+            while time.monotonic() < deadline:
+                if self._ready(timeout_seconds=1.0):
+                    return "Frankenstein-managed Hindsight API is healthy."
+                if self._process.poll() is not None:
+                    code = self._process.returncode
+                    self._process = None
+                    raise HindsightProviderError(
+                        f"Hindsight exited during startup (exit code {code})."
+                    )
+                time.sleep(0.25)
+            self._stop_owned_process()
+            raise HindsightProviderError(
+                "Hindsight did not become ready before the startup timeout."
+            )
+
+    def close(self) -> None:
+        """Stop only the Hindsight process created by this provider."""
+        with self._lifecycle_lock:
+            self._stop_owned_process()
+
+    def _stop_owned_process(self) -> None:
+        process = self._process
+        self._process = None
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
 
     def retrieve(
         self, request: ContextRequest
@@ -127,8 +274,10 @@ class HindsightMemoryProvider:
                 )
             return ()
 
-        # Exact mapping only. Never discover banks or fall back to another bank.
-        bank_id = self.config.project_bank_ids.get(project_id)
+        # Resolve only the explicit override or deterministic
+        # project-<stable-project-id> bank. Never discover banks or use a
+        # shared/user/other-project bank as a fallback.
+        bank_id = self.config.bank_id_for_project(project_id)
         if bank_id is None:
             if required:
                 raise HindsightProviderError(

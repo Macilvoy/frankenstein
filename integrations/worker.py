@@ -189,7 +189,14 @@ class HarnessWorker:
             metadata=base_meta,
         )
 
-    def _invoke_context_builder(self, task: Any, events: Any) -> Any:
+    def _invoke_context_builder(
+        self, task: Any, events: Any, attempt: Any | None = None,
+    ) -> Any:
+        """Pass the persisted execution assignment to context preparation.
+
+        Older/custom context builders remain compatible: only explicitly
+        declared keyword parameters (or **kwargs) are supplied.
+        """
         context_builder = self._context_builder
         sig = inspect.signature(context_builder)
         params = sig.parameters
@@ -197,9 +204,12 @@ class HarnessWorker:
             p.kind == inspect.Parameter.VAR_KEYWORD
             for p in params.values()
         )
+        kwargs = {}
         if "events" in params or accepts_kwargs:
-            return context_builder(task, events=events)
-        return context_builder(task)
+            kwargs["events"] = events
+        if "attempt" in params or accepts_kwargs:
+            kwargs["attempt"] = attempt
+        return context_builder(task, **kwargs)
 
     def _invoke_request_factory(
         self,
@@ -393,7 +403,7 @@ class HarnessWorker:
             )
 
         try:
-            context_result = self._invoke_context_builder(task, events)
+            context_result = self._invoke_context_builder(task, events, attempt)
         except Exception as exc:
             raise HarnessWorkerError(
                 f"Context preparation failed before claiming: {type(exc).__name__}"
