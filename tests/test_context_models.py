@@ -110,3 +110,41 @@ def test_worker_context_budget_rejects_model_window_consumed_by_reserves():
     })
     with pytest.raises(ValueError, match="less than 1,024"):
         _context_budget_for_attempt(attempt)
+
+
+@pytest.mark.parametrize("budget", [True, 1.5, "100"])
+def test_token_budget_must_be_a_positive_integer(budget):
+    with pytest.raises(ValueError, match="positive integer"):
+        ContextRequest(
+            task_id="task-invalid-budget",
+            task_description="Do the work",
+            token_budget=budget,
+        )
+
+
+def test_context_request_rejects_non_mapping_model_constraints():
+    with pytest.raises(ValueError, match="model_constraints"):
+        ContextRequest(
+            task_id="task-invalid-model-constraints",
+            task_description="Do the work",
+            model_constraints=(),
+        )
+
+
+def test_hindsight_scope_is_granted_only_for_explicitly_mapped_projects():
+    from types import SimpleNamespace
+
+    from core.application import _context_security_for_project
+
+    provider = SimpleNamespace(config=SimpleNamespace(
+        authorization_scope="memory:read",
+        project_bank_ids={"project-alpha": "bank-alpha"},
+    ))
+
+    assert _context_security_for_project(
+        provider, "project-alpha"
+    ).authorization_scopes == ("memory:read",)
+    assert _context_security_for_project(
+        provider, "project-beta"
+    ).authorization_scopes == ()
+    assert _context_security_for_project(None, "project-alpha").authorization_scopes == ()
