@@ -24,6 +24,8 @@ from .policy_config import (
     CredentialAuthorizationError,
     load_credential_policies,
 )
+from integrations.local_model_endpoint import LocalModelDiscoveryError, LocalOpenAIModelDiscovery
+
 from .retention import (
     CredentialAuditRetentionError,
     archive_eligible_audit_events,
@@ -157,8 +159,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     permitted_scope="user-global",
                 )
                 record = lifecycle_storage.get(identity)
+                credential_value = None
                 try:
-                    provider.resolve(reference)
+                    credential_value = provider.resolve(reference)
                     provider_present = True
                 except CredentialProviderError:
                     provider_present = False
@@ -171,6 +174,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print("Local-model API key: configured (value hidden; lifecycle registration pending)")
                 else:
                     print("Local-model API key: configured (value hidden; lifecycle active)")
+                if provider_present and record is not None and record.status == "active":
+                    try:
+                        selected = LocalOpenAIModelDiscovery(
+                            host=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_HOST", "127.0.0.1"),
+                            port=int(os.environ.get("FRANKENSTEIN_LOCAL_MODEL_PORT", "49994")),
+                        ).discover(
+                            credential_value.reveal(),
+                            preferred_model_id=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_ID"),
+                        )
+                        print(f"Active local model: {selected.descriptor.identifier}")
+                    except (LocalModelDiscoveryError, ValueError):
+                        print("Active local model: unavailable or ambiguous (check the local endpoint)")
+                    finally:
+                        credential_value = None
+                elif provider_present:
+                    print("Active local model: not checked (credential lifecycle is not active)")
                 return 0
 
             lifecycle_storage, manager, authorizer = _local_model_lifecycle_components(provider)
