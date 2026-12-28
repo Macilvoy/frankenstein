@@ -148,3 +148,35 @@ def test_hindsight_scope_is_granted_only_for_explicitly_mapped_projects():
         provider, "project-beta"
     ).authorization_scopes == ()
     assert _context_security_for_project(None, "project-alpha").authorization_scopes == ()
+
+
+
+def test_hindsight_uses_stable_project_bank_convention_with_explicit_override():
+    from core.context.hindsight import HindsightMemoryConfig
+
+    default_config = HindsightMemoryConfig()
+    assert default_config.bank_id_for_project("frankenstein-system") == (
+        "project-frankenstein-system"
+    )
+    assert default_config.bank_id_for_project(None) is None
+    assert default_config.bank_id_for_project("../other-project") is None
+
+    override_config = HindsightMemoryConfig(
+        project_bank_ids={"frankenstein-system": "frankenstein-dedicated"},
+    )
+    assert override_config.bank_id_for_project("frankenstein-system") == (
+        "frankenstein-dedicated"
+    )
+
+
+def test_hindsight_default_project_bank_receives_scoped_read_authorization():
+    from types import SimpleNamespace
+
+    from core.application import _context_security_for_project
+    from core.context.hindsight import HindsightMemoryConfig
+
+    provider = SimpleNamespace(config=HindsightMemoryConfig())
+
+    security = _context_security_for_project(provider, "frankenstein-system")
+
+    assert security.authorization_scopes == ("memory:read",)
