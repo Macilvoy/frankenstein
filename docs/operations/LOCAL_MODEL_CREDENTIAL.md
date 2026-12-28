@@ -31,20 +31,18 @@ by that endpoint instead of pinning a model ID in this document. The parent proc
 configuration files, command lines, and logs do not receive the key. An
 explicitly reused external Hindsight endpoint does not receive the credential.
 
-Hermes and Oh My Pi remain disabled for automatic key delivery. Their
-supervised process adapters reject prepared credentials because model-facing
-agents can inspect their own environments. The approved design is an
-execution-scoped inference gateway that keeps the upstream key inside the
-trusted supervisor and gives each harness only an authenticated, per-execution
-local IPC endpoint; no upstream key or reusable proxy token is exposed.
+Hermes and Oh My Pi use the execution-scoped inference gateway rather
+than receiving the upstream key. Their wrapper exposes only a fresh,
+execution-scoped local capability; the trusted supervisor retains the stored
+credential and adds it to requests sent to the fixed loopback endpoint.
 
 The bounded streaming protocol, authenticated Windows named-pipe transport,
-optional supervisor lifecycle hook, and local-model HTTP gateway core are
-implemented. The gateway resolves the key through all four credential policy
-layers into an execution-bound lease, permits only `/v1/chat/completions` and
-`/v1/models` against the fixed loopback origin, streams response chunks, and
-does not log prompts or credentials. The supervisor gives the harness only
-the authenticated pipe endpoint; the key stays in the trusted gateway.
+AppContainer-local HTTP bridge, supervisor lifecycle integration, and private
+Hermes/OMP configuration overlays are implemented behind the explicit
+`enable_local_model_inference` option, which remains disabled by default.
+The gateway resolves the key through all four credential policy layers into
+an execution-bound lease, permits only `/v1/chat/completions` and
+`/v1/models`, streams responses, and does not log prompts or credentials.
 
 The installed Hermes/OMP worker composition does not yet configure the
 handler factory, and the harness-side HTTP-to-pipe adapter and private
@@ -55,8 +53,10 @@ execution. Automatic delivery remains disabled.
 Hindsight currently receives the key in its child environment at process
 startup. Rotating or revoking the stored value affects future starts, but does
 not erase a key already present in a running Hindsight process; stop that
-service to discard its launch-time copy. The future Hermes/OMP gateway uses
-lifecycle-checked leases for each inference request.
+service to discard its launch-time copy. Managed Hindsight re-discovers the
+active local model before each recall and restarts its own child when the model
+changes. Hermes/OMP requests re-discover the active model before each
+completion, so a model swap takes effect on the next request.
 See
 [Execution-scoped local inference gateway](../architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md)
 for the security contract and remaining implementation gates. Do not copy the
