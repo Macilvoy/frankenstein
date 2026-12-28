@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -152,7 +153,7 @@ class HindsightMemoryProvider:
         self.startup_timeout_seconds = startup_timeout_seconds
         self._opener = build_opener(_RejectRedirects())
         self._process: subprocess.Popen | None = None
-        self._lifecycle_lock = __import__("threading").RLock()
+        self._lifecycle_lock = threading.RLock()
 
     def _ready(self, timeout_seconds: float = 2.0) -> bool:
         url = f"{self.config.base_url.rstrip('/')}/health/ready"
