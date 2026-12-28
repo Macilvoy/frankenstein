@@ -92,7 +92,6 @@ def _environment() -> dict[str, str]:
 )
 def test_native_appcontainer_streams_inference_frames_over_authenticated_pipe(tmp_path):
     execution_id = uuid.uuid4().hex
-    task_id = f"native-wrapper-{execution_id}"
     user_sid = current_process_user_sid()
     child = WindowsAppContainerChildProcess.create_suspended(
         [sys.executable, "-c", _CLIENT_SOURCE],
@@ -155,7 +154,6 @@ def test_native_appcontainer_streams_inference_frames_over_authenticated_pipe(tm
         server.cancel()
         thread.join(timeout=5)
         child.close()
-        WindowsAppContainerProfile.delete_for_task(task_id)
 
     assert not thread.is_alive()
     assert errors == []
@@ -391,6 +389,7 @@ sys.exit(result.returncode)
 )
 def test_native_appcontainer_harness_wrapper_hosts_http_bridge_for_sibling(tmp_path):
     execution_id = uuid.uuid4().hex
+    task_id = f"native-wrapper-{execution_id}"
     user_sid = current_process_user_sid()
     token = "f" * 48
     harness_source = r"""
@@ -494,6 +493,7 @@ with urllib.request.urlopen(request, timeout=10) as response:
         server.cancel()
         thread.join(timeout=5)
         child.close()
+        WindowsAppContainerProfile.delete_for_task(task_id)
 
     assert not thread.is_alive()
     assert errors == []
