@@ -59,7 +59,7 @@ def _parse_descriptor(row: object) -> ModelDescriptor | None:
     identifier = _safe_identifier(row.get("id"))
     if identifier is None:
         return None
-    display_name = _safe_identifier(row.get("name")) or identifier
+    display_name = _safe_identifier(row.get("display_name")) or _safe_identifier(row.get("name")) or identifier
     context_window = _positive_integer(
         row,
         ("context_window", "context_length", "max_model_len", "n_ctx", "contextWindow"),
@@ -103,22 +103,45 @@ def parse_local_model_catalog(
         assert isinstance(row, Mapping)
         models.append((descriptor, row))
 
+    activity_fields = ("active", "loaded", "is_active")
+    has_activity_metadata = any(
+        any(field in row for field in activity_fields)
+        for _descriptor, row in models
+    )
+    active = [
+        descriptor
+        for descriptor, row in models
+        if any(row.get(field) is True for field in activity_fields)
+    ]
+
     if preferred_model_id is not None:
         preferred = _safe_identifier(preferred_model_id)
         if preferred is None:
             raise LocalModelDiscoveryError("Configured local model selection is invalid.")
-        matches = [item[0] for item in models if item[0].identifier.casefold() == preferred.casefold()]
+        matches = [
+            (descriptor, row)
+            for descriptor, row in models
+            if descriptor.identifier.casefold() == preferred.casefold()
+        ]
         if len(matches) != 1:
             raise LocalModelDiscoveryError("Configured local model is not present in the endpoint catalog.")
-        return matches[0]
+        descriptor, row = matches[0]
+        if has_activity_metadata and not any(row.get(field) is True for field in activity_fields):
+            raise LocalModelDiscoveryError(
+                "Configured local model is advertised but is not currently loaded."
+            )
+        return descriptor
 
-    active = [
-        descriptor
-        for descriptor, row in models
-        if row.get("active") is True or row.get("loaded") is True or row.get("is_active") is True
-    ]
     if len(active) == 1:
         return active[0]
+    if len(active) > 1:
+        raise LocalModelDiscoveryError(
+            "Local model endpoint reports multiple active models; configure an explicit selection."
+        )
+    if has_activity_metadata:
+        raise LocalModelDiscoveryError(
+            "Local model endpoint reports no currently loaded model."
+        )
     if len(models) == 1:
         return models[0][0]
     if not models:
