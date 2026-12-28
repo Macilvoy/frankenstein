@@ -950,13 +950,14 @@ bank fallback is performed.
 On Windows, the managed Hindsight process receives its own profile, working
 directory, and embedded `pg0` data directory under
 `%LOCALAPPDATA%\Frankenstein\data\hindsight`. Its working directory is
-deliberately outside the caller's repository because Hindsight 1.4.x loads
-discovered `.env` files with override precedence. The managed process pins
-its database URL to `pg0` and ignores inherited external read-replica,
-migration-database, and connection-hook settings. LLM provider settings
-(including `HINDSIGHT_API_LLM_PROVIDER`, `HINDSIGHT_API_LLM_API_KEY`,
-`HINDSIGHT_API_LLM_MODEL`, and `HINDSIGHT_API_LLM_BASE_URL`) are inherited
-from the worker environment and should be configured before the worker starts.
+deliberately outside the caller's repository, and `PYTHON_DOTENV_DISABLED`
+prevents Hindsight 1.4.x from loading any discovered `.env` file with override
+precedence. The managed process pins its database URL to `pg0` and ignores
+inherited external read-replica, migration-database, and connection-hook
+settings. LLM provider settings (including `HINDSIGHT_API_LLM_PROVIDER`,
+`HINDSIGHT_API_LLM_API_KEY`, `HINDSIGHT_API_LLM_MODEL`, and
+`HINDSIGHT_API_LLM_BASE_URL`) are inherited from the worker environment and
+should be configured before the worker starts.
 
 Use an explicit override only when an existing project bank uses another ID:
 
