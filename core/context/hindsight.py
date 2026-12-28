@@ -141,6 +141,7 @@ class HindsightMemoryProvider:
         *,
         executable: str | None = None,
         discover_executable_from_path: bool = True,
+        reuse_existing_endpoint: bool = True,
         startup_timeout_seconds: float = 90.0,
     ) -> None:
         if startup_timeout_seconds <= 0:
@@ -155,6 +156,7 @@ class HindsightMemoryProvider:
                 else None
             )
         )
+        self.reuse_existing_endpoint = reuse_existing_endpoint
         self.startup_timeout_seconds = startup_timeout_seconds
         self._opener = build_opener(_RejectRedirects())
         self._process: subprocess.Popen | None = None
@@ -169,15 +171,20 @@ class HindsightMemoryProvider:
             return False
 
     def start(self) -> str:
-        """Reuse a healthy API or start an isolated local instance.
+        """Start the managed API, or reuse an explicitly configured endpoint.
 
-        A healthy endpoint is treated as user-owned and is never stopped.
-        A child process is owned only when this provider starts it. Its pg0
-        state is isolated beneath Frankenstein's LocalAppData directory.
+        The default endpoint is reserved for the Frankenstein-managed process;
+        an arbitrary listener on that port is never adopted. A configured
+        external/user-owned endpoint is reused only when the caller explicitly
+        enables reuse. Only a child process started here is stopped.
         """
         with self._lifecycle_lock:
-            if self._ready():
-                return "Hindsight API is already healthy; existing service reused."
+            if self._process is not None and self._process.poll() is None:
+                if self._ready():
+                    return "Frankenstein-managed Hindsight API is already healthy."
+                self._stop_owned_process()
+            if self.reuse_existing_endpoint and self._ready():
+                return "Explicitly configured Hindsight endpoint is healthy; existing service reused."
             parsed = urlsplit(self.config.base_url)
             hostname = parsed.hostname or ""
             try:
