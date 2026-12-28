@@ -1,6 +1,6 @@
 # Execution-scoped local inference gateway
 
-Status: transport, optional supervisor lifecycle hook, and credential-leased local HTTP gateway core implemented; default worker integration and harness adapters pending.
+Status: bounded Windows transport, credential-leased gateway, AppContainer HTTP bridge, task-scoped Hermes/OMP profile overlays, and explicit installed-worker opt-in implemented; native and real-harness acceptance pending.
 
 ## Decision
 
@@ -139,31 +139,31 @@ response queues, and streams responses with cancellation/backpressure.
 
 The detached Windows supervisor lifecycle accepts an explicitly injected
 trusted frame-handler factory. It creates the handler before launching the
-child (so credential/lease preparation can fail closed), passes only the
-execution-specific pipe name in `FRANKENSTEIN_INFERENCE_PIPE`, binds the pipe
-to the created child's package SID and Job Object, starts it before child
-resume, and cancels/joins it on terminal, launch failure, or shutdown. The
-handler must implement `handle_frame(frame, send_frame)` and `close()`;
-the latter owns cancellation of any upstream work and release of its lease.
-The factory is a trusted composition dependency, never a bootstrap payload
-field. No default handler factory is configured, and the installed Hermes/OMP
-worker path does not yet enable this hook.
+child (so credential/lease preparation can fail closed), passes the pipe name,
+per-execution HTTP capability, harness identity, task identity, and project
+state root to the wrapper, binds the pipe to the wrapper's package SID and Job
+Object, starts it before child resume, and cancels/joins it on terminal,
+launch failure, or shutdown. The wrapper is launched only when the trusted
+handler factory is configured. The installed worker composition exposes
+`enable_local_model_inference`, which remains false by default pending
+acceptance.
 
 `integrations/windows_inference_harness_wrapper.py` is the AppContainer-side
 HTTP adapter entrypoint. It opens `WindowsInferencePipeClient`, hosts
-`WindowsInferenceHttpBridge` inside the AppContainer, and launches the
-harness as a sibling process with the per-execution local API base URL and
-scoped capability. The bridge removes the local Authorization header before
-sending request metadata over the named pipe. The upstream key is still added
-only by the supervisor gateway. The wrapper is a launch building block only:
-the installed worker does not yet wrap Hermes/OMP commands with it.
+`WindowsInferenceHttpBridge` inside the AppContainer, creates the
+task-scoped profile under
+`.frankenstein/harness-state/<harness>/<task-hash>`, and launches the
+harness as a sibling process. The profile persists across attempts for that
+task, preserving native session IDs; profiles are isolated by task and project.
+The bridge removes the local Authorization header before sending request
+metadata over the named pipe. The upstream key is still added only by the
+supervisor gateway.
 
 Opt-in native Windows AppContainer acceptance tests are provided in
-`tests/test_windows_inference_ipc_native.py`; they must still be executed on
-the target Windows machine. The lifecycle hook has portable fake-transport
-tests, but the upstream gateway, credential lease integration, timeout policy,
-harness configuration overlays, and end-to-end operational proof remain
-required before use.
+`tests/test_windows_inference_ipc_native.py`, and the Windows CI workflow now
+runs them. `scripts/accept_m39_local_inference_windows.py` provides the
+separate real-Hermes/OMP acceptance using the stored OS credential; it has not
+yet been run against the target user's installed binaries and Unsloth server.
 
 
 ## Trusted local-model HTTP gateway core
@@ -242,23 +242,22 @@ until target-Windows acceptance and actual Hermes/OMP protocol capture pass.
    Fixtures must exclude prompts, completions, and credentials.
 2. **Transport protocol:** implemented with bounded streaming frames,
    per-stream sequencing/budgets, authenticated Windows named pipes,
-   cancellation, and optional supervisor lifecycle ownership. Target-Windows
-   native acceptance remains pending.
-3. **Gateway core:** implement fixed upstream routing, authenticated IPC,
-   bounded I/O, streaming, redacted diagnostics, and deterministic shutdown.
-4. **Lifecycle integration:** the optional trusted handler hook,
-   credential-leased handler factory, HTTP-to-pipe bridge, AppContainer
-   wrapper, private Hermes/OMP config overlays, and explicit installed-worker
-   opt-in are implemented. Keep the opt-in disabled until target-Windows
-   wrapper acceptance, installed Hermes/OMP configuration validation, and
-   real inference pass; close must stop upstream work and release the lease on
-   terminal, error, cancellation, launch-failure, and shutdown.
-5. **Hermes adapter:** use an execution-private configuration overlay and
-   gateway client; preserve user config and never place the upstream key in
-   Hermes environment, config, command line, task data, or logs.
-6. **OMP adapter:** use an execution-private config root and gateway client;
-   preserve user config and do not use OMP's independent credential store for
-   the Frankenstein-managed local endpoint.
+   cancellation, and supervisor lifecycle ownership. Native AppContainer
+   acceptance now runs in Windows CI; target-machine acceptance remains
+   pending.
+3. **Gateway core:** implemented with fixed upstream routing, authenticated
+   IPC, bounded I/O, streaming, redacted diagnostics, credential leases, and
+   deterministic shutdown.
+4. **Lifecycle integration:** implemented behind the explicit installed-worker
+   opt-in. The wrapper and gateway close on terminal, error, cancellation,
+   launch-failure, and shutdown; keep the opt-in disabled until native and
+   real-harness acceptance pass.
+5. **Hermes adapter configuration:** task-scoped `HERMES_HOME/config.yaml`
+   overlay implemented. Verify exact config precedence, tool/auxiliary model
+   behavior, and real request streaming on installed Hermes 1.0.2.
+6. **OMP adapter configuration:** task-scoped `PI_CODING_AGENT_DIR/models.yml`
+   overlay implemented. Verify exact config precedence, session resume, and
+   real request streaming on installed OMP 19.8.6.
 7. **Confinement tests:** prove that only the intended AppContainer process
    tree can connect, that cross-execution access fails, and that the endpoint
    becomes unusable after termination.
@@ -271,10 +270,10 @@ until target-Windows acceptance and actual Hermes/OMP protocol capture pass.
    environments, all harness config files, task records, command lines, and
    captured output.
 
-Until all gates pass, Hermes and OMP must continue to reject automatic
-local-model credential delivery. Hindsight remains a separate trusted managed
-child-process consumer under its already implemented child-only environment
-delivery.
+Until protocol capture, native acceptance, and real inference pass, the
+installed worker's local-model inference opt-in remains disabled. Hindsight
+remains a separate trusted managed child-process consumer under its already
+implemented child-only environment delivery.
 
 ## References
 
