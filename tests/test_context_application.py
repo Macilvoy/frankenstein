@@ -442,7 +442,7 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
             return None
 
     class FakeHindsight:
-        def __init__(self, config):
+        def __init__(self, config, **kwargs):
             self.config = config
 
     class FakeOpenWiki:
@@ -455,7 +455,7 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
     )
     monkeypatch.setattr(
         "core.application.HindsightMemoryProvider",
-        lambda config: captured.setdefault("hindsight", FakeHindsight(config)),
+        lambda config, **kwargs: captured.setdefault("hindsight", FakeHindsight(config)),
     )
     monkeypatch.setattr(
         "core.application.OpenWikiKnowledgeProvider",
