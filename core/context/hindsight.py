@@ -207,23 +207,41 @@ class HindsightMemoryProvider:
             environment["HINDSIGHT_API_HOST"] = hostname
             environment["HINDSIGHT_API_PORT"] = str(port)
             local_app_data = environment.get("LOCALAPPDATA")
+            working_directory = None
             if os.name == "nt" and local_app_data:
                 hindsight_data_root = (
                     Path(local_app_data) / "Frankenstein" / "data" / "hindsight"
                 )
                 isolated_home = hindsight_data_root / "profile"
                 pg0_home = hindsight_data_root / "pg0"
+                working_directory = hindsight_data_root / "work"
                 isolated_home.mkdir(parents=True, exist_ok=True)
                 pg0_home.mkdir(parents=True, exist_ok=True)
+                working_directory.mkdir(parents=True, exist_ok=True)
                 environment["USERPROFILE"] = str(isolated_home)
                 environment["HOME"] = str(isolated_home)
                 environment["PG0_HOME"] = str(pg0_home)
+
+                # Hindsight 1.4.x loads a discovered .env file with override=True.
+                # Run it outside the caller's repository so project .env files
+                # cannot silently replace the managed provider configuration.
+                # Its embedded pg0 database is also an explicit ownership boundary:
+                # never inherit a caller's external/read-replica database settings.
+                environment["HINDSIGHT_API_DATABASE_BACKEND"] = "postgresql"
+                environment["HINDSIGHT_API_DATABASE_URL"] = "pg0"
+                for name in (
+                    "HINDSIGHT_API_READ_DATABASE_URL",
+                    "HINDSIGHT_API_MIGRATION_DATABASE_URL",
+                    "HINDSIGHT_API_DATABASE_CONNECT_HOOK",
+                ):
+                    environment.pop(name, None)
             self._process = subprocess.Popen(
                 [self.executable, "--host", hostname, "--port", str(port)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 env=environment,
+                cwd=working_directory,
                 shell=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
