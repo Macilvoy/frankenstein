@@ -2,12 +2,19 @@
 from __future__ import annotations
 
 import argparse
+import os
+from getpass import getpass
 from pathlib import Path
 from typing import Sequence
-from getpass import getpass
+from uuid import uuid4
 
+from .authorization import CredentialAuthorizationRequest, CredentialAuthorizer
+from .leases import CredentialLeaseRegistry
+from .lifecycle_manager import CredentialLifecycleManager
 from .providers import OSCredentialStoreProvider, CredentialProviderError
 from .references import CredentialReference
+from .scope import CredentialProviderRegistry
+from .state import CredentialIdentity, CredentialLifecycleStorage
 
 from .audit_storage import (
     CredentialAuditStorage,
@@ -22,6 +29,62 @@ from .retention import (
     archive_eligible_audit_events,
     load_retention_policy,
 )
+
+
+
+
+
+def _local_model_lifecycle_components(provider):
+    base = Path(
+        os.environ.get("LOCALAPPDATA")
+        or (Path.home() / ".local" / "share")
+    ) / "Frankenstein" / "credentials"
+    policy_path = Path(os.environ.get(
+        "FRANKENSTEIN_CREDENTIAL_POLICY_PATH",
+        Path(__file__).resolve().parents[2] / "config" / "credential-authorization-policy.json",
+    ))
+    lifecycle_directory = Path(os.environ.get(
+        "FRANKENSTEIN_CREDENTIAL_LIFECYCLE_DIR",
+        base / "lifecycle",
+    ))
+    audit_directory = Path(os.environ.get(
+        "FRANKENSTEIN_CREDENTIAL_AUDIT_DIR",
+        base / "audit",
+    ))
+    policies = load_credential_policies(policy_path)
+    authorizer = CredentialAuthorizer(**policies)
+    lifecycle_storage = CredentialLifecycleStorage(
+        lifecycle_directory,
+        permitted_scope="user-global",
+    )
+    audit_storage = CredentialAuditStorage(
+        audit_directory,
+        scope="user-global",
+    )
+    lease_registry = CredentialLeaseRegistry()
+    provider_registry = CredentialProviderRegistry((provider,))
+    manager = CredentialLifecycleManager(
+        storage=lifecycle_storage,
+        authorizer=authorizer,
+        provider_registry=provider_registry,
+        lease_registry=lease_registry,
+        audit_storage=audit_storage,
+    )
+    return lifecycle_storage, manager
+
+
+def _local_model_lifecycle_request(operation: str) -> CredentialAuthorizationRequest:
+    return CredentialAuthorizationRequest(
+        credential_id="local-model-api-key",
+        execution_id=uuid4().hex,
+        role="operator",
+        harness="frankenstein",
+        operation=operation,
+        requester_id="frankenstein-local",
+        requester_kind="human",
+        project_id="frankenstein-system",
+        task_id="frankenstein-orchestration",
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -77,31 +140,108 @@ def main(argv: Sequence[str] | None = None) -> int:
             provider="os_credential_store", key="local-model-api-key",
             type="api_key", metadata={"description": "Shared local model endpoint API key"},
         )
+        identity = CredentialIdentity("user-global", "local-model-api-key")
         try:
             provider = OSCredentialStoreProvider()
+            if args.local_model_action == "status":
+                base = Path(
+                    os.environ.get("LOCALAPPDATA")
+                    or (Path.home() / ".local" / "share")
+                ) / "Frankenstein" / "credentials"
+                lifecycle_directory = Path(os.environ.get(
+                    "FRANKENSTEIN_CREDENTIAL_LIFECYCLE_DIR",
+                    base / "lifecycle",
+                ))
+                lifecycle_storage = CredentialLifecycleStorage(
+                    lifecycle_directory,
+                    permitted_scope="user-global",
+                )
+                try:
+                    provider.resolve(reference)
+                except CredentialProviderError:
+                    print("Local-model API key: not configured")
+                    return 1
+                record = lifecycle_storage.get(identity)
+                if record is None:
+                    print("Local-model API key: configured (value hidden; lifecycle registration pending)")
+                elif record.status == "active":
+                    print("Local-model API key: configured (value hidden; lifecycle active)")
+                else:
+                    print("Local-model API key: revoked (not available to inference)")
+                return 0
+
+            lifecycle_storage, manager = _local_model_lifecycle_components(provider)
+            record = lifecycle_storage.get(identity)
+
             if args.local_model_action == "set":
                 first = getpass("Local-model API key: ")
                 second = getpass("Confirm API key: ")
                 if not first or first != second:
                     print("Credential was not changed: values were empty or did not match.")
                     return 1
-                provider.set(reference, first)
-                print("Local-model API key stored in the native OS credential store.")
+                if record is None:
+                    provider.set(reference, first)
+                    try:
+                        manager.initialize(
+                            reference,
+                            _local_model_lifecycle_request("initialize"),
+                        )
+                    except Exception:
+                        try:
+                            provider.delete(reference)
+                        except Exception:
+                            pass
+                        raise
+                elif record.status == "active":
+                    manager.rotate(
+                        reference,
+                        first,
+                        _local_model_lifecycle_request("rotate"),
+                    )
+                else:
+                    provider.set(reference, first)
+                    try:
+                        manager.restore(
+                            reference,
+                            _local_model_lifecycle_request("restore"),
+                        )
+                    except Exception:
+                        try:
+                            provider.delete(reference)
+                        except Exception:
+                            pass
+                        raise
+                print("Local-model API key stored in the native OS credential store and lifecycle-managed.")
                 return 0
-            if args.local_model_action == "status":
+
+            if args.local_model_action == "revoke":
                 try:
                     provider.resolve(reference)
+                    provider_present = True
                 except CredentialProviderError:
+                    provider_present = False
+                if record is None and not provider_present:
                     print("Local-model API key: not configured")
-                    return 1
-                print("Local-model API key: configured (value hidden)")
+                    return 0
+                if record is None:
+                    manager.initialize(
+                        reference,
+                        _local_model_lifecycle_request("initialize"),
+                    )
+                if provider_present:
+                    manager.delete_provider_entry(
+                        reference,
+                        _local_model_lifecycle_request("delete_provider_entry"),
+                    )
+                elif record is not None and record.status == "active":
+                    manager.revoke(
+                        reference,
+                        _local_model_lifecycle_request("revoke"),
+                    )
+                print("Local-model API key revoked; active credential leases are invalidated.")
                 return 0
-            if args.local_model_action == "revoke":
-                provider.delete(reference)
-                print("Local-model API key deleted from the native OS credential store.")
-                return 0
-        except CredentialProviderError as exc:
-            print(f"Local-model credential operation failed: {exc}")
+        except Exception:
+            print("Local-model credential operation failed; no credential value was displayed.")
             return 1
 
     if args.command == "validate-policy":
