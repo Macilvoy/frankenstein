@@ -3478,7 +3478,7 @@ security and operational gate in
 `docs/architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md` passes.
 
 
-## M39.2 — Optional supervisor ownership for inference IPC (implemented; gateway pending)
+## M39.2 — Optional supervisor ownership for inference IPC (implemented)
 
 The detached Windows supervisor can now own an explicitly injected inference
 frame handler and its execution-scoped pipe:
@@ -3501,10 +3501,48 @@ frame handler and its execution-scoped pipe:
   [\#350](https://github.com/Macilvoy/frankenstein/actions/runs/52323813692).
 
 **Still disabled by default:** the installed Hermes/OMP worker composition
-provides no inference handler factory yet. The next milestone is the trusted
-upstream gateway: credential authorization/lease retrieval, fixed local-model
-origin and route allowlist, bounded HTTP request translation, streamed response
-forwarding, cancellation, timeouts, and redaction-safe errors. Then capture
-real Hermes 1.0.2 and OMP 19.8.6 traffic, add their private configuration
-adapters, wire the default worker bootstrap, run the opt-in native AppContainer
-acceptance tests on the target Windows machine, and prove real local inference.
+does not configure the inference handler factory. The next milestone is the
+harness-side HTTP-to-pipe bridge, private configuration overlays, protocol
+capture from the installed Hermes 1.0.2 and OMP 19.8.6, target-Windows native
+acceptance, and real local inference.
+
+
+## M39.3 — Credential-leased local inference gateway core (implemented; harness integration pending)
+
+The trusted gateway core now exists in
+`integrations/local_model_inference_gateway.py`:
+
+- The handler factory resolves the existing `local-model-api-key` through
+  the four credential authorization layers, the native OS provider, persistent
+  lifecycle state, and an execution-bound `CredentialLease`. Legacy stored
+  credentials are registered through an explicitly authorized initialization
+  operation; revoked credentials fail closed.
+- The gateway connects only to a trusted loopback origin and initially permits
+  `POST /v1/chat/completions` and `GET /v1/models`. It rejects arbitrary
+  headers, caller authorization, absolute URLs, unapproved paths, and
+  non-JSON inference bodies.
+- Request bodies, active streams, and response chunks are bounded. Responses
+  are forwarded in 64 KiB chunks; cancellation and upstream failures use fixed
+  error codes. Prompts, completions, and credential material are not logged.
+- `local-model set/status/revoke` now use persistent lifecycle state and
+  append-only audit events. Rotation and revocation invalidate existing
+  inference leases through the persistent lifecycle guard. Hindsight's
+  existing child-only environment delivery remains separate; an already
+  running Hindsight process retains its launch-time environment until stopped.
+- The execution-scoped gateway factory is intentionally not wired into the
+  installed Hermes/OMP worker composition. No automatic key delivery is
+  enabled until the harness bridge and real compatibility gates pass.
+- A target-Windows opt-in AppContainer probe now checks sibling-process
+  loopback connectivity and host-process isolation. It has not yet been run on
+  the target machine.
+
+PR [#48](https://github.com/Macilvoy/frankenstein/pull/48) is merged.
+Windows regression run [#355](https://github.com/Macilvoy/frankenstein/actions/runs/52329142961)
+passed on Python 3.12 and 3.13.
+
+**Next:** implement the authenticated per-execution HTTP-to-pipe bridge,
+Hermes and OMP private configuration overlays, capture actual installed
+harness traffic without storing prompts or credentials, wire the trusted
+factory into the installed worker bootstrap, execute the opt-in native
+AppContainer tests on the target Windows machine, and complete real local
+inference with both harnesses.
