@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -117,6 +118,13 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
         config_root = environment["PI_CODING_AGENT_DIR"]
         assert "api: \"openai-completions\"" in config
         assert "apiKey: FRANKENSTEIN_LOCAL_MODEL_API_KEY" in config
+    expected_profile = (
+        tmp_path / ".frankenstein" / "harness-state" / harness_id
+        / hashlib.sha256(b"task-wrapper-test").hexdigest()[:32]
+    )
+    if harness_id == "omp":
+        expected_profile = expected_profile / "omp-agent"
+    assert Path(config_root) == expected_profile
     assert Path(config_root).exists()
     bridge = _FakeBridge.instances[-1]
     assert bridge.started is True
@@ -140,5 +148,24 @@ def test_wrapper_rejects_invalid_commands(command):
             environment={
                 "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
                 "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "x" * 48,
+            },
+        )
+
+
+
+def test_wrapper_rejects_harness_state_outside_project_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(
+        wrapper.WindowsInferenceHarnessWrapperError,
+        match="inside the project",
+    ):
+        wrapper.run_wrapped_harness(
+            [sys.executable, "-c", "pass"],
+            environment={
+                "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
+                "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "x" * 48,
+                "FRANKENSTEIN_HARNESS_ID": "hermes",
+                "FRANKENSTEIN_TASK_ID": "task-isolation",
+                "FRANKENSTEIN_HARNESS_STATE_ROOT": str(tmp_path.parent / "outside"),
             },
         )
