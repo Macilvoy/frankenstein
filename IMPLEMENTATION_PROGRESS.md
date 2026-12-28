@@ -1648,7 +1648,7 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Hindsight is registered as an optional, explicitly installed Python integration in Frankenstein's isolated environment. When configured, the provider reuses a healthy local endpoint or starts the managed executable on a dedicated loopback endpoint and waits for API readiness.
 - Hindsight's managed process receives an isolated Windows profile/data home under the Frankenstein LocalAppData data directory; no other project's environment or data directory is used.
 - Automatic Hindsight startup uses only the Frankenstein-managed executable or an explicit override; it never searches ambient PATH.
-- Context Engine shutdown closes provider-owned processes. Existing user-owned Hindsight services are never stopped.
+- Context Engine shutdown closes provider-owned processes. Existing user-owned Hindsight services are never stopped, and are reused only when `FRANKENSTEIN_HINDSIGHT_URL` explicitly configures the endpoint.
 - Added provider lifecycle regression tests and operator documentation in `docs/operations/LOCAL_CONTEXT_SERVICES.md`.
 - **Verification status:** exact-head hosted Windows CI passed on Python 3.12
   and 3.13: 2,830 passed and 55 skipped on each runtime. Target-Windows
