@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+from unittest.mock import patch
+
+from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
+from core.credentials.providers import CredentialValue
+from core.credentials.references import CredentialReference
+
+
+class _CredentialProvider:
+    def resolve(self, reference):
+        assert reference.id == "local-model-api-key"
+        return CredentialValue("stored-local-key")
+
+
+class _Process:
+    returncode = None
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        self.returncode = 0
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        self.returncode = -9
+
+
+def test_hindsight_receives_stored_key_only_in_child_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("HINDSIGHT_API_LLM_API_KEY", "inherited-untrusted-key")
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    captured = {}
+    process = _Process()
+
+    def fake_popen(*args, **kwargs):
+        captured.update(kwargs["env"])
+        return process
+
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(base_url="http://127.0.0.1:8890"),
+        executable="hindsight-api",
+        credential_provider=_CredentialProvider(),
+        credential_reference=CredentialReference(
+            id="local-model-api-key",
+            scope="user-global",
+            provider="os_credential_store",
+            key="local-model-api-key",
+            type="api_key",
+        ),
+    )
+    monkeypatch.setattr(provider, "_ready", lambda timeout_seconds=2.0: True)
+    with patch("core.context.hindsight.subprocess.Popen", side_effect=fake_popen):
+        with patch("core.context.hindsight.time.sleep"):
+            provider.start()
+
+    assert captured["HINDSIGHT_API_LLM_API_KEY"] == "stored-local-key"
+    assert captured["HINDSIGHT_API_LLM_PROVIDER"] == "openai"
+    assert captured["HINDSIGHT_API_LLM_BASE_URL"] == "http://127.0.0.1:49994/v1"
+    assert captured["HINDSIGHT_API_LLM_MODEL"] == "unsloth/Qwen4-35B-A3B-GGUF"
+    assert "HINDSIGHT_API_LLM_API_KEY" not in __import__("os").environ
+    provider.close()
+
+
+def test_hindsight_does_not_start_without_configured_stored_key(monkeypatch):
+    class _MissingCredentialProvider:
+        def resolve(self, reference):
+            from core.credentials.providers import CredentialProviderError
+            raise CredentialProviderError("missing")
+
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(base_url="http://127.0.0.1:8890"),
+        executable="hindsight-api",
+        credential_provider=_MissingCredentialProvider(),
+        credential_reference=CredentialReference(
+            id="local-model-api-key",
+            scope="user-global",
+            provider="os_credential_store",
+            key="local-model-api-key",
+            type="api_key",
+        ),
+    )
+    with patch("core.context.hindsight.subprocess.Popen") as popen:
+        from core.context.hindsight import HindsightProviderError
+        try:
+            provider.start()
+        except HindsightProviderError as exc:
+            assert "credential is unavailable" in str(exc)
+        else:
+            raise AssertionError("Hindsight unexpectedly started without a credential")
+        popen.assert_not_called()
