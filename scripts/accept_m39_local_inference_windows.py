@@ -232,14 +232,17 @@ def _run_one(
                 except Exception:
                     pass
                 server_thread.join(timeout=5)
-        if child is not None:
-            child.close()
         try:
-            handler.close()
-        except Exception:
-            pass
-        environment.clear()
-        token = ""
+            if child is not None:
+                child.close()
+        finally:
+            try:
+                handler.close()
+            except Exception:
+                pass
+            finally:
+                environment.clear()
+                token = ""
 
 
 def main(argv: Sequence[str] | None = None) -> int:
