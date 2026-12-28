@@ -266,3 +266,27 @@ def test_native_inference_pipe_api_is_only_constructible_on_windows():
     from integrations.windows_inference_ipc import WindowsInferencePipeApi
 
     assert WindowsInferencePipeApi()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("max_active_streams", 0),
+        ("max_active_streams", True),
+        ("max_seen_streams", 65537),
+        ("max_request_bytes", 0),
+        ("max_response_bytes", -1),
+    ],
+)
+def test_server_rejects_unsafe_stream_limits(name, value):
+    options = {
+        "endpoint_id": ENDPOINT_ID,
+        "user_sid": USER_SID,
+        "package_sid": PACKAGE_SID,
+        "job_handle": JOB_HANDLE,
+        "on_frame": lambda _frame: None,
+        "api": object(),
+    }
+    options[name] = value
+    with pytest.raises(ValueError):
+        WindowsInferencePipeServer(**options)
