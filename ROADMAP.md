@@ -3619,3 +3619,38 @@ and output limits are applied only when the endpoint supplies them.
 gateway, wrapper, and Hindsight behavior; then target-machine acceptance with
 the installed Unsloth server, Hermes 1.0.2, and OMP 19.8.6. Automatic inference
 delivery remains opt-in until that acceptance passes.
+
+
+### Operational scope decision — local harness model setup (2026-12-29)
+
+Hermes and Oh My Pi local-model/provider configuration is operator-managed.
+Frankenstein development will not continue changing harness model settings,
+running local inference acceptance loops, or making unrelated project work
+depend on those checks. Existing inference gateway and AppContainer code
+remains opt-in and disabled by default; no automatic credential delivery is
+enabled. This scope decision does not waive the existing credential, process
+isolation, or project-boundary requirements.
+
+## M40 — Session-scoped local context provider lifecycle
+
+Worker startup activates configured Context Engine providers after required
+database services are ready. OpenWiki uses one persistent Node bridge per
+application session. Hindsight is an optional, explicitly installed integration
+that reuses only an explicitly configured user endpoint or starts the
+Frankenstein-managed executable on its dedicated loopback endpoint. Managed
+Hindsight data and profile paths are isolated under Frankenstein LocalAppData.
+Shutdown closes only provider processes created by the current application.
+Hosted Windows CI passed; target-Windows recall relevance and populated
+OpenWiki acceptance remain operator validation items. See
+[Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
+
+## M41 — Optional Context Engine startup isolation
+
+Unexpected exceptions during optional Context Engine provider activation are
+recorded as application diagnostics and do not prevent worker-service
+construction. Provider startup is attempted once per application session;
+partial startup is not repeated. A task that explicitly requires an unavailable
+provider still fails closed during retrieval. Focused regression coverage and
+the full Windows Python 3.12/3.13 matrix are required before this milestone is
+marked complete.
+
