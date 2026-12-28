@@ -1,7 +1,6 @@
 """AppContainer-backed suspended harness child with ordered profile teardown."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
