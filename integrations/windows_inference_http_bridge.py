@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import hmac
 import http.server
+import ipaddress
 import json
 import queue
+import re
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -338,7 +340,20 @@ class _InferenceHttpRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         values = self.headers.get_all("Authorization") or []
-        if len(values) != 1:
+        hosts = self.headers.get_all("Host") or []
+        if len(values) != 1 or len(hosts) != 1:
+            return False
+        try:
+            peer_is_loopback = ipaddress.ip_address(self.client_address[0]).is_loopback
+        except (TypeError, ValueError):
+            peer_is_loopback = False
+        if not peer_is_loopback:
+            return False
+        expected_hosts = {
+            f"127.0.0.1:{self.bridge.port}",
+            f"localhost:{self.bridge.port}",
+        }
+        if hosts[0].casefold() not in expected_hosts:
             return False
         expected = f"Bearer {self.bridge.token}"
         supplied = values[0]
@@ -386,6 +401,8 @@ class _InferenceHttpRequestHandler(http.server.BaseHTTPRequestHandler):
                 raise ValueError("length_required")
             content_length = 0
         else:
+            if not re.fullmatch(r"[0-9]+", content_length_value.strip()):
+                raise _MalformedHttpRequest()
             try:
                 content_length = int(content_length_value, 10)
             except ValueError:
@@ -525,7 +542,8 @@ class _InferenceHttpRequestHandler(http.server.BaseHTTPRequestHandler):
             if first.kind is FrameKind.ERROR:
                 cancel_stream = False
                 error = decode_control(first)
-                self._send_json_error(502, self._safe_error_code(error))
+                code = self._safe_error_code(error)
+                self._send_json_error(self._error_status(code), code)
                 return
             if first.kind is not FrameKind.RESPONSE_START:
                 raise WindowsInferenceHttpBridgeError("Inference response did not start correctly.")
@@ -597,6 +615,16 @@ class _InferenceHttpRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json_error(502, "inference_unavailable")
         finally:
             self.bridge._multiplexer.close_stream(channel, cancel=cancel_stream)
+
+    @staticmethod
+    def _error_status(code: str) -> int:
+        return {
+            "invalid_request": 400,
+            "route_not_allowed": 404,
+            "request_too_large": 413,
+            "credential_unavailable": 503,
+            "upstream_timeout": 504,
+        }.get(code, 502)
 
     @staticmethod
     def _safe_error_code(metadata: dict[str, object]) -> str:
