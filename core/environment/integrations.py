@@ -198,7 +198,6 @@ def build_default_registry() -> IntegrationRegistry:
                     "under %LOCALAPPDATA%\\Frankenstein\\data\\hindsight; "
                     "it never reuses another project's environment."
                 ),
-                python_version="3.12",
             ),
             IntegrationSpec(
                 identifier="tokensave",
