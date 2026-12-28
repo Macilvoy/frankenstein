@@ -95,7 +95,7 @@ def test_hindsight_does_not_start_without_configured_stored_key(monkeypatch):
 
 
 def test_frank_credentials_alias_delegates_without_application_startup(monkeypatch):
-    from core import credentials
+    import core.credentials.cli as credentials_cli
     from core.cli import main
 
     observed = {}
@@ -103,6 +103,6 @@ def test_frank_credentials_alias_delegates_without_application_startup(monkeypat
         observed["argv"] = list(argv)
         return 7
 
-    monkeypatch.setattr(credentials.cli, "main", fake_credentials_main, raising=False)
+    monkeypatch.setattr(credentials_cli, "main", fake_credentials_main)
     assert main(["credentials", "local-model", "status"]) == 7
     assert observed["argv"] == ["local-model", "status"]
