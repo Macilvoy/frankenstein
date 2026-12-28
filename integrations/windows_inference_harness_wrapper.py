@@ -149,8 +149,6 @@ def build_private_harness_config(
             '        name: "Frankenstein Local Model"\n'
             + (f"        contextWindow: {context_window}\n" if context_window is not None else "")
             + (f"        maxTokens: {max_output_tokens}\n" if max_output_tokens is not None else "")
-            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\n"
-            f"        maxTokens: {_LOCAL_MAX_TOKENS}\n"
         )
         path = os.path.join(agent_directory, "models.yml")
         environment = {"PI_CODING_AGENT_DIR": agent_directory}
