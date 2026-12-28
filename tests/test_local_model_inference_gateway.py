@@ -365,6 +365,7 @@ def test_gateway_factory_fails_closed_for_revoked_credential(tmp_path):
         lifecycle_directory=lifecycle_directory,
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
     handler = factory("task-123", "attempt-123", "omp", "execution-1")
     existing_lease = handler._lease
@@ -405,6 +406,7 @@ def test_gateway_factory_rejects_unapproved_harness_without_resolving_key(tmp_pa
         lifecycle_directory=tmp_path / "lifecycle",
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
 
     with pytest.raises(LocalModelInferenceGatewayError, match="not permitted"):
@@ -436,6 +438,7 @@ def test_gateway_factory_fails_closed_when_any_credential_policy_layer_denies(tm
         lifecycle_directory=tmp_path / "lifecycle",
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
 
     with pytest.raises(LocalModelInferenceGatewayError):
