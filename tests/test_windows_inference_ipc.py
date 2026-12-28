@@ -10,6 +10,7 @@ from core.inference_ipc_protocol import FrameKind, InferenceFrame
 from integrations.windows_broker_ipc import WindowsBrokerIpcError
 from integrations.windows_inference_ipc import (
     WindowsInferenceIpcError,
+    WindowsInferencePeerDisconnected,
     WindowsInferencePipeClient,
     WindowsInferencePipeServer,
 )
@@ -290,3 +291,17 @@ def test_server_rejects_unsafe_stream_limits(name, value):
     options[name] = value
     with pytest.raises(ValueError):
         WindowsInferencePipeServer(**options)
+
+
+
+def test_authenticated_peer_disconnect_closes_server_gracefully():
+    class DisconnectedApi(FakeServerApi):
+        def read_frame(self, handle):
+            raise WindowsInferencePeerDisconnected("peer closed")
+
+    api = DisconnectedApi()
+    server = make_server(api, lambda _frame: None)
+    server.serve()
+
+    assert api.disconnected == [17]
+    assert api.closed == [17]
