@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import json
+import shutil
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -863,11 +864,20 @@ def create_application(
                     f"{type(exc).__name__}"
                 )
 
-        hindsight_enabled = (
-            os.environ.get("FRANKENSTEIN_HINDSIGHT_ENABLED", "")
+        # Hindsight and OpenWiki are local context services. Discover and
+        # configure them automatically when their local configuration or
+        # installation is present; no separate ENABLED switch is required.
+        # A Hindsight bank mapping remains mandatory because it is the
+        # project-isolation boundary, not an availability toggle.
+        hindsight_mapping = os.environ.get(
+            "FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", "{}"
+        )
+        hindsight_requested = (
+            bool(hindsight_mapping.strip() and hindsight_mapping.strip() != "{}")
+            or os.environ.get("FRANKENSTEIN_HINDSIGHT_ENABLED", "")
             .strip().lower() in {"1", "true", "yes", "on"}
         )
-        if hindsight_enabled:
+        if auto_activate_integrations and hindsight_requested:
             if memory_provider is not None:
                 diagnostics.append(
                     "Hindsight environment configuration skipped: "
@@ -875,14 +885,19 @@ def create_application(
                 )
             else:
                 try:
-                    import json
-
-                    bank_mapping = json.loads(
-                        os.environ.get("FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS", "{}")
-                    )
-                    if not isinstance(bank_mapping, dict) or not bank_mapping:
+                    bank_mapping = json.loads(hindsight_mapping)
+                    if (
+                        not isinstance(bank_mapping, dict)
+                        or not bank_mapping
+                        or any(
+                            not isinstance(project, str) or not project.strip()
+                            or not isinstance(bank, str) or not bank.strip()
+                            for project, bank in bank_mapping.items()
+                        )
+                    ):
                         raise ValueError(
-                            "Project bank mapping must be a non-empty JSON object."
+                            "Project bank mapping must be a non-empty JSON object "
+                            "of project IDs to bank IDs."
                         )
                     memory_provider = HindsightMemoryProvider(
                         HindsightMemoryConfig(
@@ -894,30 +909,49 @@ def create_application(
                         )
                     )
                     diagnostics.append(
-                        "Hindsight read-only memory provider configured."
+                        "Local Hindsight read-only memory provider configured "
+                        "for explicitly mapped projects."
                     )
                 except Exception as exc:
                     diagnostics.append(
-                        "Hindsight activation skipped: "
+                        "Local Hindsight configuration unavailable: "
                         f"{type(exc).__name__}"
                     )
 
-        openwiki_enabled = (
-            os.environ.get("FRANKENSTEIN_OPENWIKI_ENABLED", "")
-            .strip().lower() in {"1", "true", "yes", "on"}
+        openwiki_package_root = os.environ.get(
+            "FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT"
         )
-        if openwiki_enabled:
+        openwiki_requested = (
+            bool(openwiki_package_root)
+            or os.environ.get("FRANKENSTEIN_OPENWIKI_ENABLED", "")
+            .strip().lower() in {"1", "true", "yes", "on"}
+            or (
+                bool(os.environ.get("FRANKENSTEIN_OPENWIKI_NODE") or shutil.which("node"))
+                and bool(shutil.which("npm"))
+            )
+        )
+        if auto_activate_integrations and openwiki_requested:
             if knowledge_provider is not None:
-                diagnostics.append("OpenWiki environment configuration skipped: an explicit knowledge provider was injected.")
+                diagnostics.append(
+                    "OpenWiki environment configuration skipped: "
+                    "an explicit knowledge provider was injected."
+                )
             else:
                 try:
                     knowledge_provider = OpenWikiKnowledgeProvider(
-                        package_root=os.environ.get("FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT"),
-                        node_executable=os.environ.get("FRANKENSTEIN_OPENWIKI_NODE"),
+                        package_root=openwiki_package_root,
+                        node_executable=(
+                            os.environ.get("FRANKENSTEIN_OPENWIKI_NODE")
+                            or shutil.which("node")
+                        ),
                     )
-                    diagnostics.append("OpenWiki read-only knowledge provider configured.")
+                    diagnostics.append(
+                        "Local OpenWiki read-only project knowledge provider configured."
+                    )
                 except Exception as exc:
-                    diagnostics.append(f"OpenWiki activation skipped: {type(exc).__name__}")
+                    diagnostics.append(
+                        f"Local OpenWiki configuration unavailable: {type(exc).__name__}"
+                    )
 
         context = ContextEngine(
             retriever=retriever,
