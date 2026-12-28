@@ -26,7 +26,13 @@ local OpenAI-compatible endpoint `http://127.0.0.1:49994/v1` and model
 configuration files, command lines, and logs do not receive the key. An
 explicitly reused external Hindsight endpoint does not receive the credential.
 
-Hermes and Oh My Pi remain disabled for automatic key injection until their
-native process and model-isolation contracts are verified. Their existing
-provider configuration remains unchanged. Do not copy the key into global
-environment variables, configuration files, task descriptions, or logs.
+Hermes and Oh My Pi remain disabled for automatic key delivery. Their
+supervised process adapters reject prepared credentials because model-facing
+agents can inspect their own environments. The approved design is an
+execution-scoped inference gateway that keeps the upstream key inside the
+trusted supervisor and gives each harness only a short-lived, inference-only
+proxy token. See
+[Execution-scoped local inference gateway](../architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md)
+for the security contract and implementation gates. Do not copy the key into
+global environment variables, harness configuration files, task descriptions,
+or logs.
