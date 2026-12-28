@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import os
 import re
 from ctypes import wintypes
@@ -12,7 +13,7 @@ class WindowsAppContainerProfileError(RuntimeError):
     """A per-execution AppContainer profile could not be safely managed."""
 
 
-_NAME_RE = re.compile(r"^frankenstein-[0-9a-f]{32}$")
+_NAME_RE = re.compile(r"^frankenstein-(?:[0-9a-f]{32}|task-[0-9a-f]{32})$")
 
 
 class WindowsAppContainerProfile:
@@ -23,10 +24,18 @@ class WindowsAppContainerProfile:
     a collision is treated as an integrity failure.
     """
 
-    def __init__(self, name: str, package_sid: str, *, api=None) -> None:
+    def __init__(
+        self,
+        name: str,
+        package_sid: str,
+        *,
+        api=None,
+        delete_on_close: bool = True,
+    ) -> None:
         self.name = name
         self.package_sid = package_sid
         self._api = api
+        self._delete_on_close = delete_on_close
         self._closed = False
 
     @classmethod
@@ -50,10 +59,62 @@ class WindowsAppContainerProfile:
             raise WindowsAppContainerProfileError("Windows returned an invalid AppContainer package SID.")
         return cls(name, sid, api=native)
 
+    @classmethod
+    def create_for_task(cls, task_id: str, *, api=None) -> "WindowsAppContainerProfile":
+        if not isinstance(task_id, str) or not task_id or len(task_id) > 256:
+            raise WindowsAppContainerProfileError("task_id must be a non-empty string.")
+        name = "frankenstein-task-" + hashlib.sha256(
+            task_id.encode("utf-8")
+        ).hexdigest()[:32]
+        if not _NAME_RE.fullmatch(name):
+            raise WindowsAppContainerProfileError("Task AppContainer profile name is invalid.")
+        native = api or _WindowsAppContainerProfileApi()
+        try:
+            sid = native.create_or_open_profile(name)
+        except Exception:
+            raise WindowsAppContainerProfileError(
+                "Task AppContainer profile could not be created or reopened."
+            ) from None
+        if not isinstance(sid, str) or not sid.startswith("S-1-15-2-"):
+            raise WindowsAppContainerProfileError("Windows returned an invalid AppContainer package SID.")
+        return cls(name, sid, api=native, delete_on_close=False)
+
+    @classmethod
+    def delete_for_task(cls, task_id: str, *, api=None) -> None:
+        if not isinstance(task_id, str) or not task_id or len(task_id) > 256:
+            raise WindowsAppContainerProfileError("task_id must be a non-empty string.")
+        name = "frankenstein-task-" + hashlib.sha256(
+            task_id.encode("utf-8")
+        ).hexdigest()[:32]
+        if not _NAME_RE.fullmatch(name):
+            raise WindowsAppContainerProfileError("Task AppContainer profile name is invalid.")
+        native = api or _WindowsAppContainerProfileApi()
+        try:
+            native.delete_profile(name)
+        except Exception:
+            raise WindowsAppContainerProfileError(
+                "Task AppContainer profile could not be deleted."
+            ) from None
+
+    @property
+    def local_app_data_path(self) -> str:
+        getter = getattr(self._api, "get_appcontainer_folder_path", None)
+        if not callable(getter):
+            raise WindowsAppContainerProfileError(
+                "AppContainer local application data path is unavailable."
+            )
+        path = getter(self.package_sid)
+        if not isinstance(path, str) or not os.path.isabs(path):
+            raise WindowsAppContainerProfileError(
+                "Windows returned an invalid AppContainer local application data path."
+            )
+        return path
+
     def close(self) -> None:
         if self._closed:
             return
-        self._api.delete_profile(self.name)
+        if self._delete_on_close:
+            self._api.delete_profile(self.name)
         self._closed = True
 
     def __enter__(self) -> "WindowsAppContainerProfile":
