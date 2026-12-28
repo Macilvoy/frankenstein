@@ -14,12 +14,24 @@ class FakeProfileApi:
         self.error = error
         self.created = []
         self.deleted = []
+        self.task_created = []
+        self.folder_path = "C:\\AppContainer\\LocalState"
 
     def create_profile(self, name):
         self.created.append(name)
         if self.error:
             raise self.error
         return self.sid
+
+    def create_or_open_profile(self, name):
+        self.task_created.append(name)
+        if self.error:
+            raise self.error
+        return self.sid
+
+    def get_appcontainer_folder_path(self, package_sid):
+        assert package_sid == self.sid
+        return self.folder_path
 
     def delete_profile(self, name):
         self.deleted.append(name)
@@ -56,3 +68,31 @@ def test_existing_profile_collision_fails_closed():
     with pytest.raises(WindowsAppContainerProfileError, match="already exists"):
         WindowsAppContainerProfile.create("c" * 32, api=api)
     assert api.deleted == []
+
+
+
+def test_task_profile_is_stable_and_retained_until_explicit_delete():
+    api = FakeProfileApi()
+    task_id = "task-123"
+    profile = WindowsAppContainerProfile.create_for_task(task_id, api=api)
+
+    assert profile.name.startswith("frankenstein-task-")
+    assert len(profile.name.rsplit("-", 1)[-1]) == 32
+    assert profile.package_sid == api.sid
+    assert profile.local_app_data_path == api.folder_path
+
+    profile.close()
+    profile.close()
+    assert api.task_created == [profile.name]
+    assert api.deleted == []
+
+    WindowsAppContainerProfile.delete_for_task(task_id, api=api)
+    assert api.deleted == [profile.name]
+
+
+@pytest.mark.parametrize("task_id", ["", "../bad", "x" * 257, None])
+def test_task_profile_rejects_invalid_task_id_before_native_creation(task_id):
+    api = FakeProfileApi()
+    with pytest.raises(WindowsAppContainerProfileError):
+        WindowsAppContainerProfile.create_for_task(task_id, api=api)
+    assert api.task_created == []
