@@ -1454,7 +1454,7 @@ def _dispatch(
             startup_recovery=getattr(application, "_windows_supervisor_startup_recovery", None),
             recover_before_ready=bool(getattr(application, "_windows_supervisor_recover_before_ready", False)),
         )
-        for diagnostic in getattr(application, "diagnostics", ())[provider_diagnostic_start:]
+        for diagnostic in getattr(application, "diagnostics", ())[provider_diagnostic_start:]:
             print(f"Context provider: {diagnostic}", flush=True)
 
         def _ready(snapshot):
