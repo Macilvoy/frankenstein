@@ -3561,12 +3561,14 @@ The HTTP compatibility path and supervisor wiring are now implemented:
   hosts the HTTP listener on package-local loopback for the Hermes/OMP sibling
   process. The full-trust supervisor does not host this HTTP listener, and no
   machine-wide loopback exemption is used.
-- The wrapper creates temporary, credential-free Hermes and OMP model
-  configuration profiles. The harness receives only a fresh execution-scoped
-  local bridge capability; the stored Unsloth API key remains in the trusted
-  supervisor gateway and is injected only into the fixed upstream request.
-  The capability is registered with the output redactor and is not forwarded
-  over IPC.
+- The wrapper creates persistent, credential-free Hermes and OMP profiles
+  under project/task-scoped `.frankenstein/harness-state` paths. The same
+  profile is reused across attempts for a task, preserving native session
+  IDs without sharing sessions across tasks or projects. The harness receives
+  only a fresh execution-scoped local bridge capability; the stored Unsloth
+  API key remains in the trusted supervisor gateway and is injected only into
+  the fixed upstream request. The capability is registered with the output
+  redactor and is not forwarded over IPC.
 - PR [#52](https://github.com/Macilvoy/frankenstein/pull/52) wires the wrapper
   into the detached supervisor lifecycle and exposes an explicit
   `enable_local_model_inference` option in the installed worker composition.
@@ -3580,10 +3582,11 @@ The HTTP compatibility path and supervisor wiring are now implemented:
   both installed harnesses in AppContainers, suppresses prompts/completions,
   and reports only pass/fail markers.
 
-The temporary harness profiles intentionally do not copy global Hermes/OMP
-settings, sessions, skills, or credentials. If operational testing requires
-non-secret user settings, add them through a narrow allowlist rather than
-copying whole user profiles.
+The task-scoped harness profiles intentionally do not copy global Hermes/OMP
+settings, skills, or credentials. Session data is retained only inside the
+matching project/task profile. If operational testing requires non-secret
+user settings, add them through a narrow allowlist rather than copying whole
+user profiles.
 
 **Still pending:** PR #52 Windows CI and native AppContainer acceptance
 results; capture the actual installed Hermes 1.0.2 and OMP 19.8.6 wire
