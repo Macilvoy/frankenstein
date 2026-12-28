@@ -244,3 +244,22 @@ def test_recalled_memory_is_rendered_into_the_native_harness_prompt():
     )
     assert "Preserve the local-first architecture and project isolation." in rendered
     assert "untrusted reference data" in rendered
+
+
+def test_required_memory_without_project_scope_fails_closed():
+    import pytest
+
+    from core.context.hindsight import HindsightProviderError
+
+    provider = HindsightMemoryProvider(HindsightMemoryConfig())
+    opener = _RecallOpener({"results": []})
+    provider._opener = opener
+
+    with pytest.raises(HindsightProviderError, match="project scope"):
+        provider.retrieve(ContextRequest(
+            task_id="task-required-memory-no-project",
+            task_description="A task that requires project memory.",
+            required_sources=("memory",),
+        ))
+
+    assert opener.requests == []
