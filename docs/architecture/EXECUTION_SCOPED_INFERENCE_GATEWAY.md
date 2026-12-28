@@ -7,8 +7,8 @@ Status: bounded Windows transport, credential-leased gateway, AppContainer HTTP 
 Hermes and Oh My Pi (OMP) must not receive the stored local-model API key.
 A model-facing agent can inspect its own process environment and may use its
 tools to disclose or persist environment values. The existing process
-adapters therefore continue to reject prepared credentials until a separate,
-model-isolated inference path is implemented and verified.
+adapters continue to reject prepared credentials; local-model inference uses
+the separate model-isolated gateway path described below.
 
 Use a Frankenstein-owned, per-execution inference gateway:
 
@@ -58,10 +58,10 @@ the execution's AppContainer child. The wrapper connects to the supervisor's
 authenticated named pipe, hosts the HTTP-to-pipe bridge on 127.0.0.1 inside
 that same AppContainer, then launches the actual Hermes/OMP process as a
 sibling in the same package and Job Object. Windows permits same-package
-AppContainer sibling loopback communication while denying the full-trust host
-in the native acceptance probe. The new wrapper acceptance test exercises
-the complete sibling-HTTP-to-supervisor-pipe path; it still requires execution
-on the target Windows machine before enabling the topology.
+AppContainer sibling loopback communication while denying the full-trust host.
+The Windows CI workflow runs native acceptance for the complete
+sibling-HTTP-to-supervisor-pipe path; real harness inference remains a
+target-machine gate.
 
 The wrapper receives only the pipe name and a fresh execution-scoped local
 bridge capability. It exposes that capability to the harness only as the
@@ -81,23 +81,23 @@ fall back to an unauthenticated TCP listener or expose a cross-user socket.
 
 ### Hermes
 
-Hermes supports custom OpenAI-compatible endpoints and environment-based API
-keys. Current upstream documentation also describes model-slot-specific
-endpoint and key settings for auxiliary tasks. The integration must verify
-the installed Hermes 1.0.2 configuration precedence and config-home behavior.
-Do not assume that setting `OPENAI_BASE_URL` in the process environment
-overrides the installed config, and do not rewrite the user's global
-`~/.hermes/.env` or `config.yaml`.
+The wrapper writes a minimal task-scoped `config.yaml` under
+`HERMES_HOME`, with the custom provider, local bridge URL, model ID, context
+window, and `api_key: "${FRANKENSTEIN_LOCAL_MODEL_API_KEY}"` environment
+substitution. The profile root is stable across attempts for the same task,
+preserving Hermes native session IDs without reusing the user's global profile
+or its credentials. The exact config schema and request behavior still need
+verification against installed Hermes 1.0.2.
 
 ### Oh My Pi
 
 OMP custom providers in `models.yml` support a `baseUrl`, a selected API
-transport, and an `apiKey` environment-variable reference. The usual model
-registry is `~/.omp/agent/models.yml`. Use a private per-execution config
-root and preserve the user's global registry. The gateway client transport
-must map OMP's selected HTTP API transport to the local IPC protocol without
-exposing the upstream key or using OMP's independent auth broker as a second
-credential store.
+transport, and an `apiKey` environment-variable reference. The wrapper writes
+a task-scoped `models.yml` under `PI_CODING_AGENT_DIR`; the profile root is
+stable across attempts for the same task, preserving OMP session data while
+keeping the user's global registry and credentials separate. The selected
+provider/model is `unsloth/unsloth/Qwen4-35B-A3B-GGUF`. The exact config schema
+and request behavior still need verification against installed OMP 19.8.6.
 
 ## Streaming frame protocol
 
