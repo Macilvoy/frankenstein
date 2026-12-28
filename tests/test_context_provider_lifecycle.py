@@ -3,10 +3,7 @@ from __future__ import annotations
 import json
 import queue
 from pathlib import Path
-from types import SimpleNamespace
-
-import pytest
-
+from core.application import ApplicationRuntime
 from core.context.engine import ContextEngine
 from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
 from core.context.openwiki import OpenWikiKnowledgeProvider
@@ -185,3 +182,30 @@ def test_openwiki_reuses_one_bridge_process_for_multiple_requests(monkeypatch, t
 
     assert len(calls) == 1
     assert provider._process is None
+
+
+def test_application_starts_context_providers_only_when_requested():
+    provider = _LifecycleProvider()
+    context = SimpleNamespace(start=lambda: (provider.start(),))
+    application = ApplicationRuntime(
+        environment=SimpleNamespace(services=object()),
+        context=context,
+    )
+
+    application.start_required_services()
+    assert provider.started == 0
+
+    application.start_required_services(start_context_providers=True)
+    assert provider.started == 1
+
+
+def test_hindsight_is_an_explicitly_installed_optional_integration():
+    from core.environment.integrations import DEFAULT_INTEGRATION_REGISTRY
+
+    spec = DEFAULT_INTEGRATION_REGISTRY.get("hindsight")
+
+    assert spec.optional is True
+    assert spec.default_install is False
+    assert spec.activation_mode == "background_service"
+    assert spec.dependencies[0].identifier == "hindsight-api"
+    assert spec.dependencies[0].distribution == "hindsight-api"
