@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import queue
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from core.application import ApplicationRuntime
@@ -124,6 +125,43 @@ def test_hindsight_does_not_accept_ready_port_after_managed_child_exits(
     assert provider._process is None
 
 
+
+def test_hindsight_startup_failure_points_to_captured_child_output(monkeypatch, tmp_path):
+    class ExitedProcess:
+        returncode = 7
+
+        def poll(self):
+            return self.returncode
+
+    def fake_popen(_args, **kwargs):
+        kwargs["stdout"].write(b"LLM API key is required\\n")
+        return ExitedProcess()
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(
+        "core.context.hindsight.subprocess.Popen",
+        fake_popen,
+    )
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        executable="C:/owned/Scripts/hindsight-api.exe",
+        reuse_existing_endpoint=False,
+    )
+
+    try:
+        provider.start()
+    except HindsightProviderError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("A failed child must surface its startup failure.")
+
+    log_path = tmp_path / "Frankenstein" / "logs" / "hindsight-api.log"
+    assert str(log_path) in message
+    assert "exit code 7" in message
+    assert log_path.read_text(encoding="utf-8") == "LLM API key is required\\n"
+    assert provider._log_handle is None
+
+
 def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
     state = {"started": False, "terminated": False, "popen_calls": 0}
 
@@ -173,6 +211,9 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
         assert "HINDSIGHT_API_DATABASE_CONNECT_HOOK" not in kwargs["env"]
         assert kwargs["env"]["HINDSIGHT_API_LLM_PROVIDER"] == "openai"
         assert kwargs["env"]["HINDSIGHT_API_LLM_BASE_URL"] == "http://127.0.0.1:49994/v1"
+        assert kwargs["stdout"] is not subprocess.DEVNULL
+        assert kwargs["stderr"] is subprocess.STDOUT
+        kwargs["stdout"].write(b"Hindsight startup diagnostics test output\\n")
         state["popen_calls"] += 1
         state["started"] = True
         return process
@@ -204,6 +245,9 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
 
     assert state["terminated"] is True
     assert provider._process is None
+    assert provider._log_handle is None
+    log_path = tmp_path / "Frankenstein" / "logs" / "hindsight-api.log"
+    assert log_path.read_bytes() == b"Hindsight startup diagnostics test output\\n"
 
 
 def test_openwiki_reuses_one_bridge_process_for_multiple_requests(monkeypatch, tmp_path):
