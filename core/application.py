@@ -4,7 +4,7 @@ import os
 import json
 import shutil
 from dataclasses import dataclass, field, replace
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
@@ -502,7 +502,7 @@ class ApplicationRuntime:
             memory_scopes = ()
             if (
                 task.request.project_id is not None
-                and isinstance(project_banks, dict)
+                and isinstance(project_banks, Mapping)
                 and task.request.project_id in project_banks
                 and isinstance(memory_scope, str)
                 and memory_scope.strip()
