@@ -8,7 +8,7 @@ command-line argument.
 Use the credential utility from the repository virtual environment:
 
 ```powershell
-.\\.venv\\Scripts\\frankenstein-credentials.exe local-model set
+.\\.venv\\Scripts\\frank.exe credentials local-model set
 .\\.venv\\Scripts\\frankenstein-credentials.exe local-model status
 .\\.venv\\Scripts\\frankenstein-credentials.exe local-model revoke
 ```
@@ -19,8 +19,14 @@ the existing value. `status` reports only whether a value is present;
 Manager. macOS and Linux use their explicitly selected native keychain or
 Secret Service backends; there is no plaintext fallback.
 
-This is the storage-management foundation only. It does not yet wire the
-credential into Hindsight, Hermes, or Oh My Pi. Consumers must be integrated
-through explicit, service-scoped delivery before the stored value is used.
-Do not copy the key into environment variables globally, configuration files,
-task descriptions, or logs.
+The Frankenstein-managed Hindsight child process receives this credential
+through a private child-only environment overlay. It is configured to use the
+local OpenAI-compatible endpoint `http://127.0.0.1:49994/v1` and model
+`unsloth/Qwen4-35B-A3B-GGUF`. The parent process environment, task records,
+configuration files, command lines, and logs do not receive the key. An
+explicitly reused external Hindsight endpoint does not receive the credential.
+
+Hermes and Oh My Pi remain disabled for automatic key injection until their
+native process and model-isolation contracts are verified. Their existing
+provider configuration remains unchanged. Do not copy the key into global
+environment variables, configuration files, task descriptions, or logs.
