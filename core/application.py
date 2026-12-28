@@ -247,6 +247,8 @@ class ApplicationRuntime:
     def start_required_services(
         self,
         required_service_ids: tuple[str, ...] | None = None,
+        *,
+        start_context_providers: bool = False,
     ) -> tuple:
         """Start and verify services required by the configured application.
 
@@ -257,6 +259,8 @@ class ApplicationRuntime:
         """
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
+        if not isinstance(start_context_providers, bool):
+            raise TypeError("start_context_providers must be a bool.")
 
         if required_service_ids is None:
             required_service_ids = (
@@ -275,7 +279,8 @@ class ApplicationRuntime:
             raise ValueError("Required service identifiers must be unique.")
 
         if not required_service_ids:
-            self._start_context_providers()
+            if start_context_providers:
+                self._start_context_providers()
             return ()
 
         service_manager = getattr(self.environment, "services", None)
@@ -304,7 +309,8 @@ class ApplicationRuntime:
                 f"Required service {identifier} is ready."
             )
 
-        self._start_context_providers()
+        if start_context_providers:
+            self._start_context_providers()
         return tuple(results)
 
     def discover_capabilities(self):
@@ -622,7 +628,7 @@ class ApplicationRuntime:
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
         )
-        self.start_required_services()
+        self.start_required_services(start_context_providers=True)
         return WorkerService(
             worker,
             poll_interval_seconds=poll_interval_seconds,
