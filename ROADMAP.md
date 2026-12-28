@@ -3435,3 +3435,44 @@ The detached-supervisor process-kill/replacement gate remains satisfied by the s
 Worker startup now starts configured context providers after the required database gate. OpenWiki is a reusable application-session process rather than a per-retrieval subprocess. Hindsight can be installed into Frankenstein's isolated Python environment, then automatically started and health-checked on a dedicated loopback endpoint. Healthy user-owned Hindsight endpoints are reused and never stopped only when `FRANKENSTEIN_HINDSIGHT_URL` explicitly configures them; the default endpoint is reserved for the Frankenstein-managed process. Frankenstein-owned provider processes are closed when the application session ends. See [Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
 
 Exact-head hosted Windows CI passed on Python 3.12 and 3.13 in [run #52292753163](https://github.com/Macilvoy/frankenstein/actions/runs/52292753163). The user's dedicated `project-frankenstein` bank now contains four retained facts; live task-level recall and relevance remain pending. Target-Windows acceptance against that bank and the populated OpenWiki project remains pending.
+
+
+## M39.1 — Execution-scoped local inference transport foundation (implemented; integration pending)
+
+The first transport foundations for safe local-model inference credential delivery
+are now in `main`:
+
+- M39.1.1 adds a versioned binary frame protocol with bounded strict-JSON
+  control frames, opaque binary data frames, stream IDs, end markers, and
+  cancellation markers. Per-stream sequencing and aggregate request/response
+  byte budgets reject invalid transitions, replay, and oversized streams.
+- M39.1.2 adds a dedicated Windows message-mode named-pipe server/client.
+  It reuses the established AppContainer token, user SID, per-execution
+  package SID, and Job Object membership checks, authenticating the actual
+  connected process before reading inference frames. The inference transport
+  is separate from the bounded credential-broker RPC protocol.
+- The transport supports bounded multiplexed streams, request/response
+  direction enforcement, synchronous bounded writes for kernel backpressure,
+  full-duplex client I/O, and cancellation/teardown. Opt-in target-Windows
+  acceptance tests cover AppContainer streaming, same-user non-AppContainer
+  rejection, and cross-execution package identity rejection.
+- The credential operations guide now states the correct boundary: the
+  harness receives an authenticated per-execution IPC endpoint, never the
+  upstream API key or a reusable proxy token.
+
+Exact-head Windows regression run
+[\#345](https://github.com/Macilvoy/frankenstein/actions/runs/52321380439)
+passed on Python 3.12 and 3.13: **2,888 passed, 58 skipped, 0 failed** on
+each runtime. The opt-in native AppContainer acceptance tests are present but
+were not enabled in hosted CI and still require execution on the target
+Windows machine.
+
+**Not yet enabled:** the pipe is not owned by the supervisor lifecycle and is
+not connected to an HTTP inference gateway or Hermes/OMP private configuration
+overlays. Protocol capture from the installed Hermes 1.0.2 and OMP 19.8.6,
+trusted credential lease integration, fixed-route upstream streaming,
+supervisor startup/shutdown/cancellation wiring, native target-machine
+acceptance, and real local-model inference remain required. Automatic
+Hermes/OMP local-model credential delivery stays disabled until every
+security and operational gate in
+`docs/architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md` passes.
