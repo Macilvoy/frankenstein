@@ -242,7 +242,10 @@ class HindsightMemoryProvider:
                     ) from exc
                 if selected_model_name is None:
                     try:
-                        selection = self.local_model_discovery.discover(credential_value.reveal())
+                        selection = self.local_model_discovery.discover(
+                            credential_value.reveal(),
+                            preferred_model_id=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_ID"),
+                        )
                     except LocalModelDiscoveryError:
                         credential_value = None
                         raise HindsightProviderError(
