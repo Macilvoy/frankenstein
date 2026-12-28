@@ -895,11 +895,10 @@ def create_application(
                     f"{type(exc).__name__}"
                 )
 
-        # Hindsight and OpenWiki are local context services. Discover and
-        # configure them automatically when their local configuration or
-        # installation is present; no separate ENABLED switch is required.
-        # A Hindsight bank mapping remains mandatory because it is the
-        # project-isolation boundary, not an availability toggle.
+        # Hindsight and OpenWiki are local context providers, not remote
+        # startup dependencies. Configure Hindsight automatically with its
+        # deterministic project-bank convention; explicit mappings only
+        # override that convention. Discover OpenWiki when locally installed.
         if auto_activate_integrations:
             if memory_provider is not None:
                 diagnostics.append(
