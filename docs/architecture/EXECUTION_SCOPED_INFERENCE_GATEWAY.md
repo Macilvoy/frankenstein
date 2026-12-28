@@ -48,10 +48,27 @@ larger streamed content. Do not return the upstream API key through any broker
 operation. The inference pipe needs its own bounded streaming frame protocol,
 backpressure, cancellation, and connection lifetime rules.
 
-Do not make HTTP loopback the default Windows transport. AppContainer loopback
-access has not been proven in this deployment, and the existing authenticated
-named-pipe boundary is a better fit. Do not weaken AppContainer isolation or
-add a broad loopback exemption to make the gateway work.
+Do not host the HTTP bridge in the full-trust supervisor: an AppContainer
+harness cannot connect to a full-trust loopback listener by default. Do not
+weaken AppContainer isolation or add a broad loopback exemption to make that
+topology work.
+
+The selected compatibility topology is a small harness wrapper launched as
+the execution's AppContainer child. The wrapper connects to the supervisor's
+authenticated named pipe, hosts the HTTP-to-pipe bridge on 127.0.0.1 inside
+that same AppContainer, then launches the actual Hermes/OMP process as a
+sibling in the same package and Job Object. Windows permits same-package
+AppContainer sibling loopback communication while denying the full-trust host
+in the native acceptance probe. The new wrapper acceptance test exercises
+the complete sibling-HTTP-to-supervisor-pipe path; it still requires execution
+on the target Windows machine before enabling the topology.
+
+The wrapper receives only the pipe name and a fresh execution-scoped local
+bridge capability. It exposes that capability to the harness only as the
+local gateway API key. This capability is not the upstream Unsloth key and is
+not an authorization boundary between processes in the same AppContainer;
+the actual security boundary remains the named-pipe peer authentication,
+package SID, Job Object membership, and supervisor-owned credential lease.
 
 ### Other platforms
 
@@ -114,7 +131,13 @@ aggregate byte budgets, cancellation, and full-duplex client I/O. Writes are
 synchronous and bounded by the pipe buffer, allowing the kernel pipe to apply
 backpressure rather than accumulating an unbounded application queue.
 
-The detached Windows supervisor lifecycle now accepts an explicitly injected
+`integrations/windows_inference_http_bridge.py` is a loopback HTTP-to-pipe
+adapter. It is intended to run inside the AppContainer wrapper, not in the
+full-trust supervisor. It enforces the execution-scoped local capability,
+accepts only the two initial OpenAI-compatible routes, bounds request and
+response queues, and streams responses with cancellation/backpressure.
+
+The detached Windows supervisor lifecycle accepts an explicitly injected
 trusted frame-handler factory. It creates the handler before launching the
 child (so credential/lease preparation can fail closed), passes only the
 execution-specific pipe name in `FRANKENSTEIN_INFERENCE_PIPE`, binds the pipe
@@ -125,6 +148,15 @@ the latter owns cancellation of any upstream work and release of its lease.
 The factory is a trusted composition dependency, never a bootstrap payload
 field. No default handler factory is configured, and the installed Hermes/OMP
 worker path does not yet enable this hook.
+
+`integrations/windows_inference_harness_wrapper.py` is the AppContainer-side
+HTTP adapter entrypoint. It opens `WindowsInferencePipeClient`, hosts
+`WindowsInferenceHttpBridge` inside the AppContainer, and launches the
+harness as a sibling process with the per-execution local API base URL and
+scoped capability. The bridge removes the local Authorization header before
+sending request metadata over the named pipe. The upstream key is still added
+only by the supervisor gateway. The wrapper is a launch building block only:
+the installed worker does not yet wrap Hermes/OMP commands with it.
 
 Opt-in native Windows AppContainer acceptance tests are provided in
 `tests/test_windows_inference_ipc_native.py`; they must still be executed on
@@ -161,8 +193,11 @@ frame handler and factory:
 
 The route set is an initial safe subset, not yet a claim that installed Hermes
 and OMP traffic is fully compatible. Real protocol capture is still required.
-The factory is not yet configured in the installed worker bootstrap, and no
-harness-side HTTP-to-pipe adapter or private configuration overlay exists.
+The factory is not yet configured in the installed worker bootstrap. The
+HTTP-to-pipe bridge and AppContainer harness wrapper now exist, with portable
+bridge/wrapper tests and an opt-in native sibling-process acceptance test.
+The wrapper is not yet used by the installed worker launch path, and private
+Hermes/OMP configuration overlays are still pending.
 
 ## Gateway security contract
 
@@ -208,11 +243,13 @@ harness-side HTTP-to-pipe adapter or private configuration overlay exists.
    native acceptance remains pending.
 3. **Gateway core:** implement fixed upstream routing, authenticated IPC,
    bounded I/O, streaming, redacted diagnostics, and deterministic shutdown.
-4. **Lifecycle integration:** the optional trusted handler hook and
-   credential-leased handler factory are implemented. Wire the factory into
-   the installed worker bootstrap only after harness adapters and target
-   Windows acceptance pass; its close method stops upstream work and releases
-   the lease on terminal, error, cancellation, launch-failure, and shutdown.
+4. **Lifecycle integration:** the optional trusted handler hook,
+   credential-leased handler factory, HTTP-to-pipe bridge, and AppContainer
+   wrapper are implemented. Wire the factory and wrapper into the installed
+   worker bootstrap only after target-Windows wrapper acceptance and private
+   harness configuration are validated; close must stop upstream work and
+   release the lease on terminal, error, cancellation, launch-failure, and
+   shutdown.
 5. **Hermes adapter:** use an execution-private configuration overlay and
    gateway client; preserve user config and never place the upstream key in
    Hermes environment, config, command line, task data, or logs.
