@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import sys
 import threading
 import uuid
 from collections.abc import Sequence
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from core.orchestrator.database import DatabaseRuntime
+from core.credentials.providers import CredentialValue
 from integrations.windows_process_identity import WindowsProcessIdentityInspector
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_process_supervision import (
@@ -216,6 +218,7 @@ class WindowsSupervisorExecutionLifecycle:
         self._inference_server: Any | None = None
         self._inference_thread: threading.Thread | None = None
         self._inference_error: BaseException | None = None
+        self._inference_http_token: str | None = None
         self.manifest: Any | None = None
         self.capture: RedactedOutputSpool | None = None
         self._child: Any | None = None
@@ -484,9 +487,35 @@ class WindowsSupervisorExecutionLifecycle:
             child_environment = dict(self.spec.environment)
             child_environment.pop("FRANKENSTEIN_INFERENCE_PIPE", None)
             child_environment.pop("FRANKENSTEIN_CREDENTIAL_BROKER_PIPE", None)
+            child_command = self.spec.command
             if self._inference_frame_handler_factory is not None:
+                self._inference_http_token = secrets.token_urlsafe(36)
                 child_environment["FRANKENSTEIN_INFERENCE_PIPE"] = (
                     rf"\\.\pipe\frankenstein-inference-{self._inference_endpoint_id}"
+                )
+                child_environment["FRANKENSTEIN_INFERENCE_HTTP_TOKEN"] = (
+                    self._inference_http_token
+                )
+                child_environment["FRANKENSTEIN_HARNESS_ID"] = self.spec.harness_id
+                module_root = str(Path(__file__).resolve().parents[1])
+                python_paths = [module_root]
+                python_paths.extend(
+                    item for item in sys.path
+                    if isinstance(item, str) and item and item not in python_paths
+                )
+                inherited_pythonpath = child_environment.get("PYTHONPATH")
+                if inherited_pythonpath:
+                    python_paths.extend(
+                        item for item in inherited_pythonpath.split(os.pathsep)
+                        if item and item not in python_paths
+                    )
+                child_environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+                child_command = (
+                    sys.executable,
+                    "-m",
+                    "integrations.windows_inference_harness_wrapper",
+                    "--",
+                    *self.spec.command,
                 )
             if self._broker_invocation_service_factory is not None:
                 if not self._appcontainer_isolation:
@@ -497,15 +526,28 @@ class WindowsSupervisorExecutionLifecycle:
                     rf"\\.\pipe\frankenstein-broker-{self._broker_endpoint_id}"
                 )
             child = self._child_factory(
-                self.spec.command,
+                child_command,
                 cwd=self.spec.working_directory,
                 environment=child_environment,
             )
             self._child = child
             output_path = "output-" + self.execution_id + ".spool"
             stream = self._spool_stream_factory(output_path)
+            redactor = self._redactor_factory()
+            if self._inference_http_token is not None:
+                register_secret = getattr(redactor, "register", None)
+                if not callable(register_secret):
+                    raise WindowsSupervisorLifecycleError(
+                        "Output redactor cannot register the local inference capability."
+                    )
+                try:
+                    register_secret(CredentialValue(self._inference_http_token))
+                except Exception:
+                    raise WindowsSupervisorLifecycleError(
+                        "Local inference capability could not be registered for output redaction."
+                    ) from None
             capture = RedactedOutputSpool(
-                stream, self._redactor_factory(),
+                stream, redactor,
                 max_output_bytes=self.spec.output_limit_bytes,
             )
             self.capture = capture
@@ -680,6 +722,7 @@ class WindowsSupervisorExecutionLifecycle:
                         )
                 finally:
                     self._inference_handler = None
+            self._inference_http_token = None
             if self._broker_server is not None and self._broker_thread is not None and self._broker_thread.is_alive():
                 try:
                     self._broker_server.cancel()
