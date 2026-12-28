@@ -168,6 +168,8 @@ class LocalModelInferenceGatewayHandler:
         timeout_seconds: float = DEFAULT_UPSTREAM_TIMEOUT_SECONDS,
         max_request_body_bytes: int = MAX_REQUEST_BODY_BYTES,
         model: ModelDescriptor | None = None,
+        model_discovery: LocalOpenAIModelDiscovery | None = None,
+        preferred_model_id: str | None = None,
     ) -> None:
         if not isinstance(lease, CredentialLease):
             raise LocalModelInferenceGatewayError("Inference credential lease is invalid.")
@@ -216,6 +218,10 @@ class LocalModelInferenceGatewayHandler:
         if model is not None and not isinstance(model, ModelDescriptor):
             raise LocalModelInferenceGatewayError("Detected local model descriptor is invalid.")
         self._model = model
+        self._model_discovery = model_discovery or LocalOpenAIModelDiscovery(
+            host=upstream_host, port=upstream_port, timeout_seconds=min(float(timeout_seconds), 10.0),
+        )
+        self._preferred_model_id = preferred_model_id
         self._max_request_body_bytes = max_request_body_bytes
         self._lock = threading.RLock()
         self._streams: dict[UUID, _GatewayStream] = {}
@@ -428,6 +434,18 @@ class LocalModelInferenceGatewayHandler:
             body = bytes(stream.body)
             if stream.method == "POST":
                 headers["Content-Type"] = "application/json"
+                # Re-resolve for every completion, not just task launch. If the
+                # operator swaps the model while a harness is running, the next
+                # request follows the newly served model automatically.
+                selection = self._model_discovery.discover(
+                    api_key,
+                    preferred_model_id=self._preferred_model_id,
+                )
+                request_payload = _strict_json_object(body)
+                request_payload["model"] = selection.descriptor.identifier
+                body = json.dumps(request_payload, separators=(",", ":")).encode("utf-8")
+                with self._lock:
+                    self._model = selection.descriptor
             connection.request(stream.method, stream.path, body=body, headers=headers)
             response = connection.getresponse()
             if stream.cancel_event.is_set():
@@ -456,6 +474,9 @@ class LocalModelInferenceGatewayHandler:
         except CredentialLeaseError:
             if not stream.cancel_event.is_set():
                 self._try_send_error(send_frame, stream.stream_id, "credential_unavailable")
+        except LocalModelDiscoveryError:
+            if not stream.cancel_event.is_set():
+                self._try_send_error(send_frame, stream.stream_id, "model_unavailable")
         except socket.timeout:
             if not stream.cancel_event.is_set():
                 self._try_send_error(send_frame, stream.stream_id, "upstream_timeout")
@@ -720,6 +741,8 @@ class LocalModelInferenceHandlerFactory:
                 upstream_port=self.upstream_port,
                 timeout_seconds=self.timeout_seconds,
                 model=selection.descriptor,
+                model_discovery=self.model_discovery,
+                preferred_model_id=self.preferred_model_id,
             )
         except LocalModelInferenceGatewayError:
             if lease is not None:
