@@ -568,6 +568,7 @@ class WindowsSupervisorExecutionLifecycle:
                         server.serve(on_listening=listening.set)
                     except BaseException as exc:
                         self._inference_error = exc
+                        listening.set()
 
                 self._inference_thread = threading.Thread(
                     target=serve_inference,
@@ -594,6 +595,10 @@ class WindowsSupervisorExecutionLifecycle:
             )
 
             def started() -> None:
+                if self._inference_error is not None:
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference pipe failed before harness resume."
+                    ) from self._inference_error
                 child.resume()
                 self._journal_store.append(
                     self.execution_id, sequence=2, state="running",
@@ -639,12 +644,11 @@ class WindowsSupervisorExecutionLifecycle:
                     pass
             raise
         finally:
-            if self._inference_server is not None and self._inference_thread is not None and self._inference_thread.is_alive():
-                try:
-                    self._inference_server.cancel()
-                    self._inference_thread.join(timeout=15.0)
-                except Exception:
-                    pass
+            try:
+                self._stop_inference_server()
+            except Exception:
+                if primary_error is None:
+                    raise
             if self._inference_handler is not None:
                 try:
                     self._inference_handler.close()
