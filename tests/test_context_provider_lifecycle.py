@@ -165,6 +165,7 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
         )
         data_root = tmp_path / "Frankenstein" / "data" / "hindsight"
         assert kwargs["cwd"] == data_root / "work"
+        assert kwargs["env"]["PYTHON_DOTENV_DISABLED"] == "true"
         assert kwargs["env"]["HINDSIGHT_API_DATABASE_BACKEND"] == "postgresql"
         assert kwargs["env"]["HINDSIGHT_API_DATABASE_URL"] == "pg0"
         assert "HINDSIGHT_API_READ_DATABASE_URL" not in kwargs["env"]
