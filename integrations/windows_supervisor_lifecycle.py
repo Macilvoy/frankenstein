@@ -468,7 +468,10 @@ class WindowsSupervisorExecutionLifecycle:
                         or not callable(getattr(handler, "close", None))):
                     close = getattr(handler, "close", None)
                     if callable(close):
-                        close()
+                        try:
+                            close()
+                        except Exception:
+                            pass
                     raise WindowsSupervisorLifecycleError(
                         "Inference frame handler factory returned an invalid handler."
                     )
@@ -671,6 +674,12 @@ class WindowsSupervisorExecutionLifecycle:
                 except Exception as exc:
                     if primary_error is None and cleanup_error is None:
                         cleanup_error = exc
+            if self._inference_thread is not None and self._inference_thread.is_alive():
+                self._inference_thread.join(timeout=5.0)
+                if self._inference_thread.is_alive() and primary_error is None and cleanup_error is None:
+                    cleanup_error = WindowsSupervisorLifecycleError(
+                        "Inference pipe thread remained active after child teardown."
+                    )
             if capture is not None:
                 try:
                     capture.close()
