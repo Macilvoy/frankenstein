@@ -964,6 +964,7 @@ def create_application(
                             if hindsight_executable is not None and hindsight_executable.is_file()
                             else None
                         ),
+                        discover_executable_from_path=False,
                     )
                     diagnostics.append(
                         "Local Hindsight read-only memory provider configured "
