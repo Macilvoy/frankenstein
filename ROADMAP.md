@@ -3562,7 +3562,7 @@ The HTTP compatibility path and supervisor wiring are now implemented:
   process. The full-trust supervisor does not host this HTTP listener, and no
   machine-wide loopback exemption is used.
 - The wrapper creates persistent, credential-free Hermes and OMP profiles
-  under the task AppContainer profile's private LocalState directory. The same
+  under the task AppContainer profile's private LocalAppData (AC) directory. The same
   profile is reused across attempts for a task, preserving native session
   IDs without sharing sessions across tasks or projects. The harness receives
   only a fresh execution-scoped local bridge capability; the stored Unsloth
