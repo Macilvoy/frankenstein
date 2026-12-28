@@ -62,3 +62,23 @@ See
 for the security contract and remaining implementation gates. Do not copy the
 key into global environment variables, harness configuration files, task
 descriptions, or logs.
+
+
+### AppContainer inference bridge status (2026-12-28)
+
+The HTTP-to-pipe bridge and AppContainer harness wrapper are implemented but
+are not enabled by the installed Hermes/OMP worker. The wrapper is designed
+to run inside the same AppContainer and Job Object as the harness: it connects
+to the supervisor's authenticated inference named pipe and serves the
+OpenAI-compatible HTTP endpoint on AppContainer-local loopback for the
+harness sibling process. The wrapper's local API key is a fresh
+execution-scoped capability, not the stored Unsloth API key. The upstream key
+remains only in the supervisor gateway.
+
+Do not run the bridge in the full-trust supervisor and expect an AppContainer
+harness to reach it over loopback. Do not add a machine-wide loopback
+exemption. The target-Windows acceptance test
+`test_native_appcontainer_harness_wrapper_hosts_http_bridge_for_sibling`
+must pass before wiring the wrapper into installed Hermes/OMP launch. Private
+Hermes/OMP configuration overlays and real inference verification remain
+outstanding.
