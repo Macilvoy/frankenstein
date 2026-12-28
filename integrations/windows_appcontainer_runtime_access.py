@@ -1,9 +1,4 @@
-"""Temporary, least-privilege read/execute access for AppContainer harness runtimes.
-
-The package SID receives access only to the interpreter/runtime directories and
-specific launcher entry points needed for one supervised execution. Grants are
-revoked after the child Job Object is closed.
-"""
+"""Temporary, least-privilege read/execute access for AppContainer harness runtimes."""
 from __future__ import annotations
 
 import os
@@ -32,8 +27,9 @@ def _checked_path(value: str | os.PathLike[str], *, directory: bool) -> Path:
         resolved = path.resolve(strict=True)
     except OSError:
         raise WindowsAppContainerRuntimeAccessError("A required runtime path is unavailable.") from None
-    if _is_reparse(path) or _is_reparse(resolved):
-        raise WindowsAppContainerRuntimeAccessError("Runtime paths cannot traverse reparse points.")
+    for component in (path, *path.parents):
+        if component.exists() and _is_reparse(component):
+            raise WindowsAppContainerRuntimeAccessError("Runtime paths cannot traverse reparse points.")
     if directory and not resolved.is_dir():
         raise WindowsAppContainerRuntimeAccessError("A runtime directory is invalid.")
     if not directory and not resolved.is_file():
@@ -50,24 +46,22 @@ def _hermes_embedded_runtime(launcher: Path) -> Path:
         rb"(?i)(?:[A-Z]:\\|\\\\)[ -~]{1,500}?python(?:w)?\.exe",
         data,
     )
-    candidates: list[Path] = []
+    candidates: dict[str, Path] = {}
     for raw in matches:
         value = raw.decode("ascii", errors="ignore").strip().strip('"')
-        if " - " in value:
-            value = value.split(" - ", 1)[0]
         candidate = Path(value)
         if candidate.is_absolute() and candidate.is_file():
-            candidates.append(candidate)
-    unique = {os.path.normcase(str(item.resolve())): item.resolve() for item in candidates}
-    if len(unique) != 1:
+            resolved = candidate.resolve()
+            candidates[os.path.normcase(str(resolved))] = resolved.parent
+    if len(candidates) != 1:
         raise WindowsAppContainerRuntimeAccessError(
             "Hermes launcher must identify exactly one installed Python runtime."
         )
-    return next(iter(unique.values())).parent
+    return next(iter(candidates.values()))
 
 
 class WindowsAppContainerRuntimeAccess:
-    """Own temporary package-SID ACL grants for a single child process tree."""
+    """Own temporary package-SID ACL grants for one supervised process tree."""
 
     def __init__(
         self,
@@ -94,87 +88,79 @@ class WindowsAppContainerRuntimeAccess:
         self._grants: list[Path] = []
         self._closed = False
 
-    def _grant(self, path: Path, permission: str) -> None:
+    def _run_icacls(self, args: list[str], message: str) -> None:
         try:
             result = self._runner(
-                ["icacls", str(path), "/grant", f"*{self.package_sid}:{permission}"],
+                ["icacls", *args],
                 capture_output=True,
                 text=True,
                 check=False,
                 timeout=15,
             )
         except Exception:
-            raise WindowsAppContainerRuntimeAccessError(
-                "Runtime read/execute access could not be prepared."
-            ) from None
+            raise WindowsAppContainerRuntimeAccessError(message) from None
         if getattr(result, "returncode", 1) != 0:
-            raise WindowsAppContainerRuntimeAccessError(
-                "Runtime read/execute access could not be prepared."
-            )
-        self._grants.append(path)
+            raise WindowsAppContainerRuntimeAccessError(message)
 
-    def _revoke(self, path: Path) -> None:
-        try:
-            result = self._runner(
-                ["icacls", str(path), "/remove:g", f"*{self.package_sid}"],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=15,
-            )
-        except Exception:
-            raise WindowsAppContainerRuntimeAccessError(
-                "Temporary runtime access could not be revoked."
-            ) from None
-        if getattr(result, "returncode", 1) != 0:
-            raise WindowsAppContainerRuntimeAccessError(
-                "Temporary runtime access could not be revoked."
-            )
+    def _grant(self, path: Path, permission: str) -> None:
+        self._run_icacls(
+            [str(path), "/grant", f"*{self.package_sid}:{permission}"],
+            "Runtime read/execute access could not be prepared.",
+        )
+        self._grants.append(path)
 
     def open(self) -> "WindowsAppContainerRuntimeAccess":
         if self._closed or self._grants:
             raise WindowsAppContainerRuntimeAccessError("Runtime access lease cannot be reopened.")
-        directories: dict[str, Path] = {}
-        files: dict[str, Path] = {}
+        readable_directories: dict[str, Path] = {}
+        traversal_directories: dict[str, Path] = {}
+        executable_files: dict[str, Path] = {}
+        read_files: dict[str, Path] = {}
 
-        def add_directory(path: Path) -> None:
-            checked = _checked_path(path, directory=True)
-            directories[os.path.normcase(str(checked))] = checked
+        def add_directory(target: Path) -> None:
+            checked = _checked_path(target, directory=True)
+            readable_directories[os.path.normcase(str(checked))] = checked
 
-        def add_file(path: Path) -> None:
-            checked = _checked_path(path, directory=False)
-            files[os.path.normcase(str(checked))] = checked
+        def add_traversal(target: Path) -> None:
+            if target.exists():
+                checked = _checked_path(target, directory=True)
+                traversal_directories[os.path.normcase(str(checked))] = checked
 
-        # The wrapper interpreter and its adjacent DLLs must be readable by the
-        # AppContainer before the wrapper can start.
+        def add_executable(target: Path) -> None:
+            checked = _checked_path(target, directory=False)
+            executable_files[os.path.normcase(str(checked))] = checked
+
+        def add_read_file(target: Path) -> None:
+            checked = _checked_path(target, directory=False)
+            read_files[os.path.normcase(str(checked))] = checked
+
+        # Python wrapper runtime and its adjacent DLLs.
         add_directory(self.python_executable.parent)
-
-        # Native harness distributions commonly keep required DLLs beside the
-        # executable. Grant only that installation directory, never its parent.
+        # Harness runtime/DLLs adjacent to the native executable.
         add_directory(self.harness_executable.parent)
-        add_file(self.harness_executable)
+        add_executable(self.harness_executable)
 
         if self.harness_id == "hermes":
             hermes_root = self.harness_executable.parent.parent
             add_directory(_hermes_embedded_runtime(self.harness_executable))
             add_read_file(hermes_root / "hermes-agent" / "hermes")
-            # The package entry point and runtime live below these directories.
+            # Traversal only: no read access to Hermes' global config or data.
             for ancestor in (
                 hermes_root,
                 hermes_root / "tools",
                 hermes_root / "hermes-agent",
             ):
-                if ancestor.exists():
-                    # Traversal only: do not expose configuration or unrelated
-                    # user data stored beside the Hermes installation.
-                    checked = _checked_path(ancestor, directory=True)
-                    directories.setdefault(os.path.normcase(str(checked)), checked)
+                add_traversal(ancestor)
 
         try:
-            for path in sorted(directories.values(), key=lambda item: len(str(item))):
-                self._grant(path, directory=True)
-            for path in sorted(files.values(), key=lambda item: len(str(item))):
-                self._grant(path, directory=False)
+            for path in sorted(traversal_directories.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(X)")
+            for path in sorted(readable_directories.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(OI)(CI)(RX)")
+            for path in sorted(executable_files.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(RX)")
+            for path in sorted(read_files.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(R)")
         except BaseException:
             try:
                 self.close()
@@ -189,11 +175,13 @@ class WindowsAppContainerRuntimeAccess:
         errors: list[BaseException] = []
         for path in reversed(self._grants):
             try:
-                self._revoke(path)
+                self._run_icacls(
+                    [str(path), "/remove:g", f"*{self.package_sid}"],
+                    "Temporary runtime access could not be revoked.",
+                )
             except BaseException as exc:
                 errors.append(exc)
         if errors:
-            # Keep the lease retryable; never claim access was revoked.
             raise WindowsAppContainerRuntimeAccessError(
                 "One or more temporary runtime ACL grants remain."
             ) from errors[0]
