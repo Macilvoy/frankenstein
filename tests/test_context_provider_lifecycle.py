@@ -89,8 +89,11 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
 
     def fake_popen(args, **kwargs):
         assert args[1:] == ["--host", "127.0.0.1", "--port", "8890"]
-        assert Path(kwargs["env"]["USERPROFILE"]).is_relative_to(
+        assert Path(kwargs["env"]["USERPROFILE"]) == (
             tmp_path / "Frankenstein" / "data" / "hindsight" / "profile"
+        )
+        assert Path(kwargs["env"]["PG0_HOME"]) == (
+            tmp_path / "Frankenstein" / "data" / "hindsight" / "pg0"
         )
         state["started"] = True
         return process
