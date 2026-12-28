@@ -335,7 +335,8 @@ Frankenstein-owned Python environment, then automatically started on the
 dedicated loopback endpoint when available. OpenWiki starts one reusable Node
 bridge per application session instead of spawning a process for every task.
 Only processes started by Frankenstein are stopped at application shutdown;
-healthy user-owned services are reused. See
+a healthy user-owned Hindsight endpoint is reused only when
+`FRANKENSTEIN_HINDSIGHT_URL` explicitly configures it. See
 [Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
 
 ## Managed PostgreSQL activation
