@@ -11,7 +11,7 @@ from uuid import UUID
 from core.context.contracts import ContextEngineProtocol
 from core.context.engine import ContextEngine
 from core.context.evaluation import ContextPreparationMetrics
-from core.context.models import ContextRequest, ContextResult
+from core.context.models import ContextRequest, ContextResult, ContextSecurity
 from core.context.providers import KnowledgeProvider, MemoryProvider
 from core.context.retrieval import RepositoryRetriever
 from core.resources.task_store import TaskResourceStore
@@ -56,6 +56,58 @@ class ContextBuildOutcome:
 
     result: ContextResult
     metrics: ContextPreparationMetrics
+
+
+def _context_budget_for_attempt(attempt: Any | None) -> tuple[int, dict[str, object]]:
+    """Derive a bounded context allowance from the persisted model assignment."""
+    metadata = getattr(attempt, "metadata", {}) if attempt is not None else {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    def positive_int(*names: str) -> int | None:
+        for name in names:
+            value = metadata.get(name)
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                return value
+        return None
+
+    context_window = positive_int(
+        "effective_context_window", "context_window",
+        "context_window_tokens", "max_context_tokens", "max_context",
+    )
+    output_reserve = positive_int(
+        "output_token_reserve", "max_output_tokens", "output_tokens",
+    )
+    harness_overhead = positive_int("harness_context_overhead_tokens")
+    if context_window is not None:
+        output_reserve = output_reserve or min(8192, max(2048, context_window // 8))
+        harness_overhead = harness_overhead or min(4096, max(1024, context_window // 16))
+        budget = context_window - output_reserve - harness_overhead
+        if budget < 1024:
+            raise ValueError(
+                "Assigned model context window leaves less than 1,024 tokens "
+                "for prepared context after output and harness reserves."
+            )
+    else:
+        configured = os.environ.get("FRANKENSTEIN_CONTEXT_TOKEN_BUDGET", "16000")
+        try:
+            budget = int(configured)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "FRANKENSTEIN_CONTEXT_TOKEN_BUDGET must be a positive integer."
+            ) from exc
+        if budget < 1024:
+            raise ValueError(
+                "FRANKENSTEIN_CONTEXT_TOKEN_BUDGET must be at least 1,024."
+            )
+
+    constraints: dict[str, object] = {
+        "context_window": context_window,
+        "output_token_reserve": output_reserve,
+        "harness_overhead_tokens": harness_overhead,
+        "budget_source": "model_assignment" if context_window is not None else "application_default",
+    }
+    return budget, constraints
 
 
 @dataclass
@@ -425,6 +477,7 @@ class ApplicationRuntime:
             task: TaskRecord,
             *,
             events=(),
+            attempt=None,
         ) -> ContextResult:
             approved_capabilities = ()
             approved_criteria = ()
@@ -440,6 +493,23 @@ class ApplicationRuntime:
                 if task.request.checkout_id is not None
                 else None
             )
+            token_budget, model_constraints = _context_budget_for_attempt(attempt)
+            memory_provider = getattr(self.context, "memory_provider", None)
+            memory_config = getattr(memory_provider, "config", None)
+            memory_scope = getattr(memory_config, "authorization_scope", None)
+            project_banks = getattr(memory_config, "project_bank_ids", {})
+            memory_scopes = ()
+            if (
+                task.request.project_id is not None
+                and isinstance(project_banks, dict)
+                and task.request.project_id in project_banks
+                and isinstance(memory_scope, str)
+                and memory_scope.strip()
+            ):
+                # A configured project-to-bank mapping is the explicit
+                # project boundary for read-only Hindsight recall. Do not
+                # grant memory access to unmapped projects.
+                memory_scopes = (memory_scope,)
             context_request = ContextRequest(
                 task_id=str(task.id),
                 task_description=task.request.request,
@@ -448,9 +518,15 @@ class ApplicationRuntime:
                 acceptance_criteria=tuple(dict.fromkeys(
                     (*task.request.acceptance_criteria, *approved_criteria)
                 )),
+                execution_role=getattr(attempt, "role_id", None),
                 context_requirements=tuple(dict.fromkeys(
                     (*task.request.explicit_requirements, *approved_capabilities)
                 )),
+                token_budget=token_budget,
+                model_constraints=model_constraints,
+                security_context=ContextSecurity(
+                    authorization_scopes=memory_scopes,
+                ),
                 task_resources=task.request.task_resources,
             )
             return self._build_context_result(
