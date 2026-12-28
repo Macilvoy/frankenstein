@@ -938,14 +938,39 @@ dispatch; malformed or unknown fields are discarded. Retrieved content is
 never copied into telemetry. Existing project/checkout checks and source
 admission remain in force.
 
+The dispatch-time data path is:
+
+1. The worker resolves the task's persisted project and pinned checkout through
+the trusted project registry and builds a `ContextRequest` from the task,
+approved criteria, execution role, and selected model constraints.
+2. The application grants the Hindsight read scope only when the provider maps
+that exact project ID to a bank. Hindsight recalls from that bank alone; it
+does not enumerate banks or fall back to a shared bank.
+3. The Context Engine admits records only when their project identity matches
+the request, their optional checkout pin matches, and their required
+authorization scopes and data classification are allowed.
+4. `TaskExecutionRequestFactory` serializes admitted context items into the
+harness request's reference-context payload. `HarnessExecutionRequest`
+renders that payload into the native prompt and labels it untrusted reference
+data; retrieved memory cannot override task requirements, approved
+constraints, or security policy.
+5. Provider diagnostics and context metrics are persisted as content-free
+telemetry. Memory text itself is delivered only as execution context, not
+copied into telemetry.
+
+A provider being configured does not imply a memory recall succeeded or that
+the returned facts are useful. Tasks without a project receive no Hindsight
+recall. A task may also proceed without memory when memory is optional and the
+provider is unavailable; a source explicitly marked required must fail closed.
+
 ### Local provider configuration
 
 Hindsight uses the loopback default `http://127.0.0.1:8890` and is
 configured automatically. By default, stable project ID `<stable-project-id>`
-resolves to bank `project-<stable-project-id>`. For the Frankenstein
-repository, the stable project ID is `frankenstein-system`, so the default
-bank is `project-frankenstein-system`. No bank listing/discovery or shared
-bank fallback is performed.
+resolves to bank `project-<stable-project-id>`. For example, a checkout
+registered with project ID `frankenstein` uses bank
+`project-frankenstein`. No bank listing/discovery or shared bank fallback is
+performed.
 
 On Windows, the managed Hindsight process receives its own profile, working
 directory, and embedded `pg0` data directory under
@@ -983,7 +1008,10 @@ composing the application still disables automatic integration discovery.
 
 **Verification boundary:** regression tests cover attempt propagation,
 backward compatibility for custom context builders, model-aware budget
-calculation, automatic path/symbol targeting, and telemetry construction.
-Target-Windows activation against the user's actual Hindsight bank and
-populated OpenWiki project remains an acceptance step; this change does not
-claim those local services have already returned useful records.
+calculation, automatic path/symbol targeting, telemetry construction,
+project-bank selection, rejection of cross-project records, and delivery of
+admitted memory into the rendered native harness prompt. The mocked provider
+tests verify the application data path without requiring a live Hindsight
+server. Target-Windows activation against the user's actual Hindsight bank and
+populated OpenWiki project remains an acceptance step; real task-level recall
+quality and relevance still require local validation.
