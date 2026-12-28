@@ -199,7 +199,7 @@ def test_application_starts_context_providers_only_when_requested():
     application.start_required_services()
     assert provider.started == 0
 
-    application.start_required_services(start_context_providers=True)
+    application._start_context_providers()
     assert provider.started == 1
 
 
