@@ -180,3 +180,47 @@ def test_hindsight_default_project_bank_receives_scoped_read_authorization():
     security = _context_security_for_project(provider, "frankenstein-system")
 
     assert security.authorization_scopes == ("memory:read",)
+
+
+
+def test_hindsight_recall_uses_default_project_bank_without_cross_project_discovery():
+    import json
+
+    from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
+    from core.context.models import ContextSecurity
+
+    calls = []
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit):
+            return json.dumps({"results": []}).encode("utf-8")
+
+    class Opener:
+        def open(self, request, *, timeout):
+            calls.append((request.full_url, timeout))
+            return Response()
+
+    provider = HindsightMemoryProvider(HindsightMemoryConfig())
+    provider._opener = Opener()
+    request = ContextRequest(
+        task_id="task-hindsight-default-bank",
+        task_description="Recall relevant project decisions",
+        project_id="frankenstein-system",
+        security_context=ContextSecurity(
+            authorization_scopes=("memory:read",),
+        ),
+    )
+
+    assert provider.retrieve(request) == ()
+    assert calls[0][0].endswith(
+        "/v1/default/banks/project-frankenstein-system/memories/recall"
+    )
+    assert calls[0][1] == 5.0
