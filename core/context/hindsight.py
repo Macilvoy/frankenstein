@@ -61,8 +61,14 @@ class HindsightMemoryConfig:
                 or not project_id.strip()
                 or not isinstance(bank_id, str)
                 or not bank_id.strip()
+                or "/" in bank_id
+                or "\\" in bank_id
+                or any(ord(character) < 32 or ord(character) == 127 for character in bank_id)
             ):
-                raise ValueError("Project and bank mappings must be non-empty strings.")
+                raise ValueError(
+                    "Project and bank mappings must use non-empty bank IDs "
+                    "without path separators or control characters."
+                )
 
     def bank_id_for_project(self, project_id: str | None) -> str | None:
         """Resolve an explicit override or the stable project-bank convention.
@@ -80,8 +86,7 @@ class HindsightMemoryConfig:
             "/" in project_id
             or "\\" in project_id
             or any(ord(character) < 32 or ord(character) == 127 for character in project_id)
-            or project_id.startswith("_")
-        ):
+         ):
             return None
         return f"project-{project_id}"
 
