@@ -84,6 +84,26 @@ def default_local_model_credential_directories(
     return base / "lifecycle", base / "audit"
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_field")
+        result[key] = value
+    return result
+
+
+def _strict_json_object(raw: bytes) -> dict[str, object]:
+    value = json.loads(
+        raw.decode("utf-8", errors="strict"),
+        object_pairs_hook=_reject_duplicate_json_keys,
+        parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()),
+    )
+    if not isinstance(value, dict):
+        raise ValueError("json_object_required")
+    return value
+
+
 def _request_context(
     *,
     execution_id: str,
@@ -238,9 +258,7 @@ class LocalModelInferenceGatewayHandler:
 
             if stream.method == "POST":
                 try:
-                    body_document = json.loads(bytes(stream.body).decode("utf-8"))
-                    if not isinstance(body_document, dict):
-                        raise ValueError()
+                    _strict_json_object(bytes(stream.body))
                 except (UnicodeError, ValueError, TypeError, RecursionError):
                     self._streams.pop(frame.stream_id, None)
                     self._send_error(send_frame, frame.stream_id, "invalid_request")
@@ -415,7 +433,10 @@ class LocalModelInferenceGatewayHandler:
                 )
         finally:
             if connection is not None:
-                connection.close()
+                try:
+                    connection.close()
+                except OSError:
+                    pass
             with self._lock:
                 self._streams.pop(stream.stream_id, None)
 
