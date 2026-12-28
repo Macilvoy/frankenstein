@@ -6,16 +6,15 @@ was already running, or stop a process it did not start.
 
 ## Worker startup and shutdown
 
-When a worker service is created, `ApplicationRuntime.start_required_services()`:
-
-1. Starts and verifies the configured Frankenstein-managed PostgreSQL cluster.
-2. Starts configured local context providers.
-3. Reuses a healthy Hindsight endpoint instead of launching a second instance.
-4. Starts one OpenWiki Node bridge when the package is installed and discoverable.
-5. Keeps provider processes available across tasks in that application session.
-6. Closes the Context Engine before closing the environment when the worker
-   application shuts down. Only child processes created by that application
-   are stopped.
+When `ApplicationRuntime.create_worker_service()` is called, it first validates
+worker composition, then starts required managed services (including the
+configured Frankenstein-managed PostgreSQL cluster), and then activates the
+Context Engine's local providers for that worker application session. Hindsight
+reuses a healthy endpoint or starts its configured local executable; OpenWiki
+starts one Node bridge when its package is installed and discoverable. Both
+remain available across tasks in that session. On shutdown, the Context Engine
+closes before the environment manager; only child processes created by that
+application are stopped.
 
 `frank doctor` remains read-only. It inspects services; it does not start,
 stop, install, or repair them. Provider startup failures are recorded as
