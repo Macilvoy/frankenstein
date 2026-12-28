@@ -193,14 +193,12 @@ frame handler and factory:
 
 The route set is an initial safe subset, not yet a claim that installed Hermes
 and OMP traffic is fully compatible. Real protocol capture is still required.
-The factory is not yet configured in the installed worker bootstrap. The
-HTTP-to-pipe bridge and AppContainer harness wrapper now exist, with portable
-bridge/wrapper tests and an opt-in native sibling-process acceptance test.
-The installed worker composition now exposes an explicit
-`enable_local_model_inference` opt-in. When enabled, the detached supervisor
-creates the existing credential-leased handler and wraps the original harness
-command with this AppContainer wrapper. The option remains false by default
-until target-Windows acceptance and actual Hermes/OMP protocol capture pass.
+The installed worker bootstrap can create the trusted handler factory through
+the explicit `enable_local_model_inference` opt-in; the default remains
+disabled. The HTTP-to-pipe bridge and AppContainer harness wrapper have
+portable tests, and native acceptance runs in the Windows CI workflow. Keep
+the opt-in disabled until the installed Hermes/OMP protocols and real local
+inference have been verified.
 
 ## Gateway security contract
 
