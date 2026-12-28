@@ -2056,6 +2056,27 @@ def _supervisor_deployment_cli_options(args) -> tuple[str, ...]:
     return tuple(item for pair in pairs for item in pair)
 
 
+def _default_global_resource_root() -> Path:
+    """Return the managed global resource store, honoring an explicit override."""
+    configured = os.environ.get("FRANKENSTEIN_GLOBAL_RESOURCE_ROOT")
+    if configured is not None:
+        if not configured.strip():
+            raise ValueError("FRANKENSTEIN_GLOBAL_RESOURCE_ROOT must not be empty.")
+        return Path(configured).expanduser()
+
+    if os.name == "nt":
+        data_root = Path(
+            os.environ.get("LOCALAPPDATA")
+            or (Path.home() / "AppData" / "Local")
+        )
+    else:
+        data_root = Path(
+            os.environ.get("XDG_DATA_HOME")
+            or (Path.home() / ".local" / "share")
+        ).expanduser()
+    return data_root / "Frankenstein" / "resources" / "global"
+
+
 def _create_cli_application(args=None) -> ApplicationRuntime:
     """Compose the shared runtime and start configured required services."""
     config_root = Path(__file__).resolve().parents[1] / "config"
@@ -2114,6 +2135,7 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
     application = create_application(
         auto_activate_integrations=worker_session,
         database_bootstrap_config_root=(config_root if database_configured else None),
+        global_resource_root=_default_global_resource_root(),
         harness_registry_factory=registry_factory,
     )
     composition = composition_holder.get("value")
