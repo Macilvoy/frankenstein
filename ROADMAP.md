@@ -391,10 +391,11 @@ in Phase 4.
 5. Build the optional dashboard against the same API.
 6. Integrate managed dependencies as their consuming subsystems require them.
 
-Hindsight and OpenWiki are local, read-only context providers. Their presence
-is discovered automatically when configured/installed; a stopped provider
-does not block Frankenstein startup. Hindsight requires an explicit
-project-to-bank mapping, and no project may read another project's bank.
+Hindsight and OpenWiki are local, read-only context providers. They are
+discovered automatically; a stopped provider does not block Frankenstein
+startup. Hindsight resolves `project-<stable-project-id>` by default and
+supports explicit per-project overrides. No project may read another
+project's bank.
 
 ---
 
@@ -3388,8 +3389,10 @@ The CLI application activation path invokes the required-service gate whenever P
 - Project tasks automatically promote safe backticked repository paths and
   code-like identifiers into bounded path/symbol retrieval. The local code
   index is not built for ordinary prose-only requests.
-- Hindsight is configured from the project-bank mapping without a separate
-  enable flag; authorization remains read-only and project-scoped. OpenWiki
+- Hindsight is configured automatically and resolves
+  `project-<stable-project-id>` by default, with optional explicit
+  per-project overrides; authorization remains read-only and project-scoped.
+  OpenWiki
   is discovered from its local package/Node installation without a separate
   enable flag. Provider outages remain diagnostics and do not block
   Frankenstein startup or task execution.
