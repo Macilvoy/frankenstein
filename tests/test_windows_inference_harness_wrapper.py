@@ -119,7 +119,10 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
     assert "http://127.0.0.1:43210/v1" in config
     assert "local/Qwen4-32B" in config
     assert "32768" in config
-    assert "8192" in config
+    if harness_id == "omp":
+        assert "8192" in config
+    else:
+        assert "8192" not in config
     assert "FRANKENSTEIN_LOCAL_MODEL_ID" not in environment
     assert "FRANKENSTEIN_LOCAL_MODEL_CONTEXT_WINDOW" not in environment
     assert "FRANKENSTEIN_LOCAL_MODEL_MAX_OUTPUT_TOKENS" not in environment
@@ -181,7 +184,10 @@ def test_private_harness_config_refreshes_existing_task_overlay(tmp_path, harnes
     assert "model/second" in content
     assert "model/first" not in content
     assert "32768" in content
-    assert "4096" in content
+    if harness_id == "omp":
+        assert "4096" in content
+    else:
+        assert "4096" not in content
     assert not list(config_path.parent.glob(".frankenstein-config-*.tmp"))
 
 
