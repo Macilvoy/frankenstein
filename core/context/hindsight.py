@@ -148,7 +148,7 @@ class HindsightMemoryProvider:
         startup_timeout_seconds: float = 90.0,
         credential_provider: CredentialProvider | None = None,
         credential_reference: CredentialReference | None = None,
-        local_model_base_url: str = "http://127.0.0.1:49994/v1",
+        local_model_base_url: str = "http://127.0.0.1:8888/v1",
         local_model_name: str | None = None,
         local_model_discovery: LocalOpenAIModelDiscovery | None = None,
     ) -> None:
@@ -186,7 +186,7 @@ class HindsightMemoryProvider:
             discovery_host = "127.0.0.1"
         self.local_model_discovery = local_model_discovery or LocalOpenAIModelDiscovery(
             host=discovery_host,
-            port=parsed_model_url.port or 49994,
+            port=parsed_model_url.port or 8888,
         )
         self._active_local_model_name: str | None = None
         self._opener = build_opener(_RejectRedirects())
