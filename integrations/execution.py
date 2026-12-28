@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from math import isfinite
 from typing import Any, Callable
 
 from core.orchestrator.models import AttemptStatus, TaskStatus
@@ -40,6 +41,109 @@ _TERMINAL = {
     AttemptStatus.INTERRUPTED,
     AttemptStatus.CANCELLED,
 }
+
+
+_CONTEXT_TELEMETRY_INTEGER_FIELDS = (
+    "item_count",
+    "estimated_tokens",
+    "original_estimated_tokens",
+    "deduplicated_items",
+    "omitted_items",
+    "compressed_items",
+    "rejected_compressions",
+    "compression_attempted_items",
+    "compression_tokens_saved",
+    "retrieval_requested_path_count",
+    "retrieval_requested_paths_found",
+    "retrieval_requested_paths_retrieved",
+    "retrieved_file_count",
+    "retrieved_bytes",
+    "cache_entries",
+    "cache_bytes",
+    "cache_hits",
+    "cache_misses",
+    "cache_evictions",
+)
+
+
+def _validated_context_engine_telemetry(
+    request_metadata: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return bounded content-free context metrics; ignore malformed metadata."""
+    raw = request_metadata.get("context_engine")
+    if not isinstance(raw, dict):
+        return None
+
+    result: dict[str, Any] = {}
+    role = raw.get("execution_role")
+    if role is not None:
+        if not isinstance(role, str) or not role.strip() or len(role) > 128:
+            return None
+        result["execution_role"] = role
+
+    budget = raw.get("token_budget")
+    if budget is not None and (
+        isinstance(budget, bool) or not isinstance(budget, int) or budget < 1
+    ):
+        return None
+    result["token_budget"] = budget
+
+    for name in _CONTEXT_TELEMETRY_INTEGER_FIELDS:
+        value = raw.get(name, 0)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or value < 0
+            or value > 2_147_483_647
+        ):
+            return None
+        result[name] = value
+
+    compression_ms = raw.get("compression_ms", 0.0)
+    if (
+        isinstance(compression_ms, bool)
+        or not isinstance(compression_ms, (int, float))
+        or not isfinite(compression_ms)
+        or compression_ms < 0
+    ):
+        return None
+    result["compression_ms"] = float(compression_ms)
+
+    budget_exceeded = raw.get("budget_exceeded", False)
+    if not isinstance(budget_exceeded, bool):
+        return None
+    result["budget_exceeded"] = budget_exceeded
+
+    providers = raw.get("providers", ())
+    if not isinstance(providers, (tuple, list)) or len(providers) > 16:
+        return None
+    normalized_providers = []
+    for provider in providers:
+        if not isinstance(provider, dict):
+            return None
+        category = provider.get("category")
+        status = provider.get("status")
+        required = provider.get("required")
+        received = provider.get("records_received")
+        admitted = provider.get("records_admitted")
+        if (
+            not isinstance(category, str) or not category.strip() or len(category) > 64
+            or not isinstance(status, str) or not status.strip() or len(status) > 64
+            or not isinstance(required, bool)
+            or isinstance(received, bool) or not isinstance(received, int) or received < 0
+            or isinstance(admitted, bool) or not isinstance(admitted, int) or admitted < 0
+            or received > 2_147_483_647 or admitted > 2_147_483_647
+        ):
+            return None
+        normalized_providers.append({
+            "category": category,
+            "status": status,
+            "required": required,
+            "records_received": received,
+            "records_admitted": admitted,
+        })
+    result["providers"] = normalized_providers
+    return result
 
 
 class HarnessExecutionCoordinator:
@@ -304,6 +408,9 @@ class HarnessExecutionCoordinator:
 
         started_at = datetime.now(timezone.utc)
         dispatch_metadata = dict(attempt.metadata or {})
+        context_telemetry = _validated_context_engine_telemetry(request.metadata)
+        if context_telemetry is not None:
+            dispatch_metadata["context_engine"] = context_telemetry
         dispatch_metadata["dispatch_state"] = "starting"
         dispatch_metadata["dispatch_requested_at"] = (
             started_at.isoformat()
