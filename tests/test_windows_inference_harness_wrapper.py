@@ -75,10 +75,13 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
             "PATHEXT", "COMSPEC",
         }
     }
+    monkeypatch.chdir(tmp_path)
     source.update({
         "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "z" * 48,
         "FRANKENSTEIN_HARNESS_ID": harness_id,
+        "FRANKENSTEIN_TASK_ID": "task-wrapper-test",
+        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(tmp_path / ".frankenstein" / "harness-state"),
         "CAPTURE_PATH": str(output_path),
     })
     child_code = (
@@ -114,7 +117,7 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
         config_root = environment["PI_CODING_AGENT_DIR"]
         assert "api: \"openai-completions\"" in config
         assert "apiKey: FRANKENSTEIN_LOCAL_MODEL_API_KEY" in config
-    assert not Path(config_root).exists()
+    assert Path(config_root).exists()
     bridge = _FakeBridge.instances[-1]
     assert bridge.started is True
     assert bridge.closed is True
