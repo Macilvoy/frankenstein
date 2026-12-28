@@ -199,6 +199,8 @@ class LocalModelInferenceGatewayHandler:
 
             stream = self._streams.get(frame.stream_id)
             if stream is None:
+                if frame.kind is FrameKind.CANCEL:
+                    return
                 raise LocalModelInferenceGatewayError("Inference stream is unavailable.")
 
             if frame.kind is FrameKind.REQUEST_DATA:
@@ -217,7 +219,8 @@ class LocalModelInferenceGatewayHandler:
                         connection.close()
                     except OSError:
                         pass
-                self._streams.pop(frame.stream_id, None)
+                if stream.thread is None:
+                    self._streams.pop(frame.stream_id, None)
                 return
 
             if frame.kind is not FrameKind.REQUEST_END:
