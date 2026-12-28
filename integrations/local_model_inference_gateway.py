@@ -146,6 +146,7 @@ class LocalModelInferenceGatewayHandler:
         lease: CredentialLease,
         audit_storage: CredentialAuditStorage,
         execution_id: str,
+        lease_registry: CredentialLeaseRegistry | None = None,
         target_harness: str,
         task_id: str,
         attempt_id: str,
@@ -187,6 +188,7 @@ class LocalModelInferenceGatewayHandler:
             raise LocalModelInferenceGatewayError("Inference request budget is invalid.")
 
         self._lease = lease
+        self._lease_registry = lease_registry or CredentialLeaseRegistry()
         self._audit_storage = audit_storage
         self._execution_id = execution_id
         self._target_harness = target_harness
@@ -655,6 +657,7 @@ class LocalModelInferenceHandlerFactory:
                 lease=lease,
                 audit_storage=audit_storage,
                 execution_id=execution_id,
+                lease_registry=lease_registry,
                 target_harness=harness_id,
                 task_id=task_id,
                 attempt_id=attempt_id,
