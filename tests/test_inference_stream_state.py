@@ -66,6 +66,6 @@ def test_stream_rejects_wrong_stream_id_and_supports_cancel():
     stream_id = uuid4()
     validator = InferenceStreamValidator(stream_id)
     with pytest.raises(InferenceProtocolError, match="stream_id_mismatch"):
-        validator.accept(InferenceFrame(FrameKind.REQUEST_START, uuid4()))
+        validator.accept(InferenceFrame(FrameKind.REQUEST_START, uuid4(), b'{}'))
     validator.accept(InferenceFrame(FrameKind.REQUEST_START, stream_id, b'{}'))
     assert validator.accept(InferenceFrame(FrameKind.CANCEL, stream_id)) is StreamState.CANCELLED
