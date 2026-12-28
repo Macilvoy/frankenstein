@@ -39,6 +39,8 @@ def test_hindsight_receives_stored_key_only_in_child_environment(monkeypatch, tm
     def fake_popen(*args, **kwargs):
         child_environment.update(kwargs["env"])
         captured.update(kwargs["env"])
+        child_environment.clear()
+        child_environment.update(kwargs["env"])
         return process
 
     provider = HindsightMemoryProvider(
