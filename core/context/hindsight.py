@@ -140,7 +140,7 @@ class HindsightMemoryProvider:
         config: HindsightMemoryConfig,
         *,
         executable: str | None = None,
-        discover_executable_from_path: bool = True,
+        discover_executable_from_path: bool = False,
         reuse_existing_endpoint: bool = False,
         startup_timeout_seconds: float = 90.0,
     ) -> None:
