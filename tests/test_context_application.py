@@ -424,3 +424,60 @@ def test_worker_context_builder_preserves_legacy_signature():
 
     assert worker._invoke_context_builder("task", events, object()) == "legacy"
     assert captured == {"task": "task", "events": events}
+
+
+
+def test_create_application_discovers_local_context_providers_without_enable_flags(
+    monkeypatch, tmp_path,
+):
+    from core.application import create_application
+
+    captured = {}
+
+    class LocalEnvironment(StubEnvironment):
+        def integration_activation_allowed(self, identifier):
+            return False
+
+        def get_runtime_adapter(self, identifier):
+            return None
+
+    class FakeHindsight:
+        def __init__(self, config):
+            self.config = config
+
+    class FakeOpenWiki:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(
+        "core.application.EnvironmentManager",
+        lambda **kwargs: LocalEnvironment(),
+    )
+    monkeypatch.setattr(
+        "core.application.HindsightMemoryProvider",
+        lambda config: captured.setdefault("hindsight", FakeHindsight(config)),
+    )
+    monkeypatch.setattr(
+        "core.application.OpenWikiKnowledgeProvider",
+        lambda **kwargs: captured.setdefault("openwiki", FakeOpenWiki(**kwargs)),
+    )
+    monkeypatch.setenv(
+        "FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS",
+        '{"sample-project":"sample-project-bank"}',
+    )
+    monkeypatch.setenv(
+        "FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT",
+        str(tmp_path / "openwiki"),
+    )
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_ENABLED", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_ENABLED", raising=False)
+
+    application = create_application(auto_activate_integrations=True)
+    try:
+        assert isinstance(application.context.memory_provider, FakeHindsight)
+        assert isinstance(application.context.knowledge_provider, FakeOpenWiki)
+        assert application.context.memory_provider.config.project_bank_ids == {
+            "sample-project": "sample-project-bank",
+        }
+    finally:
+        application.close()
