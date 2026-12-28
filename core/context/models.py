@@ -160,7 +160,8 @@ class ContextRequest:
 
         supported_required_sources = {"memory", "knowledge"}
         if any(
-            source not in supported_required_sources
+            not isinstance(source, str)
+            or source not in supported_required_sources
             for source in self.required_sources
         ):
             raise ValueError(
