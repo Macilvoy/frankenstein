@@ -131,7 +131,7 @@ def build_private_harness_config(
             '  provider: "custom"\n'
             f"  base_url: {quoted_url}\n"
             f'  api_key: "${{{_LOCAL_API_KEY_ENV}}}"\n'
-            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\n"
+            + (f"  context_length: {context_window}\n" if context_window is not None else "")
         )
         path = os.path.join(root_path, "config.yaml")
         environment = {"HERMES_HOME": root_path}
@@ -146,7 +146,9 @@ def build_private_harness_config(
             "    authHeader: true\n"
             "    models:\n"
             f"      - id: {quoted_model}\n"
-            '        name: "Frankenstein Local Qwen4"\n'
+            '        name: "Frankenstein Local Model"\n'
+            + (f"        contextWindow: {context_window}\n" if context_window is not None else "")
+            + (f"        maxTokens: {max_output_tokens}\n" if max_output_tokens is not None else "")
             f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\n"
             f"        maxTokens: {_LOCAL_MAX_TOKENS}\n"
         )
