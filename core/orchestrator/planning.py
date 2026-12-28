@@ -151,8 +151,8 @@ class RoutingCandidate:
     latency_seconds: float = 60.0
     estimated_cost: float = 0.0
     max_context_tokens: int | None = None
-    max_output_tokens: int | None = None
     metadata: Mapping[str, str] = field(default_factory=dict)
+    max_output_tokens: int | None = None
 
     def __post_init__(self) -> None:
         if not self.harness_id.strip() or not self.model_id.strip():
