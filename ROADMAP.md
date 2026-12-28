@@ -3476,3 +3476,35 @@ acceptance, and real local-model inference remain required. Automatic
 Hermes/OMP local-model credential delivery stays disabled until every
 security and operational gate in
 `docs/architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md` passes.
+
+
+## M39.2 — Optional supervisor ownership for inference IPC (implemented; gateway pending)
+
+The detached Windows supervisor can now own an explicitly injected inference
+frame handler and its execution-scoped pipe:
+
+- The trusted handler factory is a composition dependency, never a bootstrap
+  request field. It receives the persisted task/attempt selectors, harness ID,
+  and supervisor-generated execution ID before the child is launched. This
+  allows missing credentials or authorization to fail before child startup.
+- Enabling the hook requires AppContainer isolation. The supervisor removes
+  caller-supplied broker/inference pipe environment values and injects only
+  `FRANKENSTEIN_INFERENCE_PIPE` with its generated named-pipe endpoint.
+- The server is bound to the actual child's package SID and Job Object, is
+  started before child resume, and is cancelled/joined on terminal completion,
+  launch failure, or shutdown. The supervisor closes the handler after the
+  pipe stops; handler initialization, frame-handler, and cleanup failures are
+  surfaced through fixed safe lifecycle errors rather than raw exception text.
+- Portable lifecycle/composition tests verify startup ordering, authenticated
+  peer binding, endpoint-only environment delivery, and handler teardown.
+  The full Windows regression suite passed on Python 3.12 and 3.13 in run
+  [\#350](https://github.com/Macilvoy/frankenstein/actions/runs/52323813692).
+
+**Still disabled by default:** the installed Hermes/OMP worker composition
+provides no inference handler factory yet. The next milestone is the trusted
+upstream gateway: credential authorization/lease retrieval, fixed local-model
+origin and route allowlist, bounded HTTP request translation, streamed response
+forwarding, cancellation, timeouts, and redaction-safe errors. Then capture
+real Hermes 1.0.2 and OMP 19.8.6 traffic, add their private configuration
+adapters, wire the default worker bootstrap, run the opt-in native AppContainer
+acceptance tests on the target Windows machine, and prove real local inference.
