@@ -2115,9 +2115,7 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
         application._windows_supervisor_startup_recovery = composition.startup_recovery
         application._windows_supervisor_recover_before_ready = True
     try:
-        application.start_required_services(
-            start_context_providers=worker_session,
-        )
+        application.start_required_services()
     except Exception:
         application.close()
         raise
