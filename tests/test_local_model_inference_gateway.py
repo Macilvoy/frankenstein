@@ -151,38 +151,6 @@ def test_gateway_forwards_only_allowlisted_openai_request_and_streams_response(t
     assert "test-local-key" not in repr(audit_events)
 
 
-@pytest.mark.parametrize(
-    ("metadata", "expected_code"),
-    [
-        (
-            {"method": "POST", "path": "https://attacker.invalid/v1/chat/completions"},
-            "route_not_allowed",
-        ),
-        (
-            {
-                "method": "POST",
-                "path": "/v1/chat/completions",
-                "headers": {"authorization": "Bearer attacker"},
-            },
-            "invalid_request",
-        ),
-        (
-            {
-                "method": "GET",
-                "path": "/v1/chat/completions",
-            },
-            "route_not_allowed",
-        ),
-        (
-            {
-                "method": "POST",
-                "path": "/v1/chat/completions",
-                "headers": {"Accept": "application/json", "accept": "text/event-stream"},
-            },
-            "invalid_request",
-        ),
-    ],
-)
 
 def test_gateway_tracks_model_swaps_between_requests_in_same_execution(tmp_path):
     captured_models = []
@@ -244,6 +212,39 @@ def test_gateway_tracks_model_swaps_between_requests_in_same_execution(tmp_path)
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+@pytest.mark.parametrize(
+    ("metadata", "expected_code"),
+    [
+        (
+            {"method": "POST", "path": "https://attacker.invalid/v1/chat/completions"},
+            "route_not_allowed",
+        ),
+        (
+            {
+                "method": "POST",
+                "path": "/v1/chat/completions",
+                "headers": {"authorization": "Bearer attacker"},
+            },
+            "invalid_request",
+        ),
+        (
+            {
+                "method": "GET",
+                "path": "/v1/chat/completions",
+            },
+            "route_not_allowed",
+        ),
+        (
+            {
+                "method": "POST",
+                "path": "/v1/chat/completions",
+                "headers": {"Accept": "application/json", "accept": "text/event-stream"},
+            },
+            "invalid_request",
+        ),
+    ],
+)
 
 def test_gateway_rejects_untrusted_route_and_header_metadata(tmp_path, metadata, expected_code):
     handler = _handler(tmp_path)
