@@ -198,6 +198,7 @@ def test_installed_entrypoint_loads_config_with_explicit_trust_anchors(monkeypat
         "--trusted-directory-file-index", "456",
         "--trusted-directory-dacl-sddl", "D:P(A;;FA;;;SY)",
         "--trusted-file-dacl-sddl", "D:P(A;;FA;;;SY)",
+        "--enable-local-model-inference",
     ])
 
     assert result == 0
@@ -207,6 +208,7 @@ def test_installed_entrypoint_loads_config_with_explicit_trust_anchors(monkeypat
         "deployment": deployment,
         "database_config_root": str(database_root),
         "database_schema": None,
+        "enable_local_model_inference": True,
     }
 
 
