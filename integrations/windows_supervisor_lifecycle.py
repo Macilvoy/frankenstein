@@ -711,7 +711,7 @@ class WindowsSupervisorExecutionLifecycle:
         if self._inference_error is not None:
             raise WindowsSupervisorLifecycleError(
                 "Inference pipe failed during harness execution."
-            ) from self._inference_error
+            ) from None
 
     def recover_completed(self) -> RecoveredSupervisorAcknowledgement:
         """Reconcile a previously completed execution using its DPAPI capability."""
