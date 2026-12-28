@@ -231,8 +231,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     return 0
                 if record is None:
                     request = _local_model_lifecycle_request("initialize")
-                    if not authorizer.authorize(request).authorized:
-                        raise CredentialAuthorizationError("Local-model credential initialization was denied.")
+                    delete_request = _local_model_lifecycle_request("delete_provider_entry")
+                    if (
+                        not authorizer.authorize(request).authorized
+                        or not authorizer.authorize(delete_request).authorized
+                    ):
+                        raise CredentialAuthorizationError("Local-model credential revocation was denied.")
                     manager.initialize(reference, request)
                 if provider_present:
                     manager.delete_provider_entry(
