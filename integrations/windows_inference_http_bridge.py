@@ -258,6 +258,9 @@ class _BoundedThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self._slots = threading.BoundedSemaphore(max_concurrency)
         super().__init__(address, handler)
 
+    def handle_error(self, request, client_address):
+        return
+
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):
             try:
