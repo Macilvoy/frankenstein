@@ -148,9 +148,10 @@ def make_lifecycle(
     tmp_path, *, manifest_fails=False, appcontainer_isolation=False,
     inference_endpoint_id=None, inference_frame_handler_factory=None,
     inference_pipe_api_factory=None, child_factory=None, environment=None,
+    child_instance=None,
 ):
     events = []
-    child = FakeChild(events)
+    child = child_instance or FakeChild(events)
     journal = FakeJournalStore(events)
     reconciliation = object.__new__(PostgresSupervisorReconciliationStore)
     reconciliation.persist_terminal_ack = lambda **kwargs: (
@@ -375,11 +376,12 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
             self.closed.append(handle)
 
     api = BlockingInferenceApi()
+    child = FakeChild(factory_events)
 
     def child_factory(command, *, cwd, environment):
         factory_events.append("child-create")
         observed["environment"] = dict(environment)
-        return FakeChild(factory_events)
+        return child
 
     lifecycle, child, lifecycle_events, journal = make_lifecycle(
         tmp_path,
@@ -388,6 +390,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
         inference_frame_handler_factory=handler_factory,
         inference_pipe_api_factory=lambda: api,
         child_factory=child_factory,
+        child_instance=child,
         environment={
             "PATH": "C:\\Windows",
             "FRANKENSTEIN_INFERENCE_PIPE": "untrusted-pipe",
