@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,33 @@ from integrations.windows_supervisor_suspended_child import WindowsSuspendedChil
 
 class WindowsAppContainerChildError(RuntimeError):
     """An AppContainer harness child could not be owned safely."""
+
+
+def _safe_creation_failure(error: BaseException) -> str:
+    """Summarize native creation failures without exposing paths or arguments."""
+    if isinstance(error, OSError):
+        operation = None
+        if len(error.args) > 1 and isinstance(error.args[1], str):
+            match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,63}) failed", error.args[1])
+            if match:
+                operation = match.group(1)
+        code = getattr(error, "winerror", None)
+        if isinstance(code, int):
+            return f"{operation or 'Windows API'} (Windows error {code})"
+        return operation or "Windows process creation error"
+    return type(error).__name__
+
+
+def _safe_cleanup_failure(error: BaseException) -> str:
+    # Runtime-access exceptions are authored to contain only fixed, redacted
+    # stage/reason text. Never surface arbitrary exception messages here.
+    from integrations.windows_appcontainer_runtime_access import (
+        WindowsAppContainerRuntimeAccessError,
+    )
+
+    if isinstance(error, WindowsAppContainerRuntimeAccessError):
+        return str(error)
+    return type(error).__name__
 
 
 class WindowsAppContainerChildProcess:
@@ -90,17 +118,30 @@ class WindowsAppContainerChildProcess:
                 command, cwd=cwd, environment=child_environment,
                 appcontainer_sid=profile.package_sid,
             )
-        except BaseException:
-            # Revoke any runtime grants before releasing the profile.
+        except BaseException as creation_error:
+            # Revoke any runtime grants before releasing the profile. Preserve
+            # both failure stages: the original Win32 error identifies why
+            # CreateProcess failed, while cleanup failure means the profile
+            # must remain available for safe manual recovery.
             if runtime_access is not None:
                 try:
                     runtime_access.close()
-                except Exception:
-                    # Keep the profile if ACL cleanup cannot be confirmed.
+                except Exception as cleanup_error:
                     raise WindowsAppContainerChildError(
-                        "Runtime access cleanup failed after child creation failure."
+                        "AppContainer child creation failed "
+                        f"({_safe_creation_failure(creation_error)}); "
+                        "runtime access cleanup also failed "
+                        f"({_safe_cleanup_failure(cleanup_error)}). "
+                        "The task profile was retained."
                     ) from None
-            profile.close()
+            try:
+                profile.close()
+            except Exception as profile_error:
+                raise WindowsAppContainerChildError(
+                    "AppContainer child creation failed "
+                    f"({_safe_creation_failure(creation_error)}); "
+                    f"profile cleanup failed ({type(profile_error).__name__})."
+                ) from None
             raise
         return cls(profile, child, runtime_access)
 
