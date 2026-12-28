@@ -380,3 +380,114 @@ sys.exit(result.returncode)
         assert host_reachable is False, "Host process reached the AppContainer loopback listener."
     finally:
         child.close()
+
+
+@pytest.mark.skipif(
+    not _NATIVE,
+    reason="requires explicit target-Windows inference IPC acceptance opt-in",
+)
+def test_native_appcontainer_harness_wrapper_hosts_http_bridge_for_sibling(tmp_path):
+    execution_id = uuid.uuid4().hex
+    user_sid = current_process_user_sid()
+    token = "f" * 48
+    harness_source = r"""
+import json
+import os
+import urllib.request
+
+url = os.environ["FRANKENSTEIN_LOCAL_MODEL_BASE_URL"].rstrip("/") + "/chat/completions"
+request = urllib.request.Request(
+    url,
+    data=b'{"model":"local","messages":[]}',
+    headers={
+        "Authorization": "Bearer " + os.environ["FRANKENSTEIN_LOCAL_MODEL_API_KEY"],
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    },
+    method="POST",
+)
+with urllib.request.urlopen(request, timeout=10) as response:
+    print(json.dumps({"status": response.status, "body": response.read().decode("utf-8")}))
+"""
+    wrapper_command = [
+        sys.executable,
+        "-m",
+        "integrations.windows_inference_harness_wrapper",
+        "--",
+        sys.executable,
+        "-c",
+        harness_source,
+    ]
+    child = WindowsAppContainerChildProcess.create_suspended(
+        wrapper_command,
+        cwd=tmp_path,
+        environment={
+            **_environment(),
+            "FRANKENSTEIN_INFERENCE_PIPE": (
+                rf"\\.\pipe\frankenstein-inference-{execution_id}"
+            ),
+            "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
+        },
+        execution_id=execution_id,
+    )
+    received = []
+    errors = []
+    listening = threading.Event()
+    response_sent = threading.Event()
+    server = None
+
+    def on_frame(frame):
+        received.append(frame)
+        if frame.kind is FrameKind.REQUEST_END:
+            server.send_frame(InferenceFrame(
+                FrameKind.RESPONSE_START,
+                frame.stream_id,
+                b'{"status":200,"headers":{"content-type":"application/json"}}',
+            ))
+            server.send_frame(InferenceFrame(
+                FrameKind.RESPONSE_DATA,
+                frame.stream_id,
+                b'{"ok":true}',
+            ))
+            server.send_frame(InferenceFrame(FrameKind.RESPONSE_END, frame.stream_id))
+            response_sent.set()
+
+    server = WindowsInferencePipeServer(
+        endpoint_id=execution_id,
+        user_sid=user_sid,
+        package_sid=child.package_sid,
+        job_handle=child.job_handle,
+        on_frame=on_frame,
+    )
+
+    def serve():
+        try:
+            server.serve(on_listening=listening.set)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        assert listening.wait(5), "inference named pipe did not become ready"
+        child.resume()
+        assert child.wait(30) == 0
+        assert response_sent.wait(5)
+        output = child.stdout.read().decode("utf-8", errors="replace")
+        result = json.loads(output.strip())
+        assert result == {"status": 200, "body": '{"ok":true}'}
+        assert server.authenticated_client_pid == child.pid
+        assert [frame.kind for frame in received] == [
+            FrameKind.REQUEST_START,
+            FrameKind.REQUEST_DATA,
+            FrameKind.REQUEST_END,
+        ]
+        start = received[0].payload.decode("utf-8")
+        assert token not in start
+    finally:
+        server.cancel()
+        thread.join(timeout=5)
+        child.close()
+
+    assert not thread.is_alive()
+    assert errors == []
