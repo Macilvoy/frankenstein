@@ -140,6 +140,7 @@ class HindsightMemoryProvider:
         config: HindsightMemoryConfig,
         *,
         executable: str | None = None,
+        discover_executable_from_path: bool = True,
         startup_timeout_seconds: float = 90.0,
     ) -> None:
         if startup_timeout_seconds <= 0:
@@ -148,7 +149,11 @@ class HindsightMemoryProvider:
         self.executable = (
             executable
             or os.environ.get("FRANKENSTEIN_HINDSIGHT_EXECUTABLE")
-            or shutil.which("hindsight-api")
+            or (
+                shutil.which("hindsight-api")
+                if discover_executable_from_path
+                else None
+            )
         )
         self.startup_timeout_seconds = startup_timeout_seconds
         self._opener = build_opener(_RejectRedirects())
