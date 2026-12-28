@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from typing import Any, Callable
 from uuid import UUID
 
@@ -239,7 +240,11 @@ class WindowsInferencePipeServer:
             if self._server_thread_id is not None:
                 thread_ids.add(self._server_thread_id)
         for thread_id in thread_ids:
-            cancel(thread_id)
+            # Retry briefly to cover cancellation racing the transition into a
+            # synchronous ConnectNamedPipe/ReadFile/WriteFile call.
+            for _ in range(5):
+                cancel(thread_id)
+                time.sleep(0.01)
 
     def serve(self, *, on_listening: Callable[[], None] | None = None) -> None:
         """Accept and authenticate one client, then dispatch frames until closed."""
@@ -253,9 +258,13 @@ class WindowsInferencePipeServer:
         handle = None
         self._active = True
         try:
+            if self._stop_requested.is_set():
+                raise WindowsInferenceIpcError("Inference endpoint was cancelled before startup.")
             handle = api.create_server(self.pipe_name, self.user_sid, self.package_sid)
             if on_listening is not None:
                 on_listening()
+            if self._stop_requested.is_set():
+                raise WindowsInferenceIpcError("Inference endpoint was cancelled before connection.")
             api.connect(handle)
             connected = True
             pid = api.authenticate_client(
@@ -376,7 +385,9 @@ class WindowsInferencePipeClient:
         cancel = getattr(self._api, "cancel_synchronous_io", None)
         if callable(cancel):
             for thread_id in thread_ids:
-                cancel(thread_id)
+                for _ in range(5):
+                    cancel(thread_id)
+                    time.sleep(0.01)
 
     def close(self) -> None:
         with self._state_lock:
