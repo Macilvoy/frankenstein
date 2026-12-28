@@ -325,6 +325,18 @@ class WindowsSupervisorExecutionLifecycle:
             from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
 
             def selected_child_factory(command, *, cwd, environment):
+                runtime_access_factory = None
+                if inference_frame_handler_factory is not None:
+                    from integrations.windows_appcontainer_runtime_access import (
+                        WindowsAppContainerRuntimeAccess,
+                    )
+
+                    runtime_access_factory = lambda package_sid: WindowsAppContainerRuntimeAccess(
+                        package_sid,
+                        harness_id=spec.harness_id,
+                        harness_executable=spec.command[0],
+                        python_executable=getattr(sys, "_base_executable", sys.executable),
+                    )
                 return WindowsAppContainerChildProcess.create_suspended(
                     command,
                     cwd=cwd,
@@ -335,6 +347,7 @@ class WindowsSupervisorExecutionLifecycle:
                         if inference_frame_handler_factory is not None
                         else None
                     ),
+                    runtime_access_factory=runtime_access_factory,
                 )
         if selected_child_factory is None:
             selected_child_factory = WindowsSuspendedChildProcess.create_suspended
