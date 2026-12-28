@@ -1608,11 +1608,13 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Project retrieval now promotes safe backticked repository paths and
   code-like symbol references from the task into bounded repository and local
   code-intelligence retrieval. Ordinary prose does not trigger code indexing.
-- Hindsight configuration is discovered from the explicit project-bank map;
-  its read-only authorization scope is granted only to the mapped project.
-  OpenWiki is auto-discovered from local package/Node installation. Neither
-  needs a separate ENABLED flag. Unavailable local providers produce
-  diagnostics and do not block Frankenstein startup or task execution.
+- Hindsight is configured automatically and resolves
+  `project-<stable-project-id>` by default, with optional explicit per-project
+  overrides. Its read-only authorization scope is granted only to that
+  project's resolved bank. OpenWiki is auto-discovered from local package/Node
+  installation. Neither needs a separate ENABLED flag. Unavailable local
+  providers produce diagnostics and do not block Frankenstein startup or task
+  execution.
 - The execution coordinator validates and persists content-free context
   telemetry on the queued attempt before native dispatch: budget/estimated
   tokens, omission/compression counts, repository retrieval counts/bytes,
