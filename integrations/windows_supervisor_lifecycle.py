@@ -698,7 +698,8 @@ class WindowsSupervisorExecutionLifecycle:
                 raise cleanup_error
 
     def _stop_inference_server(self) -> None:
-        if self._inference_server is None or self._inference_thread is None:
+        if (self._inference_server is None or self._inference_thread is None
+                or self._inference_thread.ident is None):
             return
         if self._inference_thread.is_alive():
             self._inference_server.cancel()
