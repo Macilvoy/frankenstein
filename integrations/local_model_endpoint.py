@@ -66,7 +66,7 @@ def _parse_descriptor(row: object) -> ModelDescriptor | None:
     )
     max_output_tokens = _positive_integer(
         row,
-        ("max_output_tokens", "max_tokens", "max_completion_tokens", "maxTokens"),
+        ("max_output_tokens", "max_completion_tokens", "maxTokens"),
     )
     try:
         return ModelDescriptor(
