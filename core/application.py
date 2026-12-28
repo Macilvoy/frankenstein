@@ -1018,6 +1018,12 @@ def create_application(
                     diagnostics.append(
                         f"Local OpenWiki configuration unavailable: {type(exc).__name__}"
                     )
+        elif auto_activate_integrations and knowledge_provider is None:
+            diagnostics.append(
+                "Local OpenWiki is not configured: Node.js, npm, or the OpenWiki "
+                "retrieval package was not discovered. Install/configure it to "
+                "enable project knowledge retrieval."
+            )
 
         context = ContextEngine(
             retriever=retriever,
