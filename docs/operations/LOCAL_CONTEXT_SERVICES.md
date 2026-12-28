@@ -9,9 +9,11 @@ was already running, or stop a process it did not start.
 When `ApplicationRuntime.create_worker_service()` is called, it first validates
 worker composition, then starts required managed services (including the
 configured Frankenstein-managed PostgreSQL cluster), and then activates the
-Context Engine's local providers for that worker application session. Hindsight
-reuses a healthy endpoint or starts its configured local executable; OpenWiki
-starts one Node bridge when its package is installed and discoverable. Both
+Context Engine's local providers for that worker application session. Hindsight reuses an existing healthy endpoint
+only when `FRANKENSTEIN_HINDSIGHT_URL` explicitly configures it; otherwise it
+starts its Frankenstein-managed executable on the reserved loopback endpoint
+or reports a diagnostic if startup is unavailable. OpenWiki starts one Node
+bridge when its package is installed and discoverable. Both
 remain available across tasks in that session. On shutdown, the Context Engine
 closes before the environment manager; only child processes created by that
 application are stopped.
@@ -87,9 +89,9 @@ machine boot.
 ## Ownership rules
 
 - A healthy Hindsight endpoint is reused and treated as user-owned only when
-`FRANKENSTEIN_HINDSIGHT_URL` explicitly configures that endpoint. The default
-`127.0.0.1:8890` endpoint is reserved for the Frankenstein-managed process;
-an arbitrary listener on that port is never adopted.
+  `FRANKENSTEIN_HINDSIGHT_URL` explicitly configures that endpoint. The default
+  `127.0.0.1:8890` endpoint is reserved for the Frankenstein-managed process;
+  an arbitrary listener on that port is never adopted.
 - Frankenstein stops only the Hindsight child process it launched.
 - Frankenstein stops only the OpenWiki bridge child process it launched.
 - Existing PostgreSQL ownership and safe startup rules remain unchanged.
