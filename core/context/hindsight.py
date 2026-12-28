@@ -64,6 +64,27 @@ class HindsightMemoryConfig:
             ):
                 raise ValueError("Project and bank mappings must be non-empty strings.")
 
+    def bank_id_for_project(self, project_id: str | None) -> str | None:
+        """Resolve an explicit override or the stable project-bank convention.
+
+        The default bank namespace is project-<stable-project-id>. This is a
+        deterministic mapping, not bank discovery: it cannot select another
+        project's bank or fall back to a shared/user bank.
+        """
+        if not isinstance(project_id, str) or not project_id.strip():
+            return None
+        explicit = self.project_bank_ids.get(project_id)
+        if explicit is not None:
+            return explicit
+        if (
+            "/" in project_id
+            or "\\" in project_id
+            or any(ord(character) < 32 or ord(character) == 127 for character in project_id)
+            or project_id.startswith("_")
+        ):
+            return None
+        return f"project-{project_id}"
+
     def _validate_base_url(self) -> None:
         try:
             parsed = urlsplit(self.base_url)
@@ -127,8 +148,10 @@ class HindsightMemoryProvider:
                 )
             return ()
 
-        # Exact mapping only. Never discover banks or fall back to another bank.
-        bank_id = self.config.project_bank_ids.get(project_id)
+        # Resolve only the explicit override or deterministic
+        # project-<stable-project-id> bank. Never discover banks or use a
+        # shared/user/other-project bank as a fallback.
+        bank_id = self.config.bank_id_for_project(project_id)
         if bank_id is None:
             if required:
                 raise HindsightProviderError(
