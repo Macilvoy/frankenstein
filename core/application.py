@@ -122,6 +122,8 @@ def _context_budget_for_attempt(attempt: Any | None) -> tuple[int, dict[str, obj
             )
 
     constraints: dict[str, object] = {
+        "model_id": getattr(attempt, "model_id", None) if attempt is not None else None,
+        "harness_id": getattr(attempt, "harness_id", None) if attempt is not None else None,
         "context_window": context_window,
         "output_token_reserve": output_reserve,
         "harness_overhead_tokens": harness_overhead,
