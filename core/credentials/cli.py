@@ -174,7 +174,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print("Local-model API key: configured (value hidden; lifecycle registration pending)")
                 else:
                     print("Local-model API key: configured (value hidden; lifecycle active)")
-                if provider_present and record is not None and record.status == "active":
+                if provider_present and (record is None or record.status == "active"):
                     try:
                         selected = LocalOpenAIModelDiscovery(
                             host=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_HOST", "127.0.0.1"),
