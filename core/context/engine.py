@@ -431,13 +431,40 @@ class ContextEngine:
         runtime: ProjectRuntime,
     ) -> ContextRequest:
         """Add bounded symbol-related paths without changing caller priority."""
+        description = "\n".join((
+            request.task_description,
+            *request.context_requirements,
+            *request.acceptance_criteria,
+        ))
+
+        # Paths explicitly named in backticks should be retrieved first.
+        # Only relative, traversal-free repository paths are admitted.
+        requested_paths = list(request.requested_paths)
+        path_suffixes = {
+            ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".rs", ".go",
+            ".java", ".cs", ".cpp", ".h", ".md", ".rst", ".txt", ".json",
+            ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml",
+        }
+        seen_paths = {Path(value).as_posix().casefold() for value in requested_paths}
+        for raw_path in re.findall(r"`([^`]+)`", description):
+            candidate = Path(raw_path.strip())
+            normalized = candidate.as_posix()
+            if (
+                candidate.is_absolute()
+                or ".." in candidate.parts
+                or candidate.suffix.casefold() not in path_suffixes
+            ):
+                continue
+            if normalized.casefold() not in seen_paths:
+                requested_paths.append(normalized)
+                seen_paths.add(normalized.casefold())
+            if len(requested_paths) >= 16:
+                break
+        if tuple(requested_paths) != request.requested_paths:
+            request = replace(request, requested_paths=tuple(requested_paths))
+
         symbol_queries = list(request.requested_symbols)
         if not symbol_queries:
-            description = "\n".join((
-                request.task_description,
-                *request.context_requirements,
-                *request.acceptance_criteria,
-            ))
             # Automatically activate the local symbol index when the task
             # names code-like identifiers. Ordinary prose does not trigger a
             # repository-wide index build.
@@ -449,7 +476,12 @@ class ContextEngine:
             )
             for groups in explicit:
                 candidate = next((value for value in groups if value), "")
-                if candidate and candidate not in symbol_queries:
+                if (
+                    candidate
+                    and "/" not in candidate
+                    and "\\" not in candidate
+                    and candidate not in symbol_queries
+                ):
                     symbol_queries.append(candidate)
                 if len(symbol_queries) >= 8:
                     break
