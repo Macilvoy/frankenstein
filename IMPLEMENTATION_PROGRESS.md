@@ -1601,9 +1601,10 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
   compatibility with existing custom context-builder signatures.
 - Normal worker and task-preparation requests now carry an execution role
   (when assigned), model constraints, and an enforced context token budget.
-  The budget uses persisted model context-window metadata minus output and
-  harness reserves, or a configurable 16,000-token default when metadata is
-  unavailable.
+  Verified model context-window and maximum-output limits now flow from model
+  discovery through routing into the queued attempt. The budget subtracts
+  output and harness reserves, or uses a configurable 16,000-token default
+  when model context metadata is unavailable.
 - Project retrieval now promotes safe backticked repository paths and
   code-like symbol references from the task into bounded repository and local
   code-intelligence retrieval. Ordinary prose does not trigger code indexing.
