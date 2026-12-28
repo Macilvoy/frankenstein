@@ -477,6 +477,8 @@ class WindowsSupervisorExecutionLifecycle:
                     )
                 self._inference_handler = handler
             child_environment = dict(self.spec.environment)
+            child_environment.pop("FRANKENSTEIN_INFERENCE_PIPE", None)
+            child_environment.pop("FRANKENSTEIN_CREDENTIAL_BROKER_PIPE", None)
             if self._inference_frame_handler_factory is not None:
                 child_environment["FRANKENSTEIN_INFERENCE_PIPE"] = (
                     rf"\\.\pipe\frankenstein-inference-{self._inference_endpoint_id}"
