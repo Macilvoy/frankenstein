@@ -21,6 +21,8 @@ from urllib.request import (
 )
 
 from core.context.models import ContextRequest
+from core.credentials.providers import CredentialProvider, CredentialProviderError
+from core.credentials.references import CredentialReference
 from core.context.providers import ProviderContextRecord
 
 
@@ -143,6 +145,10 @@ class HindsightMemoryProvider:
         discover_executable_from_path: bool = False,
         reuse_existing_endpoint: bool = False,
         startup_timeout_seconds: float = 90.0,
+        credential_provider: CredentialProvider | None = None,
+        credential_reference: CredentialReference | None = None,
+        local_model_base_url: str = "http://127.0.0.1:49994/v1",
+        local_model_name: str = "unsloth/Qwen4-35B-A3B-GGUF",
     ) -> None:
         if startup_timeout_seconds <= 0:
             raise ValueError("startup_timeout_seconds must be positive.")
@@ -158,6 +164,18 @@ class HindsightMemoryProvider:
         )
         self.reuse_existing_endpoint = reuse_existing_endpoint
         self.startup_timeout_seconds = startup_timeout_seconds
+        if (credential_provider is None) != (credential_reference is None):
+            raise ValueError("Credential provider and reference must be configured together.")
+        if credential_provider is not None and credential_reference.provider != "os_credential_store":
+            raise ValueError("Managed Hindsight credentials must use the native OS credential store.")
+        if not isinstance(local_model_base_url, str) or not local_model_base_url.startswith(("http://127.0.0.1:", "http://localhost:")) or not local_model_base_url.endswith("/v1"):
+            raise ValueError("Local model base URL must be a loopback OpenAI-compatible /v1 endpoint.")
+        if not isinstance(local_model_name, str) or not local_model_name.strip():
+            raise ValueError("Local model name must be a non-empty string.")
+        self.credential_provider = credential_provider
+        self.credential_reference = credential_reference
+        self.local_model_base_url = local_model_base_url
+        self.local_model_name = local_model_name
         self._opener = build_opener(_RejectRedirects())
         self._process: subprocess.Popen | None = None
         self._log_handle = None
@@ -206,6 +224,22 @@ class HindsightMemoryProvider:
 
             port = parsed.port or 80
             environment = os.environ.copy()
+            # Never inherit a process-wide key into the managed service. When
+            # configured, resolve the shared local-model credential and pass it
+            # only to this child process at the Popen boundary.
+            environment.pop("HINDSIGHT_API_LLM_API_KEY", None)
+            credential_value = None
+            if self.credential_provider is not None:
+                try:
+                    credential_value = self.credential_provider.resolve(self.credential_reference)
+                except CredentialProviderError as exc:
+                    raise HindsightProviderError(
+                        "The shared local-model credential is unavailable; Hindsight was not started."
+                    ) from exc
+                environment["HINDSIGHT_API_LLM_PROVIDER"] = "openai"
+                environment["HINDSIGHT_API_LLM_API_KEY"] = credential_value.reveal()
+                environment["HINDSIGHT_API_LLM_BASE_URL"] = self.local_model_base_url
+                environment["HINDSIGHT_API_LLM_MODEL"] = self.local_model_name
             environment["HINDSIGHT_API_HOST"] = hostname
             environment["HINDSIGHT_API_PORT"] = str(port)
             local_app_data = environment.get("LOCALAPPDATA")
@@ -260,6 +294,7 @@ class HindsightMemoryProvider:
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             except OSError as exc:
+                environment.pop("HINDSIGHT_API_LLM_API_KEY", None)
                 self._close_log_handle()
                 detail = f" Startup output path: {log_path}." if log_path else ""
                 raise HindsightProviderError(
