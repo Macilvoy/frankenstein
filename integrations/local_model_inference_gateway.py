@@ -54,6 +54,7 @@ DEFAULT_UPSTREAM_PORT = 49994
 DEFAULT_UPSTREAM_TIMEOUT_SECONDS = 180.0
 MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024
 RESPONSE_CHUNK_BYTES = 64 * 1024
+MAX_GATEWAY_STREAMS = 8
 
 
 class LocalModelInferenceGatewayError(RuntimeError):
@@ -214,6 +215,8 @@ class LocalModelInferenceGatewayHandler:
             if frame.kind is FrameKind.REQUEST_START:
                 if frame.stream_id in self._streams:
                     raise LocalModelInferenceGatewayError("Inference stream is already active.")
+                if len(self._streams) >= MAX_GATEWAY_STREAMS:
+                    raise LocalModelInferenceGatewayError("Inference gateway stream limit was reached.")
                 self._streams[frame.stream_id] = self._new_stream(frame)
                 return
 
