@@ -124,3 +124,19 @@ pass `--hermes-executable` / `--omp-executable` if the executable is not on
 This is the final target-machine compatibility gate. Do not enable
 `enable_local_model_inference` in the installed worker composition until
 both harnesses pass.
+
+
+### Automatic model detection
+
+Frankenstein reads the authenticated `GET /v1/models` catalog from the local
+endpoint using the existing OS credential. The detected model ID is supplied
+to Hindsight and to the private Hermes/OMP config overlays; advertised context
+and output limits are applied when available. The gateway refreshes discovery
+before every completion and rewrites the request's model field, so changing
+the loaded model in Unsloth does not require editing Frankenstein config or
+restarting an active Hermes/OMP task.
+
+`frank credentials local-model status` now reports the detected model while
+keeping the API key hidden. If the endpoint reports several models without
+identifying one as active, set `FRANKENSTEIN_LOCAL_MODEL_ID` to one of the
+advertised IDs; invalid or unavailable selections fail closed.
