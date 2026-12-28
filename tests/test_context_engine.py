@@ -225,3 +225,25 @@ def test_context_priorities_normalize_role_ids():
     )
 
     assert [entry.category for entry in result.items] == ["repository"]
+
+
+def test_local_context_provider_outage_is_non_fatal():
+    class UnavailableProvider:
+        def retrieve(self, request):
+            raise ConnectionError("local service is stopped")
+
+    engine = ContextEngine(
+        memory_provider=UnavailableProvider(),
+        knowledge_provider=UnavailableProvider(),
+    )
+    result = engine.build(ContextRequest(
+        task_id="task-provider-outage",
+        task_description="Continue the task even if local context services are down",
+    ))
+
+    assert any(item.category == "task" for item in result.items)
+    assert [item.status for item in result.provider_diagnostics] == [
+        "unavailable",
+        "unavailable",
+    ]
+    assert result.required_providers_satisfied
