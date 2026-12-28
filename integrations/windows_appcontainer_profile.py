@@ -203,6 +203,9 @@ class _WindowsAppContainerProfileApi:
                 raise WindowsAppContainerProfileError(
                     f"CreateAppContainerProfile failed (HRESULT 0x{result & 0xFFFFFFFF:08X})."
                 )
+            if sid:
+                self.advapi32.FreeSid(sid)
+                sid = ctypes.c_void_p()
             result = self.userenv.DeriveAppContainerSidFromAppContainerName(
                 name, ctypes.byref(sid),
             )
