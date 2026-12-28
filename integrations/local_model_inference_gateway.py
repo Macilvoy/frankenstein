@@ -412,8 +412,9 @@ class LocalModelInferenceGatewayHandler:
             send_frame(InferenceFrame(FrameKind.RESPONSE_START, stream.stream_id, start_payload))
             response_started = True
 
+            read_chunk = getattr(response, "read1", response.read)
             while not stream.cancel_event.is_set():
-                chunk = response.read(RESPONSE_CHUNK_BYTES)
+                chunk = read_chunk(RESPONSE_CHUNK_BYTES)
                 if not chunk:
                     break
                 send_frame(InferenceFrame(FrameKind.RESPONSE_DATA, stream.stream_id, chunk))
