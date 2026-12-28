@@ -107,12 +107,14 @@ def encode_frame(frame: InferenceFrame) -> bytes:
 def decode_frame(data: bytes) -> InferenceFrame:
     if not isinstance(data, bytes):
         raise TypeError("data must be bytes")
-    if len(data) < 4 + MIN_FRAME_BYTES:
+    if len(data) < _LENGTH.size:
         raise InferenceProtocolError("truncated_frame")
     declared = _LENGTH.unpack(data[:4])[0]
     if declared < MIN_FRAME_BYTES or declared > MAX_FRAME_BYTES:
         raise InferenceProtocolError("invalid_frame_length")
-    if declared != len(data) - 4:
+    if len(data) < _LENGTH.size + MIN_FRAME_BYTES:
+        raise InferenceProtocolError("truncated_frame")
+    if declared != len(data) - _LENGTH.size:
         raise InferenceProtocolError("frame_length_mismatch")
     version, kind_value, stream_bytes = _HEADER.unpack(data[4:4 + MIN_FRAME_BYTES])
     if version != PROTOCOL_VERSION:
