@@ -144,9 +144,14 @@ class FakePipeService:
         return 1
 
 
-def make_lifecycle(tmp_path, *, manifest_fails=False):
+def make_lifecycle(
+    tmp_path, *, manifest_fails=False, appcontainer_isolation=False,
+    inference_endpoint_id=None, inference_frame_handler_factory=None,
+    inference_pipe_api_factory=None, child_factory=None, environment=None,
+    child_instance=None,
+):
     events = []
-    child = FakeChild(events)
+    child = child_instance or FakeChild(events)
     journal = FakeJournalStore(events)
     reconciliation = object.__new__(PostgresSupervisorReconciliationStore)
     reconciliation.persist_terminal_ack = lambda **kwargs: (
@@ -158,7 +163,7 @@ def make_lifecycle(tmp_path, *, manifest_fails=False):
         command=("fake-harness", "--task"),
         working_directory=tmp_path,
         working_directory_identity=WindowsDirectoryIdentity(volume_serial=1, file_index=2),
-        environment={"PATH": "C:\\Windows"},
+        environment=environment or {"PATH": "C:\\Windows"},
         task_id=TASK,
         attempt_id=ATTEMPT,
         harness_id="hermes",
@@ -178,9 +183,13 @@ def make_lifecycle(tmp_path, *, manifest_fails=False):
         manifest_factory=lambda _child, path, _endpoint: SimpleNamespace(
             endpoint_id="pipe-endpoint", output_relative_path=path
         ),
-        child_factory=lambda *_args, **_kwargs: child,
+        child_factory=child_factory or (lambda *_args, **_kwargs: child),
         redactor_factory=PassThroughRedactor,
         pipe_service_factory=lambda *_args: pipe,
+        appcontainer_isolation=appcontainer_isolation,
+        inference_endpoint_id=inference_endpoint_id,
+        inference_frame_handler_factory=inference_frame_handler_factory,
+        inference_pipe_api_factory=inference_pipe_api_factory,
     )
     return lifecycle, child, events, journal
 
@@ -311,3 +320,109 @@ def test_terminal_ack_preserves_journal_enumeration_failure_stage(tmp_path):
 
     assert raised.value.code == "journal_enumeration_failed"
     capture.close()
+
+
+def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_path):
+    from integrations.windows_inference_ipc import WindowsInferenceIpcError
+
+    factory_events = []
+    observed = {}
+
+    class Handler:
+        def handle_frame(self, frame, send_frame):
+            factory_events.append("frame")
+
+        def close(self):
+            factory_events.append("handler-close")
+
+    def handler_factory(task_id, attempt_id, harness_id, execution_id):
+        factory_events.append("handler-create")
+        observed["selectors"] = (task_id, attempt_id, harness_id, execution_id)
+        return Handler()
+
+    class BlockingInferenceApi:
+        def __init__(self):
+            self.cancelled = threading.Event()
+            self.closed = []
+            self.disconnected = []
+
+        def create_server(self, pipe_name, user_sid, package_sid):
+            factory_events.append("inference-pipe-create")
+            observed["pipe"] = (pipe_name, user_sid, package_sid)
+            return 77
+
+        def connect(self, handle):
+            factory_events.append("inference-connect")
+
+        def authenticate_client(self, handle, *, expected_user_sid, expected_package_sid, job_handle):
+            factory_events.append("inference-authenticate")
+            assert expected_user_sid == "S-1-5-21-100"
+            assert expected_package_sid == "S-1-15-2-100-200-300"
+            assert job_handle == 999
+            return 456
+
+        def read_frame(self, handle):
+            factory_events.append("inference-read")
+            self.cancelled.wait(5)
+            raise WindowsInferenceIpcError("cancelled")
+
+        def cancel_synchronous_io(self, thread_id):
+            self.cancelled.set()
+
+        def disconnect(self, handle):
+            self.disconnected.append(handle)
+
+        def close(self, handle):
+            self.closed.append(handle)
+
+    api = BlockingInferenceApi()
+    child = FakeChild(factory_events)
+
+    def child_factory(command, *, cwd, environment):
+        factory_events.append("child-create")
+        observed["environment"] = dict(environment)
+        return child
+
+    lifecycle, child, lifecycle_events, journal = make_lifecycle(
+        tmp_path,
+        appcontainer_isolation=True,
+        inference_endpoint_id="e" * 32,
+        inference_frame_handler_factory=handler_factory,
+        inference_pipe_api_factory=lambda: api,
+        child_factory=child_factory,
+        child_instance=child,
+        environment={
+            "PATH": "C:\\Windows",
+            "FRANKENSTEIN_INFERENCE_PIPE": "untrusted-pipe",
+            "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE": "untrusted-broker",
+        },
+    )
+
+    result = lifecycle.run()
+
+    assert result.acknowledged is True
+    assert observed["selectors"] == (TASK, ATTEMPT, "hermes", EXECUTION)
+    assert observed["environment"]["FRANKENSTEIN_INFERENCE_PIPE"] == (
+        rf"\\.\pipe\frankenstein-inference-{'e' * 32}"
+    )
+    assert "OPENAI_API_KEY" not in observed["environment"]
+    assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
+    assert "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE" not in observed["environment"]
+    assert factory_events.index("handler-create") < factory_events.index("child-create")
+    assert factory_events.index("inference-pipe-create") < factory_events.index("resume")
+    assert factory_events.index("inference-authenticate") < factory_events.index("inference-read")
+    assert factory_events.index("handler-close") > factory_events.index("resume")
+    assert api.disconnected == [77]
+    assert api.closed == [77]
+    assert child.closed
+    assert lifecycle._inference_thread is not None
+    assert not lifecycle._inference_thread.is_alive()
+
+
+def test_lifecycle_rejects_inference_ipc_without_appcontainer_isolation(tmp_path):
+    with pytest.raises(ValueError, match="AppContainer"):
+        make_lifecycle(
+            tmp_path,
+            inference_endpoint_id="e" * 32,
+            inference_frame_handler_factory=lambda *_args: object(),
+        )

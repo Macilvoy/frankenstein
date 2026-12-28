@@ -33,10 +33,12 @@ execution-scoped inference gateway that keeps the upstream key inside the
 trusted supervisor and gives each harness only an authenticated, per-execution
 local IPC endpoint; no upstream key or reusable proxy token is exposed.
 
-The bounded streaming protocol and Windows named-pipe transport primitives
-are implemented, including AppContainer/user/Job Object peer checks. They are
-not yet wired into supervisor lifecycle or Hermes/OMP configuration, and
-automatic delivery remains disabled. See
+The bounded streaming protocol, Windows named-pipe transport, and optional
+trusted detached-supervisor handler hook are implemented. The hook binds the
+pipe to the child AppContainer and Job Object, passes only the endpoint name to
+the harness, and owns handler teardown. No default inference handler or
+credential-lease gateway is configured, Hermes/OMP overlays are not wired,
+and automatic delivery remains disabled. See
 [Execution-scoped local inference gateway](../architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md)
 for the security contract and remaining implementation gates. Do not copy the
 key into global environment variables, harness configuration files, task

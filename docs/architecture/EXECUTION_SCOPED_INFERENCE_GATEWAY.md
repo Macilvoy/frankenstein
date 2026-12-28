@@ -1,6 +1,6 @@
 # Execution-scoped local inference gateway
 
-Status: accepted architecture; implementation not yet enabled.
+Status: transport foundation and optional detached-supervisor lifecycle hook implemented; no default gateway factory is configured.
 
 ## Decision
 
@@ -114,12 +114,24 @@ aggregate byte budgets, cancellation, and full-duplex client I/O. Writes are
 synchronous and bounded by the pipe buffer, allowing the kernel pipe to apply
 backpressure rather than accumulating an unbounded application queue.
 
-This transport is not yet enabled by the supervisor and is not yet connected
-to an HTTP gateway or harness configuration overlay. Opt-in native Windows
-AppContainer acceptance tests are provided in
+The detached Windows supervisor lifecycle now accepts an explicitly injected
+trusted frame-handler factory. It creates the handler before launching the
+child (so credential/lease preparation can fail closed), passes only the
+execution-specific pipe name in `FRANKENSTEIN_INFERENCE_PIPE`, binds the pipe
+to the created child's package SID and Job Object, starts it before child
+resume, and cancels/joins it on terminal, launch failure, or shutdown. The
+handler must implement `handle_frame(frame, send_frame)` and `close()`;
+the latter owns cancellation of any upstream work and release of its lease.
+The factory is a trusted composition dependency, never a bootstrap payload
+field. No default handler factory is configured, and the installed Hermes/OMP
+worker path does not yet enable this hook.
+
+Opt-in native Windows AppContainer acceptance tests are provided in
 `tests/test_windows_inference_ipc_native.py`; they must still be executed on
-the target Windows machine. Lifecycle ownership, upstream timeout policy,
-and end-to-end operational proof remain required before use.
+the target Windows machine. The lifecycle hook has portable fake-transport
+tests, but the upstream gateway, credential lease integration, timeout policy,
+harness configuration overlays, and end-to-end operational proof remain
+required before use.
 
 ## Gateway security contract
 
@@ -159,14 +171,16 @@ and end-to-end operational proof remain required before use.
    types, streaming framing, tool-call round trips, model discovery, auxiliary
    calls, and cancellation from the installed Hermes 1.0.2 and OMP 19.8.6.
    Fixtures must exclude prompts, completions, and credentials.
-2. **Transport protocol:** specify bounded streaming frames, flow control,
-   cancellation, peer authentication, and per-execution lifecycle.
+2. **Transport protocol:** implemented with bounded streaming frames,
+   per-stream sequencing/budgets, authenticated Windows named pipes,
+   cancellation, and optional supervisor lifecycle ownership. Target-Windows
+   native acceptance remains pending.
 3. **Gateway core:** implement fixed upstream routing, authenticated IPC,
    bounded I/O, streaming, redacted diagnostics, and deterministic shutdown.
-4. **Lifecycle integration:** create the gateway only after credential
-   authorization and lease preparation; attach it to the supervisor execution
-   record; revoke it on terminal, error, cancellation, launch-failure, and
-   supervisor-shutdown paths.
+4. **Lifecycle integration:** the optional trusted handler hook is implemented.
+   Build the real handler only after credential authorization and lease
+   preparation; ensure its close method revokes the lease and stops upstream
+   work on terminal, error, cancellation, launch-failure, and shutdown paths.
 5. **Hermes adapter:** use an execution-private configuration overlay and
    gateway client; preserve user config and never place the upstream key in
    Hermes environment, config, command line, task data, or logs.

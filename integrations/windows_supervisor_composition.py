@@ -112,6 +112,8 @@ def build_detached_supervisor_host(
     adapter: Any | None = None,
     api_factory: Callable[[], Any] | None = None,
     broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
+    inference_frame_handler_factory: Callable[[str, str, str, str], Any] | None = None,
+    inference_pipe_api_factory: Callable[[], Any] | None = None,
 ) -> WindowsSupervisorDetachedExecutionHost:
     """Build a detached lifecycle only after verifying installer-owned trust.
 
@@ -219,8 +221,10 @@ def build_detached_supervisor_host(
             spec=spec,
             redactor_factory=redactor_factory,
             api_factory=api_factory,
-            appcontainer_isolation=broker_factory is not None,
+            appcontainer_isolation=(broker_factory is not None or inference_frame_handler_factory is not None),
             broker_invocation_service_factory=broker_factory,
+            inference_frame_handler_factory=inference_frame_handler_factory,
+            inference_pipe_api_factory=inference_pipe_api_factory,
         )
         host = WindowsSupervisorDetachedExecutionHost(
             lifecycle=lifecycle,
@@ -278,6 +282,8 @@ def configured_lifecycle_factory(
     adapter_factory: Callable[[], Any] | None = None,
     api_factory: Callable[[], Any] | None = None,
     broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
+    inference_frame_handler_factory: Callable[[str, str, str, str], Any] | None = None,
+    inference_pipe_api_factory: Callable[[], Any] | None = None,
 ) -> Callable[[SupervisorBootstrapRequest], WindowsSupervisorDetachedExecutionHost]:
     """Create the lifecycle_factory callback consumed by run_supervisor_bootstrap.
 
@@ -292,8 +298,14 @@ def configured_lifecycle_factory(
         ("user_sid_provider", user_sid_provider),
         ("redactor_factory_resolver", redactor_factory_resolver),
         ("broker_invocation_service_factory", broker_invocation_service_factory),
+        ("inference_frame_handler_factory", inference_frame_handler_factory),
+        ("inference_pipe_api_factory", inference_pipe_api_factory),
     ):
-        if callback is None and name == "broker_invocation_service_factory":
+        if callback is None and name in {
+            "broker_invocation_service_factory",
+            "inference_frame_handler_factory",
+            "inference_pipe_api_factory",
+        }:
             continue
         if not callable(callback):
             raise TypeError(f"{name} must be callable")
@@ -313,6 +325,8 @@ def configured_lifecycle_factory(
             adapter=adapter_factory() if adapter_factory is not None else None,
             api_factory=api_factory,
             broker_invocation_service_factory=broker_invocation_service_factory,
+            inference_frame_handler_factory=inference_frame_handler_factory,
+            inference_pipe_api_factory=inference_pipe_api_factory,
         )
 
     return create
@@ -329,6 +343,8 @@ def run_configured_supervisor_bootstrap(
     process_api: Any | None = None,
     pipe_api: Any | None = None,
     broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
+    inference_frame_handler_factory: Callable[[str, str, str, str], Any] | None = None,
+    inference_pipe_api_factory: Callable[[], Any] | None = None,
 ) -> Any:
     """Run the actual inherited-handle entrypoint with trusted composition.
 
@@ -346,6 +362,8 @@ def run_configured_supervisor_bootstrap(
         adapter_factory=adapter_factory,
         api_factory=api_factory,
         broker_invocation_service_factory=broker_invocation_service_factory,
+        inference_frame_handler_factory=inference_frame_handler_factory,
+        inference_pipe_api_factory=inference_pipe_api_factory,
     )
     return run_supervisor_bootstrap(
         lifecycle_factory=factory,

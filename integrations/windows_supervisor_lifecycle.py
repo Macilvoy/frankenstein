@@ -9,6 +9,7 @@ The trusted root lease remains caller-owned and must outlive this host.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import threading
 import uuid
@@ -135,6 +136,9 @@ class WindowsSupervisorExecutionLifecycle:
         broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
         appcontainer_isolation: bool = False,
         broker_pipe_api_factory: Callable[[], Any] | None = None,
+        inference_endpoint_id: str | None = None,
+        inference_frame_handler_factory: Callable[[str, str, str, str], Any] | None = None,
+        inference_pipe_api_factory: Callable[[], Any] | None = None,
     ) -> None:
         if not isinstance(spec, WindowsSupervisorExecutionSpec):
             raise TypeError("spec must be a WindowsSupervisorExecutionSpec")
@@ -192,6 +196,26 @@ class WindowsSupervisorExecutionLifecycle:
         self._broker_server: Any | None = None
         self._broker_thread: threading.Thread | None = None
         self._broker_error: BaseException | None = None
+        if inference_frame_handler_factory is not None:
+            if not callable(inference_frame_handler_factory):
+                raise TypeError("inference_frame_handler_factory must be callable")
+            if not appcontainer_isolation:
+                raise ValueError("Inference IPC requires AppContainer execution isolation")
+            if not isinstance(inference_endpoint_id, str) or not re.fullmatch(r"[0-9a-f]{32}", inference_endpoint_id):
+                raise ValueError("inference_endpoint_id must be lowercase UUID hex when inference IPC is enabled")
+        elif inference_endpoint_id is not None:
+            raise ValueError("inference_endpoint_id requires inference_frame_handler_factory")
+        if inference_pipe_api_factory is not None and not callable(inference_pipe_api_factory):
+            raise TypeError("inference_pipe_api_factory must be callable")
+        if inference_pipe_api_factory is not None and inference_frame_handler_factory is None:
+            raise ValueError("inference_pipe_api_factory requires inference IPC")
+        self._inference_endpoint_id = inference_endpoint_id
+        self._inference_frame_handler_factory = inference_frame_handler_factory
+        self._inference_pipe_api_factory = inference_pipe_api_factory
+        self._inference_handler: Any | None = None
+        self._inference_server: Any | None = None
+        self._inference_thread: threading.Thread | None = None
+        self._inference_error: BaseException | None = None
         self.manifest: Any | None = None
         self.capture: RedactedOutputSpool | None = None
         self._child: Any | None = None
@@ -217,6 +241,8 @@ class WindowsSupervisorExecutionLifecycle:
         appcontainer_isolation: bool = False,
         broker_invocation_service_factory: Callable[[str, str], Any] | None = None,
         broker_pipe_api_factory: Callable[[], Any] | None = None,
+        inference_frame_handler_factory: Callable[[str, str, str, str], Any] | None = None,
+        inference_pipe_api_factory: Callable[[], Any] | None = None,
     ) -> "WindowsSupervisorExecutionLifecycle":
         """Build every durable store from one already-provisioned root lease."""
         if root_lease is None or adapter is None:
@@ -321,6 +347,9 @@ class WindowsSupervisorExecutionLifecycle:
             broker_invocation_service_factory=broker_invocation_service_factory,
             appcontainer_isolation=appcontainer_isolation,
             broker_pipe_api_factory=broker_pipe_api_factory,
+            inference_endpoint_id=endpoint_id if inference_frame_handler_factory is not None else None,
+            inference_frame_handler_factory=inference_frame_handler_factory,
+            inference_pipe_api_factory=inference_pipe_api_factory,
         )
 
     def _persist_terminal_ack(self, child: Any, capture: RedactedOutputSpool) -> bool:
@@ -430,7 +459,35 @@ class WindowsSupervisorExecutionLifecycle:
         primary_error: BaseException | None = None
         try:
             self._capability_store.store(self.execution_id, self._capability)
+            if self._inference_frame_handler_factory is not None:
+                try:
+                    handler = self._inference_frame_handler_factory(
+                        self.spec.task_id, self.spec.attempt_id,
+                        self.spec.harness_id, self.execution_id,
+                    )
+                except Exception:
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference handler initialization failed."
+                    ) from None
+                if (not callable(getattr(handler, "handle_frame", None))
+                        or not callable(getattr(handler, "close", None))):
+                    close = getattr(handler, "close", None)
+                    if callable(close):
+                        try:
+                            close()
+                        except Exception:
+                            pass
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference frame handler factory returned an invalid handler."
+                    )
+                self._inference_handler = handler
             child_environment = dict(self.spec.environment)
+            child_environment.pop("FRANKENSTEIN_INFERENCE_PIPE", None)
+            child_environment.pop("FRANKENSTEIN_CREDENTIAL_BROKER_PIPE", None)
+            if self._inference_frame_handler_factory is not None:
+                child_environment["FRANKENSTEIN_INFERENCE_PIPE"] = (
+                    rf"\\.\pipe\frankenstein-inference-{self._inference_endpoint_id}"
+                )
             if self._broker_invocation_service_factory is not None:
                 if not self._appcontainer_isolation:
                     raise WindowsSupervisorLifecycleError(
@@ -497,6 +554,56 @@ class WindowsSupervisorExecutionLifecycle:
                     raise WindowsSupervisorLifecycleError(
                         "Credential broker pipe did not become ready before harness launch."
                     )
+            if self._inference_frame_handler_factory is not None:
+                from integrations.windows_inference_ipc import WindowsInferencePipeServer
+
+                handler = self._inference_handler
+                server = None
+
+                def dispatch_inference_frame(frame) -> None:
+                    handler.handle_frame(frame, server.send_frame)
+
+                try:
+                    pipe_api = (
+                        self._inference_pipe_api_factory()
+                        if self._inference_pipe_api_factory else None
+                    )
+                except Exception:
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference pipe API initialization failed."
+                    ) from None
+                server = WindowsInferencePipeServer(
+                    endpoint_id=self._inference_endpoint_id,
+                    user_sid=self.spec.user_sid,
+                    package_sid=child.package_sid,
+                    job_handle=child.job_handle,
+                    on_frame=dispatch_inference_frame,
+                    api=pipe_api,
+                )
+                self._inference_server = server
+                listening = threading.Event()
+
+                def serve_inference() -> None:
+                    try:
+                        server.serve(on_listening=listening.set)
+                    except BaseException as exc:
+                        self._inference_error = exc
+                        listening.set()
+
+                self._inference_thread = threading.Thread(
+                    target=serve_inference,
+                    name=f"frankenstein-inference-{self.execution_id[:8]}",
+                    daemon=True,
+                )
+                self._inference_thread.start()
+                if not listening.wait(5.0):
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference pipe did not become ready before harness launch."
+                    )
+                if self._inference_error is not None:
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference pipe failed during startup."
+                    ) from None
             pump = WindowsSupervisorOutputPump(
                 (child.stdout, child.stderr), capture, cancel=child.cancel,
             )
@@ -508,6 +615,10 @@ class WindowsSupervisorExecutionLifecycle:
             )
 
             def started() -> None:
+                if self._inference_error is not None:
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference pipe failed before harness resume."
+                    ) from None
                 child.resume()
                 self._journal_store.append(
                     self.execution_id, sequence=2, state="running",
@@ -520,6 +631,7 @@ class WindowsSupervisorExecutionLifecycle:
                 on_ready=on_ready,
             )
             exit_code = runtime.run()
+            self._stop_inference_server()
             if self._broker_server is not None and self._broker_thread is not None:
                 if self._broker_thread.is_alive():
                     self._broker_server.cancel()
@@ -552,6 +664,22 @@ class WindowsSupervisorExecutionLifecycle:
                     pass
             raise
         finally:
+            cleanup_error: BaseException | None = None
+            try:
+                self._stop_inference_server()
+            except Exception as exc:
+                if primary_error is None:
+                    cleanup_error = exc
+            if self._inference_handler is not None:
+                try:
+                    self._inference_handler.close()
+                except Exception:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = WindowsSupervisorLifecycleError(
+                            "Inference handler cleanup failed."
+                        )
+                finally:
+                    self._inference_handler = None
             if self._broker_server is not None and self._broker_thread is not None and self._broker_thread.is_alive():
                 try:
                     self._broker_server.cancel()
@@ -561,21 +689,45 @@ class WindowsSupervisorExecutionLifecycle:
             if child is not None:
                 try:
                     child.close()
-                except Exception:
-                    if primary_error is None:
-                        raise
+                except Exception as exc:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = exc
+            if self._inference_thread is not None and self._inference_thread.is_alive():
+                self._inference_thread.join(timeout=5.0)
+                if self._inference_thread.is_alive() and primary_error is None and cleanup_error is None:
+                    cleanup_error = WindowsSupervisorLifecycleError(
+                        "Inference pipe thread remained active after child teardown."
+                    )
             if capture is not None:
                 try:
                     capture.close()
-                except Exception:
-                    if primary_error is None:
-                        raise
+                except Exception as exc:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = exc
             elif stream is not None:
                 try:
                     stream.close()
-                except Exception:
-                    if primary_error is None:
-                        raise
+                except Exception as exc:
+                    if primary_error is None and cleanup_error is None:
+                        cleanup_error = exc
+            if cleanup_error is not None:
+                raise cleanup_error
+
+    def _stop_inference_server(self) -> None:
+        if (self._inference_server is None or self._inference_thread is None
+                or self._inference_thread.ident is None):
+            return
+        if self._inference_thread.is_alive():
+            self._inference_server.cancel()
+        self._inference_thread.join(timeout=15.0)
+        if self._inference_thread.is_alive():
+            raise WindowsSupervisorLifecycleError(
+                "Inference pipe server did not stop after harness termination."
+            )
+        if self._inference_error is not None:
+            raise WindowsSupervisorLifecycleError(
+                "Inference pipe failed during harness execution."
+            ) from None
 
     def recover_completed(self) -> RecoveredSupervisorAcknowledgement:
         """Reconcile a previously completed execution using its DPAPI capability."""

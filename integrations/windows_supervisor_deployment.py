@@ -241,8 +241,10 @@ def run_installed_supervisor_bootstrap(
     process_api=None,
     pipe_api=None,
     broker_invocation_service_factory=None,
+    inference_frame_handler_factory=None,
+    inference_pipe_api_factory=None,
 ):
-    """Run detached bootstrap with concrete database, token, redaction and optional broker providers."""
+    """Run detached bootstrap with trusted database, redaction, broker, and inference providers."""
     if not isinstance(deployment, WindowsSupervisorDeploymentConfig):
         raise TypeError("deployment must be a verified WindowsSupervisorDeploymentConfig")
     from core.orchestrator.bootstrap import create_local_database_runtime
@@ -272,6 +274,8 @@ def run_installed_supervisor_bootstrap(
         process_api=process_api,
         pipe_api=pipe_api,
         broker_invocation_service_factory=broker_invocation_service_factory,
+        inference_frame_handler_factory=inference_frame_handler_factory,
+        inference_pipe_api_factory=inference_pipe_api_factory,
     )
 
 
