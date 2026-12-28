@@ -803,10 +803,11 @@ and result models, not retrieval, optimization, or provider internals.
   retention.
 - Read-only Hindsight and OpenWiki provider adapters. When application
   integration activation is enabled (the default), Hindsight is configured
-  from the project-bank mapping and OpenWiki is discovered from its local
-  package/Node installation; neither requires a separate ENABLED switch.
-  Hindsight read access is granted only for a project with an explicit bank
-  mapping. Provider retrieval failures are diagnostic and do not prevent
+  from the deterministic `project-<stable-project-id>` bank convention, with
+  optional explicit per-project overrides; OpenWiki is discovered from its
+  local package/Node installation. Neither requires a separate ENABLED switch.
+  Hindsight read access is granted only for the resolved project bank.
+  Provider retrieval failures are diagnostic and do not prevent
   Frankenstein startup or task execution. Populated Hindsight memory and
   OpenWiki retrieval effectiveness remain to be validated.
 - Source data-classification admission and cache invalidation hooks.
@@ -819,11 +820,13 @@ and result models, not retrieval, optimization, or provider internals.
 - Non-Python code indexing is lightweight lexical analysis, not compiler-grade
   symbol resolution. Broader dependency and change-impact analysis remain
   outstanding.
-- Hindsight requires an explicit project-to-bank mapping in
-  `FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS`; a mapped project receives the
-  provider's read-only authorization scope. The dedicated Frankenstein bank
-  is known to exist but is not assumed or guessed by the runtime. OpenWiki is
-  auto-discovered when its local package and Node runtime are available.
+- Hindsight resolves `project-<stable-project-id>` by default and accepts
+  explicit overrides through `FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS`. For the
+  stable Frankenstein project ID `frankenstein-system`, the default is
+  `project-frankenstein-system`. The provider grants read-only scope only
+  for that resolved project bank and never discovers or falls back to another
+  bank. OpenWiki is auto-discovered when its local package and Node runtime
+  are available.
   Populated retrieval, effectiveness, and checkout-isolation acceptance still
   require target-Windows validation.
 - TokenSave, RTK, Caveman, Repomix, and other ecosystem integrations need
@@ -914,11 +917,12 @@ activate the bounded local code index; matching definitions, references,
 callers, and imports contribute additional repository paths. Ordinary prose
 does not trigger a full code-index build.
 
-Hindsight is configured automatically from
-`FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS`; the mapping is the project isolation
-boundary and no cross-project bank discovery is performed. The matching
-read-only authorization scope is supplied only to requests for mapped
-projects. OpenWiki is configured automatically when a local package path is
+Hindsight is configured automatically and resolves
+`project-<stable-project-id>` by default; optional overrides are supplied
+through `FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS`. The resolved bank is the
+project isolation boundary, and no cross-project bank discovery is performed.
+The matching read-only authorization scope is supplied only to requests for
+that project. OpenWiki is configured automatically when a local package path is
 provided or Node/npm indicate a local installation. A stopped/unavailable
 Hindsight or OpenWiki provider produces a provider diagnostic; it does not
 prevent Frankenstein from starting or dispatching work. These local services
