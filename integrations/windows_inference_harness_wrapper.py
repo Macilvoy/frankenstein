@@ -7,9 +7,9 @@ granting the full-trust supervisor loopback access to the sandbox.
 """
 from __future__ import annotations
 
+import json
 import os
 import signal
-import json
 import subprocess
 import sys
 import tempfile
@@ -143,8 +143,13 @@ def run_wrapped_harness(
     if harness_id not in {"hermes", "omp"}:
         raise WindowsInferenceHarnessWrapperError("Harness identity is not permitted.")
 
-    client = WindowsInferencePipeClient(pipe_name)
-    bridge = WindowsInferenceHttpBridge(client=client, token=token)
+    try:
+        client = WindowsInferencePipeClient(pipe_name)
+        bridge = WindowsInferenceHttpBridge(client=client, token=token)
+    except Exception:
+        raise WindowsInferenceHarnessWrapperError(
+            "Execution-scoped inference pipe client could not be initialized."
+        ) from None
     child = None
     previous_handlers: dict[int, object] = {}
     try:
@@ -161,6 +166,8 @@ def run_wrapped_harness(
                 token=token,
             )
             child_environment.update(config_environment)
+            if harness_id == "omp":
+                child_environment.pop("PI_CONFIG_DIR", None)
 
             def forward_signal(signum, _frame):
                 process = child
@@ -217,7 +224,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     try:
         return run_wrapped_harness(arguments[1:])
-    except WindowsInferenceHarnessWrapperError:
+    except WindowsInferenceHarnessWrapperError as exc:
+        sys.stderr.write(f"{exc}\\n")
         return 1
 
 
