@@ -770,8 +770,10 @@ class ContextEngine:
                 if isinstance(message, str) and message.strip():
                     diagnostics.append(message)
             except Exception as exc:
+                detail = " ".join(str(exc).split())[:300]
+                suffix = f": {detail}" if detail else ""
                 diagnostics.append(
-                    f"{name} startup unavailable: {type(exc).__name__}."
+                    f"{name} startup unavailable: {type(exc).__name__}{suffix}"
                 )
         return tuple(diagnostics)
 
