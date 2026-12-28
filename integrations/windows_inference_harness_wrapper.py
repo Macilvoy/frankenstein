@@ -13,7 +13,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 from collections.abc import Sequence
 
 from integrations.windows_inference_http_bridge import WindowsInferenceHttpBridge
