@@ -225,7 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return run_wrapped_harness(arguments[1:])
     except WindowsInferenceHarnessWrapperError as exc:
-        sys.stderr.write(f"{exc}\\n")
+        sys.stderr.write(f"{exc}\n")
         return 1
 
 
