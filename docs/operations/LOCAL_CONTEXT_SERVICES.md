@@ -56,7 +56,10 @@ with a loopback-only bind and waits up to 90 seconds for
 window before the endpoint is accepted. The API inherits the configured Hindsight LLM provider
 environment. Frankenstein does not invent or copy API credentials. Configure
 the Hindsight LLM provider and any required key before relying on memory
-operations.
+operations. Managed child stdout and stderr are captured at
+`%LOCALAPPDATA%\\Frankenstein\\logs\\hindsight-api.log`; startup failures
+include that path in the diagnostic. The log is replaced on each managed
+startup and is not included in task context or sent to a model.
 
 The process's home directory is isolated under
 `%LOCALAPPDATA%\Frankenstein\data\hindsight\profile`. Hindsight's embedded
