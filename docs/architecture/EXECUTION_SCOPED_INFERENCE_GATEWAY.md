@@ -1,121 +1,147 @@
 # Execution-scoped local inference gateway
 
-Status: accepted design; implementation not yet enabled.
+Status: accepted architecture; implementation not yet enabled.
 
 ## Decision
 
-Hermes and Oh My Pi (OMP) must not receive the stored local-model API key. A
-model-facing agent can inspect its own process environment and may use its
-tools to disclose or persist environment values. The existing process adapters
-therefore continue to reject prepared credentials until a separate,
-model-isolated delivery path is implemented and verified.
+Hermes and Oh My Pi (OMP) must not receive the stored local-model API key.
+A model-facing agent can inspect its own process environment and may use its
+tools to disclose or persist environment values. The existing process
+adapters therefore continue to reject prepared credentials until a separate,
+model-isolated inference path is implemented and verified.
 
-Use a Frankenstein-owned, per-execution inference gateway as that path:
+Use a Frankenstein-owned, per-execution inference gateway:
 
-1. The trusted worker resolves `local-model-api-key` from the existing native
-   OS credential store through the existing credential lease and authorization
-   flow.
-2. A gateway owned by the execution supervisor holds the upstream key only in
-   memory and forwards a narrowly defined OpenAI-compatible inference API to
-   the configured local model endpoint.
-3. The harness receives only a cryptographically random, execution-specific
-   bearer token and the gateway's loopback URL. The token authorizes inference
-   through this gateway; it is not valid at the upstream model server.
-4. The gateway is closed and its token invalidated when the harness process
-   tree reaches a terminal state, is cancelled, or fails to launch. The
-   credential lease is closed at the same boundary.
-5. The gateway has no persistence, request-body logging, token logging, or
-   ability to select an upstream host from client input.
+1. The trusted supervisor resolves `local-model-api-key` through the existing
+   native OS credential store, credential lease, and authorization flow.
+2. The supervisor-side gateway holds the upstream key only in memory and
+   forwards a narrowly defined OpenAI-compatible inference protocol to the
+   configured local model endpoint.
+3. The harness receives no upstream key and no reusable bearer token. It
+   connects to an execution-specific local IPC endpoint. The transport
+   authenticates the actual client process and binds it to the execution.
+4. The gateway is stopped and the endpoint revoked when the harness process
+   tree reaches a terminal state, is cancelled, fails to launch, or the
+   supervisor shuts down. The credential lease closes at the same boundary.
+5. The gateway has no persistence, request-body logging, prompt/completion
+   logging, or ability to select an upstream host from client input.
 
 The existing credential store, leases, authorization policy, audit events,
 and execution identity remain the source of truth. This design does not add a
 second secret vault or broaden the existing Hindsight delivery contract.
 
+## Transport architecture
+
+### Windows
+
+Use a dedicated streaming named-pipe inference transport, hosted by the same
+trusted supervisor that owns the native process. Reuse the peer-authentication
+primitives and execution binding from
+`integrations/windows_broker_ipc.py`: verify the connected process token,
+expected user SID, per-execution AppContainer package SID, and membership in
+the execution Job Object before accepting inference frames.
+
+Do **not** reuse the existing credential broker request/response protocol for
+inference. `core/credentials/broker_protocol.py` intentionally limits
+requests to 16 KiB and responses to 64 KiB, and models can return arbitrarily
+larger streamed content. Do not return the upstream API key through any broker
+operation. The inference pipe needs its own bounded streaming frame protocol,
+backpressure, cancellation, and connection lifetime rules.
+
+Do not make HTTP loopback the default Windows transport. AppContainer loopback
+access has not been proven in this deployment, and the existing authenticated
+named-pipe boundary is a better fit. Do not weaken AppContainer isolation or
+add a broad loopback exemption to make the gateway work.
+
+### Other platforms
+
+Keep a transport abstraction above the gateway. macOS and Linux must provide
+an equivalently restricted local IPC transport with peer identity and
+execution-lifetime binding before enabling automatic delivery. Do not silently
+fall back to an unauthenticated TCP listener or expose a cross-user socket.
+
 ## Harness integration
 
 ### Hermes
 
-Hermes supports custom OpenAI-compatible endpoints using
-`OPENAI_BASE_URL` and `OPENAI_API_KEY`. The managed launch must point the
-active model provider at the execution gateway without rewriting the user's
-global configuration or `~/.hermes/.env`. Configuration precedence and
-auxiliary-model routing must be verified against the installed Hermes version
-before enabling the adapter.
+Hermes supports custom OpenAI-compatible endpoints and environment-based API
+keys. Current upstream documentation also describes model-slot-specific
+endpoint and key settings for auxiliary tasks. The integration must verify
+the installed Hermes 1.0.2 configuration precedence and config-home behavior.
+Do not assume that setting `OPENAI_BASE_URL` in the process environment
+overrides the installed config, and do not rewrite the user's global
+`~/.hermes/.env` or `config.yaml`.
 
 ### Oh My Pi
 
-OMP custom providers support an OpenAI-compatible `baseUrl` and an
-`apiKey` that resolves an environment-variable name. Its active
-`models.yml` is normally under the agent config directory, and
-`PI_CONFIG_DIR` can isolate that directory. The managed launch should use a
-private per-execution config root and point its custom provider at the gateway;
-the config may contain the environment-variable *name*, never the token value.
-Do not configure OMP's independent auth broker as a second Frankenstein
+OMP custom providers in `models.yml` support a `baseUrl`, a selected API
+transport, and an `apiKey` environment-variable reference. The usual model
+registry is `~/.omp/agent/models.yml`. Use a private per-execution config
+root and preserve the user's global registry. The gateway client transport
+must map OMP's selected HTTP API transport to the local IPC protocol without
+exposing the upstream key or using OMP's independent auth broker as a second
 credential store.
 
 ## Gateway security contract
 
-- Bind only to IPv4 loopback on an OS-assigned ephemeral port. Never bind
-  wildcard, LAN, or public interfaces.
-- Generate at least 256 bits of token entropy per execution. Compare bearer
-  tokens in constant time. Do not reuse tokens across retries or executions.
+- Bind each endpoint to one execution and one authenticated harness process
+  tree. Reject peers outside the expected AppContainer, user/package identity,
+  or Job Object.
+- Use a fresh unguessable endpoint identity per execution. The endpoint name
+  is not itself authorization; peer authentication is mandatory.
 - Keep the upstream URL fixed by trusted configuration (currently the local
-  OpenAI-compatible Unsloth endpoint). Reject absolute-form request targets,
+  Unsloth OpenAI-compatible endpoint). Reject absolute-form request targets,
   redirects, alternate hosts, and client-controlled upstream URLs.
-- Initially allow only the inference routes proven necessary by Hermes and OMP.
-  Reject every other path and HTTP method. In particular, do not expose
-  arbitrary proxying, filesystem access, credential-management APIs, or
-  provider discovery outside the required model-list route.
-- Bound header size, body size, concurrent requests, connection lifetime, and
-  upstream timeout. Reject malformed content lengths and unsupported transfer
-  encodings. Do not buffer unbounded streaming responses.
-- Strip hop-by-hop headers and upstream authentication from responses. Never
-  forward the per-execution bearer token upstream.
-- Do not log authorization headers, request bodies, prompts, completions, or
+- Initially allow only inference routes proven necessary by protocol capture.
+  Reject every other path and method. Do not expose arbitrary proxying,
+  filesystem access, credential-management APIs, or unrelated provider routes.
+- Bound frame size, aggregate request size, header size, concurrent streams,
+  connection lifetime, and upstream timeout. Implement backpressure; do not
+  buffer unbounded streaming responses.
+- Authenticate the IPC peer before reading request content. Bind every stream
+  to the fixed task, attempt, harness, and execution context established by
+  trusted composition, not by model-controlled payload fields.
+- Strip hop-by-hop headers. The upstream credential is added only by the
+  trusted gateway and never forwarded back to the harness.
+- Do not log authorization data, request bodies, prompts, completions, or
   upstream key material. Diagnostics may record route, status, duration, and
   bounded error categories only.
 - Clear references to the upstream secret and close the credential lease when
   the gateway stops. Python cannot guarantee secure zeroization of immutable
   strings; minimize copies and lifetime, and do not claim memory zeroization.
-- Treat same-user local processes as a threat to the upstream key, but not as
-  fully isolated from the short-lived proxy token if they can inspect the
-  harness process. The proxy token is a narrow, temporary capability, not a
-  replacement for OS process isolation.
-- The gateway must be started and owned by the same supervisor that owns the
-  native process lifetime. A detached worker must not depend on a transient
-  CLI parent process.
-- On Windows AppContainer, explicitly verify loopback connectivity and policy.
-  Do not silently weaken AppContainer isolation or add a broad loopback
-  exemption. If loopback cannot be made compatible with the existing
-  confinement model, keep automatic credential delivery disabled and design a
-  restricted broker transport before proceeding.
+- The gateway must be owned by the supervisor that owns the native process
+  lifetime. A detached worker must not depend on a transient CLI parent.
+- If the platform cannot provide authenticated IPC and execution-lifetime
+  binding, automatic credential delivery stays disabled on that platform.
 
 ## Required implementation and verification gates
 
-1. **Protocol inventory:** capture the actual model and inference routes used
-   by the installed Hermes and OMP versions, including streaming behavior,
-   model discovery, and any auxiliary calls. Keep the allowlist minimal.
-2. **Gateway core:** implement an independently testable gateway with fixed
-   upstream routing, per-execution bearer auth, bounded I/O, streaming
-   support where required, redacted diagnostics, and deterministic shutdown.
-3. **Lifecycle integration:** create the gateway only after credential
-   authorization and lease preparation; attach it to the supervisor's
-   execution record; revoke it on every terminal/error/cancel path and during
-   worker shutdown/recovery.
-4. **Hermes adapter:** use an execution-private environment/config overlay;
-   preserve user config and do not place the upstream key in Hermes env,
-   config, command line, task data, or logs.
-5. **OMP adapter:** use an execution-private config root; keep only the proxy
-   token environment-variable reference in provider config; preserve user
-   config and avoid OMP's independent credential store for this endpoint.
-6. **Confinement tests:** prove loopback access under the actual Windows
-   AppContainer/job configuration, and prove a process outside the execution
-   cannot use the gateway token after termination.
-7. **Regression tests:** cover wrong/missing token, cross-execution token
-   reuse, disallowed route/method, alternate-host attempts, oversized bodies,
-   timeouts, upstream errors, stream cancellation, launch failure, process
-   crash, cancellation, worker restart, and redaction.
-8. **Operational proof:** run a real Hermes and OMP inference against the local
+1. **Protocol capture:** capture actual routes, methods, transports, content
+   types, streaming framing, tool-call round trips, model discovery, auxiliary
+   calls, and cancellation from the installed Hermes 1.0.2 and OMP 19.8.6.
+   Fixtures must exclude prompts, completions, and credentials.
+2. **Transport protocol:** specify bounded streaming frames, flow control,
+   cancellation, peer authentication, and per-execution lifecycle.
+3. **Gateway core:** implement fixed upstream routing, authenticated IPC,
+   bounded I/O, streaming, redacted diagnostics, and deterministic shutdown.
+4. **Lifecycle integration:** create the gateway only after credential
+   authorization and lease preparation; attach it to the supervisor execution
+   record; revoke it on terminal, error, cancellation, launch-failure, and
+   supervisor-shutdown paths.
+5. **Hermes adapter:** use an execution-private configuration overlay and
+   gateway client; preserve user config and never place the upstream key in
+   Hermes environment, config, command line, task data, or logs.
+6. **OMP adapter:** use an execution-private config root and gateway client;
+   preserve user config and do not use OMP's independent credential store for
+   the Frankenstein-managed local endpoint.
+7. **Confinement tests:** prove that only the intended AppContainer process
+   tree can connect, that cross-execution access fails, and that the endpoint
+   becomes unusable after termination.
+8. **Regression tests:** cover unauthorized peers, cross-execution identity,
+   disallowed routes/methods, alternate-host attempts, oversized frames,
+   backpressure, timeouts, upstream errors, stream cancellation, launch
+   failure, process crash, cancellation, worker restart, and redaction.
+9. **Operational proof:** run real Hermes and OMP inference against the local
    Unsloth endpoint and confirm the upstream key is absent from both process
    environments, all harness config files, task records, command lines, and
    captured output.
@@ -125,9 +151,17 @@ local-model credential delivery. Hindsight remains a separate trusted managed
 child-process consumer under its already implemented child-only environment
 delivery.
 
-## Upstream interface references
+## References
 
-- Hermes environment variables: https://github.com/hermes-agent-org/hermes/blob/main/website/docs/reference/environment-variables.md
-- Hermes configuration: https://github.com/hermes-agent-org/hermes/blob/main/website/docs/user-guide/configuration.md
-- OMP provider configuration: https://github.com/can1357/oh-my-pi/blob/main/docs/providers.md
-- OMP auth broker and gateway: https://github.com/can1357/oh-my-pi/blob/main/docs/auth-broker-gateway.md
+- Protocol inventory:
+  [Hermes and OMP inference protocol](HERMES_OMP_INFERENCE_PROTOCOL.md)
+- Hermes environment variables:
+  https://github.com/hermes-agent-org/hermes/blob/main/website/docs/reference/environment-variables.md
+- Hermes model and auxiliary endpoint configuration:
+  https://github.com/hermes-agent-org/hermes/blob/main/website/docs/user-guide/configuration.md
+- OMP custom provider configuration:
+  https://github.com/can1357/oh-my-pi/blob/main/docs/providers.md
+- Frankenstein Windows broker IPC:
+  `integrations/windows_broker_ipc.py`
+- Frankenstein bounded credential broker protocol:
+  `core/credentials/broker_protocol.py`
