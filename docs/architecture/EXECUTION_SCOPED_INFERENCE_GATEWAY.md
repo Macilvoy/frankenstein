@@ -115,8 +115,10 @@ synchronous and bounded by the pipe buffer, allowing the kernel pipe to apply
 backpressure rather than accumulating an unbounded application queue.
 
 This transport is not yet enabled by the supervisor and is not yet connected
-to an HTTP gateway or harness configuration overlay. The native Windows
-AppContainer acceptance tests, lifecycle ownership, upstream timeout policy,
+to an HTTP gateway or harness configuration overlay. Opt-in native Windows
+AppContainer acceptance tests are provided in
+`tests/test_windows_inference_ipc_native.py`; they must still be executed on
+the target Windows machine. Lifecycle ownership, upstream timeout policy,
 and end-to-end operational proof remain required before use.
 
 ## Gateway security contract
