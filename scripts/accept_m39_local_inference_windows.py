@@ -187,19 +187,27 @@ def _run_one(
         stdout = child.stdout.read().decode("utf-8", errors="replace")
         stderr = child.stderr.read().decode("utf-8", errors="replace")
         if exit_code != 0:
-            raise LocalInferenceAcceptanceError("Harness exited unsuccessfully.")
+            raise LocalInferenceAcceptanceError(
+                f"{harness_id} exited unsuccessfully (process exit code {exit_code})."
+            )
         if server.authenticated_client_pid != child.pid:
             raise LocalInferenceAcceptanceError("Inference pipe authenticated an unexpected process.")
         if "PONG" not in stdout.upper():
-            raise LocalInferenceAcceptanceError("Harness did not return the expected marker.")
+            raise LocalInferenceAcceptanceError(
+                f"{harness_id} completed without the expected response marker."
+            )
         if token in stdout or token in stderr:
             raise LocalInferenceAcceptanceError("Execution capability appeared in harness output.")
         if errors:
             raise LocalInferenceAcceptanceError("Inference pipe or gateway failed.")
     except LocalInferenceAcceptanceError:
         raise
-    except Exception:
-        raise LocalInferenceAcceptanceError("Local inference acceptance failed.") from None
+    except Exception as exc:
+        # Report only the exception type. Native exception text can contain
+        # paths, request metadata, or other environment-specific details.
+        raise LocalInferenceAcceptanceError(
+            f"{harness_id} acceptance failed ({type(exc).__name__})."
+        ) from None
     finally:
         if server is not None:
             try:
@@ -241,20 +249,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         working_directory = Path.cwd()
         handler_factory = create_local_model_inference_handler_factory()
         selected = ("hermes", "omp") if args.harness == "all" else (args.harness,)
+        failures: list[str] = []
         for harness_id in selected:
-            executable = _resolve_executable(
-                harness_id,
-                args.hermes_executable if harness_id == "hermes" else args.omp_executable,
-            )
-            _run_one(
-                harness_id=harness_id,
-                executable=executable,
-                python_executable=python_executable,
-                pythonpath=pythonpath,
-                handler_factory=handler_factory,
-                working_directory=working_directory,
-            )
-            print(f"[PASS] {harness_id}: real local inference completed; output withheld.")
+            try:
+                executable = _resolve_executable(
+                    harness_id,
+                    args.hermes_executable if harness_id == "hermes" else args.omp_executable,
+                )
+                _run_one(
+                    harness_id=harness_id,
+                    executable=executable,
+                    python_executable=python_executable,
+                    pythonpath=pythonpath,
+                    handler_factory=handler_factory,
+                    working_directory=working_directory,
+                )
+                print(f"[PASS] {harness_id}: real local inference completed; output withheld.")
+            except LocalInferenceAcceptanceError as exc:
+                failures.append(f"{harness_id}: {exc}")
+                sys.stderr.write(f"[FAIL] {failures[-1]}\n")
+        if failures:
+            return 1
         return 0
     except LocalInferenceAcceptanceError as exc:
         sys.stderr.write(f"[FAIL] {exc} Output and credential details were withheld.\n")
