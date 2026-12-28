@@ -22,9 +22,14 @@ from integrations.local_model_inference_gateway import (
 
 
 class FakeModelDiscovery:
+    def __init__(self, model_ids=None):
+        self.model_ids = list(model_ids or ["unsloth/Qwen4-32B-GGUF"])
+        self.calls = 0
+
     def discover(self, api_key, *, preferred_model_id=None):
         assert api_key == "test-local-key"
-        model_id = preferred_model_id or "unsloth/Qwen4-32B-GGUF"
+        model_id = preferred_model_id or self.model_ids[min(self.calls, len(self.model_ids) - 1)]
+        self.calls += 1
         return LocalModelSelection(
             ModelDescriptor(
                 identifier=model_id,
@@ -48,7 +53,7 @@ def _lease(execution_id="execution-123", value="test-local-key"):
     )
 
 
-def _handler(tmp_path, *, lease=None, port=49994):
+def _handler(tmp_path, *, lease=None, port=49994, model_discovery=None):
     return LocalModelInferenceGatewayHandler(
         lease=lease or _lease(),
         audit_storage=CredentialAuditStorage(tmp_path / "audit", scope="user-global"),
@@ -58,6 +63,7 @@ def _handler(tmp_path, *, lease=None, port=49994):
         attempt_id="attempt-123",
         upstream_port=port,
         timeout_seconds=3,
+        model_discovery=model_discovery or FakeModelDiscovery(),
     )
 
 
@@ -89,7 +95,11 @@ def test_gateway_forwards_only_allowlisted_openai_request_and_streams_response(t
     stream_id = uuid4()
     frames = []
     completed = threading.Event()
-    body = json.dumps({"model": "local", "messages": [{"role": "user", "content": "hello"}]}).encode()
+    body = json.dumps({"model": "client-selected", "messages": [{"role": "user", "content": "hello"}]}).encode()
+    expected_body = json.dumps({
+        "model": "unsloth/Qwen4-32B-GGUF",
+        "messages": [{"role": "user", "content": "hello"}],
+    }, separators=(",", ":")).encode()
 
     def send_frame(frame):
         frames.append(frame)
@@ -121,7 +131,7 @@ def test_gateway_forwards_only_allowlisted_openai_request_and_streams_response(t
             "authorization": "Bearer test-local-key",
             "content_type": "application/json",
             "accept": "text/event-stream",
-            "body": body,
+            "body": expected_body,
         }
         assert frames[0].kind is FrameKind.RESPONSE_START
         assert frames[-1].kind is FrameKind.RESPONSE_END
