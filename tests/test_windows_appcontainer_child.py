@@ -187,6 +187,9 @@ def test_task_appcontainer_child_uses_private_persistent_local_storage(tmp_path)
     assert calls["task_id"] == "task-123"
     assert wrapped.package_sid == profile.package_sid
     assert calls["environment"]["LOCALAPPDATA"] == str(local_app_data)
+    assert calls["environment"]["APPDATA"] == str(local_app_data / "Roaming")
+    assert calls["environment"]["USERPROFILE"] == str(local_app_data)
+    assert calls["environment"]["HOME"] == str(local_app_data)
     assert calls["environment"]["TEMP"] == str(local_app_data / "Temp")
     assert calls["environment"]["TMP"] == str(local_app_data / "Temp")
     assert calls["environment"]["FRANKENSTEIN_TASK_ID"] == "task-123"
@@ -194,6 +197,7 @@ def test_task_appcontainer_child_uses_private_persistent_local_storage(tmp_path)
         local_app_data / "Frankenstein" / "harness-state"
     )
     assert (local_app_data / "Temp").is_dir()
+    assert (local_app_data / "Roaming").is_dir()
     assert (local_app_data / "Frankenstein" / "harness-state").is_dir()
 
     wrapped.close()
