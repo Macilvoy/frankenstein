@@ -247,8 +247,6 @@ class ApplicationRuntime:
     def start_required_services(
         self,
         required_service_ids: tuple[str, ...] | None = None,
-        *,
-        start_context_providers: bool = False,
     ) -> tuple:
         """Start and verify services required by the configured application.
 
@@ -259,9 +257,6 @@ class ApplicationRuntime:
         """
         if self._closed:
             raise RuntimeError("Application runtime is closed.")
-        if not isinstance(start_context_providers, bool):
-            raise TypeError("start_context_providers must be a bool.")
-
         if required_service_ids is None:
             required_service_ids = (
                 ("postgresql",) if self.orchestration is not None else ()
@@ -279,8 +274,6 @@ class ApplicationRuntime:
             raise ValueError("Required service identifiers must be unique.")
 
         if not required_service_ids:
-            if start_context_providers:
-                self._start_context_providers()
             return ()
 
         service_manager = getattr(self.environment, "services", None)
@@ -309,8 +302,6 @@ class ApplicationRuntime:
                 f"Required service {identifier} is ready."
             )
 
-        if start_context_providers:
-            self._start_context_providers()
         return tuple(results)
 
     def discover_capabilities(self):
@@ -628,7 +619,8 @@ class ApplicationRuntime:
             authorization_evaluator=authorization_evaluator,
             policy_context_provider=policy_context_provider,
         )
-        self.start_required_services(start_context_providers=True)
+        self.start_required_services()
+        self._start_context_providers()
         return WorkerService(
             worker,
             poll_interval_seconds=poll_interval_seconds,
@@ -921,10 +913,6 @@ def create_application(
                 diagnostics.append(
                     "Local Hindsight discovery skipped: an explicit memory "
                     "provider was injected."
-                )
-            elif not environment.integration_activation_allowed("hindsight"):
-                diagnostics.append(
-                    "Local Hindsight activation skipped: integration policy disables it."
                 )
             else:
                 bank_mapping = {}
