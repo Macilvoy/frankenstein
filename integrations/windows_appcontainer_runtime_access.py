@@ -89,7 +89,7 @@ class WindowsAppContainerRuntimeAccess:
         self.harness_executable = _checked_path(harness_executable, directory=False)
         self.python_executable = _checked_path(python_executable, directory=False)
         self._runner = runner
-        self._grants: list[Path] = []
+        self._grants: list[tuple[Path, str]] = []
         self._closed = False
 
     def _run_icacls(self, args: list[str], message: str) -> None:
