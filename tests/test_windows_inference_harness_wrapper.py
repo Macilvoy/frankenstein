@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -106,13 +107,14 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
     assert "http://127.0.0.1:43210/v1" in config
     assert "unsloth/Qwen4-35B-A3B-GGUF" in config
     if harness_id == "hermes":
-        assert environment["HERMES_HOME"]
+        config_root = environment["HERMES_HOME"]
         assert 'provider: "custom"' in config
         assert 'api_key: "${FRANKENSTEIN_LOCAL_MODEL_API_KEY}"' in config
     else:
-        assert environment["PI_CODING_AGENT_DIR"]
+        config_root = environment["PI_CODING_AGENT_DIR"]
         assert "api: \"openai-completions\"" in config
         assert "apiKey: FRANKENSTEIN_LOCAL_MODEL_API_KEY" in config
+    assert not Path(config_root).exists()
     bridge = _FakeBridge.instances[-1]
     assert bridge.started is True
     assert bridge.closed is True
