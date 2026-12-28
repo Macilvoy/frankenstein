@@ -18,6 +18,14 @@ remain available across tasks in that session. On shutdown, the Context Engine
 closes before the environment manager; only child processes created by that
 application are stopped.
 
+Context-provider activation is an optional worker-startup step. A provider
+failure is retained as an application diagnostic and does not prevent the
+worker from becoming ready or dispatching tasks that do not require that
+provider. Required memory/knowledge sources still fail the individual request
+when unavailable; they are never represented as successfully retrieved.
+Unexpected exceptions from a custom Context Engine startup hook are likewise
+contained at the application boundary and are recorded by exception type only.
+
 `frank doctor` remains read-only. It inspects services; it does not start,
 stop, install, or repair them. Provider startup failures are recorded as
 application diagnostics. They do not prevent unrelated tasks from running.
