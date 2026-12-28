@@ -149,6 +149,7 @@ class ApplicationRuntime:
     builtin_resource_root: Path | None = None
     global_resource_root: Path | None = None
     _closed: bool = False
+    _context_providers_started: bool = False
     database_runtime: DatabaseRuntime | None = None
     task_repository: PostgresTaskRepository | None = None
     task_resource_store: TaskResourceStore | None = None
@@ -236,13 +237,15 @@ class ApplicationRuntime:
         return operation, inspection
 
     def _start_context_providers(self) -> None:
-        """Start configured context providers for this application session."""
-        start = getattr(self.context, "start", None)
-        if not callable(start):
+        """Start configured context providers once for this application session."""
+        if self._context_providers_started:
             return
-        for diagnostic in start():
-            if isinstance(diagnostic, str) and diagnostic.strip():
-                self.diagnostics.append(diagnostic)
+        start = getattr(self.context, "start", None)
+        if callable(start):
+            for diagnostic in start():
+                if isinstance(diagnostic, str) and diagnostic.strip():
+                    self.diagnostics.append(diagnostic)
+        self._context_providers_started = True
 
     def start_required_services(
         self,
@@ -358,6 +361,11 @@ class ApplicationRuntime:
         from core.orchestrator.preparation import TaskPreparationCoordinator
 
         def _validate_project_context(task: TaskRecord) -> ContextResult:
+            if task.request.project_id is not None:
+                # Preparation can build project context before dispatch. Start
+                # local providers here as well as in worker startup so Hindsight
+                # is available to the preflight recall.
+                self._start_context_providers()
             location_id = (
                 UUID(task.request.checkout_id)
                 if task.request.checkout_id is not None
