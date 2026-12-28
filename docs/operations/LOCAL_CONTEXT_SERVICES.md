@@ -57,7 +57,7 @@ window before the endpoint is accepted. The API inherits the configured Hindsigh
 environment. Frankenstein does not invent or copy API credentials. Configure
 the Hindsight LLM provider and any required key before relying on memory
 operations. Managed child stdout and stderr are captured at
-`%LOCALAPPDATA%\\Frankenstein\\logs\\hindsight-api.log`; startup failures
+`%LOCALAPPDATA%\Frankenstein\logs\hindsight-api.log`; startup failures
 include that path in the diagnostic. The log is replaced on each managed
 startup and is not included in task context or sent to a model.
 
