@@ -91,3 +91,18 @@ def test_hindsight_does_not_start_without_configured_stored_key(monkeypatch):
         else:
             raise AssertionError("Hindsight unexpectedly started without a credential")
         popen.assert_not_called()
+
+
+
+def test_frank_credentials_alias_delegates_without_application_startup(monkeypatch):
+    from core import credentials
+    from core.cli import main
+
+    observed = {}
+    def fake_credentials_main(argv):
+        observed["argv"] = list(argv)
+        return 7
+
+    monkeypatch.setattr(credentials.cli, "main", fake_credentials_main, raising=False)
+    assert main(["credentials", "local-model", "status"]) == 7
+    assert observed["argv"] == ["local-model", "status"]
