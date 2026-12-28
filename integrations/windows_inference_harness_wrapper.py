@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 import os
 import signal
+import hashlib
 import subprocess
 import sys
-import tempfile
 from collections.abc import Sequence
 
 from integrations.windows_inference_http_bridge import WindowsInferenceHttpBridge
@@ -132,6 +132,8 @@ def run_wrapped_harness(
     pipe_name = source.pop(_PIPE_ENV, None)
     token = source.pop(_TOKEN_ENV, None)
     harness_id = source.pop("FRANKENSTEIN_HARNESS_ID", None)
+    task_id = source.pop("FRANKENSTEIN_TASK_ID", None)
+    state_root = source.pop("FRANKENSTEIN_HARNESS_STATE_ROOT", None)
     if not isinstance(pipe_name, str) or not pipe_name.startswith(
         r"\\.\pipe\frankenstein-inference-"
     ):
@@ -140,6 +142,21 @@ def run_wrapped_harness(
         raise WindowsInferenceHarnessWrapperError("Execution inference capability is unavailable.")
     if harness_id not in {"hermes", "omp"}:
         raise WindowsInferenceHarnessWrapperError("Harness identity is not permitted.")
+    if not isinstance(task_id, str) or not task_id or len(task_id) > 256:
+        raise WindowsInferenceHarnessWrapperError("Harness task identity is invalid.")
+    if not isinstance(state_root, str) or not os.path.isabs(state_root):
+        raise WindowsInferenceHarnessWrapperError("Persistent harness state root is invalid.")
+    working_directory = os.path.realpath(os.getcwd())
+    resolved_state_root = os.path.realpath(state_root)
+    try:
+        if os.path.commonpath((working_directory, resolved_state_root)) != working_directory:
+            raise WindowsInferenceHarnessWrapperError(
+                "Persistent harness state must remain inside the project working directory."
+            )
+    except ValueError:
+        raise WindowsInferenceHarnessWrapperError("Persistent harness state path is invalid.") from None
+    task_component = hashlib.sha256(task_id.encode("utf-8")).hexdigest()[:32]
+    profile_root = os.path.join(resolved_state_root, harness_id, task_component)
 
     try:
         client = WindowsInferencePipeClient(pipe_name)
@@ -152,46 +169,45 @@ def run_wrapped_harness(
     previous_handlers: dict[int, object] = {}
     try:
         bridge.start()
-        with tempfile.TemporaryDirectory(prefix="frankenstein-inference-") as config_root:
-            config_environment = build_private_harness_config(
-                config_root,
-                harness_id=harness_id,
-                base_url=bridge.base_url,
-            )
-            child_environment = build_harness_environment(
-                source,
-                base_url=bridge.base_url,
-                token=token,
-            )
-            child_environment.update(config_environment)
-            if harness_id == "omp":
-                child_environment.pop("PI_CONFIG_DIR", None)
+        config_environment = build_private_harness_config(
+            profile_root,
+            harness_id=harness_id,
+            base_url=bridge.base_url,
+        )
+        child_environment = build_harness_environment(
+            source,
+            base_url=bridge.base_url,
+            token=token,
+        )
+        child_environment.update(config_environment)
+        if harness_id == "omp":
+            child_environment.pop("PI_CONFIG_DIR", None)
 
-            def forward_signal(signum, _frame):
-                process = child
-                if process is not None and process.poll() is None:
-                    try:
-                        process.send_signal(signum)
-                    except OSError:
-                        pass
-
-            for signum in (signal.SIGINT, signal.SIGTERM):
+        def forward_signal(signum, _frame):
+            process = child
+            if process is not None and process.poll() is None:
                 try:
-                    previous_handlers[signum] = signal.getsignal(signum)
-                    signal.signal(signum, forward_signal)
-                except (OSError, ValueError):
+                    process.send_signal(signum)
+                except OSError:
                     pass
 
-            child = subprocess.Popen(
-                list(command),
-                env=child_environment,
-                stdin=None,
-                stdout=None,
-                stderr=None,
-                shell=False,
-                close_fds=True,
-            )
-            return child.wait()
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            try:
+                previous_handlers[signum] = signal.getsignal(signum)
+                signal.signal(signum, forward_signal)
+            except (OSError, ValueError):
+                pass
+
+        child = subprocess.Popen(
+            list(command),
+            env=child_environment,
+            stdin=None,
+            stdout=None,
+            stderr=None,
+            shell=False,
+            close_fds=True,
+        )
+        return child.wait()
     except WindowsInferenceHarnessWrapperError:
         raise
     except Exception:
