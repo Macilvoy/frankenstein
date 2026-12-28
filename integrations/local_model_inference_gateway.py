@@ -45,7 +45,7 @@ from core.inference_ipc_protocol import (
 
 LOCAL_MODEL_CREDENTIAL_ID = "local-model-api-key"
 LOCAL_MODEL_SYSTEM_PROJECT = "frankenstein-system"
-LOCAL_MODEL_SYSTEM_TASK = "frankenstein-orchestration"
+LOCAL_MODEL_SYSTEM_TASK = "database-bootstrap"
 LOCAL_MODEL_REQUESTER = "frankenstein-local"
 LOCAL_MODEL_INTERNAL_HARNESS = "frankenstein"
 LOCAL_MODEL_ALLOWED_HARNESSES = frozenset({"hermes", "omp"})
