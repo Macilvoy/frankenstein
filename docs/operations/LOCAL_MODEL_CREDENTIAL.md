@@ -25,9 +25,9 @@ and Linux the provider uses their explicitly selected native keychain or
 Secret Service backends; there is no plaintext fallback.
 
 The Frankenstein-managed Hindsight child process receives this credential
-through a private child-only environment overlay. It is configured to use the
-local OpenAI-compatible endpoint `http://127.0.0.1:49994/v1` and model
-`unsloth/Qwen4-35B-A3B-GGUF`. The parent process environment, task records,
+through a private child-only environment overlay. It uses the local OpenAI-compatible endpoint at
+`http://127.0.0.1:49994/v1`. Frankenstein detects the model currently served
+by that endpoint instead of pinning a model ID in this document. The parent process environment, task records,
 configuration files, command lines, and logs do not receive the key. An
 explicitly reused external Hindsight endpoint does not receive the credential.
 
