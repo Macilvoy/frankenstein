@@ -189,8 +189,7 @@ def test_native_same_user_non_appcontainer_cannot_open_inference_stream(tmp_path
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    environment = _environment()
     environment["FRANKENSTEIN_INFERENCE_PIPE"] = server.pipe_name
     try:
         assert listening.wait(5), "inference named pipe did not become ready"
