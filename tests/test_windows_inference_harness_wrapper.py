@@ -108,7 +108,7 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
     if harness_id == "hermes":
         assert environment["HERMES_HOME"]
         assert 'provider: "custom"' in config
-        assert 'key_env: "FRANKENSTEIN_LOCAL_MODEL_API_KEY"' in config
+        assert 'api_key: "${FRANKENSTEIN_LOCAL_MODEL_API_KEY}"' in config
     else:
         assert environment["PI_CODING_AGENT_DIR"]
         assert "api: \"openai-completions\"" in config
