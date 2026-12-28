@@ -1,0 +1,195 @@
+"""Temporary, least-privilege read/execute access for AppContainer harness runtimes."""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+
+class WindowsAppContainerRuntimeAccessError(RuntimeError):
+    """Required runtime access could not be granted or safely revoked."""
+
+
+def _is_reparse(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    checker = getattr(os.path, "isjunction", None)
+    return bool(checker(str(path))) if callable(checker) else False
+
+
+def _checked_path(value: str | os.PathLike[str], *, directory: bool) -> Path:
+    path = Path(value)
+    if not path.is_absolute():
+        raise WindowsAppContainerRuntimeAccessError("Runtime paths must be absolute.")
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        raise WindowsAppContainerRuntimeAccessError("A required runtime path is unavailable.") from None
+    for component in (path, *path.parents):
+        if component.exists() and _is_reparse(component):
+            raise WindowsAppContainerRuntimeAccessError("Runtime paths cannot traverse reparse points.")
+    if directory and not resolved.is_dir():
+        raise WindowsAppContainerRuntimeAccessError("A runtime directory is invalid.")
+    if not directory and not resolved.is_file():
+        raise WindowsAppContainerRuntimeAccessError("A runtime file is invalid.")
+    return resolved
+
+
+def _hermes_embedded_runtime(launcher: Path) -> Path:
+    try:
+        data = launcher.read_bytes()
+    except OSError:
+        raise WindowsAppContainerRuntimeAccessError("Hermes launcher metadata is unavailable.") from None
+    matches = re.findall(
+        rb"(?i)(?:[A-Z]:\\|\\\\)[ -~]{1,500}?python(?:w)?\.exe",
+        data,
+    )
+    candidates: dict[str, Path] = {}
+    for raw in matches:
+        value = raw.decode("ascii", errors="ignore").strip().strip('"')
+        candidate = Path(value)
+        if candidate.is_absolute() and candidate.is_file():
+            resolved = candidate.resolve()
+            candidates[os.path.normcase(str(resolved))] = resolved.parent
+    if len(candidates) != 1:
+        raise WindowsAppContainerRuntimeAccessError(
+            "Hermes launcher must identify exactly one installed Python runtime."
+        )
+    return next(iter(candidates.values()))
+
+
+class WindowsAppContainerRuntimeAccess:
+    """Own temporary package-SID ACL grants for one supervised process tree."""
+
+    def __init__(
+        self,
+        package_sid: str,
+        *,
+        harness_id: str,
+        harness_executable: str | os.PathLike[str],
+        python_executable: str | os.PathLike[str],
+        runner: Any = subprocess.run,
+    ) -> None:
+        if not isinstance(package_sid, str) or not re.fullmatch(
+            r"S-1-15-2-(?:[0-9]+-)*[0-9]+", package_sid
+        ):
+            raise WindowsAppContainerRuntimeAccessError("AppContainer package SID is invalid.")
+        if harness_id not in {"hermes", "omp"}:
+            raise WindowsAppContainerRuntimeAccessError("Unsupported harness runtime.")
+        if not callable(runner):
+            raise TypeError("runner must be callable")
+        self.package_sid = package_sid
+        self.harness_id = harness_id
+        self.harness_executable = _checked_path(harness_executable, directory=False)
+        self.python_executable = _checked_path(python_executable, directory=False)
+        self._runner = runner
+        self._grants: list[Path] = []
+        self._closed = False
+
+    def _run_icacls(self, args: list[str], message: str) -> None:
+        try:
+            result = self._runner(
+                ["icacls", *args],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+        except Exception:
+            raise WindowsAppContainerRuntimeAccessError(message) from None
+        if getattr(result, "returncode", 1) != 0:
+            raise WindowsAppContainerRuntimeAccessError(message)
+
+    def _grant(self, path: Path, permission: str) -> None:
+        self._run_icacls(
+            [str(path), "/grant", f"*{self.package_sid}:{permission}"],
+            "Runtime read/execute access could not be prepared.",
+        )
+        self._grants.append(path)
+
+    def open(self) -> "WindowsAppContainerRuntimeAccess":
+        if self._closed or self._grants:
+            raise WindowsAppContainerRuntimeAccessError("Runtime access lease cannot be reopened.")
+        readable_directories: dict[str, Path] = {}
+        traversal_directories: dict[str, Path] = {}
+        executable_files: dict[str, Path] = {}
+        read_files: dict[str, Path] = {}
+
+        def add_directory(target: Path) -> None:
+            checked = _checked_path(target, directory=True)
+            readable_directories[os.path.normcase(str(checked))] = checked
+
+        def add_traversal(target: Path) -> None:
+            if target.exists():
+                checked = _checked_path(target, directory=True)
+                traversal_directories[os.path.normcase(str(checked))] = checked
+
+        def add_executable(target: Path) -> None:
+            checked = _checked_path(target, directory=False)
+            executable_files[os.path.normcase(str(checked))] = checked
+
+        def add_read_file(target: Path) -> None:
+            checked = _checked_path(target, directory=False)
+            read_files[os.path.normcase(str(checked))] = checked
+
+        # Python wrapper runtime and its adjacent DLLs.
+        add_directory(self.python_executable.parent)
+        # Harness runtime/DLLs adjacent to the native executable.
+        add_directory(self.harness_executable.parent)
+        add_executable(self.harness_executable)
+
+        if self.harness_id == "hermes":
+            hermes_root = self.harness_executable.parent.parent
+            add_directory(_hermes_embedded_runtime(self.harness_executable))
+            add_read_file(hermes_root / "hermes-agent" / "hermes")
+            # Traversal only: no read access to Hermes' global config or data.
+            for ancestor in (
+                hermes_root,
+                hermes_root / "tools",
+                hermes_root / "hermes-agent",
+            ):
+                add_traversal(ancestor)
+
+        try:
+            for path in sorted(traversal_directories.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(X)")
+            for path in sorted(readable_directories.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(OI)(CI)(RX)")
+            for path in sorted(executable_files.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(RX)")
+            for path in sorted(read_files.values(), key=lambda item: len(str(item))):
+                self._grant(path, "(R)")
+        except BaseException:
+            try:
+                self.close()
+            except Exception:
+                pass
+            raise
+        return self
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        errors: list[BaseException] = []
+        for path in reversed(self._grants):
+            try:
+                self._run_icacls(
+                    [str(path), "/remove:g", f"*{self.package_sid}"],
+                    "Temporary runtime access could not be revoked.",
+                )
+            except BaseException as exc:
+                errors.append(exc)
+        if errors:
+            raise WindowsAppContainerRuntimeAccessError(
+                "One or more temporary runtime ACL grants remain."
+            ) from errors[0]
+        self._grants.clear()
+        self._closed = True
+
+    def __enter__(self) -> "WindowsAppContainerRuntimeAccess":
+        return self.open()
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()

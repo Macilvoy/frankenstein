@@ -202,3 +202,40 @@ def test_task_appcontainer_child_uses_private_persistent_local_storage(tmp_path)
 
     wrapped.close()
     assert events == ["child-close", "profile-close"]
+
+
+
+def test_runtime_access_is_opened_before_child_and_revoked_after_child(tmp_path):
+    events = []
+    profile = FakeProfile(events, str(tmp_path / "package-local-state"))
+    child = FakeChild(events)
+
+    class RuntimeAccess:
+        def open(self):
+            events.append("runtime-open")
+
+        def close(self):
+            events.append("runtime-close")
+
+    wrapped = WindowsAppContainerChildProcess.create_suspended(
+        ["wrapper.exe"],
+        cwd=tmp_path,
+        environment={},
+        execution_id="b" * 32,
+        task_id="task-runtime",
+        task_profile_factory=lambda _task_id: profile,
+        child_factory=lambda *_args, **_kwargs: (
+            events.append("child-create") or child
+        ),
+        runtime_access_factory=lambda sid: (
+            events.append("runtime-factory:" + sid) or RuntimeAccess()
+        ),
+    )
+
+    assert events[:3] == [
+        "runtime-factory:" + profile.package_sid,
+        "runtime-open",
+        "child-create",
+    ]
+    wrapped.close()
+    assert events[-3:] == ["child-close", "runtime-close", "profile-close"]

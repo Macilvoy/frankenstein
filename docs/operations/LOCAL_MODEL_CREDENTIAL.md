@@ -79,9 +79,9 @@ Do not run the bridge in the full-trust supervisor and expect an AppContainer
 harness to reach it over loopback. Do not add a machine-wide loopback
 exemption. The target-Windows acceptance test
 `test_native_appcontainer_harness_wrapper_hosts_http_bridge_for_sibling`
-must pass before wiring the wrapper into installed Hermes/OMP launch. Private
-Hermes/OMP configuration overlays and real inference verification remain
-outstanding.
+remains a required native gate. Private Hermes/OMP configuration overlays are
+implemented; actual installed-harness protocol and real inference verification
+remain target-machine gates.
 
 
 The installed Windows worker now has an explicit
@@ -96,6 +96,15 @@ so native session IDs remain valid; different tasks use separate persistent AppC
 any cloud credentials. Profile state remains in the task AppContainer LocalState; an explicit
 profile deletion helper exists, but automatic profile pruning is not yet
 wired into task completion.
+
+For inference-enabled launches, the supervisor also grants the package SID a
+temporary, execution-scoped read/execute ACL lease for the wrapper Python
+runtime and selected harness runtime. Hermes receives traversal-only access
+through its installation parents, read access to its Python entry-point file,
+and read/execute access to its embedded runtime; its global config/data is not
+made readable. OMP receives read/execute access only to its installation
+directory. All grants are revoked after the process Job Object closes; a
+revocation failure is treated as a teardown failure, not silently ignored.
 
 Do not enable this option until the native acceptance command below passes on
 the target Windows machine and real Hermes/OMP inference has been verified.

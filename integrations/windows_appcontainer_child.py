@@ -24,13 +24,14 @@ class WindowsAppContainerChildProcess:
     deliberately retained rather than removed under a live process.
     """
 
-    def __init__(self, profile: Any, child: Any) -> None:
+    def __init__(self, profile: Any, child: Any, runtime_access: Any | None = None) -> None:
         if not callable(getattr(profile, "close", None)):
             raise TypeError("profile must provide close()")
         if not callable(getattr(child, "close", None)):
             raise TypeError("child must provide close()")
         self._profile = profile
         self._child = child
+        self._runtime_access = runtime_access
         self._closed = False
 
     @classmethod
@@ -40,6 +41,7 @@ class WindowsAppContainerChildProcess:
         profile_factory=WindowsAppContainerProfile.create,
         task_profile_factory=WindowsAppContainerProfile.create_for_task,
         child_factory=WindowsSuspendedChildProcess.create_suspended,
+        runtime_access_factory=None,
     ) -> "WindowsAppContainerChildProcess":
         if task_id is not None and (
             not isinstance(task_id, str) or not task_id or len(task_id) > 256
@@ -51,6 +53,7 @@ class WindowsAppContainerChildProcess:
             else profile_factory(execution_id)
         )
         child_environment = dict(environment)
+        runtime_access = None
         try:
             if task_id is not None:
                 local_app_data = Path(profile.local_app_data_path)
@@ -75,15 +78,31 @@ class WindowsAppContainerChildProcess:
                 child_environment["TMP"] = str(temporary_directory)
                 child_environment["FRANKENSTEIN_HARNESS_STATE_ROOT"] = str(state_root)
                 child_environment["FRANKENSTEIN_TASK_ID"] = task_id
+            if runtime_access_factory is not None:
+                if not callable(runtime_access_factory):
+                    raise TypeError("runtime_access_factory must be callable")
+                runtime_access = runtime_access_factory(profile.package_sid)
+                opener = getattr(runtime_access, "open", None)
+                if not callable(opener):
+                    raise TypeError("runtime access lease must provide open()")
+                opener()
             child = child_factory(
                 command, cwd=cwd, environment=child_environment,
                 appcontainer_sid=profile.package_sid,
             )
         except BaseException:
-            # No child was returned to the owner. Profile cleanup is safe here.
+            # Revoke any runtime grants before releasing the profile.
+            if runtime_access is not None:
+                try:
+                    runtime_access.close()
+                except Exception:
+                    # Keep the profile if ACL cleanup cannot be confirmed.
+                    raise WindowsAppContainerChildError(
+                        "Runtime access cleanup failed after child creation failure."
+                    ) from None
             profile.close()
             raise
-        return cls(profile, child)
+        return cls(profile, child, runtime_access)
 
     @property
     def pid(self) -> int:
@@ -133,5 +152,7 @@ class WindowsAppContainerChildProcess:
             return
         # Do not delete the profile if process/job teardown cannot be confirmed.
         self._child.close()
+        if self._runtime_access is not None:
+            self._runtime_access.close()
         self._profile.close()
         self._closed = True
