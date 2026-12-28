@@ -1,4 +1,4 @@
-"""AppContainer-backed suspended harness child with ordered profile teardown."""
+"""AppContainer-backed suspended harness child with ordered profile ownership."""
 from __future__ import annotations
 
 import os
@@ -16,10 +16,12 @@ class WindowsAppContainerChildError(RuntimeError):
 class WindowsAppContainerChildProcess:
     """Own profile and suspended child as one lifetime.
 
-    The profile is deleted only after the kill-on-close Job Object and process
-    handles have been closed successfully. If process teardown is uncertain,
-    the profile is deliberately retained rather than removed under a live
-    process.
+    Per-execution profiles are deleted only after the kill-on-close Job Object
+    and process handles have been closed successfully. Inference-enabled tasks
+    use a stable task-scoped profile whose private LocalState retains native
+    harness sessions across attempts; it is deleted only by explicit task
+    profile cleanup. If process teardown is uncertain, the profile is
+    deliberately retained rather than removed under a live process.
     """
 
     def __init__(self, profile: Any, child: Any) -> None:
