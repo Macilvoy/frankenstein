@@ -60,7 +60,7 @@ def test_hindsight_receives_stored_key_only_in_child_environment(monkeypatch, tm
     assert captured["HINDSIGHT_API_LLM_PROVIDER"] == "openai"
     assert captured["HINDSIGHT_API_LLM_BASE_URL"] == "http://127.0.0.1:49994/v1"
     assert captured["HINDSIGHT_API_LLM_MODEL"] == "unsloth/Qwen4-35B-A3B-GGUF"
-    assert "HINDSIGHT_API_LLM_API_KEY" not in __import__("os").environ
+    assert __import__("os").environ["HINDSIGHT_API_LLM_API_KEY"] == "inherited-untrusted-key"
     provider.close()
 
 
