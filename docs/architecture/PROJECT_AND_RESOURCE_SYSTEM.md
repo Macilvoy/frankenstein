@@ -39,6 +39,14 @@ Default Windows location:
 
 %LOCALAPPDATA%\Frankenstein
 
+The global resource package store defaults to
+%LOCALAPPDATA%\Frankenstein\resources\global. Set
+FRANKENSTEIN_GLOBAL_RESOURCE_ROOT to override this location. On non-Windows
+systems, the default is $XDG_DATA_HOME/Frankenstein/resources/global, falling
+back to ~/.local/share when XDG_DATA_HOME is unset. The CLI supplies this
+trusted application-owned root when composing the application runtime; it does
+not create or modify the directory merely by starting the CLI.
+
 Contains:
 - Project registry.
 - Task and execution state.
