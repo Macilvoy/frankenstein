@@ -151,7 +151,6 @@ def test_wrapper_rejects_invalid_commands(command):
         wrapper.run_wrapped_harness(
             command,
             environment={
-                "LOCALAPPDATA": str(tmp_path / "appcontainer-local"),
                 "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
                 "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "x" * 48,
             },
