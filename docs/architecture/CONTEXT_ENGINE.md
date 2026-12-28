@@ -938,6 +938,15 @@ dispatch; malformed or unknown fields are discarded. Retrieved content is
 never copied into telemetry. Existing project/checkout checks and source
 admission remain in force.
 
+Task preparation also performs a project-context preflight before a task
+enters the validating/planning states. The application starts its configured
+context providers before that preflight, not only when a worker is created.
+Provider activation is idempotent within the application session, so the
+preflight and later worker lifecycle do not launch duplicate local services.
+An unavailable optional provider remains a diagnostic and does not make
+memory retrieval appear successful; populated-bank recall still requires
+target-environment validation.
+
 The dispatch-time data path is:
 
 1. The worker resolves the task's persisted project and pinned checkout through

@@ -332,7 +332,47 @@ def test_application_starts_context_providers_only_when_requested():
     assert provider.started == 0
 
     application._start_context_providers()
+    application._start_context_providers()
     assert provider.started == 1
+
+
+def test_project_task_preparation_starts_context_providers_before_recall(monkeypatch):
+    from core.application import ApplicationRuntime
+
+    provider = _LifecycleProvider("memory provider ready")
+    context = SimpleNamespace(
+        start=lambda: (provider.start(),),
+        memory_provider=None,
+    )
+    application = ApplicationRuntime(
+        environment=SimpleNamespace(services=object()),
+        context=context,
+        orchestration=object(),
+        harness_registry=object(),
+    )
+    application._build_context_result = lambda *_args, **_kwargs: object()
+    monkeypatch.setattr("core.application.replace", lambda result, **_kwargs: result)
+
+    coordinator = application.create_task_preparation_coordinator(
+        analyzer=SimpleNamespace(analyze=lambda _request: None),
+        routing_profiles=[],
+        roles=[],
+    )
+    task = SimpleNamespace(
+        id="task-project-context",
+        request=SimpleNamespace(
+            project_id="frankenstein",
+            checkout_id=None,
+            request="Validate project memory retrieval.",
+            task_resources=(),
+        ),
+    )
+
+    coordinator._project_context_builder(task)
+    coordinator._project_context_builder(task)
+
+    assert provider.started == 1
+    assert application.diagnostics == ["memory provider ready"]
 
 
 def test_hindsight_is_an_explicitly_installed_optional_integration():
