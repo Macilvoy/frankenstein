@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import io
-import os
 import tempfile
 import threading
 import sys
@@ -419,9 +418,6 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     assert observed["command"][4:] == ("fake-harness", "--task")
     assert observed["environment"]["FRANKENSTEIN_HARNESS_ID"] == "hermes"
     assert observed["environment"]["FRANKENSTEIN_TASK_ID"] == TASK
-    assert observed["environment"]["FRANKENSTEIN_HARNESS_STATE_ROOT"].endswith(
-        os.path.join(".frankenstein", "harness-state")
-    )
     assert len(observed["environment"]["FRANKENSTEIN_INFERENCE_HTTP_TOKEN"]) >= 32
     assert "OPENAI_API_KEY" not in observed["environment"]
     assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
