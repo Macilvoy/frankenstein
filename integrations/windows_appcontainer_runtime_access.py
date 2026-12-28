@@ -131,11 +131,13 @@ class WindowsAppContainerRuntimeAccess:
             )
 
     def _grant(self, path: Path, permission: str) -> None:
+        # Record before invoking icacls: it may partially apply an ACL and then
+        # return an error or time out. Rollback must still attempt revocation.
+        self._grants.append(path)
         self._run_icacls(
             [str(path), "/grant", f"*{self.package_sid}:{permission}"],
             "Runtime read/execute access could not be prepared.",
         )
-        self._grants.append(path)
 
     def open(self) -> "WindowsAppContainerRuntimeAccess":
         if self._closed or self._grants:
