@@ -56,9 +56,11 @@ def test_build_harness_environment_strips_transport_secrets_and_keeps_user_value
     assert source["FRANKENSTEIN_INFERENCE_HTTP_TOKEN"] == "t" * 48
 
 
-def test_wrapper_hosts_bridge_and_launches_harness_with_only_scoped_local_capability(
+@pytest.mark.parametrize("harness_id", ["hermes", "omp"])
+def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_config(
     tmp_path,
     monkeypatch,
+    harness_id,
 ):
     _FakeBridge.instances.clear()
     monkeypatch.setattr(wrapper, "WindowsInferencePipeClient", _FakePipeClient)
@@ -73,14 +75,19 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_only_scoped_local_capabi
         }
     }
     source.update({
-        "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
+        "FRANKENSTEIN_INFERENCE_PIPE": r"\\\\.\\pipe\\frankenstein-inference-abc",
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "z" * 48,
+        "FRANKENSTEIN_HARNESS_ID": harness_id,
+        "CAPTURE_PATH": str(output_path),
     })
     child_code = (
         "import json,os,pathlib; "
-        "pathlib.Path(os.environ['CAPTURE_PATH']).write_text(json.dumps(dict(os.environ)))"
+        "root=os.environ.get('HERMES_HOME') or os.environ['PI_CODING_AGENT_DIR']; "
+        "name='config.yaml' if 'HERMES_HOME' in os.environ else 'models.yml'; "
+        "config=pathlib.Path(root,name) if name=='config.yaml' else pathlib.Path(root,name); "
+        "pathlib.Path(os.environ['CAPTURE_PATH']).write_text(json.dumps({"
+        "'environment':dict(os.environ),'config':config.read_text()}))"
     )
-    source["CAPTURE_PATH"] = str(output_path)
 
     result = wrapper.run_wrapped_harness(
         [sys.executable, "-c", child_code],
@@ -89,10 +96,23 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_only_scoped_local_capabi
 
     assert result == 0
     captured = json.loads(output_path.read_text(encoding="utf-8"))
-    assert captured["FRANKENSTEIN_LOCAL_MODEL_BASE_URL"] == "http://127.0.0.1:43210/v1"
-    assert captured["FRANKENSTEIN_LOCAL_MODEL_API_KEY"] == "z" * 48
-    assert "FRANKENSTEIN_INFERENCE_PIPE" not in captured
-    assert "FRANKENSTEIN_INFERENCE_HTTP_TOKEN" not in captured
+    environment = captured["environment"]
+    config = captured["config"]
+    assert environment["FRANKENSTEIN_LOCAL_MODEL_BASE_URL"] == "http://127.0.0.1:43210/v1"
+    assert environment["FRANKENSTEIN_LOCAL_MODEL_API_KEY"] == "z" * 48
+    assert "FRANKENSTEIN_INFERENCE_PIPE" not in environment
+    assert "FRANKENSTEIN_INFERENCE_HTTP_TOKEN" not in environment
+    assert "z" * 48 not in config
+    assert "http://127.0.0.1:43210/v1" in config
+    assert "unsloth/Qwen4-35B-A3B-GGUF" in config
+    if harness_id == "hermes":
+        assert environment["HERMES_HOME"]
+        assert 'provider: "custom"' in config
+        assert 'key_env: "FRANKENSTEIN_LOCAL_MODEL_API_KEY"' in config
+    else:
+        assert environment["PI_CODING_AGENT_DIR"]
+        assert "api: \"openai-completions\"" in config
+        assert "apiKey: FRANKENSTEIN_LOCAL_MODEL_API_KEY" in config
     bridge = _FakeBridge.instances[-1]
     assert bridge.started is True
     assert bridge.closed is True
