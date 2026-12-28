@@ -113,29 +113,29 @@ def build_private_harness_config(
 
     if harness_id == "hermes":
         config = (
-            "model:\\n"
-            f"  default: {quoted_model}\\n"
-            '  provider: "custom"\\n'
-            f"  base_url: {quoted_url}\\n"
-            f'  api_key: "${{{_LOCAL_API_KEY_ENV}}}"\\n'
-            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\\n"
+            "model:\n"
+            f"  default: {quoted_model}\n"
+            '  provider: "custom"\n'
+            f"  base_url: {quoted_url}\n"
+            f'  api_key: "${{{_LOCAL_API_KEY_ENV}}}"\n'
+            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\n"
         )
         path = os.path.join(root_path, "config.yaml")
         environment = {"HERMES_HOME": root_path}
     elif harness_id == "omp":
         agent_directory = _ensure_private_directory(root_path, os.path.join(root_path, "omp-agent"))
         config = (
-            "providers:\\n"
-            "  unsloth:\\n"
-            f"    baseUrl: {quoted_url}\\n"
-            '    api: "openai-completions"\\n'
-            f"    apiKey: {_LOCAL_API_KEY_ENV}\\n"
-            "    authHeader: true\\n"
-            "    models:\\n"
-            f"      - id: {quoted_model}\\n"
-            '        name: "Frankenstein Local Qwen4"\\n'
-            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\\n"
-            f"        maxTokens: {_LOCAL_MAX_TOKENS}\\n"
+            "providers:\n"
+            "  unsloth:\n"
+            f"    baseUrl: {quoted_url}\n"
+            '    api: "openai-completions"\n'
+            f"    apiKey: {_LOCAL_API_KEY_ENV}\n"
+            "    authHeader: true\n"
+            "    models:\n"
+            f"      - id: {quoted_model}\n"
+            '        name: "Frankenstein Local Qwen4"\n'
+            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\n"
+            f"        maxTokens: {_LOCAL_MAX_TOKENS}\n"
         )
         path = os.path.join(agent_directory, "models.yml")
         environment = {"PI_CODING_AGENT_DIR": agent_directory}
@@ -148,7 +148,7 @@ def build_private_harness_config(
     if _is_reparse_path(path) or (os.path.lexists(path) and not os.path.isfile(path)):
         raise WindowsInferenceHarnessWrapperError("Private inference config file is not a safe regular file.")
     try:
-        with open(temporary_path, "x", encoding="utf-8", newline="\\n") as stream:
+        with open(temporary_path, "x", encoding="utf-8", newline="\n") as stream:
             stream.write(config)
         os.replace(temporary_path, path)
     except OSError:
