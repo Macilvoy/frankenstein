@@ -80,18 +80,24 @@ def build_installed_windows_supervisor_worker_composition(
     hermes_executable: str | None = None,
     omp_executable: str | None = None,
     output_limit_bytes: int = 64 * 1024 * 1024,
+    enable_local_model_inference: bool = False,
 ) -> InstalledWindowsSupervisorWorkerComposition:
     """Compose detached launch, durable output, live reconnect, and ACK recovery.
 
     The default supervisor executable is the base interpreter corresponding to
     the worker's Python environment, not the Windows venv redirector. The
     environment explicitly exposes that venv's site-packages and the package
-    working directory. Prepared credentials remain rejected by the launch
-    provider until an explicitly authorized credential-transfer provider is
-    supplied; this helper never exports credentials implicitly.
+    working directory. Local-model inference remains disabled unless the
+    explicit enable_local_model_inference option is true; when enabled, the
+    detached supervisor resolves the existing local-model credential lease and
+    wraps the harness in the AppContainer-local HTTP bridge. Prepared
+    credentials remain rejected by the launch provider; this helper never
+    exports upstream credentials into a harness environment.
     """
     if not isinstance(database, DatabaseRuntime):
         raise TypeError("database must be a DatabaseRuntime")
+    if type(enable_local_model_inference) is not bool:
+        raise TypeError("enable_local_model_inference must be a bool")
     if not isinstance(deployment, WindowsSupervisorDeploymentConfig):
         raise TypeError("deployment must be a verified WindowsSupervisorDeploymentConfig")
     if not isinstance(worker_id, str) or not worker_id.strip():
@@ -130,6 +136,8 @@ def build_installed_windows_supervisor_worker_composition(
         "--trusted-file-dacl-sddl", trusted_file_dacl_sddl,
     )
     supervisor_environment = _supervisor_python_environment(working_directory)
+    if enable_local_model_inference:
+        supervisor_command = (*supervisor_command, "--enable-local-model-inference")
 
     hermes_launch = WindowsSupervisorDetachedLaunchProvider(
         deployment=deployment,
