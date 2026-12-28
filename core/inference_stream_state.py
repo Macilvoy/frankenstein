@@ -60,6 +60,7 @@ class InferenceStreamValidator:
         elif kind is FrameKind.REQUEST_DATA and self.state is StreamState.REQUEST_OPEN:
             self.request_bytes += len(frame.payload)
             if self.request_bytes > self.max_request_bytes:
+                self.state = StreamState.FAILED
                 raise InferenceProtocolError("request_budget_exceeded")
         elif kind is FrameKind.REQUEST_END and self.state is StreamState.REQUEST_OPEN:
             self.state = StreamState.REQUEST_COMPLETE
@@ -68,6 +69,7 @@ class InferenceStreamValidator:
         elif kind is FrameKind.RESPONSE_DATA and self.state is StreamState.RESPONSE_OPEN:
             self.response_bytes += len(frame.payload)
             if self.response_bytes > self.max_response_bytes:
+                self.state = StreamState.FAILED
                 raise InferenceProtocolError("response_budget_exceeded")
         elif kind is FrameKind.RESPONSE_END and self.state is StreamState.RESPONSE_OPEN:
             self.state = StreamState.COMPLETE
