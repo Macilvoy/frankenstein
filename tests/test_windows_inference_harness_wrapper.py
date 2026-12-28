@@ -77,12 +77,17 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
         }
     }
     monkeypatch.chdir(tmp_path)
+    local_app_data = tmp_path / "appcontainer-local"
+    local_app_data.mkdir()
     source.update({
+        "LOCALAPPDATA": str(local_app_data),
         "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "z" * 48,
         "FRANKENSTEIN_HARNESS_ID": harness_id,
         "FRANKENSTEIN_TASK_ID": "task-wrapper-test",
-        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(tmp_path / ".frankenstein" / "harness-state"),
+        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(
+            local_app_data / "Frankenstein" / "harness-state"
+        ),
         "CAPTURE_PATH": str(output_path),
     })
     child_code = (
@@ -119,7 +124,7 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
         assert "api: \"openai-completions\"" in config
         assert "apiKey: FRANKENSTEIN_LOCAL_MODEL_API_KEY" in config
     expected_profile = (
-        tmp_path / ".frankenstein" / "harness-state" / harness_id
+        local_app_data / "Frankenstein" / "harness-state" / harness_id
         / hashlib.sha256(b"task-wrapper-test").hexdigest()[:32]
     )
     if harness_id == "omp":
