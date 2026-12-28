@@ -176,10 +176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print("Local-model API key: configured (value hidden; lifecycle active)")
                 if provider_present and (record is None or record.status == "active"):
                     try:
-                        selected = LocalOpenAIModelDiscovery(
-                            host=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_HOST", "127.0.0.1"),
-                            port=int(os.environ.get("FRANKENSTEIN_LOCAL_MODEL_PORT", "49994")),
-                        ).discover(
+                        selected = LocalOpenAIModelDiscovery().discover(
                             credential_value.reveal(),
                             preferred_model_id=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_ID"),
                         )
