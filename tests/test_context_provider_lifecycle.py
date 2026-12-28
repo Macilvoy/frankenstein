@@ -163,6 +163,15 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
         assert Path(kwargs["env"]["PG0_HOME"]) == (
             tmp_path / "Frankenstein" / "data" / "hindsight" / "pg0"
         )
+        data_root = tmp_path / "Frankenstein" / "data" / "hindsight"
+        assert kwargs["cwd"] == data_root / "work"
+        assert kwargs["env"]["HINDSIGHT_API_DATABASE_BACKEND"] == "postgresql"
+        assert kwargs["env"]["HINDSIGHT_API_DATABASE_URL"] == "pg0"
+        assert "HINDSIGHT_API_READ_DATABASE_URL" not in kwargs["env"]
+        assert "HINDSIGHT_API_MIGRATION_DATABASE_URL" not in kwargs["env"]
+        assert "HINDSIGHT_API_DATABASE_CONNECT_HOOK" not in kwargs["env"]
+        assert kwargs["env"]["HINDSIGHT_API_LLM_PROVIDER"] == "openai"
+        assert kwargs["env"]["HINDSIGHT_API_LLM_BASE_URL"] == "http://127.0.0.1:49994/v1"
         state["popen_calls"] += 1
         state["started"] = True
         return process
@@ -173,6 +182,12 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
         raise OSError("not running")
 
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("HINDSIGHT_API_DATABASE_URL", "postgresql://other-project/db")
+    monkeypatch.setenv("HINDSIGHT_API_READ_DATABASE_URL", "postgresql://replica/db")
+    monkeypatch.setenv("HINDSIGHT_API_MIGRATION_DATABASE_URL", "postgresql://migration/db")
+    monkeypatch.setenv("HINDSIGHT_API_DATABASE_CONNECT_HOOK", "other.module:connect")
+    monkeypatch.setenv("HINDSIGHT_API_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("HINDSIGHT_API_LLM_BASE_URL", "http://127.0.0.1:49994/v1")
     monkeypatch.setattr("core.context.hindsight.urlopen", fake_urlopen)
     monkeypatch.setattr("core.context.hindsight.subprocess.Popen", fake_popen)
 
