@@ -63,7 +63,7 @@ def _context_security_for_project(
     memory_provider: Any,
     project_id: str | None,
 ) -> ContextSecurity:
-    """Grant read-only memory scope only for an explicitly mapped project bank."""
+    """Grant read-only memory scope only for the resolved project bank."""
     config = getattr(memory_provider, "config", None)
     scope = getattr(config, "authorization_scope", None)
     resolver = getattr(config, "bank_id_for_project", None)
