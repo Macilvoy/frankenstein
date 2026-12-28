@@ -1433,6 +1433,9 @@ def _dispatch(
             return 2
         if application is None:
             raise RuntimeError("Worker hosting requires the application runtime.")
+        for diagnostic in application.diagnostics:
+            if "Hindsight" in diagnostic or "OpenWiki" in diagnostic:
+                print(f"Context provider: {diagnostic}", flush=True)
         policy = JsonTaskAuthorizationPolicy.from_file(
             args.authorization_policy,
             expected_worker_id=args.worker_id,
