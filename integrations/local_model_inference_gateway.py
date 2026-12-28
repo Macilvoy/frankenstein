@@ -82,7 +82,15 @@ def default_local_model_credential_directories(
     else:
         root = Path.home() / ".local" / "share"
     base = root / "Frankenstein" / "credentials"
-    return base / "lifecycle", base / "audit"
+    lifecycle_directory = Path(values.get(
+        "FRANKENSTEIN_CREDENTIAL_LIFECYCLE_DIR",
+        base / "lifecycle",
+    ))
+    audit_directory = Path(values.get(
+        "FRANKENSTEIN_CREDENTIAL_AUDIT_DIR",
+        base / "audit",
+    ))
+    return lifecycle_directory, audit_directory
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -699,7 +707,10 @@ def create_local_model_inference_handler_factory(
     selected_policy = (
         Path(policy_path)
         if policy_path is not None
-        else Path(__file__).resolve().parents[1] / "config" / "credential-authorization-policy.json"
+        else Path(os.environ.get(
+            "FRANKENSTEIN_CREDENTIAL_POLICY_PATH",
+            Path(__file__).resolve().parents[1] / "config" / "credential-authorization-policy.json",
+        ))
     )
     return LocalModelInferenceHandlerFactory(
         policy_path=selected_policy,
