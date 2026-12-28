@@ -88,10 +88,14 @@ The installed Windows worker now has an explicit
 `enable_local_model_inference` composition option. It is **false by default**.
 When enabled, the supervisor creates the credential-leased gateway, starts
 the authenticated inference pipe, and launches Hermes/OMP through the
-AppContainer-local wrapper. The wrapper creates a temporary minimal
+AppContainer-local wrapper. The wrapper creates a persistent task-scoped profile under
+`.frankenstein/harness-state/<harness>/<task-hash>` containing a minimal
 `HERMES_HOME/config.yaml` or `PI_CODING_AGENT_DIR/models.yml` pointing to
-the local bridge; it does not copy the user's global profile or any cloud
-credentials. The temporary config is removed after the harness exits.
+the local bridge. The same profile is reused across attempts for that task,
+so native session IDs remain valid; different tasks and project checkouts use
+separate profile directories. It does not copy the user's global profile or
+any cloud credentials. Profile state is retained with the project task state
+until normal task-state cleanup.
 
 Do not enable this option until the native acceptance command below passes on
 the target Windows machine and real Hermes/OMP inference has been verified.
@@ -110,7 +114,9 @@ The runner resolves the existing `local-model-api-key` from Windows
 Credential Manager; it never prompts for or prints the key. It launches the
 installed Hermes and OMP binaries inside per-execution AppContainers, routes
 their actual requests through the named-pipe gateway, and verifies a minimal
-`PONG` response. It suppresses all prompt, completion, and raw process output.
+`PONG` response. It reuses the same project/task-scoped harness profile
+between acceptance runs and suppresses all prompt, completion, and raw
+process output.
 Use `--harness hermes` or `--harness omp` to isolate a failing harness, or
 pass `--hermes-executable` / `--omp-executable` if the executable is not on
 `PATH`.
