@@ -31,6 +31,7 @@ class WindowsAppContainerChildProcess:
             raise TypeError("child must provide close()")
         self._profile = profile
         self._child = child
+        self._runtime_access = runtime_access
         self._closed = False
 
     @classmethod
