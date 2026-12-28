@@ -324,19 +324,18 @@ def test_terminal_ack_preserves_journal_enumeration_failure_stage(tmp_path):
 def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_path):
     from integrations.windows_inference_ipc import WindowsInferenceIpcError
 
-    events = []
+    factory_events = []
     observed = {}
-    api_ready = threading.Event()
 
     class Handler:
         def handle_frame(self, frame, send_frame):
             events.append("frame")
 
         def close(self):
-            events.append("handler-close")
+            factory_events.append("handler-close")
 
     def handler_factory(task_id, attempt_id, harness_id, execution_id):
-        events.append("handler-create")
+        factory_events.append("handler-create")
         observed["selectors"] = (task_id, attempt_id, harness_id, execution_id)
         return Handler()
 
@@ -347,22 +346,21 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
             self.disconnected = []
 
         def create_server(self, pipe_name, user_sid, package_sid):
-            events.append("inference-pipe-create")
+            factory_events.append("inference-pipe-create")
             observed["pipe"] = (pipe_name, user_sid, package_sid)
             return 77
 
         def connect(self, handle):
-            events.append("inference-connect")
+            factory_events.append("inference-connect")
 
         def authenticate_client(self, handle, *, expected_user_sid, expected_package_sid, job_handle):
-            events.append("inference-authenticate")
+            factory_events.append("inference-authenticate")
             assert expected_user_sid == "S-1-5-21-100"
             assert expected_package_sid == "S-1-15-2-100-200-300"
             assert job_handle == 999
             return 456
 
         def read_frame(self, handle):
-            api_ready.set()
             self.cancelled.wait(5)
             raise WindowsInferenceIpcError("cancelled")
 
@@ -376,14 +374,13 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
             self.closed.append(handle)
 
     api = BlockingInferenceApi()
-    child_events = []
 
     def child_factory(command, *, cwd, environment):
-        events.append("child-create")
+        factory_events.append("child-create")
         observed["environment"] = dict(environment)
-        return FakeChild(child_events)
+        return FakeChild(factory_events)
 
-    lifecycle, child, events, journal = make_lifecycle(
+    lifecycle, child, lifecycle_events, journal = make_lifecycle(
         tmp_path,
         appcontainer_isolation=True,
         inference_endpoint_id="e" * 32,
@@ -401,10 +398,10 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     )
     assert "OPENAI_API_KEY" not in observed["environment"]
     assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
-    assert events.index("handler-create") < events.index("child-create")
-    assert events.index("inference-pipe-create") < events.index("resume")
-    assert events.index("inference-authenticate") < events.index("resume")
-    assert events.index("handler-close") > events.index("resume")
+    assert factory_events.index("handler-create") < factory_events.index("child-create")
+    assert factory_events.index("inference-pipe-create") < factory_events.index("resume")
+    assert factory_events.index("inference-authenticate") < events.index("resume")
+    assert factory_events.index("handler-close") > events.index("resume")
     assert api.disconnected == [77]
     assert api.closed == [77]
     assert child.closed
