@@ -16,7 +16,7 @@ def test_selects_the_only_model_and_preserves_advertised_limits():
         "object": "list",
         "data": [{
             "id": "unsloth/Qwen4-32B-GGUF",
-            "name": "Qwen4 32B",
+            "display_name": "Qwen4 32B",
             "context_length": 32768,
             "max_output_tokens": 4096,
         }],
@@ -59,6 +59,25 @@ def test_rejects_invalid_or_empty_model_catalogs(payload):
     with pytest.raises(LocalModelDiscoveryError):
         parse_local_model_catalog(payload)
 
+
+
+def test_unsloth_catalog_prefers_loaded_model_and_rejects_unloaded_override():
+    payload = {
+        "data": [
+            {"id": "model/downloaded", "loaded": False},
+            {"id": "model/current", "loaded": True},
+        ],
+    }
+    assert parse_local_model_catalog(payload).identifier == "model/current"
+    with pytest.raises(LocalModelDiscoveryError, match="not currently loaded"):
+        parse_local_model_catalog(payload, preferred_model_id="model/downloaded")
+
+
+def test_catalog_with_only_unloaded_models_has_no_active_selection():
+    with pytest.raises(LocalModelDiscoveryError, match="no currently loaded"):
+        parse_local_model_catalog({
+            "data": [{"id": "model/downloaded", "loaded": False}],
+        })
 
 def test_endpoint_discovery_sends_key_only_as_authorization_header(monkeypatch):
     captured = {}
