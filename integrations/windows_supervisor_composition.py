@@ -221,7 +221,7 @@ def build_detached_supervisor_host(
             spec=spec,
             redactor_factory=redactor_factory,
             api_factory=api_factory,
-            appcontainer_isolation=broker_factory is not None,
+            appcontainer_isolation=(broker_factory is not None or inference_frame_handler_factory is not None),
             broker_invocation_service_factory=broker_factory,
             inference_frame_handler_factory=inference_frame_handler_factory,
             inference_pipe_api_factory=inference_pipe_api_factory,
@@ -301,7 +301,11 @@ def configured_lifecycle_factory(
         ("inference_frame_handler_factory", inference_frame_handler_factory),
         ("inference_pipe_api_factory", inference_pipe_api_factory),
     ):
-        if callback is None and name == "broker_invocation_service_factory":
+        if callback is None and name in {
+            "broker_invocation_service_factory",
+            "inference_frame_handler_factory",
+            "inference_pipe_api_factory",
+        }:
             continue
         if not callable(callback):
             raise TypeError(f"{name} must be callable")
