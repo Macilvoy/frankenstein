@@ -444,6 +444,7 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
     class FakeHindsight:
         def __init__(self, config, **kwargs):
             self.config = config
+            self.kwargs = kwargs
 
     class FakeOpenWiki:
         def __init__(self, **kwargs):
@@ -479,6 +480,9 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
         assert application.context.memory_provider.config.project_bank_ids == {
             "sample-project": "sample-project-bank",
         }
+        assert application.context.memory_provider.kwargs[
+            "discover_executable_from_path"
+        ] is False
     finally:
         application.close()
 
@@ -499,6 +503,7 @@ def test_create_application_configures_hindsight_without_project_bank_env_flag(
     class FakeHindsight:
         def __init__(self, config, **kwargs):
             self.config = config
+            self.kwargs = kwargs
 
     monkeypatch.setattr(
         "core.application.EnvironmentManager",
@@ -521,5 +526,6 @@ def test_create_application_configures_hindsight_without_project_bank_env_flag(
         assert provider.config.bank_id_for_project("frankenstein-system") == (
             "project-frankenstein-system"
         )
+        assert provider.kwargs["discover_executable_from_path"] is False
     finally:
         application.close()
