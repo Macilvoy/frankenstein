@@ -8,9 +8,9 @@ command-line argument.
 Use the credential utility from the repository virtual environment:
 
 ```powershell
-.\\.venv\\Scripts\\frank.exe credentials local-model set
-.\\.venv\\Scripts\\frankenstein-credentials.exe local-model status
-.\\.venv\\Scripts\\frankenstein-credentials.exe local-model revoke
+.\.venv\Scripts\frank.exe credentials local-model set
+.\.venv\Scripts\frank.exe credentials local-model status
+.\.venv\Scripts\frank.exe credentials local-model revoke
 ```
 
 The `set` command prompts twice using masked input. Re-running it replaces
