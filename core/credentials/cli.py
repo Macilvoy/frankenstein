@@ -156,18 +156,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                     lifecycle_directory,
                     permitted_scope="user-global",
                 )
+                record = lifecycle_storage.get(identity)
                 try:
                     provider.resolve(reference)
+                    provider_present = True
                 except CredentialProviderError:
+                    provider_present = False
+                if record is not None and record.status == "revoked":
+                    print("Local-model API key: revoked (not available to inference)")
+                elif not provider_present:
                     print("Local-model API key: not configured")
                     return 1
-                record = lifecycle_storage.get(identity)
-                if record is None:
+                elif record is None:
                     print("Local-model API key: configured (value hidden; lifecycle registration pending)")
-                elif record.status == "active":
-                    print("Local-model API key: configured (value hidden; lifecycle active)")
                 else:
-                    print("Local-model API key: revoked (not available to inference)")
+                    print("Local-model API key: configured (value hidden; lifecycle active)")
                 return 0
 
             lifecycle_storage, manager, authorizer = _local_model_lifecycle_components(provider)
