@@ -161,7 +161,7 @@ class _WindowsAppContainerProfileApi:
         ]
         self.userenv.DeriveAppContainerSidFromAppContainerName.restype = wintypes.LONG
         self.userenv.GetAppContainerFolderPath.argtypes = [
-            ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR),
+            wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPWSTR),
         ]
         self.userenv.GetAppContainerFolderPath.restype = wintypes.LONG
         self.ole32 = ctypes.WinDLL("ole32", use_last_error=True)
@@ -245,22 +245,15 @@ class _WindowsAppContainerProfileApi:
             self.advapi32.FreeSid(sid)
 
     def get_appcontainer_folder_path(self, package_sid: str) -> str:
-        sid = ctypes.c_void_p()
-        if not self.advapi32.ConvertStringSidToSidW(
-            package_sid, ctypes.byref(sid),
-        ):
-            raise WindowsAppContainerProfileError(
-                f"ConvertStringSidToSidW failed (Windows error {ctypes.get_last_error()})."
-            )
         path = wintypes.LPWSTR()
-        try:
-            result = self.userenv.GetAppContainerFolderPath(
-                sid, ctypes.byref(path),
+        result = self.userenv.GetAppContainerFolderPath(
+            package_sid, ctypes.byref(path),
+        )
+        if result != 0:
+            raise WindowsAppContainerProfileError(
+                f"GetAppContainerFolderPath failed (HRESULT 0x{result & 0xFFFFFFFF:08X})."
             )
-            if result != 0:
-                raise WindowsAppContainerProfileError(
-                    f"GetAppContainerFolderPath failed (HRESULT 0x{result & 0xFFFFFFFF:08X})."
-                )
+        try:
             if not path.value:
                 raise WindowsAppContainerProfileError(
                     "GetAppContainerFolderPath returned an empty path."
@@ -269,8 +262,6 @@ class _WindowsAppContainerProfileApi:
         finally:
             if path:
                 self.ole32.CoTaskMemFree(ctypes.cast(path, ctypes.c_void_p))
-            if sid:
-                self.kernel32.LocalFree(ctypes.cast(sid, ctypes.c_void_p))
 
     def delete_profile(self, name: str) -> None:
         result = self.userenv.DeleteAppContainerProfile(name)
