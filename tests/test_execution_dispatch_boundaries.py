@@ -444,6 +444,7 @@ def test_successful_dispatch_persists_only_validated_content_free_context_teleme
             "harness_id": HARNESS_ID,
             "context_engine": {
                 "execution_role": "implementer",
+                "preparation_ms": 23.5,
                 "token_budget": 32000,
                 "item_count": 5,
                 "estimated_tokens": 12000,
@@ -452,6 +453,7 @@ def test_successful_dispatch_persists_only_validated_content_free_context_teleme
                 "compressed_items": 1,
                 "compression_tokens_saved": 3000,
                 "compression_ms": 12.5,
+                "optimization_ms": 7.25,
                 "budget_exceeded": False,
                 "retrieved_file_count": 3,
                 "retrieved_bytes": 8192,
@@ -462,6 +464,8 @@ def test_successful_dispatch_persists_only_validated_content_free_context_teleme
                     "required": False,
                     "records_received": 2,
                     "records_admitted": 1,
+                    "records_rejected_scope": 1,
+                    "records_rejected_invalid": 0,
                 },),
                 "raw_content": "must never be persisted",
             },
@@ -473,8 +477,10 @@ def test_successful_dispatch_persists_only_validated_content_free_context_teleme
 
     telemetry = repository.attempt.metadata["context_engine"]
     assert telemetry["execution_role"] == "implementer"
+    assert telemetry["preparation_ms"] == 23.5
     assert telemetry["token_budget"] == 32000
     assert telemetry["estimated_tokens"] == 12000
+    assert telemetry["optimization_ms"] == 7.25
     assert telemetry["retrieved_file_count"] == 3
     assert telemetry["providers"] == [{
         "category": "memory",
@@ -482,6 +488,8 @@ def test_successful_dispatch_persists_only_validated_content_free_context_teleme
         "required": False,
         "records_received": 2,
         "records_admitted": 1,
+        "records_rejected_scope": 1,
+        "records_rejected_invalid": 0,
     }]
     assert "raw_content" not in telemetry
     assert "must never be persisted" not in repr(repository.attempt.metadata)
