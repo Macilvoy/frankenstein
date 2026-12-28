@@ -79,15 +79,15 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
     monkeypatch.chdir(tmp_path)
     local_app_data = tmp_path / "appcontainer-local"
     local_app_data.mkdir()
+    state_root = local_app_data / "Frankenstein" / "harness-state"
+    state_root.mkdir(parents=True)
     source.update({
         "LOCALAPPDATA": str(local_app_data),
         "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "z" * 48,
         "FRANKENSTEIN_HARNESS_ID": harness_id,
         "FRANKENSTEIN_TASK_ID": "task-wrapper-test",
-        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(
-            local_app_data / "Frankenstein" / "harness-state"
-        ),
+        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(state_root),
         "CAPTURE_PATH": str(output_path),
     })
     child_code = (
@@ -135,6 +135,36 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
     assert bridge.started is True
     assert bridge.closed is True
     assert bridge.client.pipe_name == source["FRANKENSTEIN_INFERENCE_PIPE"]
+
+
+@pytest.mark.parametrize("harness_id", ["hermes", "omp"])
+def test_private_harness_config_refreshes_existing_task_overlay(tmp_path, harness_id):
+    trusted_root = tmp_path / "harness-state"
+    trusted_root.mkdir()
+    config_root = trusted_root / harness_id / "task-hash"
+
+    wrapper.build_private_harness_config(
+        config_root,
+        trusted_root=trusted_root,
+        harness_id=harness_id,
+        base_url="http://127.0.0.1:43210/v1",
+    )
+    wrapper.build_private_harness_config(
+        config_root,
+        trusted_root=trusted_root,
+        harness_id=harness_id,
+        base_url="http://127.0.0.1:54321/v1",
+    )
+
+    config_path = (
+        config_root / "config.yaml"
+        if harness_id == "hermes"
+        else config_root / "omp-agent" / "models.yml"
+    )
+    content = config_path.read_text(encoding="utf-8")
+    assert "http://127.0.0.1:54321/v1" in content
+    assert "http://127.0.0.1:43210/v1" not in content
+    assert not list(config_path.parent.glob(".frankenstein-config-*.tmp"))
 
 
 @pytest.mark.parametrize(
