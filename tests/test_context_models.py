@@ -54,3 +54,59 @@ def test_source_restrictions_reject_conflicting_rules():
         )
         assert not restrictions.permits("task")
         assert restrictions.permits("project")
+
+
+
+def test_worker_context_budget_uses_model_window_and_reserves_output_and_harness_tokens():
+    from types import SimpleNamespace
+
+    from core.application import _context_budget_for_attempt
+
+    attempt = SimpleNamespace(metadata={
+        "context_window": 65536,
+        "max_output_tokens": 8192,
+        "harness_context_overhead_tokens": 4096,
+    })
+
+    budget, constraints = _context_budget_for_attempt(attempt)
+
+    assert budget == 53248
+    assert constraints["context_window"] == 65536
+    assert constraints["output_token_reserve"] == 8192
+    assert constraints["harness_overhead_tokens"] == 4096
+    assert constraints["budget_source"] == "model_assignment"
+
+
+def test_worker_context_budget_has_safe_default_when_model_window_is_unknown(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.application import _context_budget_for_attempt
+
+    monkeypatch.delenv("FRANKENSTEIN_CONTEXT_TOKEN_BUDGET", raising=False)
+    budget, constraints = _context_budget_for_attempt(SimpleNamespace(metadata={}))
+
+    assert budget == 16000
+    assert constraints["context_window"] is None
+    assert constraints["budget_source"] == "application_default"
+
+
+def test_worker_context_budget_rejects_invalid_configured_default(monkeypatch):
+    from core.application import _context_budget_for_attempt
+
+    monkeypatch.setenv("FRANKENSTEIN_CONTEXT_TOKEN_BUDGET", "not-a-number")
+    with pytest.raises(ValueError, match="positive integer"):
+        _context_budget_for_attempt(None)
+
+
+def test_worker_context_budget_rejects_model_window_consumed_by_reserves():
+    from types import SimpleNamespace
+
+    from core.application import _context_budget_for_attempt
+
+    attempt = SimpleNamespace(metadata={
+        "context_window": 4096,
+        "max_output_tokens": 3072,
+        "harness_context_overhead_tokens": 2048,
+    })
+    with pytest.raises(ValueError, match="less than 1,024"):
+        _context_budget_for_attempt(attempt)
