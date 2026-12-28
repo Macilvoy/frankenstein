@@ -300,6 +300,9 @@ class HindsightMemoryProvider:
                 raise HindsightProviderError(
                     f"Unable to launch the managed Hindsight API: {type(exc).__name__}.{detail}"
                 ) from exc
+            finally:
+                environment.pop("HINDSIGHT_API_LLM_API_KEY", None)
+                credential_value = None
             deadline = time.monotonic() + self.startup_timeout_seconds
             while time.monotonic() < deadline:
                 process = self._process
