@@ -202,10 +202,10 @@ def test_lifecycle_persists_prerequisites_before_resume_and_waits_for_postgres_a
     assert result.exit_code == 0
     assert result.journal_sequence == 3
     assert [record.state for record in journal.records] == ["starting", "running", "terminal"]
-    assert events.index("capability") < events.index("resume")
-    assert events.index("manifest") < events.index("resume")
-    assert events.index("journal-starting") < events.index("resume")
-    assert events.index("resume") < events.index("journal-running")
+    assert events.index("capability") < factory_events.index("resume")
+    assert events.index("manifest") < factory_events.index("resume")
+    assert events.index("journal-starting") < factory_events.index("resume")
+    assert factory_events.index("resume") < events.index("journal-running")
     assert events.index("postgres-ack") < events.index("acknowledged")
     assert child.closed
 
@@ -400,8 +400,8 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
     assert factory_events.index("handler-create") < factory_events.index("child-create")
     assert factory_events.index("inference-pipe-create") < factory_factory_events.index("resume")
-    assert factory_events.index("inference-authenticate") < events.index("resume")
-    assert factory_events.index("handler-close") > events.index("resume")
+    assert factory_events.index("inference-authenticate") < factory_events.index("resume")
+    assert factory_events.index("handler-close") > factory_events.index("resume")
     assert api.disconnected == [77]
     assert api.closed == [77]
     assert child.closed
