@@ -222,7 +222,7 @@ def test_http_bridge_rejects_wrong_token_and_unapproved_route_without_pipe_frame
         assert status == 401
         assert json.loads(body)["error"]["code"] == "unauthorized"
 
-        status, _headers, body = _request(bridge, path="/v1/responses")
+        status, _headers, body = _request(bridge, path="/v1/responses", token="d" * 48)
         assert status == 404
         assert json.loads(body)["error"]["code"] == "route_not_found"
         assert client.sent_frames == []
