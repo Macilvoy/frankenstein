@@ -88,12 +88,11 @@ The installed Windows worker now has an explicit
 `enable_local_model_inference` composition option. It is **false by default**.
 When enabled, the supervisor creates the credential-leased gateway, starts
 the authenticated inference pipe, and launches Hermes/OMP through the
-AppContainer-local wrapper. The wrapper creates a persistent task-scoped profile under
-`.frankenstein/harness-state/<harness>/<task-hash>` containing a minimal
+AppContainer-local wrapper. The wrapper creates a persistent task-scoped profile under the task AppContainer profile's private LocalState directory at
+`Frankenstein/harness-state/<harness>/<task-hash>` containing a minimal
 `HERMES_HOME/config.yaml` or `PI_CODING_AGENT_DIR/models.yml` pointing to
 the local bridge. The same profile is reused across attempts for that task,
-so native session IDs remain valid; different tasks and project checkouts use
-separate profile directories. It does not copy the user's global profile or
+so native session IDs remain valid; different tasks use separate persistent AppContainer package profiles. It does not copy the user's global profile or
 any cloud credentials. Profile state remains in the project checkout; automatic profile pruning is
 not yet implemented.
 
@@ -112,7 +111,7 @@ After syncing the branch and confirming the Unsloth endpoint is running on
 
 The runner resolves the existing `local-model-api-key` from Windows
 Credential Manager; it never prompts for or prints the key. It launches the
-installed Hermes and OMP binaries inside per-execution AppContainers, routes
+installed Hermes and OMP binaries inside task-scoped AppContainer profiles with per-execution Job Objects, routes
 their actual requests through the named-pipe gateway, and verifies a minimal
 `PONG` response. It reuses the same project/task-scoped harness profile
 between acceptance runs and suppresses all prompt, completion, and raw
