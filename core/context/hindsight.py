@@ -416,10 +416,14 @@ class HindsightMemoryProvider:
         query = self._build_query(request)
         if not query:
             return ()
-        if self.credential_provider is not None and self.executable:
-            # Re-check the endpoint's active model before each managed recall.
-            # start() is a no-op when unchanged and restarts only our own child
-            # when the local model has been switched.
+        if (
+            self.credential_provider is not None
+            and self.executable
+            and self._process is not None
+        ):
+            # Re-check the endpoint's active model before each recall only when
+            # this provider owns the Hindsight child. Never adopt or restart an
+            # unrelated listener as a side effect of retrieval.
             self.start()
 
         url = (
