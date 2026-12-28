@@ -497,7 +497,7 @@ def test_create_application_configures_hindsight_without_project_bank_env_flag(
             return None
 
     class FakeHindsight:
-        def __init__(self, config):
+        def __init__(self, config, **kwargs):
             self.config = config
 
     monkeypatch.setattr(
