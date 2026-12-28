@@ -224,6 +224,35 @@ class TaskExecutionRequestFactory:
             "harness_id": attempt.harness_id,
             "model": attempt.model_id,
         }
+        # Persist compact, content-free Context Engine telemetry with the
+        # dispatch request so operators can tell what was actually prepared.
+        optimization = getattr(context_result, "optimization", None)
+        retrieval = getattr(context_result, "retrieval_metrics", None)
+        metadata["context_engine"] = {
+            "token_budget": getattr(context_result, "token_budget", None),
+            "item_count": len(items),
+            "estimated_tokens": getattr(optimization, "final_estimated_tokens", 0),
+            "original_estimated_tokens": getattr(
+                optimization, "original_estimated_tokens", 0
+            ),
+            "omitted_items": getattr(optimization, "omitted_items", 0),
+            "compressed_items": getattr(optimization, "compressed_items", 0),
+            "compression_tokens_saved": getattr(
+                optimization, "compression_tokens_saved", 0
+            ),
+            "budget_exceeded": getattr(optimization, "budget_exceeded", False),
+            "retrieved_file_count": getattr(retrieval, "retrieved_file_count", 0),
+            "retrieved_bytes": getattr(retrieval, "retrieved_bytes", 0),
+            "providers": tuple({
+                "category": diagnostic.category,
+                "status": diagnostic.status,
+                "required": diagnostic.required,
+                "records_received": diagnostic.records_received,
+                "records_admitted": diagnostic.records_admitted,
+            } for diagnostic in getattr(
+                context_result, "provider_diagnostics", ()
+            )),
+        }
         if self._native_session_affinity_key is not None:
             metadata["native_session_affinity_key"] = (
                 self._native_session_affinity_key
