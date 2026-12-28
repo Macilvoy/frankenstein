@@ -18,7 +18,10 @@ from typing import Sequence
 from integrations.local_model_inference_gateway import (
     create_local_model_inference_handler_factory,
 )
-from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
+from integrations.windows_appcontainer_child import (
+    WindowsAppContainerChildError,
+    WindowsAppContainerChildProcess,
+)
 from integrations.windows_appcontainer_runtime_access import (
     WindowsAppContainerRuntimeAccessError,
 )
@@ -215,6 +218,10 @@ def _run_one(
             raise LocalInferenceAcceptanceError("Inference pipe or gateway failed.")
     except LocalInferenceAcceptanceError:
         raise
+    except WindowsAppContainerChildError as exc:
+        raise LocalInferenceAcceptanceError(
+            f"{harness_id} AppContainer child setup failed: {exc}"
+        ) from None
     except WindowsAppContainerRuntimeAccessError as exc:
         # This exception class deliberately emits only safe stage/reason text,
         # never raw paths, ACL output, credentials, or process arguments.
