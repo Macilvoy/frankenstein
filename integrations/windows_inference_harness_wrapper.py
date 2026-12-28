@@ -11,6 +11,7 @@ import json
 import os
 import signal
 import hashlib
+import secrets
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -55,65 +56,110 @@ def build_harness_environment(
     return environment
 
 
+def _is_reparse_path(path: str) -> bool:
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction(path)) if callable(isjunction) else False
+
+
+def _ensure_private_directory(root: str, target: str) -> str:
+    trusted_root = os.path.realpath(root)
+    absolute_target = os.path.abspath(target)
+    try:
+        common = os.path.commonpath((trusted_root, absolute_target))
+    except ValueError:
+        raise WindowsInferenceHarnessWrapperError("Private config path is outside task storage.") from None
+    if os.path.normcase(common) != os.path.normcase(trusted_root):
+        raise WindowsInferenceHarnessWrapperError("Private config path is outside task storage.")
+    relative = os.path.relpath(absolute_target, trusted_root)
+    current = trusted_root
+    if relative != ".":
+        for component in relative.split(os.sep):
+            if component in {"", ".", ".."}:
+                raise WindowsInferenceHarnessWrapperError("Private config path contains an unsafe component.")
+            current = os.path.join(current, component)
+            try:
+                os.mkdir(current)
+            except FileExistsError:
+                pass
+            except OSError:
+                raise WindowsInferenceHarnessWrapperError("Private config directory could not be created.") from None
+            if _is_reparse_path(current) or not os.path.isdir(current):
+                raise WindowsInferenceHarnessWrapperError("Private config directory is not a safe directory.")
+    return current
+
+
 def build_private_harness_config(
     root: str | os.PathLike[str],
     *,
+    trusted_root: str | os.PathLike[str],
     harness_id: str,
     base_url: str,
 ) -> dict[str, str]:
-    """Create a private, credential-free provider config for one harness run."""
+    """Atomically refresh a private, credential-free provider config for one harness run."""
     directory = os.fspath(root)
+    trusted_directory = os.fspath(trusted_root)
     if not isinstance(directory, str) or not os.path.isabs(directory):
         raise WindowsInferenceHarnessWrapperError("Private inference config root must be absolute.")
+    if not isinstance(trusted_directory, str) or not os.path.isabs(trusted_directory):
+        raise WindowsInferenceHarnessWrapperError("Trusted task storage root must be absolute.")
     if not isinstance(base_url, str) or not base_url.startswith("http://127.0.0.1:"):
         raise WindowsInferenceHarnessWrapperError("Inference bridge URL is invalid.")
 
-    root_path = os.path.abspath(directory)
-    os.makedirs(root_path, exist_ok=True)
+    root_path = _ensure_private_directory(trusted_directory, directory)
     quoted_url = json.dumps(base_url)
     quoted_model = json.dumps(_LOCAL_MODEL_ID)
 
     if harness_id == "hermes":
         config = (
-            "model:\n"
-            f"  default: {quoted_model}\n"
-            '  provider: "custom"\n'
-            f"  base_url: {quoted_url}\n"
-            f'  api_key: "${{{_LOCAL_API_KEY_ENV}}}"\n'
-            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\n"
+            "model:\\n"
+            f"  default: {quoted_model}\\n"
+            '  provider: "custom"\\n'
+            f"  base_url: {quoted_url}\\n"
+            f'  api_key: "${{{_LOCAL_API_KEY_ENV}}}"\\n'
+            f"  context_length: {_LOCAL_CONTEXT_WINDOW}\\n"
         )
         path = os.path.join(root_path, "config.yaml")
         environment = {"HERMES_HOME": root_path}
     elif harness_id == "omp":
+        agent_directory = _ensure_private_directory(root_path, os.path.join(root_path, "omp-agent"))
         config = (
-            "providers:\n"
-            "  unsloth:\n"
-            f"    baseUrl: {quoted_url}\n"
-            '    api: "openai-completions"\n'
-            f"    apiKey: {_LOCAL_API_KEY_ENV}\n"
-            "    authHeader: true\n"
-            "    models:\n"
-            f"      - id: {quoted_model}\n"
-            '        name: "Frankenstein Local Qwen4"\n'
-            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\n"
-            f"        maxTokens: {_LOCAL_MAX_TOKENS}\n"
+            "providers:\\n"
+            "  unsloth:\\n"
+            f"    baseUrl: {quoted_url}\\n"
+            '    api: "openai-completions"\\n'
+            f"    apiKey: {_LOCAL_API_KEY_ENV}\\n"
+            "    authHeader: true\\n"
+            "    models:\\n"
+            f"      - id: {quoted_model}\\n"
+            '        name: "Frankenstein Local Qwen4"\\n'
+            f"        contextWindow: {_LOCAL_CONTEXT_WINDOW}\\n"
+            f"        maxTokens: {_LOCAL_MAX_TOKENS}\\n"
         )
-        agent_directory = os.path.join(root_path, "omp-agent")
-        os.makedirs(agent_directory, exist_ok=True)
         path = os.path.join(agent_directory, "models.yml")
         environment = {"PI_CODING_AGENT_DIR": agent_directory}
     else:
         raise WindowsInferenceHarnessWrapperError("Harness has no private inference config adapter.")
 
+    temporary_path = os.path.join(
+        os.path.dirname(path), ".frankenstein-config-" + secrets.token_hex(16) + ".tmp",
+    )
+    if _is_reparse_path(path) or (os.path.lexists(path) and not os.path.isfile(path)):
+        raise WindowsInferenceHarnessWrapperError("Private inference config file is not a safe regular file.")
     try:
-        with open(path, "x", encoding="utf-8", newline="\n") as stream:
+        with open(temporary_path, "x", encoding="utf-8", newline="\\n") as stream:
             stream.write(config)
+        os.replace(temporary_path, path)
     except OSError:
+        try:
+            os.unlink(temporary_path)
+        except OSError:
+            pass
         raise WindowsInferenceHarnessWrapperError(
-            "Private inference configuration could not be created."
+            "Private inference configuration could not be refreshed safely."
         ) from None
     return environment
-
 
 def run_wrapped_harness(
     command: Sequence[str],
@@ -175,6 +221,7 @@ def run_wrapped_harness(
         bridge.start()
         config_environment = build_private_harness_config(
             profile_root,
+            trusted_root=resolved_state_root,
             harness_id=harness_id,
             base_url=bridge.base_url,
         )
