@@ -1,6 +1,7 @@
 """AppContainer-backed suspended harness child with ordered profile teardown."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -56,10 +57,18 @@ class WindowsAppContainerChildProcess:
                         "AppContainer local application data path is not absolute."
                     )
                 temporary_directory = local_app_data / "Temp"
+                roaming_directory = local_app_data / "Roaming"
                 state_root = local_app_data / "Frankenstein" / "harness-state"
                 temporary_directory.mkdir(parents=True, exist_ok=True)
+                roaming_directory.mkdir(parents=True, exist_ok=True)
                 state_root.mkdir(parents=True, exist_ok=True)
                 child_environment["LOCALAPPDATA"] = str(local_app_data)
+                child_environment["APPDATA"] = str(roaming_directory)
+                child_environment["USERPROFILE"] = str(local_app_data)
+                child_environment["HOME"] = str(local_app_data)
+                drive, home_path = os.path.splitdrive(str(local_app_data))
+                child_environment["HOMEDRIVE"] = drive
+                child_environment["HOMEPATH"] = home_path
                 child_environment["TEMP"] = str(temporary_directory)
                 child_environment["TMP"] = str(temporary_directory)
                 child_environment["FRANKENSTEIN_HARNESS_STATE_ROOT"] = str(state_root)
