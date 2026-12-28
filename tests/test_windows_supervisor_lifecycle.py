@@ -203,10 +203,10 @@ def test_lifecycle_persists_prerequisites_before_resume_and_waits_for_postgres_a
     assert result.exit_code == 0
     assert result.journal_sequence == 3
     assert [record.state for record in journal.records] == ["starting", "running", "terminal"]
-    assert events.index("capability") < factory_events.index("resume")
-    assert events.index("manifest") < factory_events.index("resume")
-    assert events.index("journal-starting") < factory_events.index("resume")
-    assert factory_events.index("resume") < events.index("journal-running")
+    assert events.index("capability") < events.index("resume")
+    assert events.index("manifest") < events.index("resume")
+    assert events.index("journal-starting") < events.index("resume")
+    assert events.index("resume") < events.index("journal-running")
     assert events.index("postgres-ack") < events.index("acknowledged")
     assert child.closed
 
