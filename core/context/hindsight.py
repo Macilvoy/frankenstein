@@ -196,13 +196,16 @@ class HindsightMemoryProvider:
             environment["HINDSIGHT_API_PORT"] = str(port)
             local_app_data = environment.get("LOCALAPPDATA")
             if os.name == "nt" and local_app_data:
-                isolated_home = (
-                    Path(local_app_data) / "Frankenstein" / "data"
-                    / "hindsight" / "profile"
+                hindsight_data_root = (
+                    Path(local_app_data) / "Frankenstein" / "data" / "hindsight"
                 )
+                isolated_home = hindsight_data_root / "profile"
+                pg0_home = hindsight_data_root / "pg0"
                 isolated_home.mkdir(parents=True, exist_ok=True)
+                pg0_home.mkdir(parents=True, exist_ok=True)
                 environment["USERPROFILE"] = str(isolated_home)
                 environment["HOME"] = str(isolated_home)
+                environment["PG0_HOME"] = str(pg0_home)
             self._process = subprocess.Popen(
                 [self.executable, "--host", hostname, "--port", str(port)],
                 stdin=subprocess.DEVNULL,
