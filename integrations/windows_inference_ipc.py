@@ -135,6 +135,12 @@ class WindowsInferencePipeServer:
         self.job_handle = job_handle
         self.pipe_name = _PIPE_PREFIX + endpoint_id
         self._on_frame = on_frame
+        for name, value in (
+            ("max_request_bytes", max_request_bytes),
+            ("max_response_bytes", max_response_bytes),
+        ):
+            if type(value) is not int or not 1 <= value <= 1024 * 1024 * 1024:
+                raise ValueError(f"{name} is outside the supported range")
         self._max_active_streams = max_active_streams
         self._max_seen_streams = max_seen_streams
         self._max_request_bytes = max_request_bytes
