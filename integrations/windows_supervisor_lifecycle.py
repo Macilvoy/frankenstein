@@ -460,10 +460,15 @@ class WindowsSupervisorExecutionLifecycle:
         try:
             self._capability_store.store(self.execution_id, self._capability)
             if self._inference_frame_handler_factory is not None:
-                handler = self._inference_frame_handler_factory(
-                    self.spec.task_id, self.spec.attempt_id,
-                    self.spec.harness_id, self.execution_id,
-                )
+                try:
+                    handler = self._inference_frame_handler_factory(
+                        self.spec.task_id, self.spec.attempt_id,
+                        self.spec.harness_id, self.execution_id,
+                    )
+                except Exception:
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference handler initialization failed."
+                    ) from None
                 if (not callable(getattr(handler, "handle_frame", None))
                         or not callable(getattr(handler, "close", None))):
                     close = getattr(handler, "close", None)
@@ -558,13 +563,22 @@ class WindowsSupervisorExecutionLifecycle:
                 def dispatch_inference_frame(frame) -> None:
                     handler.handle_frame(frame, server.send_frame)
 
+                try:
+                    pipe_api = (
+                        self._inference_pipe_api_factory()
+                        if self._inference_pipe_api_factory else None
+                    )
+                except Exception:
+                    raise WindowsSupervisorLifecycleError(
+                        "Inference pipe API initialization failed."
+                    ) from None
                 server = WindowsInferencePipeServer(
                     endpoint_id=self._inference_endpoint_id,
                     user_sid=self.spec.user_sid,
                     package_sid=child.package_sid,
                     job_handle=child.job_handle,
                     on_frame=dispatch_inference_frame,
-                    api=self._inference_pipe_api_factory() if self._inference_pipe_api_factory else None,
+                    api=pipe_api,
                 )
                 self._inference_server = server
                 listening = threading.Event()
@@ -659,9 +673,11 @@ class WindowsSupervisorExecutionLifecycle:
             if self._inference_handler is not None:
                 try:
                     self._inference_handler.close()
-                except Exception as exc:
+                except Exception:
                     if primary_error is None and cleanup_error is None:
-                        cleanup_error = exc
+                        cleanup_error = WindowsSupervisorLifecycleError(
+                            "Inference handler cleanup failed."
+                        )
                 finally:
                     self._inference_handler = None
             if self._broker_server is not None and self._broker_thread is not None and self._broker_thread.is_alive():
