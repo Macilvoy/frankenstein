@@ -50,7 +50,14 @@ The installed Hermes/OMP worker composition does not yet configure the
 handler factory, and the harness-side HTTP-to-pipe adapter and private
 configuration overlays are not implemented. Native AppContainer loopback and
 streaming acceptance tests are opt-in and still require target-Windows
-execution. Automatic delivery remains disabled. See
+execution. Automatic delivery remains disabled.
+
+Hindsight currently receives the key in its child environment at process
+startup. Rotating or revoking the stored value affects future starts, but does
+not erase a key already present in a running Hindsight process; stop that
+service to discard its launch-time copy. The future Hermes/OMP gateway uses
+lifecycle-checked leases for each inference request.
+See
 [Execution-scoped local inference gateway](../architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md)
 for the security contract and remaining implementation gates. Do not copy the
 key into global environment variables, harness configuration files, task
