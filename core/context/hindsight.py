@@ -160,6 +160,8 @@ class HindsightMemoryProvider:
         self.startup_timeout_seconds = startup_timeout_seconds
         self._opener = build_opener(_RejectRedirects())
         self._process: subprocess.Popen | None = None
+        self._log_handle = None
+        self._log_path: Path | None = None
         self._lifecycle_lock = threading.RLock()
 
     def _ready(self, timeout_seconds: float = 2.0) -> bool:
@@ -237,24 +239,42 @@ class HindsightMemoryProvider:
                     "HINDSIGHT_API_DATABASE_CONNECT_HOOK",
                 ):
                     environment.pop(name, None)
-            self._process = subprocess.Popen(
-                [self.executable, "--host", hostname, "--port", str(port)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=environment,
-                cwd=working_directory,
-                shell=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            log_path = None
+            log_handle = None
+            if local_app_data:
+                log_directory = Path(local_app_data) / "Frankenstein" / "logs"
+                log_directory.mkdir(parents=True, exist_ok=True)
+                log_path = log_directory / "hindsight-api.log"
+                log_handle = log_path.open("wb")
+            self._log_path = log_path
+            self._log_handle = log_handle
+            try:
+                self._process = subprocess.Popen(
+                    [self.executable, "--host", hostname, "--port", str(port)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_handle if log_handle is not None else subprocess.DEVNULL,
+                    stderr=subprocess.STDOUT if log_handle is not None else subprocess.DEVNULL,
+                    env=environment,
+                    cwd=working_directory,
+                    shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except OSError as exc:
+                self._close_log_handle()
+                detail = f" Startup output path: {log_path}." if log_path else ""
+                raise HindsightProviderError(
+                    f"Unable to launch the managed Hindsight API: {type(exc).__name__}.{detail}"
+                ) from exc
             deadline = time.monotonic() + self.startup_timeout_seconds
             while time.monotonic() < deadline:
                 process = self._process
                 if process.poll() is not None:
                     code = process.returncode
                     self._process = None
+                    self._close_log_handle()
+                    detail = f" Startup output: {self._log_path}." if self._log_path else ""
                     raise HindsightProviderError(
-                        f"Hindsight exited during startup (exit code {code})."
+                        f"Hindsight exited during startup (exit code {code}).{detail}"
                     )
                 if self._ready(timeout_seconds=1.0):
                     # Give the child time to surface a bind/startup failure
@@ -263,15 +283,18 @@ class HindsightMemoryProvider:
                     if process.poll() is not None:
                         code = process.returncode
                         self._process = None
+                        self._close_log_handle()
+                        detail = f" Startup output: {self._log_path}." if self._log_path else ""
                         raise HindsightProviderError(
-                            f"Hindsight exited during startup (exit code {code})."
+                            f"Hindsight exited during startup (exit code {code}).{detail}"
                         )
                     if self._ready(timeout_seconds=1.0):
                         return "Frankenstein-managed Hindsight API is healthy."
                 time.sleep(0.25)
             self._stop_owned_process()
+            detail = f" Startup output: {self._log_path}." if self._log_path else ""
             raise HindsightProviderError(
-                "Hindsight did not become ready before the startup timeout."
+                f"Hindsight did not become ready before the startup timeout.{detail}"
             )
 
     def close(self) -> None:
@@ -279,17 +302,27 @@ class HindsightMemoryProvider:
         with self._lifecycle_lock:
             self._stop_owned_process()
 
+    def _close_log_handle(self) -> None:
+        handle = self._log_handle
+        self._log_handle = None
+        if handle is not None:
+            handle.close()
+
     def _stop_owned_process(self) -> None:
         process = self._process
         self._process = None
         if process is None or process.poll() is not None:
+            self._close_log_handle()
             return
-        process.terminate()
         try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        finally:
+            self._close_log_handle()
 
     def retrieve(
         self, request: ContextRequest
