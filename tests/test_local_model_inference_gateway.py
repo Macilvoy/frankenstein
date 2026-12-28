@@ -11,12 +11,32 @@ from core.credentials.leases import CredentialLease, CredentialLeaseError
 from core.credentials.providers import CredentialValue
 from core.credentials.state import CredentialIdentity, CredentialLifecycleStorage
 from core.inference_ipc_protocol import FrameKind, InferenceFrame, decode_control
+from integrations.contracts import ModelDescriptor
+from integrations.local_model_endpoint import LocalModelSelection
 from integrations.local_model_inference_gateway import (
     LOCAL_MODEL_CREDENTIAL_ID,
     LocalModelInferenceGatewayError,
     LocalModelInferenceGatewayHandler,
     LocalModelInferenceHandlerFactory,
 )
+
+
+class FakeModelDiscovery:
+    def discover(self, api_key, *, preferred_model_id=None):
+        assert api_key == "test-local-key"
+        model_id = preferred_model_id or "unsloth/Qwen4-32B-GGUF"
+        return LocalModelSelection(
+            ModelDescriptor(
+                identifier=model_id,
+                provider="local-openai-compatible",
+                display_name=model_id,
+                context_window=32768,
+                max_output_tokens=4096,
+                local=True,
+            ),
+            "127.0.0.1",
+            49994,
+        )
 
 
 def _lease(execution_id="execution-123", value="test-local-key"):
@@ -220,9 +240,12 @@ def test_gateway_lease_factory_initializes_and_resolves_user_global_credential(t
         lifecycle_directory=tmp_path / "lifecycle",
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
 
     handler = factory("task-123", "attempt-123", "hermes", "execution-456")
+    assert handler.model_id == "unsloth/Qwen4-32B-GGUF"
+    assert handler.model.context_window == 32768
 
     try:
         value = handler._lease.get(
