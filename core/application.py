@@ -940,6 +940,16 @@ def create_application(
                             "using the deterministic project-<stable-project-id> convention."
                         )
                 try:
+                    hindsight_scripts = (
+                        "Scripts" if os.name == "nt" else "bin"
+                    )
+                    hindsight_executable = (
+                        environment.runtime_root
+                        / "python"
+                        / "hindsight-api"
+                        / hindsight_scripts
+                        / ("hindsight-api.exe" if os.name == "nt" else "hindsight-api")
+                    )
                     memory_provider = HindsightMemoryProvider(
                         HindsightMemoryConfig(
                             base_url=os.environ.get(
@@ -947,7 +957,12 @@ def create_application(
                                 "http://127.0.0.1:8890",
                             ),
                             project_bank_ids=bank_mapping,
-                        )
+                        ),
+                        executable=(
+                            str(hindsight_executable)
+                            if hindsight_executable.is_file()
+                            else None
+                        ),
                     )
                     diagnostics.append(
                         "Local Hindsight read-only memory provider configured "
