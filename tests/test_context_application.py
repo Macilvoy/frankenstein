@@ -472,6 +472,7 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
     )
     monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_ENABLED", raising=False)
     monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_ENABLED", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_URL", raising=False)
 
     application = create_application(auto_activate_integrations=True)
     try:
@@ -482,6 +483,9 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
         }
         assert application.context.memory_provider.kwargs[
             "discover_executable_from_path"
+        ] is False
+        assert application.context.memory_provider.kwargs[
+            "reuse_existing_endpoint"
         ] is False
     finally:
         application.close()
@@ -518,6 +522,7 @@ def test_create_application_configures_hindsight_without_project_bank_env_flag(
     monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_ENABLED", raising=False)
     monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT", raising=False)
     monkeypatch.delenv("FRANKENSTEIN_OPENWIKI_ENABLED", raising=False)
+    monkeypatch.delenv("FRANKENSTEIN_HINDSIGHT_URL", raising=False)
 
     application = create_application(auto_activate_integrations=True)
     try:
@@ -527,5 +532,6 @@ def test_create_application_configures_hindsight_without_project_bank_env_flag(
             "project-frankenstein-system"
         )
         assert provider.kwargs["discover_executable_from_path"] is False
+        assert provider.kwargs["reuse_existing_endpoint"] is False
     finally:
         application.close()
