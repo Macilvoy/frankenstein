@@ -112,6 +112,7 @@ def test_endpoint_discovery_sends_key_only_as_authorization_header(monkeypatch):
     assert selected.descriptor.identifier == "model/from-server"
     assert captured["headers"]["Authorization"] == "Bearer secret-test-key"
     assert captured["path"] == "/v1/models"
+    assert captured["port"] == 8888
     assert captured["closed"] is True
 
 
