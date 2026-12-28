@@ -120,9 +120,6 @@ def _run_one(
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
         "FRANKENSTEIN_HARNESS_ID": harness_id,
         "FRANKENSTEIN_TASK_ID": task_id,
-        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(
-            working_directory / ".frankenstein" / "harness-state"
-        ),
     })
     wrapper_command = (
         str(python_executable),
@@ -143,6 +140,7 @@ def _run_one(
             cwd=working_directory,
             environment=environment,
             execution_id=execution_id,
+            task_id=task_id,
         )
 
         def on_frame(frame) -> None:
