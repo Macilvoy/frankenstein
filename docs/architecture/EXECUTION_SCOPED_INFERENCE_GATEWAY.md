@@ -59,7 +59,7 @@ authenticated named pipe, hosts the HTTP-to-pipe bridge on 127.0.0.1 inside
 that same AppContainer, then launches the actual Hermes/OMP process as a
 sibling in the same package and Job Object. Windows permits same-package
 AppContainer sibling loopback communication while denying the full-trust host.
-The Windows CI workflow validates the native task-profile LocalState lookup.
+The Windows CI workflow validates the native task-profile LocalAppData (AC) lookup.
 The complete sibling-HTTP-to-supervisor-pipe and real harness inference
 acceptance remain opt-in target-machine gates.
 
@@ -162,7 +162,7 @@ supervisor gateway.
 Opt-in native Windows AppContainer IPC acceptance tests are provided in
 `tests/test_windows_inference_ipc_native.py` for execution on a compatible
 target Windows installation. CI runs the focused native task-profile
-LocalState lookup; the full IPC tests are not run on hosted runners because
+LocalAppData (AC) lookup; the full IPC tests are not run on hosted runners because
 their AppContainer child runtime depends on target-machine executable access. `scripts/accept_m39_local_inference_windows.py` provides the
 separate real-Hermes/OMP acceptance using the stored OS credential; it has not
 yet been run against the target user's installed binaries and Unsloth server.
@@ -198,7 +198,7 @@ and OMP traffic is fully compatible. Real protocol capture is still required.
 The installed worker bootstrap can create the trusted handler factory through
 the explicit `enable_local_model_inference` opt-in; the default remains
 disabled. The HTTP-to-pipe bridge and AppContainer harness wrapper have
-portable tests. CI validates task-profile LocalState lookup; complete native
+portable tests. CI validates task-profile LocalAppData (AC) lookup; complete native
 IPC acceptance remains a target-machine gate. Keep
 the opt-in disabled until the installed Hermes/OMP protocols and real local
 inference have been verified.
@@ -244,7 +244,7 @@ inference have been verified.
 2. **Transport protocol:** implemented with bounded streaming frames,
    per-stream sequencing/budgets, authenticated Windows named pipes,
    cancellation, and supervisor lifecycle ownership. CI validates task-profile
-   LocalState lookup; complete native AppContainer IPC acceptance remains a
+   LocalAppData (AC) lookup; complete native AppContainer IPC acceptance remains a
    target-machine gate.
 3. **Gateway core:** implemented with fixed upstream routing, authenticated
    IPC, bounded I/O, streaming, redacted diagnostics, credential leases, and
