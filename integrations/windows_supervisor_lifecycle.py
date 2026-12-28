@@ -497,6 +497,10 @@ class WindowsSupervisorExecutionLifecycle:
                     self._inference_http_token
                 )
                 child_environment["FRANKENSTEIN_HARNESS_ID"] = self.spec.harness_id
+                child_environment["FRANKENSTEIN_TASK_ID"] = self.spec.task_id
+                child_environment["FRANKENSTEIN_HARNESS_STATE_ROOT"] = str(
+                    Path(self.spec.working_directory) / ".frankenstein" / "harness-state"
+                )
                 module_root = str(Path(__file__).resolve().parents[1])
                 python_paths = [module_root]
                 python_paths.extend(
