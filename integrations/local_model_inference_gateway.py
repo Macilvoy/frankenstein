@@ -750,31 +750,31 @@ class LocalModelInferenceHandlerFactory:
             if lease is not None:
                 lease.close()
                 if lease_audited:
-                                    audit_storage.append(
-                                        event_type="credential.lease_closed",
-                                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
-                                        actor_type="system",
-                                        actor_id=LOCAL_MODEL_REQUESTER,
-                                        execution_id=execution_id,
-                                        harness_id=harness_id,
-                                        outcome="success",
-                                        reason_code="inference_gateway",
-                                    )
+                    audit_storage.append(
+                        event_type="credential.lease_closed",
+                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
+                        actor_type="system",
+                        actor_id=LOCAL_MODEL_REQUESTER,
+                        execution_id=execution_id,
+                        harness_id=harness_id,
+                        outcome="success",
+                        reason_code="inference_gateway",
+                    )
             raise
         except Exception:
             if lease is not None:
                 lease.close()
                 if lease_audited:
-                                    audit_storage.append(
-                                        event_type="credential.lease_closed",
-                                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
-                                        actor_type="system",
-                                        actor_id=LOCAL_MODEL_REQUESTER,
-                                        execution_id=execution_id,
-                                        harness_id=harness_id,
-                                        outcome="success",
-                                        reason_code="inference_gateway",
-                                    )
+                    audit_storage.append(
+                        event_type="credential.lease_closed",
+                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
+                        actor_type="system",
+                        actor_id=LOCAL_MODEL_REQUESTER,
+                        execution_id=execution_id,
+                        harness_id=harness_id,
+                        outcome="success",
+                        reason_code="inference_gateway",
+                    )
             raise LocalModelInferenceGatewayError(
                 "Local-model inference gateway could not be initialized."
             ) from None
