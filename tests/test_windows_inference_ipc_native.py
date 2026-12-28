@@ -347,8 +347,9 @@ sys.exit(result.returncode)
     )
     try:
         child.resume()
-        assert child.wait(20) == 0
+        exit_code = child.wait(20)
         output = child.stdout.read()
+        assert exit_code == 0, output
         result = json.loads(output)
         assert result["returncode"] == 0
         assert result["stdout"] == "loopback-ok"
