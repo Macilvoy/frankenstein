@@ -4,6 +4,7 @@ import base64
 import io
 import tempfile
 import threading
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 from integrations.windows_process_supervision import SupervisorJournalRecord, SupervisorRequest
 from integrations.windows_acl_handles import WindowsDirectoryIdentity
 from integrations.windows_supervisor_capture import RedactedOutputSpool
+from core.credentials.redaction import SecretRedactor
 from integrations.windows_supervisor_lifecycle import (
     WindowsSupervisorExecutionLifecycle,
     WindowsSupervisorExecutionSpec,
@@ -148,7 +150,7 @@ def make_lifecycle(
     tmp_path, *, manifest_fails=False, appcontainer_isolation=False,
     inference_endpoint_id=None, inference_frame_handler_factory=None,
     inference_pipe_api_factory=None, child_factory=None, environment=None,
-    child_instance=None,
+    child_instance=None, redactor_factory=PassThroughRedactor,
 ):
     events = []
     child = child_instance or FakeChild(events)
@@ -184,7 +186,7 @@ def make_lifecycle(
             endpoint_id="pipe-endpoint", output_relative_path=path
         ),
         child_factory=child_factory or (lambda *_args, **_kwargs: child),
-        redactor_factory=PassThroughRedactor,
+        redactor_factory=redactor_factory,
         pipe_service_factory=lambda *_args: pipe,
         appcontainer_isolation=appcontainer_isolation,
         inference_endpoint_id=inference_endpoint_id,
@@ -380,6 +382,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
 
     def child_factory(command, *, cwd, environment):
         factory_events.append("child-create")
+        observed["command"] = tuple(command)
         observed["environment"] = dict(environment)
         return child
 
@@ -396,6 +399,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
             "FRANKENSTEIN_INFERENCE_PIPE": "untrusted-pipe",
             "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE": "untrusted-broker",
         },
+        redactor_factory=SecretRedactor,
     )
 
     result = lifecycle.run()
@@ -405,6 +409,15 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     assert observed["environment"]["FRANKENSTEIN_INFERENCE_PIPE"] == (
         rf"\\.\pipe\frankenstein-inference-{'e' * 32}"
     )
+    assert observed["command"][:4] == (
+        sys.executable,
+        "-m",
+        "integrations.windows_inference_harness_wrapper",
+        "--",
+    )
+    assert observed["command"][4:] == ("fake-harness", "--task")
+    assert observed["environment"]["FRANKENSTEIN_HARNESS_ID"] == "hermes"
+    assert len(observed["environment"]["FRANKENSTEIN_INFERENCE_HTTP_TOKEN"]) >= 32
     assert "OPENAI_API_KEY" not in observed["environment"]
     assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
     assert "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE" not in observed["environment"]
