@@ -427,6 +427,8 @@ class _InferenceHttpRequestHandler(http.server.BaseHTTPRequestHandler):
                 size_text = line[:-2].split(b";", 1)[0].strip()
                 if not size_text or len(size_text) > 16:
                     raise _MalformedHttpRequest()
+                if not re.fullmatch(rb"[0-9A-Fa-f]+", size_text):
+                    raise _MalformedHttpRequest()
                 try:
                     size = int(size_text, 16)
                 except ValueError:
