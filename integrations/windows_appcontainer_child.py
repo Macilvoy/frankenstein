@@ -24,7 +24,7 @@ class WindowsAppContainerChildProcess:
     deliberately retained rather than removed under a live process.
     """
 
-    def __init__(self, profile: Any, child: Any) -> None:
+    def __init__(self, profile: Any, child: Any, runtime_access: Any | None = None) -> None:
         if not callable(getattr(profile, "close", None)):
             raise TypeError("profile must provide close()")
         if not callable(getattr(child, "close", None)):
