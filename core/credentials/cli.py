@@ -70,7 +70,7 @@ def _local_model_lifecycle_components(provider):
         lease_registry=lease_registry,
         audit_storage=audit_storage,
     )
-    return lifecycle_storage, manager
+    return lifecycle_storage, manager, authorizer
 
 
 def _local_model_lifecycle_request(operation: str) -> CredentialAuthorizationRequest:
@@ -170,7 +170,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print("Local-model API key: revoked (not available to inference)")
                 return 0
 
-            lifecycle_storage, manager = _local_model_lifecycle_components(provider)
+            lifecycle_storage, manager, authorizer = _local_model_lifecycle_components(provider)
             record = lifecycle_storage.get(identity)
 
             if args.local_model_action == "set":
@@ -180,11 +180,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print("Credential was not changed: values were empty or did not match.")
                     return 1
                 if record is None:
+                    request = _local_model_lifecycle_request("initialize")
+                    if not authorizer.authorize(request).authorized:
+                        raise CredentialAuthorizationError("Local-model credential initialization was denied.")
                     provider.set(reference, first)
                     try:
                         manager.initialize(
                             reference,
-                            _local_model_lifecycle_request("initialize"),
+                            request,
                         )
                     except Exception:
                         try:
@@ -199,11 +202,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                         _local_model_lifecycle_request("rotate"),
                     )
                 else:
+                    request = _local_model_lifecycle_request("restore")
+                    if not authorizer.authorize(request).authorized:
+                        raise CredentialAuthorizationError("Local-model credential restoration was denied.")
                     provider.set(reference, first)
                     try:
                         manager.restore(
                             reference,
-                            _local_model_lifecycle_request("restore"),
+                            request,
                         )
                     except Exception:
                         try:
@@ -224,10 +230,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print("Local-model API key: not configured")
                     return 0
                 if record is None:
-                    manager.initialize(
-                        reference,
-                        _local_model_lifecycle_request("initialize"),
-                    )
+                    request = _local_model_lifecycle_request("initialize")
+                    if not authorizer.authorize(request).authorized:
+                        raise CredentialAuthorizationError("Local-model credential initialization was denied.")
+                    manager.initialize(reference, request)
                 if provider_present:
                     manager.delete_provider_entry(
                         reference,
