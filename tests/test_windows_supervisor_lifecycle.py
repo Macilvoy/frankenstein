@@ -418,7 +418,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     )
     assert observed["command"][4:] == ("fake-harness", "--task")
     assert observed["environment"]["FRANKENSTEIN_HARNESS_ID"] == "hermes"
-    assert observed["environment"]["FRANKENSTEIN_TASK_ID"] == "task-1"
+    assert observed["environment"]["FRANKENSTEIN_TASK_ID"] == TASK
     assert observed["environment"]["FRANKENSTEIN_HARNESS_STATE_ROOT"].endswith(
         os.path.join(".frankenstein", "harness-state")
     )
