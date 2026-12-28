@@ -191,12 +191,14 @@ class WindowsAppContainerRuntimeAccess:
                 self._grant(path, "(RX)")
             for path in sorted(read_files.values(), key=lambda item: len(str(item))):
                 self._grant(path, "(R)")
-        except BaseException:
+        except BaseException as grant_error:
             try:
                 self.close()
-            except Exception:
-                pass
-            raise
+            except BaseException as cleanup_error:
+                raise WindowsAppContainerRuntimeAccessError(
+                    "Runtime ACL setup failed and partial-grant rollback could not be confirmed."
+                ) from cleanup_error
+            raise grant_error
         return self
 
     def close(self) -> None:
