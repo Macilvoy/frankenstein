@@ -119,6 +119,10 @@ def _run_one(
         "FRANKENSTEIN_INFERENCE_PIPE": pipe_name,
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
         "FRANKENSTEIN_HARNESS_ID": harness_id,
+        "FRANKENSTEIN_TASK_ID": task_id,
+        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(
+            working_directory / ".frankenstein" / "harness-state"
+        ),
     })
     wrapper_command = (
         str(python_executable),
