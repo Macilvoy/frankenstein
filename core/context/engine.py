@@ -443,7 +443,9 @@ class ContextEngine:
         path_suffixes = {
             ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".rs", ".go",
             ".java", ".cs", ".cpp", ".h", ".md", ".rst", ".txt", ".json",
-            ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml",
+            ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml", ".sql",
+            ".ps1", ".bat", ".cmd", ".mjs", ".cjs", ".html", ".css", ".scss",
+            ".sh", ".vue", ".svelte",
         }
         seen_paths = {Path(value).as_posix().casefold() for value in requested_paths}
         for raw_path in re.findall(r"`([^`]+)`", description):
@@ -471,13 +473,17 @@ class ContextEngine:
             explicit = re.findall(
                 r"`([A-Za-z_][A-Za-z0-9_.]*)`|"
                 r"(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)(?![A-Za-z0-9_])|"
-                r"(?<![A-Za-z0-9_])([A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])",
+                r"(?<![A-Za-z0-9_])([A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])|"
+                r"(?<![A-Za-z0-9_])([a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])|"
+                r"(?<![A-Za-z0-9_])([a-z_][A-Za-z0-9_]{2,})\\s*\\(",
                 description,
             )
+            ignored_calls = {"if", "for", "while", "switch", "catch", "return", "print"}
             for groups in explicit:
                 candidate = next((value for value in groups if value), "")
                 if (
                     candidate
+                    and candidate not in ignored_calls
                     and "/" not in candidate
                     and "\\" not in candidate
                     and candidate not in symbol_queries
