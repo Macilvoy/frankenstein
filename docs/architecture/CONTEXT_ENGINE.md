@@ -1,6 +1,6 @@
 # Context Engine
 
-- **Status:** Phase 4 implementation complete; real-world validation outstanding
+- **Status:** Context Engine foundations complete; dispatch-time activation implemented in M39; real-world quality validation outstanding
 - **Phase:** 4 — Context Engine
 - **Related specifications:** `ARCHITECTURE.md`, `PROJECT_AND_RESOURCE_SYSTEM.md`, `PROJECT_REGISTRY_AND_LOCATIONS.md`, `SECRET_AND_CREDENTIAL_MANAGEMENT.md`
 
@@ -766,10 +766,12 @@ evaluation, broader security stress evaluation, and optional ecosystem
 integration assessments remain outstanding. See the remaining validation
 section below.
 
-The Orchestration Engine now has an operational baseline and consumes the
-Context Engine contract through application/task-preparation boundaries.
-The remaining work is full dispatch-time integration and end-to-end
-validation; the Context Engine does not own task scheduling or execution.
+The Orchestration Engine consumes the Context Engine contract during both
+task preparation and normal worker dispatch. M39 passes the persisted role
+and model assignment into context preparation, applies a model-aware token
+budget, activates local symbol/path retrieval from task references, and
+records content-free preparation telemetry with the dispatch. The Context
+Engine still does not own task scheduling or execution.
 
 ## Protocol and payload contract
 
@@ -799,12 +801,14 @@ and result models, not retrieval, optimization, or provider internals.
 - Role-prioritized context selection, deduplication, token-budget accounting,
   and conservative semantic-compression validation with original-content
   retention.
-- Optional memory and knowledge provider interfaces, including a scoped,
-  read-only Hindsight adapter and an OpenWiki retrieval adapter. Hindsight
-  requires explicit project-bank mapping and runtime authorization. The
-  dedicated Frankenstein bank exists but has no imported memories. OpenWiki
-  package loading and empty-result retrieval are verified; populated wiki
-  retrieval and checkout isolation remain unverified.
+- Read-only Hindsight and OpenWiki provider adapters. When application
+  integration activation is enabled (the default), Hindsight is configured
+  from the project-bank mapping and OpenWiki is discovered from its local
+  package/Node installation; neither requires a separate ENABLED switch.
+  Hindsight read access is granted only for a project with an explicit bank
+  mapping. Provider retrieval failures are diagnostic and do not prevent
+  Frankenstein startup or task execution. Populated Hindsight memory and
+  OpenWiki retrieval effectiveness remain to be validated.
 - Source data-classification admission and cache invalidation hooks.
 - Bounded repository file-cache implementation and cache metrics in results.
 
@@ -815,10 +819,13 @@ and result models, not retrieval, optimization, or provider internals.
 - Non-Python code indexing is lightweight lexical analysis, not compiler-grade
   symbol resolution. Broader dependency and change-impact analysis remain
   outstanding.
-- Hindsight requires explicit project-bank mapping and runtime authorization;
-  its dedicated Frankenstein bank is currently empty. OpenWiki is installed
-  and its read-only adapter is wired, but populated retrieval and checkout
-  isolation have not been verified.
+- Hindsight requires an explicit project-to-bank mapping in
+  `FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS`; a mapped project receives the
+  provider's read-only authorization scope. The dedicated Frankenstein bank
+  is known to exist but is not assumed or guessed by the runtime. OpenWiki is
+  auto-discovered when its local package and Node runtime are available.
+  Populated retrieval, effectiveness, and checkout-isolation acceptance still
+  require target-Windows validation.
 - TokenSave, RTK, Caveman, Repomix, and other ecosystem integrations need
   compatibility, privacy, and effectiveness evaluation.
 - LLMLingua inference is available through an isolated worker, but compression
@@ -886,3 +893,46 @@ and harness outcomes belong to the orchestration/execution telemetry layer.
 Phase 5 should connect those measurements using the stable context request,
 result, provenance, and evaluation contracts rather than duplicating context
 assembly or task-state ownership.
+
+
+## M39 — Dispatch-time Context Engine activation
+
+The ordinary worker path now passes the persisted `ExecutionAttempt` into
+context preparation. The request includes the assigned execution role and
+model constraints. Its token budget is derived from persisted model context
+metadata when available, subtracting output and harness reserves; otherwise
+the application uses a configurable 16,000-token default
+(`FRANKENSTEIN_CONTEXT_TOKEN_BUDGET`). A context window too small to retain
+at least 1,024 prepared-context tokens after reserves is rejected before
+dispatch rather than silently running without a usable budget.
+
+For project tasks, task references in backticks are interpreted as candidate
+relative repository paths when they have a supported source/documentation
+suffix and contain no traversal. Code-like identifiers in task requirements
+activate the bounded local code index; matching definitions, references,
+callers, and imports contribute additional repository paths. Ordinary prose
+does not trigger a full code-index build.
+
+Hindsight is configured automatically from
+`FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS`; the mapping is the project isolation
+boundary and no cross-project bank discovery is performed. The matching
+read-only authorization scope is supplied only to requests for mapped
+projects. OpenWiki is configured automatically when a local package path is
+provided or Node/npm indicate a local installation. A stopped/unavailable
+Hindsight or OpenWiki provider produces a provider diagnostic; it does not
+prevent Frankenstein from starting or dispatching work. These local services
+are therefore opportunistically used when present, not treated as mandatory
+startup dependencies.
+
+The harness request carries content-free Context Engine telemetry: token
+budget and estimates, item/omission/compression counts, repository retrieval
+counts/bytes, and provider status/admission counts. It does not copy retrieved
+content into telemetry. Existing project/checkout checks and source admission
+remain in force.
+
+**Verification boundary:** regression tests cover attempt propagation,
+backward compatibility for custom context builders, model-aware budget
+calculation, automatic path/symbol targeting, and telemetry construction.
+Target-Windows activation against the user's actual Hindsight bank and
+populated OpenWiki project remains an acceptance step; this change does not
+claim those local services have already returned useful records.
