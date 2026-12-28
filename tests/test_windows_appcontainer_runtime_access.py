@@ -133,6 +133,48 @@ def test_runtime_access_resolves_redirected_parent_before_acl(tmp_path):
     lease.close()
 
 
+def test_runtime_access_preserves_grant_and_rollback_reasons_safely(tmp_path):
+    install = tmp_path / "omp-install"
+    harness = install / "omp.exe"
+    python_root = tmp_path / "python"
+    python = python_root / "python.exe"
+    _touch(harness)
+    _touch(python)
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        if "/grant" in command:
+            return SimpleNamespace(
+                returncode=1,
+                stderr="Access is denied: C:\\Users\\private\\runtime",
+                stdout="",
+            )
+        return SimpleNamespace(
+            returncode=1,
+            stderr="Access is denied: C:\\Users\\private\\runtime",
+            stdout="",
+        )
+
+    lease = WindowsAppContainerRuntimeAccess(
+        "S-1-15-2-123-456",
+        harness_id="omp",
+        harness_executable=harness,
+        python_executable=python,
+        runner=runner,
+    )
+    with pytest.raises(WindowsAppContainerRuntimeAccessError) as exc:
+        lease.open()
+
+    message = str(exc.value)
+    assert "Runtime ACL grant failed for Python wrapper runtime directory" in message
+    assert "partial-grant rollback failed" in message
+    assert "revocation failed for Python wrapper runtime directory" in message
+    assert "access denied" in message.casefold()
+    assert "C:\\Users\\private" not in message
+    assert "runtime.exe" not in message
+
+
 def test_runtime_access_reports_safe_acl_denial(tmp_path):
     install = tmp_path / "omp-install"
     harness = install / "omp.exe"
