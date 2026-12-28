@@ -81,6 +81,7 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
     site_packages.mkdir(parents=True)
     monkeypatch.setattr(sys, "executable", str(venv_python))
     monkeypatch.setattr(sys, "_base_executable", str(base_python), raising=False)
+    monkeypatch.setenv("FRANKENSTEIN_LOCAL_MODEL_ID", "local/explicit-model")
 
     result = build_installed_windows_supervisor_worker_composition(
         database=database,
@@ -110,6 +111,11 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
     assert all(
         str(site_packages.resolve()) in provider.kwargs["supervisor_environment"]["PYTHONPATH"]
         and str(tmp_path.resolve()) in provider.kwargs["supervisor_environment"]["PYTHONPATH"]
+        for provider in launchers
+    )
+    assert all(
+        provider.kwargs["supervisor_environment"]["FRANKENSTEIN_LOCAL_MODEL_ID"]
+        == "local/explicit-model"
         for provider in launchers
     )
     assert all(
