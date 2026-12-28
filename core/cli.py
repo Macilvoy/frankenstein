@@ -2101,7 +2101,7 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
                 return composition.harness_registry
 
     application = create_application(
-        auto_activate_integrations=False,
+        auto_activate_integrations=True,
         database_bootstrap_config_root=(config_root if database_configured else None),
         harness_registry_factory=registry_factory,
     )
