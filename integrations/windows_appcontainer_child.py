@@ -18,8 +18,8 @@ class WindowsAppContainerChildProcess:
 
     Per-execution profiles are deleted only after the kill-on-close Job Object
     and process handles have been closed successfully. Inference-enabled tasks
-    use a stable task-scoped profile whose private LocalAppData (AC) retains native
-    harness sessions across attempts; it is deleted only by explicit task
+    use a stable task-scoped profile whose private LocalAppData (AC) directory
+    retains native harness sessions across attempts; it is deleted only by explicit task
     profile cleanup. If process teardown is uncertain, the profile is
     deliberately retained rather than removed under a live process.
     """
