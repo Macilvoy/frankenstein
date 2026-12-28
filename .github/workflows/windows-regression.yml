@@ -59,6 +59,8 @@ jobs:
             }
             Write-Host ("PowerShell syntax: OK - " + $scriptPath)
           }
+      - name: Validate local inference acceptance runner syntax
+        run: python -m py_compile scripts/accept_m39_local_inference_windows.py
       - name: Run complete regression suite
         run: python -m pytest -q --tb=short
       - name: Run native AppContainer inference acceptance
