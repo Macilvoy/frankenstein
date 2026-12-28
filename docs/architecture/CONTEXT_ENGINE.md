@@ -927,9 +927,11 @@ startup dependencies.
 
 The harness request carries content-free Context Engine telemetry: token
 budget and estimates, item/omission/compression counts, repository retrieval
-counts/bytes, and provider status/admission counts. It does not copy retrieved
-content into telemetry. Existing project/checkout checks and source admission
-remain in force.
+counts/bytes, cache metrics, and provider status/admission counts. The execution
+coordinator validates and persists this telemetry on the attempt before native
+dispatch; malformed or unknown fields are discarded. Retrieved content is
+never copied into telemetry. Existing project/checkout checks and source
+admission remain in force.
 
 ### Local provider configuration
 
