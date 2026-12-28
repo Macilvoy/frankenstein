@@ -86,7 +86,10 @@ machine boot.
 
 ## Ownership rules
 
-- A healthy Hindsight endpoint is reused and treated as user-owned.
+- A healthy Hindsight endpoint is reused and treated as user-owned only when
+`FRANKENSTEIN_HINDSIGHT_URL` explicitly configures that endpoint. The default
+`127.0.0.1:8890` endpoint is reserved for the Frankenstein-managed process;
+an arbitrary listener on that port is never adopted.
 - Frankenstein stops only the Hindsight child process it launched.
 - Frankenstein stops only the OpenWiki bridge child process it launched.
 - Existing PostgreSQL ownership and safe startup rules remain unchanged.
