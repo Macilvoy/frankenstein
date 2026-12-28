@@ -83,7 +83,7 @@ def _local_model_lifecycle_request(operation: str) -> CredentialAuthorizationReq
         requester_id="frankenstein-local",
         requester_kind="human",
         project_id="frankenstein-system",
-        task_id="frankenstein-orchestration",
+        task_id="database-bootstrap",
     )
 
 
