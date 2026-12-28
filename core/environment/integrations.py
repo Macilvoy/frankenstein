@@ -172,6 +172,35 @@ def build_default_registry() -> IntegrationRegistry:
                 ),
             ),
             IntegrationSpec(
+                identifier="hindsight",
+                display_name="Hindsight",
+                description=(
+                    "Provide project-isolated, read-only persistent memory "
+                    "through a locally managed API process."
+                ),
+                integration_type="python_package",
+                default_install=False,
+                default_enabled=True,
+                activation_mode="background_service",
+                capabilities=("project_memory_retrieval",),
+                dependencies=(
+                    DependencySpec(
+                        identifier="hindsight-api",
+                        distribution="hindsight-api",
+                        import_name="hindsight_api",
+                        version_specifier=">=1.3,<2",
+                        install_timeout_seconds=1800,
+                    ),
+                ),
+                install_notes=(
+                    "Install only into Frankenstein's isolated Python "
+                    "environment. The API uses its own pg0 data directory "
+                    "under %LOCALAPPDATA%\\Frankenstein\\data\\hindsight; "
+                    "it never reuses another project's environment."
+                ),
+                python_version="3.12",
+            ),
+            IntegrationSpec(
                 identifier="tokensave",
                 display_name="TokenSave",
                 description=(
