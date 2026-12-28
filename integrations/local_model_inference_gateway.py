@@ -604,6 +604,7 @@ class LocalModelInferenceHandlerFactory:
             raise LocalModelInferenceGatewayError("Inference execution selectors are invalid.")
 
         lease: CredentialLease | None = None
+        lease_audited = False
         try:
             reference = local_model_credential_reference()
             provider = self.provider_factory()
@@ -693,22 +694,6 @@ class LocalModelInferenceHandlerFactory:
                 allowed_scopes=("user-global",),
                 lease=lease,
             )
-            api_key = lease.get(
-                LOCAL_MODEL_CREDENTIAL_ID,
-                execution_id=execution_id,
-                harness_id=LOCAL_MODEL_INTERNAL_HARNESS,
-            ).reveal()
-            try:
-                selection = self.model_discovery.discover(
-                    api_key,
-                    preferred_model_id=self.preferred_model_id,
-                )
-            except LocalModelDiscoveryError:
-                raise LocalModelInferenceGatewayError(
-                    "The active local model could not be detected from the endpoint."
-                ) from None
-            finally:
-                api_key = None
             audit_storage.append(
                 event_type="credential.lease_created",
                 credential_id=LOCAL_MODEL_CREDENTIAL_ID,
@@ -729,6 +714,23 @@ class LocalModelInferenceHandlerFactory:
                 outcome="success",
                 reason_code="inference_gateway",
             )
+            lease_audited = True
+            api_key = lease.get(
+                LOCAL_MODEL_CREDENTIAL_ID,
+                execution_id=execution_id,
+                harness_id=LOCAL_MODEL_INTERNAL_HARNESS,
+            ).reveal()
+            try:
+                selection = self.model_discovery.discover(
+                    api_key,
+                    preferred_model_id=self.preferred_model_id,
+                )
+            except LocalModelDiscoveryError:
+                raise LocalModelInferenceGatewayError(
+                    "The active local model could not be detected from the endpoint."
+                ) from None
+            finally:
+                api_key = None
             return LocalModelInferenceGatewayHandler(
                 lease=lease,
                 audit_storage=audit_storage,
@@ -747,10 +749,32 @@ class LocalModelInferenceHandlerFactory:
         except LocalModelInferenceGatewayError:
             if lease is not None:
                 lease.close()
+                if lease_audited:
+                                    audit_storage.append(
+                                        event_type="credential.lease_closed",
+                                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
+                                        actor_type="system",
+                                        actor_id=LOCAL_MODEL_REQUESTER,
+                                        execution_id=execution_id,
+                                        harness_id=harness_id,
+                                        outcome="success",
+                                        reason_code="inference_gateway",
+                                    )
             raise
         except Exception:
             if lease is not None:
                 lease.close()
+                if lease_audited:
+                                    audit_storage.append(
+                                        event_type="credential.lease_closed",
+                                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
+                                        actor_type="system",
+                                        actor_id=LOCAL_MODEL_REQUESTER,
+                                        execution_id=execution_id,
+                                        harness_id=harness_id,
+                                        outcome="success",
+                                        reason_code="inference_gateway",
+                                    )
             raise LocalModelInferenceGatewayError(
                 "Local-model inference gateway could not be initialized."
             ) from None
