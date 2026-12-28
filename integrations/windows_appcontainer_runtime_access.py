@@ -91,11 +91,10 @@ class WindowsAppContainerRuntimeAccess:
         self.harness_executable = _checked_path(harness_executable, directory=False)
         self.python_executable = _checked_path(python_executable, directory=False)
         self._runner = runner
-        self._grants: list[tuple[Path, bool]] = []
+        self._grants: list[Path] = []
         self._closed = False
 
-    def _grant(self, path: Path, *, directory: bool) -> None:
-        permission = "(OI)(CI)(RX)" if directory else "(RX)"
+    def _grant(self, path: Path, permission: str) -> None:
         try:
             result = self._runner(
                 ["icacls", str(path), "/grant", f"*{self.package_sid}:{permission}"],
@@ -112,7 +111,7 @@ class WindowsAppContainerRuntimeAccess:
             raise WindowsAppContainerRuntimeAccessError(
                 "Runtime read/execute access could not be prepared."
             )
-        self._grants.append((path, directory))
+        self._grants.append(path)
 
     def _revoke(self, path: Path) -> None:
         try:
@@ -158,7 +157,7 @@ class WindowsAppContainerRuntimeAccess:
         if self.harness_id == "hermes":
             hermes_root = self.harness_executable.parent.parent
             add_directory(_hermes_embedded_runtime(self.harness_executable))
-            add_file(hermes_root / "hermes-agent" / "hermes")
+            add_read_file(hermes_root / "hermes-agent" / "hermes")
             # The package entry point and runtime live below these directories.
             for ancestor in (
                 hermes_root,
@@ -188,7 +187,7 @@ class WindowsAppContainerRuntimeAccess:
         if self._closed:
             return
         errors: list[BaseException] = []
-        for path, _directory in reversed(self._grants):
+        for path in reversed(self._grants):
             try:
                 self._revoke(path)
             except BaseException as exc:
