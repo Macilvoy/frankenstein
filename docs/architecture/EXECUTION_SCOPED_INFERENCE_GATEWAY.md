@@ -196,8 +196,11 @@ and OMP traffic is fully compatible. Real protocol capture is still required.
 The factory is not yet configured in the installed worker bootstrap. The
 HTTP-to-pipe bridge and AppContainer harness wrapper now exist, with portable
 bridge/wrapper tests and an opt-in native sibling-process acceptance test.
-The wrapper is not yet used by the installed worker launch path, and private
-Hermes/OMP configuration overlays are still pending.
+The installed worker composition now exposes an explicit
+`enable_local_model_inference` opt-in. When enabled, the detached supervisor
+creates the existing credential-leased handler and wraps the original harness
+command with this AppContainer wrapper. The option remains false by default
+until target-Windows acceptance and actual Hermes/OMP protocol capture pass.
 
 ## Gateway security contract
 
@@ -244,12 +247,12 @@ Hermes/OMP configuration overlays are still pending.
 3. **Gateway core:** implement fixed upstream routing, authenticated IPC,
    bounded I/O, streaming, redacted diagnostics, and deterministic shutdown.
 4. **Lifecycle integration:** the optional trusted handler hook,
-   credential-leased handler factory, HTTP-to-pipe bridge, and AppContainer
-   wrapper are implemented. Wire the factory and wrapper into the installed
-   worker bootstrap only after target-Windows wrapper acceptance and private
-   harness configuration are validated; close must stop upstream work and
-   release the lease on terminal, error, cancellation, launch-failure, and
-   shutdown.
+   credential-leased handler factory, HTTP-to-pipe bridge, AppContainer
+   wrapper, private Hermes/OMP config overlays, and explicit installed-worker
+   opt-in are implemented. Keep the opt-in disabled until target-Windows
+   wrapper acceptance, installed Hermes/OMP configuration validation, and
+   real inference pass; close must stop upstream work and release the lease on
+   terminal, error, cancellation, launch-failure, and shutdown.
 5. **Hermes adapter:** use an execution-private configuration overlay and
    gateway client; preserve user config and never place the upstream key in
    Hermes environment, config, command line, task data, or logs.
