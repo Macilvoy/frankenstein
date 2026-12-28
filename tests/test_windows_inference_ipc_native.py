@@ -291,28 +291,39 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 
 listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 listener.bind(("127.0.0.1", 0))
-listener.listen(1)
+listener.listen(4)
 port = listener.getsockname()[1]
 received = []
 
 def serve():
-    connection, _address = listener.accept()
-    try:
-        received.append(connection.recv(32))
-        connection.sendall(b"loopback-ok")
-    finally:
-        connection.close()
-        listener.close()
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        listener.settimeout(0.25)
+        try:
+            connection, _address = listener.accept()
+        except socket.timeout:
+            if received:
+                break
+            continue
+        try:
+            received.append(connection.recv(32).decode("ascii"))
+            connection.sendall(b"loopback-ok")
+        finally:
+            connection.close()
+    listener.close()
 
 thread = threading.Thread(target=serve, daemon=True)
 thread.start()
+print(json.dumps({"port": port}), flush=True)
+time.sleep(0.5)
 client = (
     "import socket,sys; "
     "s=socket.create_connection(('127.0.0.1',int(sys.argv[1])),timeout=5); "
-    "s.sendall(b'probe'); "
+    "s.sendall(b'sibling'); "
     "print(s.recv(64).decode('ascii')); "
     "s.close()"
 )
@@ -335,7 +346,7 @@ thread.join(timeout=5)
 print(json.dumps({
     "returncode": result.returncode,
     "stdout": result.stdout.strip(),
-    "received": received[0].decode("ascii") if received else "",
+    "received": received,
 }))
 sys.exit(result.returncode)
 '''
@@ -345,14 +356,25 @@ sys.exit(result.returncode)
         environment=_environment(),
         execution_id=uuid.uuid4().hex,
     )
+    host_reachable = False
     try:
         child.resume()
+        port_line = child.stdout.readline()
+        port = json.loads(port_line)["port"]
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1) as host_socket:
+                host_socket.sendall(b"host")
+                host_reachable = host_socket.recv(64) == b"loopback-ok"
+        except OSError:
+            host_reachable = False
+
         exit_code = child.wait(20)
         output = child.stdout.read()
         assert exit_code == 0, output
         result = json.loads(output)
         assert result["returncode"] == 0
         assert result["stdout"] == "loopback-ok"
-        assert result["received"] == "probe"
+        assert "sibling" in result["received"]
+        assert host_reachable is False, "Host process reached the AppContainer loopback listener."
     finally:
         child.close()
