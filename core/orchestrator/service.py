@@ -533,6 +533,10 @@ class OrchestrationService:
                 "route_rationale": plan.route.rationale,
                 "role_rationale": plan.role.rationale,
                 "prepared_at": plan.created_at.isoformat(),
+                "context_window": selected.max_context_tokens,
+                "max_context_tokens": selected.max_context_tokens,
+                "max_output_tokens": selected.max_output_tokens,
+                "model_metadata": dict(selected.metadata),
             },
         )
         prepare = getattr(self._tasks, "prepare_execution", None)
