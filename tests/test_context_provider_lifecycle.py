@@ -52,14 +52,13 @@ def test_hindsight_reuses_healthy_user_owned_endpoint_without_owning_it(monkeypa
     assert provider._process is None
 
 
-def test_hindsight_can_disable_ambient_executable_discovery(monkeypatch):
+def test_hindsight_does_not_discover_ambient_executable_by_default(monkeypatch):
     monkeypatch.setattr(
         "core.context.hindsight.shutil.which",
         lambda _name: "C:/another-project/Scripts/hindsight-api.exe",
     )
     provider = HindsightMemoryProvider(
         HindsightMemoryConfig(),
-        discover_executable_from_path=False,
     )
 
     assert provider.executable is None
