@@ -200,3 +200,28 @@ def test_project_task_automatically_retrieves_named_path_and_activates_symbol_in
     assert result.retrieval_metrics.requested_paths_found == 1
     assert result.retrieval_metrics.requested_paths_retrieved == 1
     assert tmp_path.resolve() in engine._code_intelligence
+
+
+def test_context_priorities_normalize_role_ids():
+    from core.context.models import ContextItem, ContextProvenance
+    from core.context.optimization import optimize_context
+
+    def item(category, title):
+        return ContextItem(
+            id=title,
+            category=category,
+            title=title,
+            content="x" * 30,
+            provenance=ContextProvenance(
+                source_category=category,
+                source_name="test",
+            ),
+        )
+
+    result = optimize_context(
+        (item("project", "project"), item("repository", "repository")),
+        token_budget=15,
+        execution_role="role.implementer",
+    )
+
+    assert [entry.category for entry in result.items] == ["repository"]
