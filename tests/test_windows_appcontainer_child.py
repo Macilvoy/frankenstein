@@ -12,8 +12,9 @@ class FakeProfile:
     name = "frankenstein-" + "a" * 32
     package_sid = "S-1-15-2-123-456"
 
-    def __init__(self, events):
+    def __init__(self, events, local_app_data_path=None):
         self.events = events
+        self.local_app_data_path = local_app_data_path
 
     def close(self):
         self.events.append("profile-close")
@@ -155,3 +156,45 @@ def test_native_harness_child_receives_appcontainer_token(tmp_path):
         assert "IS_APPCONTAINER=1" in output
     finally:
         child.close()
+
+
+
+def test_task_appcontainer_child_uses_private_persistent_local_storage(tmp_path):
+    events = []
+    local_app_data = tmp_path / "package-local-state"
+    profile = FakeProfile(events, str(local_app_data))
+    child = FakeChild(events)
+    calls = {}
+
+    def task_profile_factory(task_id):
+        calls["task_id"] = task_id
+        return profile
+
+    def child_factory(command, *, cwd, environment, appcontainer_sid):
+        calls["environment"] = dict(environment)
+        return child
+
+    wrapped = WindowsAppContainerChildProcess.create_suspended(
+        ["harness.exe"],
+        cwd=tmp_path,
+        environment={"PATH": "C:\\Windows"},
+        execution_id="a" * 32,
+        task_id="task-123",
+        task_profile_factory=task_profile_factory,
+        child_factory=child_factory,
+    )
+
+    assert calls["task_id"] == "task-123"
+    assert wrapped.package_sid == profile.package_sid
+    assert calls["environment"]["LOCALAPPDATA"] == str(local_app_data)
+    assert calls["environment"]["TEMP"] == str(local_app_data / "Temp")
+    assert calls["environment"]["TMP"] == str(local_app_data / "Temp")
+    assert calls["environment"]["FRANKENSTEIN_TASK_ID"] == "task-123"
+    assert calls["environment"]["FRANKENSTEIN_HARNESS_STATE_ROOT"] == str(
+        local_app_data / "Frankenstein" / "harness-state"
+    )
+    assert (local_app_data / "Temp").is_dir()
+    assert (local_app_data / "Frankenstein" / "harness-state").is_dir()
+
+    wrapped.close()
+    assert events == ["child-close", "profile-close"]
