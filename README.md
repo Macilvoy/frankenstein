@@ -68,6 +68,7 @@ See the architecture documents:
 - `docs/architecture/MODEL_AND_HARNESS_ROUTING.md`
 - `docs/architecture/WORKFLOW_EVALUATION_AND_EXPERIMENTATION.md`
 - `docs/operations/HARNESS_REQUEST_DELIVERY.md`
+- `docs/operations/LOCAL_MODEL_CREDENTIAL.md`
 
 
 ## Core principles

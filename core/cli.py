@@ -2158,8 +2158,12 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI command or interactive terminal session."""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments and arguments[0] == "credentials":
+        from core.credentials.cli import main as credentials_main
+        return credentials_main(arguments[1:])
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
 
     if args.command == "evaluation" and args.evaluation_group in {"fixtures", "routes"}:
         try:

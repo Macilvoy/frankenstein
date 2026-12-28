@@ -35,6 +35,8 @@ from core.orchestrator.postgres import PostgresCredentialConnectionFactory
 from core.credentials.authorization import CredentialAuthorizationRequest
 from core.credentials.leases import CredentialLease
 from core.credentials.resolver import CredentialResolver
+from core.credentials.providers import OSCredentialStoreProvider
+from core.credentials.references import CredentialReference
 from core.orchestrator.repositories import PostgresTaskRepository
 from core.orchestrator.workers import WorkerCoordinator
 from core.orchestrator.controls import TaskControlService
@@ -973,6 +975,13 @@ def create_application(
                             else None
                         ),
                         discover_executable_from_path=False,
+                        credential_provider=OSCredentialStoreProvider(),
+                        credential_reference=CredentialReference(
+                            id="local-model-api-key", scope="user-global",
+                            provider="os_credential_store", key="local-model-api-key",
+                            type="api_key",
+                            metadata={"description": "Shared local model endpoint API key"},
+                        ),
                         reuse_existing_endpoint=bool(
                             os.environ.get("FRANKENSTEIN_HINDSIGHT_URL", "").strip()
                         ),
