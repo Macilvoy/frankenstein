@@ -20,7 +20,7 @@ from integrations.local_model_inference_gateway import (
     create_local_model_inference_handler_factory,
 )
 from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
-from integrations.windows_deployment import current_process_user_sid
+from integrations.windows_supervisor_deployment import current_process_user_sid
 from integrations.windows_inference_ipc import WindowsInferencePipeServer
 
 _LOCAL_MODEL_HERMES = "unsloth/Qwen4-35B-A3B-GGUF"
@@ -239,10 +239,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"[PASS] {harness_id}: real local inference completed; output withheld.")
         return 0
     except LocalInferenceAcceptanceError as exc:
-        sys.stderr.write(f"[FAIL] {exc} Output and credential details were withheld.\\n")
+        sys.stderr.write(f"[FAIL] {exc} Output and credential details were withheld.\n")
         return 1
     except Exception:
-        sys.stderr.write("[FAIL] Local inference acceptance could not start.\\n")
+        sys.stderr.write("[FAIL] Local inference acceptance could not start.\n")
         return 1
 
 
