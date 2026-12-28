@@ -509,12 +509,13 @@ hash-chain integrity, archival/indexing, and crash-recovery transaction
 handling. The approved security architecture in this specification remains
 authoritative.
 
-This implementation does not mean credentials are enabled for real harness
-execution. Managed delivery remains disabled in the active adapters pending
-a trusted model-isolated broker, real process-boundary verification, and
-output-sink redaction tests. The latest user-reported full suite passes
-1,349 tests (18 skipped, 2 expected registry-recovery warnings); real-harness
-security verification remains outstanding.
+This implementation does not mean credentials are enabled for general
+harness execution. The Windows inference pipe, optional supervisor lifecycle
+hook, and credential-leased local-model gateway core are now implemented, but
+the installed Hermes/OMP worker composition does not yet configure the handler
+factory. Automatic local-model delivery remains disabled pending the
+HTTP-to-pipe harness adapter, private configuration overlays, actual protocol
+capture, target-Windows native acceptance, and real inference verification.
 
 ### Established foundations
 
@@ -590,3 +591,36 @@ Phase 3 remains in progress until its applicable credential-management foundatio
 ### Narrow brokered operation progress (2026-12-24)
 
 A fixed GitHub repository metadata operation now has an explicit project-bound deployment builder and an opt-in installed Windows supervisor callback. The builder requires a project-scoped logical credential reference, an exact project authorization rule for the fixed operation, an explicit provider instance, all four authorization layers, execution leases, project-owned lifecycle storage, and project-owned append-only audit storage. The installed callback selects only from the immutable project allowlist using persisted task/attempt identity. This does not complete general harness credential delivery, output-sink leakage verification, revocation during live native execution, or the remaining Phase 3 requirements. Native AppContainer MCP operation remains unverified; default credential delivery remains disabled.
+
+
+### Local-model inference gateway progress (2026-12-28)
+
+The existing `local-model-api-key` reference remains the single stored
+user-global credential. The local-model CLI now manages it through the
+persistent lifecycle manager: initial registration, rotation, restore, status,
+and revocation are authorized and audited. Revocation marks the lifecycle
+record before provider-entry deletion; execution-bound leases check the
+persistent lifecycle revision on each retrieval, so a revocation in another
+process prevents subsequent key retrieval.
+
+The supervisor-side gateway factory resolves this reference through all four
+authorization layers and creates one execution-bound lease. The handler holds
+the resolved value only in trusted supervisor memory and adds it to requests
+for the fixed loopback model endpoint. It never places the upstream key in a
+harness environment, pipe frame, task record, or audit event. The initial
+route allowlist is limited to `POST /v1/chat/completions` and `GET /v1/models`,
+with bounded request bodies, concurrent streams, response chunks, timeouts,
+and cancellation.
+
+This is gateway-core implementation, not an enabled delivery path. The
+factory is not wired into the installed Hermes/OMP worker composition; the
+HTTP-to-pipe bridge and private harness configuration overlays are not yet
+implemented. Target-Windows AppContainer loopback/isolation acceptance and
+real Hermes/OMP inference remain required. See
+`docs/architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md` and
+`docs/operations/LOCAL_MODEL_CREDENTIAL.md`.
+
+Hindsight retains its existing child-only environment delivery. Rotation or
+revocation affects future Hindsight starts but cannot erase a key already
+present in a running Hindsight process; stop that service to discard its
+launch-time copy.
