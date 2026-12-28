@@ -329,7 +329,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
 
     class Handler:
         def handle_frame(self, frame, send_frame):
-            events.append("frame")
+            factory_events.append("frame")
 
         def close(self):
             factory_events.append("handler-close")
@@ -399,7 +399,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     assert "OPENAI_API_KEY" not in observed["environment"]
     assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
     assert factory_events.index("handler-create") < factory_events.index("child-create")
-    assert factory_events.index("inference-pipe-create") < factory_events.index("resume")
+    assert factory_events.index("inference-pipe-create") < factory_factory_events.index("resume")
     assert factory_events.index("inference-authenticate") < events.index("resume")
     assert factory_events.index("handler-close") > events.index("resume")
     assert api.disconnected == [77]
