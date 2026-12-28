@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import queue
 from pathlib import Path
+from types import SimpleNamespace
 from core.application import ApplicationRuntime
 from core.context.engine import ContextEngine
 from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
