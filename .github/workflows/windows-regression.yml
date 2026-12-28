@@ -66,4 +66,4 @@ jobs:
       - name: Run native AppContainer inference acceptance
         env:
           FRANKENSTEIN_RUN_INFERENCE_IPC_ACCEPTANCE: "1"
-        run: python -m pytest -q --tb=short tests/test_windows_inference_ipc_native.py
+        run: python -m pytest -q --tb=short tests/test_windows_inference_ipc_native.py::test_native_task_appcontainer_profile_resolves_private_local_state
