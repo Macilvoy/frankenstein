@@ -237,7 +237,6 @@ class WindowsInferencePipeServer:
         self._served = True
         api = self._api or WindowsInferencePipeApi()
         self._api = api
-        handle = api.create_server(self.pipe_name, self.user_sid, self.package_sid)
         connected = False
         self._server_thread_id = threading.get_native_id()
         handle = None
