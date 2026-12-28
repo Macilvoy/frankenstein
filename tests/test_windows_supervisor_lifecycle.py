@@ -147,7 +147,7 @@ class FakePipeService:
 def make_lifecycle(
     tmp_path, *, manifest_fails=False, appcontainer_isolation=False,
     inference_endpoint_id=None, inference_frame_handler_factory=None,
-    inference_pipe_api_factory=None, child_factory=None,
+    inference_pipe_api_factory=None, child_factory=None, environment=None,
 ):
     events = []
     child = FakeChild(events)
@@ -162,7 +162,7 @@ def make_lifecycle(
         command=("fake-harness", "--task"),
         working_directory=tmp_path,
         working_directory_identity=WindowsDirectoryIdentity(volume_serial=1, file_index=2),
-        environment={"PATH": "C:\\Windows"},
+        environment=environment or {"PATH": "C:\\Windows"},
         task_id=TASK,
         attempt_id=ATTEMPT,
         harness_id="hermes",
@@ -388,6 +388,11 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
         inference_frame_handler_factory=handler_factory,
         inference_pipe_api_factory=lambda: api,
         child_factory=child_factory,
+        environment={
+            "PATH": "C:\\Windows",
+            "FRANKENSTEIN_INFERENCE_PIPE": "untrusted-pipe",
+            "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE": "untrusted-broker",
+        },
     )
 
     result = lifecycle.run()
@@ -399,6 +404,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     )
     assert "OPENAI_API_KEY" not in observed["environment"]
     assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
+    assert "FRANKENSTEIN_CREDENTIAL_BROKER_PIPE" not in observed["environment"]
     assert factory_events.index("handler-create") < factory_events.index("child-create")
     assert factory_events.index("inference-pipe-create") < factory_events.index("resume")
     assert factory_events.index("inference-authenticate") < factory_events.index("inference-read")
