@@ -302,7 +302,7 @@ received = []
 def serve():
     deadline = time.monotonic() + 4
     while time.monotonic() < deadline:
-        listener.settimeout(0.25)
+        listener.settimeout(1.5)
         try:
             connection, _address = listener.accept()
         except socket.timeout:
@@ -375,6 +375,7 @@ sys.exit(result.returncode)
         assert result["returncode"] == 0
         assert result["stdout"] == "loopback-ok"
         assert "sibling" in result["received"]
+        assert "host" not in result["received"]
         assert host_reachable is False, "Host process reached the AppContainer loopback listener."
     finally:
         child.close()
