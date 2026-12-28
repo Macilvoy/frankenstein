@@ -484,15 +484,20 @@ preparation metrics, and rejection of conflicting checkout selections.
 Synthetic evaluation aggregation scenarios also pass.
 
 The Context Engine exposes a stable contract consumed by the operational
-Orchestration Engine baseline in Phase 5. Phase 5 implementation is underway;
-its live-database, end-to-end workload, and efficiency validation remain open.
+Orchestration Engine. M39 completes dispatch-time activation: role/model-aware
+requests, enforced token budgets, task-derived path/symbol retrieval,
+automatically discovered local Hindsight/OpenWiki providers, and content-free
+context telemetry. Live local-provider effectiveness, end-to-end workload
+quality, and efficiency validation remain open.
 
 **Outstanding validation — not Phase 4 implementation blockers:**
 - Real task-quality and end-to-end efficiency comparisons.
 - Representative LLMLingua compression-quality evaluation.
 - Populated OpenWiki retrieval and checkout-isolation verification.
 - Hindsight memory effectiveness evaluation; the dedicated Frankenstein
-  bank currently contains no imported memories.
+  bank currently contains no imported memories. Runtime configuration uses
+  explicit project-to-bank mappings and grants read-only scope only to mapped
+  projects.
 - Compatibility, privacy, and effectiveness evaluation of TokenSave,
   RTK, Caveman, Repomix, and other candidate integrations.
 - Broader security and cache-freshness stress evaluation.
@@ -3365,3 +3370,28 @@ change is part of this milestone.
 ## M38.2 — Start managed PostgreSQL during application activation
 
 The CLI application activation path invokes the required-service gate whenever PostgreSQL orchestration is configured. The Windows PostgreSQL adapter reuses a healthy managed cluster or starts an existing initialized cluster with `pg_ctl`, then verifies readiness before database-backed commands continue. Verified stale PID files are removed automatically only when the recorded PID is absent, the file identifies the exact managed data directory and port, and the port is free. Malformed/mismatched files, live PIDs, occupied ports, and ambiguous process states fail closed; no process is killed and no competing startup is attempted. Added activation and process-manager regression tests plus an operator guide. The stale-PID implementation was corrected during review to use non-terminating Windows process-handle inspection; exact-head Windows CI for that correction is still pending. Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks remain to be performed on the user's machine. Installation, initialization, credential setup, and migrations remain separate operations.
+
+
+## M39 — Dispatch-time Context Engine activation
+
+**Implementation added; target-Windows local-provider acceptance pending.**
+
+- The worker now passes its persisted execution attempt to context preparation,
+  so the Context Engine receives the assigned role and model metadata.
+- Context budgets are derived from model context-window metadata with explicit
+  output/harness reserves; a configurable 16,000-token default applies when
+  model metadata is absent.
+- Project tasks automatically promote safe backticked repository paths and
+  code-like identifiers into bounded path/symbol retrieval. The local code
+  index is not built for ordinary prose-only requests.
+- Hindsight is configured from the project-bank mapping without a separate
+  enable flag; authorization remains read-only and project-scoped. OpenWiki
+  is discovered from its local package/Node installation without a separate
+  enable flag. Provider outages remain diagnostics and do not block
+  Frankenstein startup or task execution.
+- Harness dispatch metadata now carries content-free Context Engine telemetry:
+  budget/estimated tokens, omissions, compression, repository retrieval, and
+  provider status/admission counts.
+- Regression coverage was added for attempt propagation, custom-builder
+  compatibility, model-aware budget calculation, and automatic code/path
+  retrieval. CI and target-Windows validation are still required.
