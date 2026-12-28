@@ -37,7 +37,10 @@ def test_context_engine_starts_and_closes_session_providers():
 
 
 def test_hindsight_reuses_healthy_user_owned_endpoint_without_owning_it(monkeypatch):
-    provider = HindsightMemoryProvider(HindsightMemoryConfig())
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        reuse_existing_endpoint=True,
+    )
     monkeypatch.setattr(provider, "_ready", lambda **kwargs: True)
 
     assert "reused" in provider.start()
@@ -56,6 +59,21 @@ def test_hindsight_can_disable_ambient_executable_discovery(monkeypatch):
     )
 
     assert provider.executable is None
+
+
+def test_hindsight_does_not_adopt_an_unconfigured_healthy_listener(monkeypatch):
+    monkeypatch.setattr("core.context.hindsight.shutil.which", lambda _name: None)
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        discover_executable_from_path=False,
+        reuse_existing_endpoint=False,
+    )
+    monkeypatch.setattr(provider, "_ready", lambda **kwargs: True)
+
+    diagnostic = provider.start()
+
+    assert "hindsight-api was not found" in diagnostic
+    assert provider._process is None
 
 
 def test_hindsight_missing_executable_is_diagnostic_not_startup_failure(monkeypatch):
