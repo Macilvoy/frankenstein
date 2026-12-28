@@ -98,12 +98,17 @@ length prefix, frame kind, UUID stream identifier, and opaque payload:
 - Unknown versions/kinds, truncated frames, mismatched lengths, and oversized
   payloads fail with bounded error codes that do not include untrusted bytes.
 
-This is a framing layer only. It does not yet implement stream sequencing,
-flow control, peer authentication, named-pipe I/O, HTTP translation, or
-supervisor lifecycle. Those must be implemented and tested before any harness
-can use the transport. The frame limits are per-frame bounds; the completed
-transport must additionally enforce aggregate request limits, concurrency
-limits, timeouts, and backpressure.
+The companion `core/inference_stream_state.py` validates a single stream's
+legal transition sequence (request start/data/end, response start/data/end,
+cancellation, and terminal errors) and enforces aggregate request/response
+byte budgets in addition to per-frame limits. A transport dispatcher must
+create one validator per stream ID and apply it to every decoded frame.
+
+The framing and sequencing modules are protocol primitives only. They do not
+yet implement flow control, peer authentication, named-pipe I/O, HTTP
+translation, or supervisor lifecycle. Those must be implemented and tested
+before any harness can use the transport. The completed transport must also
+enforce concurrency limits, timeouts, and backpressure.
 
 ## Gateway security contract
 
