@@ -427,6 +427,7 @@ with urllib.request.urlopen(request, timeout=10) as response:
                 rf"\\.\pipe\frankenstein-inference-{execution_id}"
             ),
             "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
+            "FRANKENSTEIN_HARNESS_ID": "hermes",
         },
         execution_id=execution_id,
     )
