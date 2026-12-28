@@ -382,3 +382,45 @@ def test_application_retention_inventory_fails_closed_when_task_repository_is_no
         assert inventory.safe_to_prune == ()
     finally:
         application.close()
+
+
+
+def test_worker_context_builder_receives_persisted_attempt():
+    from integrations.worker import HarnessWorker
+
+    captured = {}
+    worker = object.__new__(HarnessWorker)
+
+    def builder(task, *, events=(), attempt=None):
+        captured.update(task=task, events=events, attempt=attempt)
+        return "prepared"
+
+    worker._context_builder = builder
+    attempt = object()
+    events = (object(),)
+
+    result = worker._invoke_context_builder("task", events, attempt)
+
+    assert result == "prepared"
+    assert captured == {
+        "task": "task",
+        "events": events,
+        "attempt": attempt,
+    }
+
+
+def test_worker_context_builder_preserves_legacy_signature():
+    from integrations.worker import HarnessWorker
+
+    worker = object.__new__(HarnessWorker)
+    captured = {}
+
+    def legacy_builder(task, *, events=()):
+        captured.update(task=task, events=events)
+        return "legacy"
+
+    worker._context_builder = legacy_builder
+    events = (object(),)
+
+    assert worker._invoke_context_builder("task", events, object()) == "legacy"
+    assert captured == {"task": "task", "events": events}
