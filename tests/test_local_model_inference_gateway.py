@@ -245,7 +245,6 @@ def test_gateway_tracks_model_swaps_between_requests_in_same_execution(tmp_path)
         ),
     ],
 )
-
 def test_gateway_rejects_untrusted_route_and_header_metadata(tmp_path, metadata, expected_code):
     handler = _handler(tmp_path)
     stream_id = uuid4()
