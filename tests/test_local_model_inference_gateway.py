@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from core.credentials.audit_storage import CredentialAuditStorage
-from core.credentials.leases import CredentialLease
+from core.credentials.leases import CredentialLease, CredentialLeaseError
 from core.credentials.providers import CredentialValue
 from core.credentials.state import CredentialIdentity, CredentialLifecycleStorage
 from core.inference_ipc_protocol import FrameKind, InferenceFrame, decode_control
@@ -272,14 +272,20 @@ def test_gateway_factory_fails_closed_for_revoked_credential(tmp_path):
         provider_factory=FakeProvider,
     )
     handler = factory("task-123", "attempt-123", "omp", "execution-1")
-    handler.close()
-
+    existing_lease = handler._lease
     storage = CredentialLifecycleStorage(
         lifecycle_directory,
         permitted_scope="user-global",
     )
     identity = CredentialIdentity("user-global", LOCAL_MODEL_CREDENTIAL_ID)
     storage.update(identity, status="revoked", operation="revoked")
+    with pytest.raises(CredentialLeaseError):
+        existing_lease.get(
+            LOCAL_MODEL_CREDENTIAL_ID,
+            execution_id="execution-1",
+            harness_id="frankenstein",
+        )
+    handler.close()
 
     with pytest.raises(LocalModelInferenceGatewayError, match="revoked"):
         factory("task-123", "attempt-124", "omp", "execution-2")
