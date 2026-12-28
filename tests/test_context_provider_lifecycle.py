@@ -6,7 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from core.application import ApplicationRuntime
 from core.context.engine import ContextEngine
-from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
+from core.context.hindsight import (
+    HindsightMemoryConfig,
+    HindsightMemoryProvider,
+    HindsightProviderError,
+)
 from core.context.openwiki import OpenWikiKnowledgeProvider
 
 
@@ -48,14 +52,13 @@ def test_hindsight_reuses_healthy_user_owned_endpoint_without_owning_it(monkeypa
     assert provider._process is None
 
 
-def test_hindsight_can_disable_ambient_executable_discovery(monkeypatch):
+def test_hindsight_does_not_discover_ambient_executable_by_default(monkeypatch):
     monkeypatch.setattr(
         "core.context.hindsight.shutil.which",
         lambda _name: "C:/another-project/Scripts/hindsight-api.exe",
     )
     provider = HindsightMemoryProvider(
         HindsightMemoryConfig(),
-        discover_executable_from_path=False,
     )
 
     assert provider.executable is None
@@ -87,8 +90,42 @@ def test_hindsight_missing_executable_is_diagnostic_not_startup_failure(monkeypa
     assert provider._process is None
 
 
+def test_hindsight_does_not_accept_ready_port_after_managed_child_exits(
+    monkeypatch, tmp_path
+):
+    class ExitedProcess:
+        returncode = 1
+
+        def poll(self):
+            return self.returncode
+
+    process = ExitedProcess()
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(
+        "core.context.hindsight.subprocess.Popen",
+        lambda *_args, **_kwargs: process,
+    )
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        executable="C:/owned/Scripts/hindsight-api.exe",
+        discover_executable_from_path=False,
+        reuse_existing_endpoint=False,
+    )
+    # Simulate an unrelated healthy listener already answering on the port.
+    monkeypatch.setattr(provider, "_ready", lambda **_kwargs: True)
+
+    try:
+        provider.start()
+    except HindsightProviderError as exc:
+        assert "exited during startup (exit code 1)" in str(exc)
+    else:
+        raise AssertionError("A dead managed child must not adopt an unrelated listener.")
+
+    assert provider._process is None
+
+
 def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
-    state = {"started": False, "terminated": False}
+    state = {"started": False, "terminated": False, "popen_calls": 0}
 
     class Response:
         status = 200
@@ -126,6 +163,7 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
         assert Path(kwargs["env"]["PG0_HOME"]) == (
             tmp_path / "Frankenstein" / "data" / "hindsight" / "pg0"
         )
+        state["popen_calls"] += 1
         state["started"] = True
         return process
 
@@ -141,8 +179,11 @@ def test_hindsight_starts_and_stops_only_its_own_process(monkeypatch, tmp_path):
     provider = HindsightMemoryProvider(
         HindsightMemoryConfig(),
         executable="C:/owned/Scripts/hindsight-api.exe",
+        reuse_existing_endpoint=False,
     )
     assert "Frankenstein-managed" in provider.start()
+    assert "Frankenstein-managed" in provider.start()
+    assert state["popen_calls"] == 1
     provider.close()
 
     assert state["terminated"] is True
