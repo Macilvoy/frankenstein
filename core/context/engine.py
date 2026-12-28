@@ -3,6 +3,7 @@ from functools import wraps
 import threading
 
 import hashlib
+import re
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -430,7 +431,29 @@ class ContextEngine:
         runtime: ProjectRuntime,
     ) -> ContextRequest:
         """Add bounded symbol-related paths without changing caller priority."""
-        if not request.requested_symbols:
+        symbol_queries = list(request.requested_symbols)
+        if not symbol_queries:
+            description = "\n".join((
+                request.task_description,
+                *request.context_requirements,
+                *request.acceptance_criteria,
+            ))
+            # Automatically activate the local symbol index when the task
+            # names code-like identifiers. Ordinary prose does not trigger a
+            # repository-wide index build.
+            explicit = re.findall(
+                r"`([A-Za-z_][A-Za-z0-9_.]*)`|"
+                r"(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)(?![A-Za-z0-9_])|"
+                r"(?<![A-Za-z0-9_])([A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])",
+                description,
+            )
+            for groups in explicit:
+                candidate = next((value for value in groups if value), "")
+                if candidate and candidate not in symbol_queries:
+                    symbol_queries.append(candidate)
+                if len(symbol_queries) >= 8:
+                    break
+        if not symbol_queries:
             return request
 
         root = runtime.config.source_root.resolve()
@@ -461,7 +484,7 @@ class ContextEngine:
                     add(candidate.as_posix())
                     return
 
-        for query in request.requested_symbols[:8]:
+        for query in symbol_queries[:8]:
             for symbol in provider.search_symbols(query)[:8]:
                 add(symbol.file_path)
 
