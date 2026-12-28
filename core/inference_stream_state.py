@@ -1,7 +1,7 @@
 """Per-stream sequencing and aggregate bounds for inference IPC frames."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from uuid import UUID
 
@@ -29,6 +29,9 @@ class InferenceStreamValidator:
     stream_id: UUID
     max_request_bytes: int = 16 * 1024 * 1024
     max_response_bytes: int = 64 * 1024 * 1024
+    state: StreamState = field(init=False, default=StreamState.NEW)
+    request_bytes: int = field(init=False, default=0)
+    response_bytes: int = field(init=False, default=0)
 
     def __post_init__(self) -> None:
         if not isinstance(self.stream_id, UUID):
