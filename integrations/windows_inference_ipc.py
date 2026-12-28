@@ -215,11 +215,16 @@ class WindowsInferencePipeServer:
                 if not self._active or handle is None or self._stop_requested.is_set():
                     raise WindowsInferenceIpcError("Inference pipe is not active.")
             self._accept(frame, outbound=True)
-            self._track_io_thread(True)
+            thread_id = threading.get_native_id()
+            with self._state_lock:
+                if self._stop_requested.is_set() or self._handle != handle:
+                    raise WindowsInferenceIpcError("Inference pipe is stopping.")
+                self._io_threads.add(thread_id)
             try:
                 self._api.write_frame(handle, frame)
             finally:
-                self._track_io_thread(False)
+                with self._state_lock:
+                    self._io_threads.discard(thread_id)
 
     def cancel(self) -> None:
         """Interrupt blocked connect/read/write operations on this endpoint."""
@@ -307,17 +312,12 @@ class WindowsInferencePipeClient:
         self._read_lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._io_threads: set[int] = set()
-
-    def _track_io_thread(self, active: bool) -> None:
-        thread_id = threading.get_native_id()
-        with self._state_lock:
-            if active:
-                self._io_threads.add(thread_id)
-            else:
-                self._io_threads.discard(thread_id)
+        self._closing = False
 
     def connect(self) -> None:
         with self._state_lock:
+            if self._closing:
+                raise WindowsInferenceIpcError("Inference client is closed.")
             if self._handle is not None:
                 raise WindowsInferenceIpcError("Inference client is already connected.")
             api = self._api or WindowsInferencePipeApi()
@@ -333,27 +333,35 @@ class WindowsInferencePipeClient:
         ):
             raise WindowsInferenceIpcError("Inference client frame direction is invalid.")
         with self._write_lock:
+            thread_id = threading.get_native_id()
             with self._state_lock:
+                if self._closing:
+                    raise WindowsInferenceIpcError("Inference client is closed.")
                 handle = self._handle
-            if handle is None:
-                raise WindowsInferenceIpcError("Inference client is not connected.")
-            self._track_io_thread(True)
+                if handle is None:
+                    raise WindowsInferenceIpcError("Inference client is not connected.")
+                self._io_threads.add(thread_id)
             try:
                 self._api.write_frame(handle, frame)
             finally:
-                self._track_io_thread(False)
+                with self._state_lock:
+                    self._io_threads.discard(thread_id)
 
     def receive_frame(self) -> InferenceFrame:
         with self._read_lock:
+            thread_id = threading.get_native_id()
             with self._state_lock:
+                if self._closing:
+                    raise WindowsInferenceIpcError("Inference client is closed.")
                 handle = self._handle
-            if handle is None:
-                raise WindowsInferenceIpcError("Inference client is not connected.")
-            self._track_io_thread(True)
+                if handle is None:
+                    raise WindowsInferenceIpcError("Inference client is not connected.")
+                self._io_threads.add(thread_id)
             try:
                 frame = self._api.read_frame(handle)
             finally:
-                self._track_io_thread(False)
+                with self._state_lock:
+                    self._io_threads.discard(thread_id)
         if frame.kind not in (
             FrameKind.RESPONSE_START, FrameKind.RESPONSE_DATA,
             FrameKind.RESPONSE_END, FrameKind.ERROR,
@@ -371,6 +379,8 @@ class WindowsInferencePipeClient:
                 cancel(thread_id)
 
     def close(self) -> None:
+        with self._state_lock:
+            self._closing = True
         self.cancel()
         with self._read_lock:
             with self._write_lock:
