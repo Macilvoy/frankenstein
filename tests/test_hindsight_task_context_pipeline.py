@@ -229,9 +229,7 @@ def test_recalled_memory_is_rendered_into_the_native_harness_prompt():
             canonical_path=str(Path.cwd()),
         )
     )
-    request = __import__(
-        "integrations.task_request", fromlist=["TaskExecutionRequestFactory"]
-    ).TaskExecutionRequestFactory(location_registry=registry)(
+    request = TaskExecutionRequestFactory(location_registry=registry)(
         task, attempt, context, events=events
     )
 
