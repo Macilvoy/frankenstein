@@ -52,7 +52,8 @@ Frankenstein's managed runtime or an explicit override.
 
 When no healthy endpoint exists, Frankenstein starts the configured executable
 with a loopback-only bind and waits up to 90 seconds for
-`/health/ready`. The API inherits the configured Hindsight LLM provider
+`/health/ready`; the child must remain alive through a short readiness-stability
+window before the endpoint is accepted. The API inherits the configured Hindsight LLM provider
 environment. Frankenstein does not invent or copy API credentials. Configure
 the Hindsight LLM provider and any required key before relying on memory
 operations.
