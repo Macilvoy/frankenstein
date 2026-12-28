@@ -7,6 +7,7 @@ execution-bound credential lease and is never copied into the harness process.
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import os
 import socket
@@ -144,10 +145,14 @@ class LocalModelInferenceGatewayHandler:
             raise LocalModelInferenceGatewayError("Inference task identity is invalid.")
         if not isinstance(attempt_id, str) or not attempt_id.strip():
             raise LocalModelInferenceGatewayError("Inference attempt identity is invalid.")
-        if not isinstance(upstream_host, str) or upstream_host != DEFAULT_UPSTREAM_HOST:
+        try:
+            is_loopback = ipaddress.ip_address(upstream_host).is_loopback
+        except (TypeError, ValueError):
+            is_loopback = False
+        if not is_loopback:
             raise LocalModelInferenceGatewayError("Inference upstream host is not permitted.")
-        if type(upstream_port) is not int or upstream_port != DEFAULT_UPSTREAM_PORT:
-            raise LocalModelInferenceGatewayError("Inference upstream port is not permitted.")
+        if type(upstream_port) is not int or not 1 <= upstream_port <= 65535:
+            raise LocalModelInferenceGatewayError("Inference upstream port is invalid.")
         if (
             isinstance(timeout_seconds, bool)
             or not isinstance(timeout_seconds, (int, float))
@@ -208,7 +213,10 @@ class LocalModelInferenceGatewayHandler:
                 stream.cancel_event.set()
                 connection = stream.connection
                 if connection is not None:
-                    connection.close()
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
                 self._streams.pop(frame.stream_id, None)
                 return
 
@@ -261,10 +269,17 @@ class LocalModelInferenceGatewayHandler:
         path = metadata.get("path")
         headers = metadata.get("headers", {})
         if (
-            not isinstance(method, str)
+            set(metadata) - {"method", "path", "headers"}
+            or not isinstance(method, str)
+            or len(method) > 16
             or not isinstance(path, str)
+            or len(path) > 128
             or not isinstance(headers, dict)
-            or not all(isinstance(key, str) and isinstance(value, str) for key, value in headers.items())
+            or not all(
+                isinstance(key, str) and isinstance(value, str)
+                and len(key) <= 64 and len(value) <= 1024
+                for key, value in headers.items()
+            )
         ):
             return _GatewayStream(
                 stream_id=frame.stream_id,
@@ -275,7 +290,9 @@ class LocalModelInferenceGatewayHandler:
             )
 
         normalized_headers = {key.casefold(): value for key, value in headers.items()}
-        if set(normalized_headers) - {"content-type", "accept"}:
+        if len(normalized_headers) != len(headers):
+            error_code = "invalid_request"
+        elif set(normalized_headers) - {"content-type", "accept"}:
             error_code = "invalid_request"
         else:
             error_code = None
@@ -284,7 +301,7 @@ class LocalModelInferenceGatewayHandler:
         if path == "/v1/chat/completions":
             if method != "POST":
                 error_code = "route_not_allowed"
-            content_type = normalized_headers.get("content-type", "application/json")
+            content_type = normalized_headers.get("content-type", "application/json").strip()
             if not content_type.casefold().startswith("application/json"):
                 error_code = "invalid_request"
         elif path == "/v1/models":
@@ -293,7 +310,7 @@ class LocalModelInferenceGatewayHandler:
         else:
             error_code = "route_not_allowed"
 
-        accept = normalized_headers.get("accept", "application/json")
+        accept = normalized_headers.get("accept", "application/json").strip()
         accepted_values = {part.strip().casefold() for part in accept.split(",")}
         if not accepted_values.issubset({"application/json", "text/event-stream", "*/*"}):
             error_code = "invalid_request"
@@ -420,11 +437,16 @@ class LocalModelInferenceGatewayHandler:
             for stream in streams:
                 stream.cancel_event.set()
                 if stream.connection is not None:
-                    stream.connection.close()
+                    try:
+                        stream.connection.close()
+                    except OSError:
+                        pass
 
+        workers_still_active = False
         for stream in streams:
             if stream.thread is not None and stream.thread is not threading.current_thread():
                 stream.thread.join(timeout=5.0)
+                workers_still_active = workers_still_active or stream.thread.is_alive()
 
         self._lease.close()
         try:
@@ -442,6 +464,10 @@ class LocalModelInferenceGatewayHandler:
             raise LocalModelInferenceGatewayError(
                 "Inference credential lease closure could not be audited."
             ) from None
+        if workers_still_active:
+            raise LocalModelInferenceGatewayError(
+                "Inference gateway workers did not stop during teardown."
+            )
 
     def __repr__(self) -> str:
         return (
@@ -488,6 +514,7 @@ class LocalModelInferenceHandlerFactory:
         )):
             raise LocalModelInferenceGatewayError("Inference execution selectors are invalid.")
 
+        lease: CredentialLease | None = None
         try:
             reference = local_model_credential_reference()
             provider = self.provider_factory()
@@ -609,8 +636,12 @@ class LocalModelInferenceHandlerFactory:
                 timeout_seconds=self.timeout_seconds,
             )
         except LocalModelInferenceGatewayError:
+            if lease is not None:
+                lease.close()
             raise
         except Exception:
+            if lease is not None:
+                lease.close()
             raise LocalModelInferenceGatewayError(
                 "Local-model inference gateway could not be initialized."
             ) from None
