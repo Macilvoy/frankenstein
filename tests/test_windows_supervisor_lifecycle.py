@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import io
+import os
 import tempfile
 import threading
 import sys
