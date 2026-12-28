@@ -73,7 +73,6 @@ def build_private_harness_config(
     os.makedirs(root_path, exist_ok=True)
     quoted_url = json.dumps(base_url)
     quoted_model = json.dumps(_LOCAL_MODEL_ID)
-    key_env = json.dumps(_LOCAL_API_KEY_ENV)
 
     if harness_id == "hermes":
         config = (
@@ -81,7 +80,7 @@ def build_private_harness_config(
             f"  default: {quoted_model}\n"
             '  provider: "custom"\n'
             f"  base_url: {quoted_url}\n"
-            f"  key_env: {key_env}\n"
+            f"  api_key: \"${_LOCAL_API_KEY_ENV}\"\n"
             f"  context_length: {_LOCAL_CONTEXT_WINDOW}\n"
         )
         path = os.path.join(root_path, "config.yaml")
