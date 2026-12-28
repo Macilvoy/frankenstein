@@ -168,6 +168,7 @@ def test_wrapper_rejects_harness_state_outside_project_directory(tmp_path, monke
         wrapper.run_wrapped_harness(
             [sys.executable, "-c", "pass"],
             environment={
+                "LOCALAPPDATA": str(tmp_path / "appcontainer-local"),
                 "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
                 "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "x" * 48,
                 "FRANKENSTEIN_HARNESS_ID": "hermes",
