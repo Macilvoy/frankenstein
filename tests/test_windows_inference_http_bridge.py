@@ -12,11 +12,29 @@ from core.credentials.audit_storage import CredentialAuditStorage
 from core.credentials.leases import CredentialLease
 from core.credentials.providers import CredentialValue
 from core.inference_ipc_protocol import FrameKind, InferenceFrame, decode_control
+from integrations.contracts import ModelDescriptor
+from integrations.local_model_endpoint import LocalModelSelection
 from integrations.local_model_inference_gateway import (
     LOCAL_MODEL_CREDENTIAL_ID,
     LocalModelInferenceGatewayHandler,
 )
 from integrations.windows_inference_http_bridge import WindowsInferenceHttpBridge
+
+
+class FakeModelDiscovery:
+    def discover(self, api_key, *, preferred_model_id=None):
+        assert api_key == "real-upstream-key"
+        model_id = preferred_model_id or "unsloth/Qwen4-32B-GGUF"
+        return LocalModelSelection(
+            ModelDescriptor(
+                identifier=model_id,
+                provider="local-openai-compatible",
+                display_name=model_id,
+                local=True,
+            ),
+            "127.0.0.1",
+            49994,
+        )
 
 
 class FakePipeClient:
@@ -73,6 +91,7 @@ def _gateway(tmp_path, upstream_port):
         attempt_id="attempt-bridge",
         upstream_port=upstream_port,
         timeout_seconds=5,
+        model_discovery=FakeModelDiscovery(),
     )
 
 
@@ -137,7 +156,8 @@ def test_http_bridge_streams_through_gateway_without_forwarding_bridge_token(tmp
         assert received == response_body
         assert captured["path"] == "/v1/chat/completions"
         assert captured["authorization"] == "Bearer real-upstream-key"
-        assert captured["body"] == body
+        assert json.loads(captured["body"])["model"] == "unsloth/Qwen4-32B-GGUF"
+        assert json.loads(captured["body"])["messages"] == [{"role": "user", "content": "hello"}]
 
         start = next(frame for frame in client.sent_frames if frame.kind is FrameKind.REQUEST_START)
         metadata = decode_control(start)
@@ -202,7 +222,8 @@ def test_http_bridge_supports_chunked_request_bodies(tmp_path):
 
         assert status == 200
         assert received == response_body
-        assert captured["body"] == body
+        assert json.loads(captured["body"])["model"] == "unsloth/Qwen4-32B-GGUF"
+        assert json.loads(captured["body"])["messages"] == []
     finally:
         bridge.close()
         gateway.close()
