@@ -66,6 +66,7 @@ client.send_frame(InferenceFrame(
     FrameKind.REQUEST_START, uuid4(),
     b'{"method":"POST","path":"/v1/chat/completions"}',
 ))
+client.receive_frame()
 client.close()
 """
 
