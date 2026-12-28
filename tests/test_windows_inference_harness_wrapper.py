@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -56,9 +58,11 @@ def test_build_harness_environment_strips_transport_secrets_and_keeps_user_value
     assert source["FRANKENSTEIN_INFERENCE_HTTP_TOKEN"] == "t" * 48
 
 
-def test_wrapper_hosts_bridge_and_launches_harness_with_only_scoped_local_capability(
+@pytest.mark.parametrize("harness_id", ["hermes", "omp"])
+def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_config(
     tmp_path,
     monkeypatch,
+    harness_id,
 ):
     _FakeBridge.instances.clear()
     monkeypatch.setattr(wrapper, "WindowsInferencePipeClient", _FakePipeClient)
@@ -72,15 +76,28 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_only_scoped_local_capabi
             "PATHEXT", "COMSPEC",
         }
     }
+    monkeypatch.chdir(tmp_path)
+    local_app_data = tmp_path / "appcontainer-local"
+    local_app_data.mkdir()
+    state_root = local_app_data / "Frankenstein" / "harness-state"
+    state_root.mkdir(parents=True)
     source.update({
+        "LOCALAPPDATA": str(local_app_data),
         "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "z" * 48,
+        "FRANKENSTEIN_HARNESS_ID": harness_id,
+        "FRANKENSTEIN_TASK_ID": "task-wrapper-test",
+        "FRANKENSTEIN_HARNESS_STATE_ROOT": str(state_root),
+        "CAPTURE_PATH": str(output_path),
     })
     child_code = (
         "import json,os,pathlib; "
-        "pathlib.Path(os.environ['CAPTURE_PATH']).write_text(json.dumps(dict(os.environ)))"
+        "root=os.environ.get('HERMES_HOME') or os.environ['PI_CODING_AGENT_DIR']; "
+        "name='config.yaml' if 'HERMES_HOME' in os.environ else 'models.yml'; "
+        "config=pathlib.Path(root,name) if name=='config.yaml' else pathlib.Path(root,name); "
+        "pathlib.Path(os.environ['CAPTURE_PATH']).write_text(json.dumps({"
+        "'environment':dict(os.environ),'config':config.read_text()}))"
     )
-    source["CAPTURE_PATH"] = str(output_path)
 
     result = wrapper.run_wrapped_harness(
         [sys.executable, "-c", child_code],
@@ -89,14 +106,65 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_only_scoped_local_capabi
 
     assert result == 0
     captured = json.loads(output_path.read_text(encoding="utf-8"))
-    assert captured["FRANKENSTEIN_LOCAL_MODEL_BASE_URL"] == "http://127.0.0.1:43210/v1"
-    assert captured["FRANKENSTEIN_LOCAL_MODEL_API_KEY"] == "z" * 48
-    assert "FRANKENSTEIN_INFERENCE_PIPE" not in captured
-    assert "FRANKENSTEIN_INFERENCE_HTTP_TOKEN" not in captured
+    environment = captured["environment"]
+    config = captured["config"]
+    assert environment["FRANKENSTEIN_LOCAL_MODEL_BASE_URL"] == "http://127.0.0.1:43210/v1"
+    assert environment["FRANKENSTEIN_LOCAL_MODEL_API_KEY"] == "z" * 48
+    assert "FRANKENSTEIN_INFERENCE_PIPE" not in environment
+    assert "FRANKENSTEIN_INFERENCE_HTTP_TOKEN" not in environment
+    assert "z" * 48 not in config
+    assert "http://127.0.0.1:43210/v1" in config
+    assert "unsloth/Qwen4-35B-A3B-GGUF" in config
+    if harness_id == "hermes":
+        config_root = environment["HERMES_HOME"]
+        assert 'provider: "custom"' in config
+        assert 'api_key: "${FRANKENSTEIN_LOCAL_MODEL_API_KEY}"' in config
+    else:
+        config_root = environment["PI_CODING_AGENT_DIR"]
+        assert "api: \"openai-completions\"" in config
+        assert "apiKey: FRANKENSTEIN_LOCAL_MODEL_API_KEY" in config
+    expected_profile = (
+        local_app_data / "Frankenstein" / "harness-state" / harness_id
+        / hashlib.sha256(b"task-wrapper-test").hexdigest()[:32]
+    )
+    if harness_id == "omp":
+        expected_profile = expected_profile / "omp-agent"
+    assert Path(config_root) == expected_profile
+    assert Path(config_root).exists()
     bridge = _FakeBridge.instances[-1]
     assert bridge.started is True
     assert bridge.closed is True
     assert bridge.client.pipe_name == source["FRANKENSTEIN_INFERENCE_PIPE"]
+
+
+@pytest.mark.parametrize("harness_id", ["hermes", "omp"])
+def test_private_harness_config_refreshes_existing_task_overlay(tmp_path, harness_id):
+    trusted_root = tmp_path / "harness-state"
+    trusted_root.mkdir()
+    config_root = trusted_root / harness_id / "task-hash"
+
+    wrapper.build_private_harness_config(
+        config_root,
+        trusted_root=trusted_root,
+        harness_id=harness_id,
+        base_url="http://127.0.0.1:43210/v1",
+    )
+    wrapper.build_private_harness_config(
+        config_root,
+        trusted_root=trusted_root,
+        harness_id=harness_id,
+        base_url="http://127.0.0.1:54321/v1",
+    )
+
+    config_path = (
+        config_root / "config.yaml"
+        if harness_id == "hermes"
+        else config_root / "omp-agent" / "models.yml"
+    )
+    content = config_path.read_text(encoding="utf-8")
+    assert "http://127.0.0.1:54321/v1" in content
+    assert "http://127.0.0.1:43210/v1" not in content
+    assert not list(config_path.parent.glob(".frankenstein-config-*.tmp"))
 
 
 @pytest.mark.parametrize(
@@ -115,5 +183,25 @@ def test_wrapper_rejects_invalid_commands(command):
             environment={
                 "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
                 "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "x" * 48,
+            },
+        )
+
+
+
+def test_wrapper_rejects_harness_state_outside_project_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(
+        wrapper.WindowsInferenceHarnessWrapperError,
+        match="inside AppContainer local storage",
+    ):
+        wrapper.run_wrapped_harness(
+            [sys.executable, "-c", "pass"],
+            environment={
+                "LOCALAPPDATA": str(tmp_path / "appcontainer-local"),
+                "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
+                "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "x" * 48,
+                "FRANKENSTEIN_HARNESS_ID": "hermes",
+                "FRANKENSTEIN_TASK_ID": "task-isolation",
+                "FRANKENSTEIN_HARNESS_STATE_ROOT": str(tmp_path.parent / "outside"),
             },
         )

@@ -1,6 +1,8 @@
-"""AppContainer-backed suspended harness child with ordered profile teardown."""
+"""AppContainer-backed suspended harness child with ordered profile ownership."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 from integrations.windows_appcontainer_profile import WindowsAppContainerProfile
@@ -14,10 +16,12 @@ class WindowsAppContainerChildError(RuntimeError):
 class WindowsAppContainerChildProcess:
     """Own profile and suspended child as one lifetime.
 
-    The profile is deleted only after the kill-on-close Job Object and process
-    handles have been closed successfully. If process teardown is uncertain,
-    the profile is deliberately retained rather than removed under a live
-    process.
+    Per-execution profiles are deleted only after the kill-on-close Job Object
+    and process handles have been closed successfully. Inference-enabled tasks
+    use a stable task-scoped profile whose private LocalAppData (AC) directory
+    retains native harness sessions across attempts; it is deleted only by explicit task
+    profile cleanup. If process teardown is uncertain, the profile is
+    deliberately retained rather than removed under a live process.
     """
 
     def __init__(self, profile: Any, child: Any) -> None:
@@ -32,13 +36,47 @@ class WindowsAppContainerChildProcess:
     @classmethod
     def create_suspended(
         cls, command, *, cwd, environment, execution_id: str,
+        task_id: str | None = None,
         profile_factory=WindowsAppContainerProfile.create,
+        task_profile_factory=WindowsAppContainerProfile.create_for_task,
         child_factory=WindowsSuspendedChildProcess.create_suspended,
     ) -> "WindowsAppContainerChildProcess":
-        profile = profile_factory(execution_id)
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id or len(task_id) > 256
+        ):
+            raise WindowsAppContainerChildError("Task identity is invalid.")
+        profile = (
+            task_profile_factory(task_id)
+            if task_id is not None
+            else profile_factory(execution_id)
+        )
+        child_environment = dict(environment)
         try:
+            if task_id is not None:
+                local_app_data = Path(profile.local_app_data_path)
+                if not local_app_data.is_absolute():
+                    raise WindowsAppContainerChildError(
+                        "AppContainer local application data path is not absolute."
+                    )
+                temporary_directory = local_app_data / "Temp"
+                roaming_directory = local_app_data / "Roaming"
+                state_root = local_app_data / "Frankenstein" / "harness-state"
+                temporary_directory.mkdir(parents=True, exist_ok=True)
+                roaming_directory.mkdir(parents=True, exist_ok=True)
+                state_root.mkdir(parents=True, exist_ok=True)
+                child_environment["LOCALAPPDATA"] = str(local_app_data)
+                child_environment["APPDATA"] = str(roaming_directory)
+                child_environment["USERPROFILE"] = str(local_app_data)
+                child_environment["HOME"] = str(local_app_data)
+                drive, home_path = os.path.splitdrive(str(local_app_data))
+                child_environment["HOMEDRIVE"] = drive
+                child_environment["HOMEPATH"] = home_path
+                child_environment["TEMP"] = str(temporary_directory)
+                child_environment["TMP"] = str(temporary_directory)
+                child_environment["FRANKENSTEIN_HARNESS_STATE_ROOT"] = str(state_root)
+                child_environment["FRANKENSTEIN_TASK_ID"] = task_id
             child = child_factory(
-                command, cwd=cwd, environment=environment,
+                command, cwd=cwd, environment=child_environment,
                 appcontainer_sid=profile.package_sid,
             )
         except BaseException:

@@ -1,14 +1,14 @@
 # Execution-scoped local inference gateway
 
-Status: transport, optional supervisor lifecycle hook, and credential-leased local HTTP gateway core implemented; default worker integration and harness adapters pending.
+Status: bounded Windows transport, credential-leased gateway, AppContainer HTTP bridge, task-scoped Hermes/OMP profile overlays, and explicit installed-worker opt-in implemented; native and real-harness acceptance pending.
 
 ## Decision
 
 Hermes and Oh My Pi (OMP) must not receive the stored local-model API key.
 A model-facing agent can inspect its own process environment and may use its
 tools to disclose or persist environment values. The existing process
-adapters therefore continue to reject prepared credentials until a separate,
-model-isolated inference path is implemented and verified.
+adapters continue to reject prepared credentials; local-model inference uses
+the separate model-isolated gateway path described below.
 
 Use a Frankenstein-owned, per-execution inference gateway:
 
@@ -58,10 +58,10 @@ the execution's AppContainer child. The wrapper connects to the supervisor's
 authenticated named pipe, hosts the HTTP-to-pipe bridge on 127.0.0.1 inside
 that same AppContainer, then launches the actual Hermes/OMP process as a
 sibling in the same package and Job Object. Windows permits same-package
-AppContainer sibling loopback communication while denying the full-trust host
-in the native acceptance probe. The new wrapper acceptance test exercises
-the complete sibling-HTTP-to-supervisor-pipe path; it still requires execution
-on the target Windows machine before enabling the topology.
+AppContainer sibling loopback communication while denying the full-trust host.
+The Windows CI workflow validates the native task-profile LocalAppData (AC) lookup.
+The complete sibling-HTTP-to-supervisor-pipe and real harness inference
+acceptance remain opt-in target-machine gates.
 
 The wrapper receives only the pipe name and a fresh execution-scoped local
 bridge capability. It exposes that capability to the harness only as the
@@ -81,23 +81,23 @@ fall back to an unauthenticated TCP listener or expose a cross-user socket.
 
 ### Hermes
 
-Hermes supports custom OpenAI-compatible endpoints and environment-based API
-keys. Current upstream documentation also describes model-slot-specific
-endpoint and key settings for auxiliary tasks. The integration must verify
-the installed Hermes 1.0.2 configuration precedence and config-home behavior.
-Do not assume that setting `OPENAI_BASE_URL` in the process environment
-overrides the installed config, and do not rewrite the user's global
-`~/.hermes/.env` or `config.yaml`.
+The wrapper writes a minimal task-scoped `config.yaml` under
+`HERMES_HOME`, with the custom provider, local bridge URL, model ID, context
+window, and `api_key: "${FRANKENSTEIN_LOCAL_MODEL_API_KEY}"` environment
+substitution. The profile root is stable across attempts for the same task,
+preserving Hermes native session IDs without reusing the user's global profile
+or its credentials. The exact config schema and request behavior still need
+verification against installed Hermes 1.0.2.
 
 ### Oh My Pi
 
 OMP custom providers in `models.yml` support a `baseUrl`, a selected API
-transport, and an `apiKey` environment-variable reference. The usual model
-registry is `~/.omp/agent/models.yml`. Use a private per-execution config
-root and preserve the user's global registry. The gateway client transport
-must map OMP's selected HTTP API transport to the local IPC protocol without
-exposing the upstream key or using OMP's independent auth broker as a second
-credential store.
+transport, and an `apiKey` environment-variable reference. The wrapper writes
+a task-scoped `models.yml` under `PI_CODING_AGENT_DIR`; the profile root is
+stable across attempts for the same task, preserving OMP session data while
+keeping the user's global registry and credentials separate. The selected
+provider/model is `unsloth/unsloth/Qwen4-35B-A3B-GGUF`. The exact config schema
+and request behavior still need verification against installed OMP 19.8.6.
 
 ## Streaming frame protocol
 
@@ -139,31 +139,33 @@ response queues, and streams responses with cancellation/backpressure.
 
 The detached Windows supervisor lifecycle accepts an explicitly injected
 trusted frame-handler factory. It creates the handler before launching the
-child (so credential/lease preparation can fail closed), passes only the
-execution-specific pipe name in `FRANKENSTEIN_INFERENCE_PIPE`, binds the pipe
-to the created child's package SID and Job Object, starts it before child
-resume, and cancels/joins it on terminal, launch failure, or shutdown. The
-handler must implement `handle_frame(frame, send_frame)` and `close()`;
-the latter owns cancellation of any upstream work and release of its lease.
-The factory is a trusted composition dependency, never a bootstrap payload
-field. No default handler factory is configured, and the installed Hermes/OMP
-worker path does not yet enable this hook.
+child (so credential/lease preparation can fail closed), passes the pipe name,
+per-execution HTTP capability, harness identity, task identity, and project
+state root to the wrapper, binds the pipe to the wrapper's package SID and Job
+Object, starts it before child resume, and cancels/joins it on terminal,
+launch failure, or shutdown. The wrapper is launched only when the trusted
+handler factory is configured. The installed worker composition exposes
+`enable_local_model_inference`, which remains false by default pending
+acceptance.
 
 `integrations/windows_inference_harness_wrapper.py` is the AppContainer-side
 HTTP adapter entrypoint. It opens `WindowsInferencePipeClient`, hosts
-`WindowsInferenceHttpBridge` inside the AppContainer, and launches the
-harness as a sibling process with the per-execution local API base URL and
-scoped capability. The bridge removes the local Authorization header before
-sending request metadata over the named pipe. The upstream key is still added
-only by the supervisor gateway. The wrapper is a launch building block only:
-the installed worker does not yet wrap Hermes/OMP commands with it.
+`WindowsInferenceHttpBridge` inside the AppContainer, creates the
+task-scoped profile under the task AppContainer profile's private LocalAppData (AC) directory at
+`Frankenstein/harness-state/<harness>/<task-hash>`, and launches the
+harness as a sibling process. The profile persists across attempts for that
+task, preserving native session IDs; profiles are isolated by task and project.
+The bridge removes the local Authorization header before sending request
+metadata over the named pipe. The upstream key is still added only by the
+supervisor gateway.
 
-Opt-in native Windows AppContainer acceptance tests are provided in
-`tests/test_windows_inference_ipc_native.py`; they must still be executed on
-the target Windows machine. The lifecycle hook has portable fake-transport
-tests, but the upstream gateway, credential lease integration, timeout policy,
-harness configuration overlays, and end-to-end operational proof remain
-required before use.
+Opt-in native Windows AppContainer IPC acceptance tests are provided in
+`tests/test_windows_inference_ipc_native.py` for execution on a compatible
+target Windows installation. CI runs the focused native task-profile
+LocalAppData (AC) lookup; the full IPC tests are not run on hosted runners because
+their AppContainer child runtime depends on target-machine executable access. `scripts/accept_m39_local_inference_windows.py` provides the
+separate real-Hermes/OMP acceptance using the stored OS credential; it has not
+yet been run against the target user's installed binaries and Unsloth server.
 
 
 ## Trusted local-model HTTP gateway core
@@ -193,11 +195,13 @@ frame handler and factory:
 
 The route set is an initial safe subset, not yet a claim that installed Hermes
 and OMP traffic is fully compatible. Real protocol capture is still required.
-The factory is not yet configured in the installed worker bootstrap. The
-HTTP-to-pipe bridge and AppContainer harness wrapper now exist, with portable
-bridge/wrapper tests and an opt-in native sibling-process acceptance test.
-The wrapper is not yet used by the installed worker launch path, and private
-Hermes/OMP configuration overlays are still pending.
+The installed worker bootstrap can create the trusted handler factory through
+the explicit `enable_local_model_inference` opt-in; the default remains
+disabled. The HTTP-to-pipe bridge and AppContainer harness wrapper have
+portable tests. CI validates task-profile LocalAppData (AC) lookup; complete native
+IPC acceptance remains a target-machine gate. Keep
+the opt-in disabled until the installed Hermes/OMP protocols and real local
+inference have been verified.
 
 ## Gateway security contract
 
@@ -239,23 +243,22 @@ Hermes/OMP configuration overlays are still pending.
    Fixtures must exclude prompts, completions, and credentials.
 2. **Transport protocol:** implemented with bounded streaming frames,
    per-stream sequencing/budgets, authenticated Windows named pipes,
-   cancellation, and optional supervisor lifecycle ownership. Target-Windows
-   native acceptance remains pending.
-3. **Gateway core:** implement fixed upstream routing, authenticated IPC,
-   bounded I/O, streaming, redacted diagnostics, and deterministic shutdown.
-4. **Lifecycle integration:** the optional trusted handler hook,
-   credential-leased handler factory, HTTP-to-pipe bridge, and AppContainer
-   wrapper are implemented. Wire the factory and wrapper into the installed
-   worker bootstrap only after target-Windows wrapper acceptance and private
-   harness configuration are validated; close must stop upstream work and
-   release the lease on terminal, error, cancellation, launch-failure, and
-   shutdown.
-5. **Hermes adapter:** use an execution-private configuration overlay and
-   gateway client; preserve user config and never place the upstream key in
-   Hermes environment, config, command line, task data, or logs.
-6. **OMP adapter:** use an execution-private config root and gateway client;
-   preserve user config and do not use OMP's independent credential store for
-   the Frankenstein-managed local endpoint.
+   cancellation, and supervisor lifecycle ownership. CI validates task-profile
+   LocalAppData (AC) lookup; complete native AppContainer IPC acceptance remains a
+   target-machine gate.
+3. **Gateway core:** implemented with fixed upstream routing, authenticated
+   IPC, bounded I/O, streaming, redacted diagnostics, credential leases, and
+   deterministic shutdown.
+4. **Lifecycle integration:** implemented behind the explicit installed-worker
+   opt-in. The wrapper and gateway close on terminal, error, cancellation,
+   launch-failure, and shutdown; keep the opt-in disabled until native and
+   real-harness acceptance pass.
+5. **Hermes adapter configuration:** task-scoped `HERMES_HOME/config.yaml`
+   overlay implemented. Verify exact config precedence, tool/auxiliary model
+   behavior, and real request streaming on installed Hermes 1.0.2.
+6. **OMP adapter configuration:** task-scoped `PI_CODING_AGENT_DIR/models.yml`
+   overlay implemented. Verify exact config precedence, session resume, and
+   real request streaming on installed OMP 19.8.6.
 7. **Confinement tests:** prove that only the intended AppContainer process
    tree can connect, that cross-execution access fails, and that the endpoint
    becomes unusable after termination.
@@ -268,10 +271,10 @@ Hermes/OMP configuration overlays are still pending.
    environments, all harness config files, task records, command lines, and
    captured output.
 
-Until all gates pass, Hermes and OMP must continue to reject automatic
-local-model credential delivery. Hindsight remains a separate trusted managed
-child-process consumer under its already implemented child-only environment
-delivery.
+Until protocol capture, native acceptance, and real inference pass, the
+installed worker's local-model inference opt-in remains disabled. Hindsight
+remains a separate trusted managed child-process consumer under its already
+implemented child-only environment delivery.
 
 ## References
 

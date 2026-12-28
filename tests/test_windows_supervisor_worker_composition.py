@@ -93,6 +93,7 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
         trusted_file_dacl_sddl="D:P(A;;FA;;;SY)",
         database_config_root=tmp_path / "database-config",
         supervisor_working_directory=tmp_path,
+        enable_local_model_inference=True,
     )
 
     assert {provider._harness_id for provider in launchers} == {"hermes", "omp"}
@@ -117,6 +118,7 @@ def test_installed_worker_composition_shares_database_and_enables_both_reconnect
         and "--database-schema" in provider.kwargs["supervisor_command"]
         and database.settings.schema in provider.kwargs["supervisor_command"]
         and "--trusted-directory-volume-serial" in provider.kwargs["supervisor_command"]
+        and "--enable-local-model-inference" in provider.kwargs["supervisor_command"]
         for provider in launchers
     )
     assert len(reconnectors) == 1

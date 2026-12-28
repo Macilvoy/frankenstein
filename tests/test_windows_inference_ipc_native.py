@@ -14,6 +14,7 @@ import pytest
 from core.inference_ipc_protocol import FrameKind, InferenceFrame
 from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
 from integrations.windows_broker_ipc import WindowsBrokerIpcError
+from integrations.windows_appcontainer_profile import WindowsAppContainerProfile
 from integrations.windows_inference_ipc import (
     WindowsInferenceIpcError,
     WindowsInferencePipeServer,
@@ -83,6 +84,22 @@ def _environment() -> dict[str, str]:
     }
     values["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     return values
+
+
+@pytest.mark.skipif(
+    not _NATIVE,
+    reason="requires explicit target-Windows inference IPC acceptance opt-in",
+)
+def test_native_task_appcontainer_profile_resolves_private_local_app_data():
+    task_id = "native-profile-path-" + uuid.uuid4().hex
+    profile = WindowsAppContainerProfile.create_for_task(task_id)
+    try:
+        path = profile.local_app_data_path
+        assert os.path.isabs(path)
+        assert os.path.basename(path).casefold() == "ac"
+    finally:
+        profile.close()
+        WindowsAppContainerProfile.delete_for_task(task_id)
 
 
 @pytest.mark.skipif(
@@ -388,6 +405,7 @@ sys.exit(result.returncode)
 )
 def test_native_appcontainer_harness_wrapper_hosts_http_bridge_for_sibling(tmp_path):
     execution_id = uuid.uuid4().hex
+    task_id = f"native-wrapper-{execution_id}"
     user_sid = current_process_user_sid()
     token = "f" * 48
     harness_source = r"""
@@ -427,8 +445,11 @@ with urllib.request.urlopen(request, timeout=10) as response:
                 rf"\\.\pipe\frankenstein-inference-{execution_id}"
             ),
             "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
+            "FRANKENSTEIN_HARNESS_ID": "hermes",
+            "FRANKENSTEIN_TASK_ID": task_id,
         },
         execution_id=execution_id,
+        task_id=task_id,
     )
     received = []
     errors = []
@@ -488,6 +509,179 @@ with urllib.request.urlopen(request, timeout=10) as response:
         server.cancel()
         thread.join(timeout=5)
         child.close()
+        WindowsAppContainerProfile.delete_for_task(task_id)
+
+    assert not thread.is_alive()
+    assert errors == []
+
+
+
+@pytest.mark.skipif(
+    not _NATIVE,
+    reason="requires explicit target-Windows inference IPC acceptance opt-in",
+)
+def test_native_appcontainer_wrapper_uses_supervisor_credential_lease(tmp_path):
+    import json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from core.credentials.audit_storage import CredentialAuditStorage
+    from core.credentials.leases import CredentialLease
+    from core.credentials.providers import CredentialValue
+    from integrations.local_model_inference_gateway import (
+        LOCAL_MODEL_CREDENTIAL_ID,
+        LocalModelInferenceGatewayHandler,
+    )
+
+    execution_id = uuid.uuid4().hex
+    task_id = f"native-wrapper-credential-{execution_id}"
+    user_sid = current_process_user_sid()
+    bridge_token = "b" * 48
+    upstream_key = "upstream-secret-not-for-harness"
+    request_body = b'{"model":"local","messages":[]}'
+    response_body = b'{"id":"mock","choices":[{"message":{"role":"assistant","content":"pong"},"finish_reason":"stop"}]}'
+    captured = {}
+    upstream_called = threading.Event()
+
+    class UpstreamHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers["Content-Length"])
+            captured["path"] = self.path
+            captured["authorization"] = self.headers.get("Authorization")
+            captured["body"] = self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            upstream_called.set()
+
+        def log_message(self, *_args):
+            pass
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), UpstreamHandler)
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+
+    lease = CredentialLease(
+        execution_id=execution_id,
+        harness_id="frankenstein",
+        credentials={LOCAL_MODEL_CREDENTIAL_ID: CredentialValue(upstream_key)},
+        allowed_credential_ids=frozenset({LOCAL_MODEL_CREDENTIAL_ID}),
+    )
+    gateway = LocalModelInferenceGatewayHandler(
+        lease=lease,
+        audit_storage=CredentialAuditStorage(
+            tmp_path / "native-wrapper-audit",
+            scope="user-global",
+        ),
+        execution_id=execution_id,
+        target_harness="hermes",
+        task_id="native-wrapper-task",
+        attempt_id="native-wrapper-attempt",
+        upstream_port=upstream.server_port,
+        timeout_seconds=10,
+    )
+
+    harness_source = r"""
+import json
+import os
+import urllib.request
+
+url = os.environ["FRANKENSTEIN_LOCAL_MODEL_BASE_URL"].rstrip("/") + "/chat/completions"
+request = urllib.request.Request(
+    url,
+    data=b'{"model":"local","messages":[]}',
+    headers={
+        "Authorization": "Bearer " + os.environ["FRANKENSTEIN_LOCAL_MODEL_API_KEY"],
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    },
+    method="POST",
+)
+with urllib.request.urlopen(request, timeout=10) as response:
+    print(json.dumps({"status": response.status, "body": response.read().decode("utf-8")}))
+"""
+    wrapper_command = [
+        sys.executable,
+        "-m",
+        "integrations.windows_inference_harness_wrapper",
+        "--",
+        sys.executable,
+        "-c",
+        harness_source,
+    ]
+    child = WindowsAppContainerChildProcess.create_suspended(
+        wrapper_command,
+        cwd=tmp_path,
+        environment={
+            **_environment(),
+            "FRANKENSTEIN_INFERENCE_PIPE": (
+                rf"\\.\pipe\frankenstein-inference-{execution_id}"
+            ),
+            "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": bridge_token,
+            "FRANKENSTEIN_HARNESS_ID": "hermes",
+            "FRANKENSTEIN_TASK_ID": task_id,
+        },
+        execution_id=execution_id,
+        task_id=task_id,
+    )
+    received = []
+    errors = []
+    listening = threading.Event()
+    server = None
+
+    def on_frame(frame):
+        received.append(frame)
+        gateway.handle_frame(frame, server.send_frame)
+
+    server = WindowsInferencePipeServer(
+        endpoint_id=execution_id,
+        user_sid=user_sid,
+        package_sid=child.package_sid,
+        job_handle=child.job_handle,
+        on_frame=on_frame,
+    )
+
+    def serve():
+        try:
+            server.serve(on_listening=listening.set)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        assert listening.wait(5), "inference named pipe did not become ready"
+        child.resume()
+        assert child.wait(30) == 0
+        assert upstream_called.wait(5)
+        output = child.stdout.read().decode("utf-8", errors="replace")
+        result = json.loads(output.strip())
+        assert result == {"status": 200, "body": response_body.decode("utf-8")}
+        assert captured["path"] == "/v1/chat/completions"
+        assert captured["authorization"] == f"Bearer {upstream_key}"
+        assert captured["body"] == request_body
+        assert server.authenticated_client_pid == child.pid
+        assert [frame.kind for frame in received] == [
+            FrameKind.REQUEST_START,
+            FrameKind.REQUEST_DATA,
+            FrameKind.REQUEST_END,
+        ]
+        metadata = json.loads(received[0].payload.decode("utf-8"))
+        assert "authorization" not in metadata["headers"]
+        frame_dump = repr(received)
+        assert bridge_token not in frame_dump
+        assert upstream_key not in frame_dump
+        assert upstream_key not in repr(gateway)
+    finally:
+        server.cancel()
+        thread.join(timeout=5)
+        child.close()
+        WindowsAppContainerProfile.delete_for_task(task_id)
+        gateway.close()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
 
     assert not thread.is_alive()
     assert errors == []

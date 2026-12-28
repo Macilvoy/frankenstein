@@ -82,3 +82,45 @@ exemption. The target-Windows acceptance test
 must pass before wiring the wrapper into installed Hermes/OMP launch. Private
 Hermes/OMP configuration overlays and real inference verification remain
 outstanding.
+
+
+The installed Windows worker now has an explicit
+`enable_local_model_inference` composition option. It is **false by default**.
+When enabled, the supervisor creates the credential-leased gateway, starts
+the authenticated inference pipe, and launches Hermes/OMP through the
+AppContainer-local wrapper. The wrapper creates a persistent task-scoped profile under the task AppContainer profile's private LocalState directory at
+`Frankenstein/harness-state/<harness>/<task-hash>` containing a minimal
+`HERMES_HOME/config.yaml` or `PI_CODING_AGENT_DIR/models.yml` pointing to
+the local bridge. The same profile is reused across attempts for that task,
+so native session IDs remain valid; different tasks use separate persistent AppContainer package profiles. It does not copy the user's global profile or
+any cloud credentials. Profile state remains in the task AppContainer LocalState; an explicit
+profile deletion helper exists, but automatic profile pruning is not yet
+wired into task completion.
+
+Do not enable this option until the native acceptance command below passes on
+the target Windows machine and real Hermes/OMP inference has been verified.
+
+
+### Real Hermes/OMP acceptance
+
+After syncing the branch and confirming the Unsloth endpoint is running on
+`127.0.0.1:49994`, run this from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\accept_m39_local_inference_windows.py --harness all
+```
+
+The runner resolves the existing `local-model-api-key` from Windows
+Credential Manager; it never prompts for or prints the key. It launches the
+installed Hermes and OMP binaries inside task-scoped AppContainer profiles with per-execution Job Objects, routes
+their actual requests through the named-pipe gateway, and verifies a minimal
+`PONG` response. It reuses the same project/task-scoped harness profile
+between acceptance runs and suppresses all prompt, completion, and raw
+process output.
+Use `--harness hermes` or `--harness omp` to isolate a failing harness, or
+pass `--hermes-executable` / `--omp-executable` if the executable is not on
+`PATH`.
+
+This is the final target-machine compatibility gate. Do not enable
+`enable_local_model_inference` in the installed worker composition until
+both harnesses pass.

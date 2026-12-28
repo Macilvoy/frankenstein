@@ -243,10 +243,22 @@ def run_installed_supervisor_bootstrap(
     broker_invocation_service_factory=None,
     inference_frame_handler_factory=None,
     inference_pipe_api_factory=None,
+    enable_local_model_inference: bool = False,
 ):
     """Run detached bootstrap with trusted database, redaction, broker, and inference providers."""
     if not isinstance(deployment, WindowsSupervisorDeploymentConfig):
         raise TypeError("deployment must be a verified WindowsSupervisorDeploymentConfig")
+    if type(enable_local_model_inference) is not bool:
+        raise WindowsSupervisorDeploymentError("Local-model inference opt-in must be a bool.")
+    if enable_local_model_inference:
+        if inference_frame_handler_factory is not None:
+            raise WindowsSupervisorDeploymentError(
+                "Local-model inference opt-in conflicts with an explicit inference handler factory."
+            )
+        from integrations.local_model_inference_gateway import (
+            create_local_model_inference_handler_factory,
+        )
+        inference_frame_handler_factory = create_local_model_inference_handler_factory()
     from core.orchestrator.bootstrap import create_local_database_runtime
 
     db_root = Path(database_config_root) if database_config_root is not None else deployment.config_root

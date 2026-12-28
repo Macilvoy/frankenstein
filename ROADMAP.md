@@ -3540,9 +3540,58 @@ PR [#48](https://github.com/Macilvoy/frankenstein/pull/48) is merged.
 Windows regression run [#355](https://github.com/Macilvoy/frankenstein/actions/runs/52329142961)
 passed on Python 3.12 and 3.13.
 
-**Next:** implement the authenticated per-execution HTTP-to-pipe bridge,
-Hermes and OMP private configuration overlays, capture actual installed
-harness traffic without storing prompts or credentials, wire the trusted
-factory into the installed worker bootstrap, execute the opt-in native
-AppContainer tests on the target Windows machine, and complete real local
-inference with both harnesses.
+**Next:** validate the AppContainer wrapper on Windows, capture actual
+installed Hermes 1.0.2 and OMP 19.8.6 request behavior without storing prompts
+or credentials, and complete real local inference with both harnesses.
+
+
+## M39.4 — AppContainer-local HTTP bridge and opt-in Hermes/OMP wiring (implemented; runtime validation pending)
+
+The HTTP compatibility path and supervisor wiring are now implemented:
+
+- PR [#50](https://github.com/Macilvoy/frankenstein/pull/50) adds a bounded
+  loopback HTTP-to-pipe bridge. It authenticates a per-execution local
+  capability, strips the local Authorization header before IPC, supports only
+  `POST /v1/chat/completions` and `GET /v1/models`, streams responses, and
+  applies bounded concurrency, queues, request sizes, timeouts, and
+  cancellation.
+- PR [#51](https://github.com/Macilvoy/frankenstein/pull/51) adds the
+  AppContainer-side wrapper. It runs inside the execution's AppContainer and
+  Job Object, connects to the supervisor's authenticated named pipe, and
+  hosts the HTTP listener on package-local loopback for the Hermes/OMP sibling
+  process. The full-trust supervisor does not host this HTTP listener, and no
+  machine-wide loopback exemption is used.
+- The wrapper creates persistent, credential-free Hermes and OMP profiles
+  under the task AppContainer profile's private LocalAppData (AC) directory. The same
+  profile is reused across attempts for a task, preserving native session
+  IDs without sharing sessions across tasks or projects. The harness receives
+  only a fresh execution-scoped local bridge capability; the stored Unsloth
+  API key remains in the trusted supervisor gateway and is injected only into
+  the fixed upstream request. The capability is registered with the output
+  redactor and is not forwarded over IPC.
+- PR [#52](https://github.com/Macilvoy/frankenstein/pull/52) wires the wrapper
+  into the detached supervisor lifecycle and exposes an explicit
+  `enable_local_model_inference` option in the installed worker composition.
+  The option remains false by default until native acceptance and real
+  Hermes/OMP compatibility are verified.
+- The Windows CI workflow runs the full Python 3.12/3.13 regression matrix and
+  a focused native task-profile LocalAppData (AC) lookup. The broader AppContainer
+  IPC tests remain opt-in target-machine acceptance because hosted CI does not
+  provide the installed harness runtime environment.
+- `scripts/accept_m39_local_inference_windows.py` provides a target-machine
+  real-inference check using the already stored OS credential. It launches
+  both installed harnesses in AppContainers, suppresses prompts/completions,
+  and reports only pass/fail markers.
+
+The task-scoped harness profiles intentionally do not copy global Hermes/OMP
+settings, skills, or credentials. Session data is retained only inside the
+matching project/task profile. If operational testing requires non-secret
+user settings, add them through a narrow allowlist rather than copying whole
+user profiles.
+
+**Still pending:** PR #52 Windows CI; target-machine AppContainer IPC
+acceptance; capture the actual installed Hermes 1.0.2 and OMP 19.8.6 wire
+protocols; verify the private configuration schemas against those installed
+versions; and run the real-inference acceptance script against the local
+Unsloth endpoint with both harnesses. Automatic delivery remains disabled
+until those gates pass.

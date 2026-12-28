@@ -306,3 +306,90 @@ def test_installed_project_github_broker_factory_builds_persisted_repository_cal
     assert calls["composition"]["operations_by_project"] is operations
     assert calls["composition"]["repository"].__class__ is Repository
     assert calls["composition"]["requester_id"] == "frankenstein-worker"
+
+
+
+def test_installed_supervisor_bootstrap_enables_local_gateway_only_on_explicit_opt_in(
+    monkeypatch,
+):
+    import sys
+    import types
+    import integrations.local_model_inference_gateway as gateway_module
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    deployment = deployment_config_from_data(deployment_data())
+    database = object()
+    calls = {}
+    core_bootstrap = types.ModuleType("core.orchestrator.bootstrap")
+    core_bootstrap.create_local_database_runtime = lambda *, config_root: database
+    monkeypatch.setitem(sys.modules, "core.orchestrator.bootstrap", core_bootstrap)
+
+    handler_factory = lambda *_args: object()
+    monkeypatch.setattr(
+        gateway_module,
+        "create_local_model_inference_handler_factory",
+        lambda: handler_factory,
+    )
+
+    def run_configured(**kwargs):
+        calls.update(kwargs)
+        return "started"
+
+    monkeypatch.setattr(
+        deployment_module,
+        "run_configured_supervisor_bootstrap",
+        run_configured,
+    )
+
+    result = deployment_module.run_installed_supervisor_bootstrap(
+        deployment=deployment,
+        enable_local_model_inference=True,
+        environ={},
+    )
+
+    assert result == "started"
+    assert calls["inference_frame_handler_factory"] is handler_factory
+    assert calls["root_trust_resolver"] == deployment.resolve_root
+
+
+def test_installed_supervisor_bootstrap_keeps_local_gateway_disabled_by_default(
+    monkeypatch,
+):
+    import sys
+    import types
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    deployment = deployment_config_from_data(deployment_data())
+    core_bootstrap = types.ModuleType("core.orchestrator.bootstrap")
+    core_bootstrap.create_local_database_runtime = lambda *, config_root: object()
+    monkeypatch.setitem(sys.modules, "core.orchestrator.bootstrap", core_bootstrap)
+    calls = {}
+    monkeypatch.setattr(
+        deployment_module,
+        "run_configured_supervisor_bootstrap",
+        lambda **kwargs: calls.update(kwargs) or "started",
+    )
+
+    result = deployment_module.run_installed_supervisor_bootstrap(
+        deployment=deployment,
+        environ={},
+    )
+
+    assert result == "started"
+    assert calls["inference_frame_handler_factory"] is None
+
+
+def test_installed_supervisor_bootstrap_rejects_conflicting_inference_factories():
+    import integrations.windows_supervisor_deployment as deployment_module
+
+    deployment = deployment_config_from_data(deployment_data())
+    with pytest.raises(
+        deployment_module.WindowsSupervisorDeploymentError,
+        match="conflicts",
+    ):
+        deployment_module.run_installed_supervisor_bootstrap(
+            deployment=deployment,
+            inference_frame_handler_factory=lambda *_args: object(),
+            enable_local_model_inference=True,
+            environ={},
+        )
