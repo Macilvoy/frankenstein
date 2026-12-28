@@ -155,6 +155,7 @@ def test_native_appcontainer_streams_inference_frames_over_authenticated_pipe(tm
         server.cancel()
         thread.join(timeout=5)
         child.close()
+        WindowsAppContainerProfile.delete_for_task(task_id)
 
     assert not thread.is_alive()
     assert errors == []
