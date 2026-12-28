@@ -1431,6 +1431,46 @@ def test_cli_application_composes_installed_supervisors_before_execution_coordin
     assert captured["composition_kwargs"]["worker_id"] == "worker-a"
     assert captured["composition_kwargs"]["root_id"] == "root-a"
     assert captured["services_started"] is True
+def test_cli_application_passes_configured_global_resource_root(monkeypatch):
+    import core.cli as cli
+
+    configured_root = Path("C:/Frankenstein/global-resource-store")
+    monkeypatch.setenv("FRANKENSTEIN_GLOBAL_RESOURCE_ROOT", str(configured_root))
+    captured = {}
+
+    class Application:
+        diagnostics = []
+
+        def start_required_services(self):
+            pass
+
+        def close(self):
+            pass
+
+    def create_app(**kwargs):
+        captured.update(kwargs)
+        return Application()
+
+    monkeypatch.setattr(cli, "create_application", create_app)
+    cli._create_cli_application()
+
+    assert captured["global_resource_root"] == configured_root
+
+
+def test_default_global_resource_root_uses_platform_data_location(monkeypatch):
+    import core.cli as cli
+
+    monkeypatch.delenv("FRANKENSTEIN_GLOBAL_RESOURCE_ROOT", raising=False)
+    if cli.os.name == "nt":
+        monkeypatch.setenv("LOCALAPPDATA", "C:/Users/test/AppData/Local")
+        expected = Path("C:/Users/test/AppData/Local/Frankenstein/resources/global")
+    else:
+        monkeypatch.setenv("XDG_DATA_HOME", "/tmp/test-xdg-data")
+        expected = Path("/tmp/test-xdg-data/Frankenstein/resources/global")
+
+    assert cli._default_global_resource_root() == expected
+
+
 def test_worker_provision_supervisor_parses_explicit_root_id():
     args = _build_parser().parse_args([
         "worker", "provision-supervisor", "--root-id", "frankenstein-worker-01",
