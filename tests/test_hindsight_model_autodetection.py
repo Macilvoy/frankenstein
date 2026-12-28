@@ -22,7 +22,7 @@ class _ModelDiscovery:
         self.models = ["model/first", "model/second"]
         self.calls = 0
 
-    def discover(self, api_key):
+    def discover(self, api_key, *, preferred_model_id=None):
         assert api_key == "local-test-secret"
         model_id = self.models[self.calls]
         self.calls += 1
