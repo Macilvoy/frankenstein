@@ -75,7 +75,7 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
         }
     }
     source.update({
-        "FRANKENSTEIN_INFERENCE_PIPE": r"\\\\.\\pipe\\frankenstein-inference-abc",
+        "FRANKENSTEIN_INFERENCE_PIPE": r"\\.\pipe\frankenstein-inference-abc",
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": "z" * 48,
         "FRANKENSTEIN_HARNESS_ID": harness_id,
         "CAPTURE_PATH": str(output_path),
