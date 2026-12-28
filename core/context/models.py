@@ -260,6 +260,7 @@ class ContextResult:
     provider_diagnostics: tuple[ProviderDiagnostic, ...] = ()
     cache_metrics: ContextCacheMetrics = field(default_factory=ContextCacheMetrics)
     retrieval_metrics: ContextRetrievalMetrics = field(default_factory=ContextRetrievalMetrics)
+    preparation_ms: float = 0.0
 
     @property
     def is_empty(self) -> bool:
