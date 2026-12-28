@@ -3378,7 +3378,8 @@ The CLI application activation path invokes the required-service gate whenever P
 
 - The worker now passes its persisted execution attempt to context preparation,
   so the Context Engine receives the assigned role and model metadata.
-- Context budgets are derived from model context-window metadata with explicit
+- Verified model context-window and maximum-output limits flow from model
+  discovery through routing into the queued attempt. Context budgets subtract
   output/harness reserves; a configurable 16,000-token default applies when
   model metadata is absent.
 - Project tasks automatically promote safe backticked repository paths and
