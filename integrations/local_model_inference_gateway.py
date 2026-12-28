@@ -159,6 +159,8 @@ class LocalModelInferenceGatewayHandler:
             raise LocalModelInferenceGatewayError("Inference credential lease is invalid.")
         if not isinstance(audit_storage, CredentialAuditStorage):
             raise LocalModelInferenceGatewayError("Inference audit storage is invalid.")
+        if lease_registry is not None and not isinstance(lease_registry, CredentialLeaseRegistry):
+            raise LocalModelInferenceGatewayError("Inference lease registry is invalid.")
         if not isinstance(execution_id, str) or not execution_id.strip():
             raise LocalModelInferenceGatewayError("Inference execution identity is invalid.")
         if target_harness not in LOCAL_MODEL_ALLOWED_HARNESSES:
