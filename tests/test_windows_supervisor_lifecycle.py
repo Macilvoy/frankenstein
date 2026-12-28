@@ -144,7 +144,11 @@ class FakePipeService:
         return 1
 
 
-def make_lifecycle(tmp_path, *, manifest_fails=False):
+def make_lifecycle(
+    tmp_path, *, manifest_fails=False, appcontainer_isolation=False,
+    inference_endpoint_id=None, inference_frame_handler_factory=None,
+    inference_pipe_api_factory=None, child_factory=None,
+):
     events = []
     child = FakeChild(events)
     journal = FakeJournalStore(events)
@@ -178,9 +182,13 @@ def make_lifecycle(tmp_path, *, manifest_fails=False):
         manifest_factory=lambda _child, path, _endpoint: SimpleNamespace(
             endpoint_id="pipe-endpoint", output_relative_path=path
         ),
-        child_factory=lambda *_args, **_kwargs: child,
+        child_factory=child_factory or (lambda *_args, **_kwargs: child),
         redactor_factory=PassThroughRedactor,
         pipe_service_factory=lambda *_args: pipe,
+        appcontainer_isolation=appcontainer_isolation,
+        inference_endpoint_id=inference_endpoint_id,
+        inference_frame_handler_factory=inference_frame_handler_factory,
+        inference_pipe_api_factory=inference_pipe_api_factory,
     )
     return lifecycle, child, events, journal
 
@@ -311,3 +319,103 @@ def test_terminal_ack_preserves_journal_enumeration_failure_stage(tmp_path):
 
     assert raised.value.code == "journal_enumeration_failed"
     capture.close()
+
+
+def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_path):
+    from integrations.windows_inference_ipc import WindowsInferenceIpcError
+
+    events = []
+    observed = {}
+    api_ready = threading.Event()
+
+    class Handler:
+        def handle_frame(self, frame, send_frame):
+            events.append("frame")
+
+        def close(self):
+            events.append("handler-close")
+
+    def handler_factory(task_id, attempt_id, harness_id, execution_id):
+        events.append("handler-create")
+        observed["selectors"] = (task_id, attempt_id, harness_id, execution_id)
+        return Handler()
+
+    class BlockingInferenceApi:
+        def __init__(self):
+            self.cancelled = threading.Event()
+            self.closed = []
+            self.disconnected = []
+
+        def create_server(self, pipe_name, user_sid, package_sid):
+            events.append("inference-pipe-create")
+            observed["pipe"] = (pipe_name, user_sid, package_sid)
+            return 77
+
+        def connect(self, handle):
+            events.append("inference-connect")
+
+        def authenticate_client(self, handle, *, expected_user_sid, expected_package_sid, job_handle):
+            events.append("inference-authenticate")
+            assert expected_user_sid == "S-1-5-21-100"
+            assert expected_package_sid == "S-1-15-2-100-200-300"
+            assert job_handle == 999
+            return 456
+
+        def read_frame(self, handle):
+            api_ready.set()
+            self.cancelled.wait(5)
+            raise WindowsInferenceIpcError("cancelled")
+
+        def cancel_synchronous_io(self, thread_id):
+            self.cancelled.set()
+
+        def disconnect(self, handle):
+            self.disconnected.append(handle)
+
+        def close(self, handle):
+            self.closed.append(handle)
+
+    api = BlockingInferenceApi()
+    child_events = []
+
+    def child_factory(command, *, cwd, environment):
+        events.append("child-create")
+        observed["environment"] = dict(environment)
+        return FakeChild(child_events)
+
+    lifecycle, child, events, journal = make_lifecycle(
+        tmp_path,
+        appcontainer_isolation=True,
+        inference_endpoint_id="e" * 32,
+        inference_frame_handler_factory=handler_factory,
+        inference_pipe_api_factory=lambda: api,
+        child_factory=child_factory,
+    )
+
+    result = lifecycle.run()
+
+    assert result.acknowledged is True
+    assert observed["selectors"] == (TASK, ATTEMPT, "hermes", EXECUTION)
+    assert observed["environment"]["FRANKENSTEIN_INFERENCE_PIPE"] == (
+        rf"\\.\pipe\frankenstein-inference-{'e' * 32}"
+    )
+    assert "OPENAI_API_KEY" not in observed["environment"]
+    assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
+    assert events.index("handler-create") < events.index("child-create")
+    assert events.index("inference-pipe-create") < events.index("resume")
+    assert events.index("inference-authenticate") < events.index("resume")
+    assert events.index("handler-close") > events.index("resume")
+    assert api.disconnected == [77]
+    assert api.closed == [77]
+    assert child.closed
+    assert lifecycle._inference_thread is not None
+    assert not lifecycle._inference_thread.is_alive()
+
+
+def test_lifecycle_rejects_inference_ipc_without_appcontainer_isolation(tmp_path):
+    with pytest.raises(ValueError, match="AppContainer"):
+        make_lifecycle(
+            tmp_path,
+            inference_endpoint_id="e" * 32,
+            inference_frame_handler_factory=lambda *_args: object(),
+        )
