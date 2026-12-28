@@ -1,5 +1,6 @@
 import json
 import threading
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
@@ -210,7 +211,7 @@ def test_gateway_lease_factory_initializes_and_resolves_user_global_credential(t
             return CredentialValue("test-local-key")
 
     policy_path = (
-        __import__("pathlib").Path(__file__).resolve().parents[1]
+        Path(__file__).resolve().parents[1]
         / "config"
         / "credential-authorization-policy.json"
     )
