@@ -14,6 +14,7 @@ import pytest
 from core.inference_ipc_protocol import FrameKind, InferenceFrame
 from integrations.windows_appcontainer_child import WindowsAppContainerChildProcess
 from integrations.windows_broker_ipc import WindowsBrokerIpcError
+from integrations.windows_appcontainer_profile import WindowsAppContainerProfile
 from integrations.windows_inference_ipc import (
     WindowsInferenceIpcError,
     WindowsInferencePipeServer,
@@ -91,6 +92,7 @@ def _environment() -> dict[str, str]:
 )
 def test_native_appcontainer_streams_inference_frames_over_authenticated_pipe(tmp_path):
     execution_id = uuid.uuid4().hex
+    task_id = f"native-wrapper-{execution_id}"
     user_sid = current_process_user_sid()
     child = WindowsAppContainerChildProcess.create_suspended(
         [sys.executable, "-c", _CLIENT_SOURCE],
@@ -428,12 +430,10 @@ with urllib.request.urlopen(request, timeout=10) as response:
             ),
             "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
             "FRANKENSTEIN_HARNESS_ID": "hermes",
-            "FRANKENSTEIN_TASK_ID": "native-wrapper-test",
-            "FRANKENSTEIN_HARNESS_STATE_ROOT": str(
-                tmp_path / ".frankenstein" / "harness-state"
-            ),
+            "FRANKENSTEIN_TASK_ID": task_id,
         },
         execution_id=execution_id,
+        task_id=task_id,
     )
     received = []
     errors = []
@@ -516,6 +516,7 @@ def test_native_appcontainer_wrapper_uses_supervisor_credential_lease(tmp_path):
     )
 
     execution_id = uuid.uuid4().hex
+    task_id = f"native-wrapper-credential-{execution_id}"
     user_sid = current_process_user_sid()
     bridge_token = "b" * 48
     upstream_key = "upstream-secret-not-for-harness"
@@ -602,12 +603,10 @@ with urllib.request.urlopen(request, timeout=10) as response:
             ),
             "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": bridge_token,
             "FRANKENSTEIN_HARNESS_ID": "hermes",
-            "FRANKENSTEIN_TASK_ID": "native-wrapper-credential-test",
-            "FRANKENSTEIN_HARNESS_STATE_ROOT": str(
-                tmp_path / ".frankenstein" / "harness-state"
-            ),
+            "FRANKENSTEIN_TASK_ID": task_id,
         },
         execution_id=execution_id,
+        task_id=task_id,
     )
     received = []
     errors = []
@@ -661,6 +660,7 @@ with urllib.request.urlopen(request, timeout=10) as response:
         server.cancel()
         thread.join(timeout=5)
         child.close()
+        WindowsAppContainerProfile.delete_for_task(task_id)
         gateway.close()
         upstream.shutdown()
         upstream.server_close()
