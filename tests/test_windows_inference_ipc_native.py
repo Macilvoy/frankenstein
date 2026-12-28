@@ -90,6 +90,22 @@ def _environment() -> dict[str, str]:
     not _NATIVE,
     reason="requires explicit target-Windows inference IPC acceptance opt-in",
 )
+def test_native_task_appcontainer_profile_resolves_private_local_state():
+    task_id = "native-profile-path-" + uuid.uuid4().hex
+    profile = WindowsAppContainerProfile.create_for_task(task_id)
+    try:
+        path = profile.local_app_data_path
+        assert os.path.isabs(path)
+        assert os.path.basename(path).casefold() == "localstate"
+    finally:
+        profile.close()
+        WindowsAppContainerProfile.delete_for_task(task_id)
+
+
+@pytest.mark.skipif(
+    not _NATIVE,
+    reason="requires explicit target-Windows inference IPC acceptance opt-in",
+)
 def test_native_appcontainer_streams_inference_frames_over_authenticated_pipe(tmp_path):
     execution_id = uuid.uuid4().hex
     user_sid = current_process_user_sid()
