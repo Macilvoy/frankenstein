@@ -183,6 +183,68 @@ def test_gateway_forwards_only_allowlisted_openai_request_and_streams_response(t
         ),
     ],
 )
+
+def test_gateway_tracks_model_swaps_between_requests_in_same_execution(tmp_path):
+    captured_models = []
+
+    class UpstreamHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            captured_models.append(payload["model"])
+            body = b'{"ok":true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), UpstreamHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    discovery = FakeModelDiscovery(["model/first", "model/second"])
+    handler = _handler(tmp_path, port=server.server_port, model_discovery=discovery)
+
+    try:
+        for index in range(2):
+            stream_id = uuid4()
+            frames = []
+            completed = threading.Event()
+
+            def send_frame(frame):
+                frames.append(frame)
+                if frame.kind is FrameKind.RESPONSE_END:
+                    completed.set()
+
+            metadata = {
+                "method": "POST",
+                "path": "/v1/chat/completions",
+                "headers": {"content-type": "application/json"},
+            }
+            handler.handle_frame(
+                InferenceFrame(FrameKind.REQUEST_START, stream_id, json.dumps(metadata).encode()),
+                send_frame,
+            )
+            handler.handle_frame(
+                InferenceFrame(
+                    FrameKind.REQUEST_DATA,
+                    stream_id,
+                    json.dumps({"model": "stale-config", "messages": []}).encode(),
+                ),
+                send_frame,
+            )
+            handler.handle_frame(InferenceFrame(FrameKind.REQUEST_END, stream_id), send_frame)
+            assert completed.wait(5)
+        assert captured_models == ["model/first", "model/second"]
+        assert handler.model_id == "model/second"
+    finally:
+        handler.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
 def test_gateway_rejects_untrusted_route_and_header_metadata(tmp_path, metadata, expected_code):
     handler = _handler(tmp_path)
     stream_id = uuid4()
