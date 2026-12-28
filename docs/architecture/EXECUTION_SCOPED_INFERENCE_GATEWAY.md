@@ -1,6 +1,6 @@
 # Execution-scoped local inference gateway
 
-Status: transport foundation and optional detached-supervisor lifecycle hook implemented; no default gateway factory is configured.
+Status: transport, optional supervisor lifecycle hook, and credential-leased local HTTP gateway core implemented; default worker integration and harness adapters pending.
 
 ## Decision
 
@@ -133,6 +133,37 @@ tests, but the upstream gateway, credential lease integration, timeout policy,
 harness configuration overlays, and end-to-end operational proof remain
 required before use.
 
+
+## Trusted local-model HTTP gateway core
+
+`integrations/local_model_inference_gateway.py` now provides the supervisor-side
+frame handler and factory:
+
+- Resolve `local-model-api-key` through the existing OS credential provider,
+  four-layer authorization policy, persistent lifecycle record, and an
+  execution-bound `CredentialLease`. A legacy stored key with no lifecycle
+  record is registered through the authorized initialization operation; a
+  revoked record fails closed.
+- The lease is held only in the trusted supervisor handler. Each upstream
+  request retrieves the value through the lifecycle guard; the harness never
+  receives the key in an environment variable, request metadata, or pipe
+  frame. Lease creation, resolution, and closure are recorded in the existing
+  append-only credential audit store.
+- The HTTP origin is fixed to a loopback address by trusted factory
+  configuration. The initial route allowlist is exactly
+  `POST /v1/chat/completions` and `GET /v1/models`. Only JSON content and
+  minimal Accept metadata are accepted; caller-supplied authorization,
+  arbitrary headers, absolute URLs, query paths, and other routes are rejected.
+- Request bodies are bounded to 16 MiB, active streams are bounded, responses
+  are forwarded in 64 KiB chunks, and HTTP timeouts/cancellation produce
+  fixed error codes. Prompts, completions, upstream headers, and key material
+  are not logged.
+
+The route set is an initial safe subset, not yet a claim that installed Hermes
+and OMP traffic is fully compatible. Real protocol capture is still required.
+The factory is not yet configured in the installed worker bootstrap, and no
+harness-side HTTP-to-pipe adapter or private configuration overlay exists.
+
 ## Gateway security contract
 
 - Bind each endpoint to one execution and one authenticated harness process
@@ -177,10 +208,11 @@ required before use.
    native acceptance remains pending.
 3. **Gateway core:** implement fixed upstream routing, authenticated IPC,
    bounded I/O, streaming, redacted diagnostics, and deterministic shutdown.
-4. **Lifecycle integration:** the optional trusted handler hook is implemented.
-   Build the real handler only after credential authorization and lease
-   preparation; ensure its close method revokes the lease and stops upstream
-   work on terminal, error, cancellation, launch-failure, and shutdown paths.
+4. **Lifecycle integration:** the optional trusted handler hook and
+   credential-leased handler factory are implemented. Wire the factory into
+   the installed worker bootstrap only after harness adapters and target
+   Windows acceptance pass; its close method stops upstream work and releases
+   the lease on terminal, error, cancellation, launch-failure, and shutdown.
 5. **Hermes adapter:** use an execution-private configuration overlay and
    gateway client; preserve user config and never place the upstream key in
    Hermes environment, config, command line, task data, or logs.
