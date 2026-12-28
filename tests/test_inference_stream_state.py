@@ -49,6 +49,7 @@ def test_stream_enforces_aggregate_request_and_response_budgets():
     validator.accept(InferenceFrame(FrameKind.REQUEST_DATA, stream_id, b"1234"))
     with pytest.raises(InferenceProtocolError, match="request_budget_exceeded"):
         validator.accept(InferenceFrame(FrameKind.REQUEST_DATA, stream_id, b"5"))
+    assert validator.state is StreamState.FAILED
 
     response_id = uuid4()
     response = InferenceStreamValidator(
@@ -60,6 +61,7 @@ def test_stream_enforces_aggregate_request_and_response_budgets():
     response.accept(InferenceFrame(FrameKind.RESPONSE_DATA, response_id, b"123"))
     with pytest.raises(InferenceProtocolError, match="response_budget_exceeded"):
         response.accept(InferenceFrame(FrameKind.RESPONSE_DATA, response_id, b"4"))
+    assert response.state is StreamState.FAILED
 
 
 def test_stream_rejects_wrong_stream_id_and_supports_cancel():
