@@ -3376,6 +3376,22 @@ change is part of this milestone.
 The CLI application activation path invokes the required-service gate whenever PostgreSQL orchestration is configured. The Windows PostgreSQL adapter reuses a healthy managed cluster or starts an existing initialized cluster with `pg_ctl`, then verifies readiness before database-backed commands continue. Verified stale PID files are removed automatically only when the recorded PID is absent, the file identifies the exact managed data directory and port, and the port is free. Malformed/mismatched files, live PIDs, occupied ports, and ambiguous process states fail closed; no process is killed and no competing startup is attempted. Added activation and process-manager regression tests plus an operator guide. The stale-PID implementation was corrected during review to use non-terminating Windows process-handle inspection; exact-head Windows CI for that correction is still pending. Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks remain to be performed on the user's machine. Installation, initialization, credential setup, and migrations remain separate operations.
 
 
+## M38.3 — Live PostgreSQL worker and real Hermes acceptance (complete, 2026-12-28)
+
+Target-Windows user-reported evidence:
+
+- `frank.exe doctor` reports `postgresql: ready`, confirming the existing managed cluster is healthy. This read-only diagnostic does not exercise activation from a stopped state or stale-PID recovery.
+- Live PostgreSQL worker integration (excluding the two real-harness cases): **14 passed, 1 skipped, 2 deselected in 12.41s**.
+- Real Hermes worker execution and persisted result: **1 passed, 16 deselected in 471.31s**.
+- Sequential real Hermes session reuse across worker tasks: **1 passed, 16 deselected in 716.81s**.
+
+These results verify the live database/worker path, model-backed Hermes execution, durable result persistence, and native session continuity on the configured Windows machine. They are separate from hosted CI. They do not prove PostgreSQL auto-start from a stopped state, stale-PID recovery, representative Phase 7 quality, complete resource/token telemetry, or routing promotion safety.
+
+The detached-supervisor process-kill/replacement gate remains satisfied by the separately recorded 2026-12-23 Hermes and OMP target-Windows acceptance. Detached supervision remains explicit opt-in; the ordinary process-local path is unchanged.
+
+**Next:** the pinned Phase 7 experiment was already partially executed with real Hermes and OMP calls; it must be completed using a fresh experiment definition with a sufficient immutable run budget. In `phase7-hermes-omp-001`, the operator-workflow Hermes baseline completed, the OMP candidate used an incorrect model fingerprint, and the architecture-audit Hermes baseline timed out. In `phase7-hermes-omp-002`, the OMP route fingerprint was corrected to `385ca0c2…`; the operator-workflow Hermes baseline and OMP candidate both completed. The architecture-audit Hermes baseline failed and was reconciled after native PID absence. Nine remaining runs were blocked because the immutable `max_runs=12` budget was insufficient. The first experiment retains stale OMP fingerprint `04f3f16f…`. Thus, the six-workload comparison is **partially executed, not complete**. A fresh experiment with sufficient run capacity, the corrected route fingerprint, complete per-run human review, and measured telemetry is required. These synthetic results are operational comparison evidence only; representative repository workloads, statistical sufficiency, and routing activation/rollback require separate review and authorization. Do not promote a route based on the partial experiment.
+
+
 ## M39 — Dispatch-time Context Engine activation
 
 **Implementation added; target-Windows local-provider acceptance pending.**
@@ -3403,11 +3419,13 @@ The CLI application activation path invokes the required-service gate whenever P
   discarded; retrieved content is never persisted in telemetry.
 - Regression coverage was added for attempt propagation, custom-builder
   compatibility, model-aware budget calculation, and automatic code/path
-  retrieval. CI and target-Windows validation are still required.
+  retrieval. Exact-head hosted Windows CI passed on Python 3.12 and 3.13
+  (2,830 passed, 55 skipped on each); target-Windows provider acceptance
+  remains pending.
 
 
-### Local context provider lifecycle — implementation added; acceptance pending
+### Local context provider lifecycle — implementation and hosted CI complete; target-Windows acceptance pending
 
 Worker startup now starts configured context providers after the required database gate. OpenWiki is a reusable application-session process rather than a per-retrieval subprocess. Hindsight can be installed into Frankenstein's isolated Python environment, then automatically started and health-checked on a dedicated loopback endpoint. Healthy user-owned Hindsight endpoints are reused and never stopped. Frankenstein-owned provider processes are closed when the application session ends. See [Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
 
-Hosted CI and target-Windows acceptance are still required before this lifecycle milestone is considered verified.
+Exact-head hosted Windows CI passed on Python 3.12 and 3.13 (2,830 passed, 55 skipped on each). Target-Windows acceptance against the user's actual Hindsight bank and populated OpenWiki project remains pending.
