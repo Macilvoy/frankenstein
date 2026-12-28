@@ -99,3 +99,65 @@ def test_runtime_access_rejects_reparse_harness_path(tmp_path):
             python_executable=python,
             runner=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
         )
+
+
+
+def test_runtime_access_resolves_redirected_parent_before_acl(tmp_path):
+    real_install = tmp_path / "real-install"
+    harness = real_install / "omp.exe"
+    python_root = tmp_path / "python"
+    python = python_root / "python.exe"
+    _touch(harness)
+    _touch(python)
+    redirected = tmp_path / "redirected-install"
+    try:
+        redirected.symlink_to(real_install, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("directory symlink creation is unavailable")
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+
+    lease = WindowsAppContainerRuntimeAccess(
+        "S-1-15-2-123-456",
+        harness_id="omp",
+        harness_executable=redirected / "omp.exe",
+        python_executable=python,
+        runner=runner,
+    )
+    lease.open()
+    assert any(str(real_install) in call for call in calls if "/grant" in call)
+    assert not any(str(redirected) in call for call in calls)
+    lease.close()
+
+
+def test_runtime_access_reports_safe_acl_denial(tmp_path):
+    install = tmp_path / "omp-install"
+    harness = install / "omp.exe"
+    python_root = tmp_path / "python"
+    python = python_root / "python.exe"
+    _touch(harness)
+    _touch(python)
+
+    def runner(command, **kwargs):
+        if "/grant" in command:
+            return SimpleNamespace(
+                returncode=1,
+                stderr="Access is denied: C:\\Users\\private\\runtime",
+                stdout="",
+            )
+        return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+    lease = WindowsAppContainerRuntimeAccess(
+        "S-1-15-2-123-456",
+        harness_id="omp",
+        harness_executable=harness,
+        python_executable=python,
+        runner=runner,
+    )
+    with pytest.raises(WindowsAppContainerRuntimeAccessError) as exc:
+        lease.open()
+    assert "access denied" in str(exc.value).casefold()
+    assert "C:\\Users\\private" not in str(exc.value)
