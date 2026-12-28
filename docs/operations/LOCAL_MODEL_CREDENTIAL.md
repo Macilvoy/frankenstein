@@ -82,3 +82,16 @@ exemption. The target-Windows acceptance test
 must pass before wiring the wrapper into installed Hermes/OMP launch. Private
 Hermes/OMP configuration overlays and real inference verification remain
 outstanding.
+
+
+The installed Windows worker now has an explicit
+`enable_local_model_inference` composition option. It is **false by default**.
+When enabled, the supervisor creates the credential-leased gateway, starts
+the authenticated inference pipe, and launches Hermes/OMP through the
+AppContainer-local wrapper. The wrapper creates a temporary minimal
+`HERMES_HOME/config.yaml` or `PI_CODING_AGENT_DIR/models.yml` pointing to
+the local bridge; it does not copy the user's global profile or any cloud
+credentials. The temporary config is removed after the harness exits.
+
+Do not enable this option until the native acceptance command below passes on
+the target Windows machine and real Hermes/OMP inference has been verified.
