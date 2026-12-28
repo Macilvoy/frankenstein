@@ -327,6 +327,17 @@ and `ready=true`. Timeout or an unhealthy startup returns a nonzero exit
 code; it does not stop or kill the scheduled worker.
 
 
+## Local context provider lifecycle
+
+Worker startup now activates configured local context providers alongside the
+required local database. Hindsight is installed explicitly into a
+Frankenstein-owned Python environment, then automatically started on the
+dedicated loopback endpoint when available. OpenWiki starts one reusable Node
+bridge per application session instead of spawning a process for every task.
+Only processes started by Frankenstein are stopped at application shutdown;
+healthy user-owned services are reused. See
+[Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
+
 ## Managed PostgreSQL activation
 
 When database orchestration is configured, CLI application activation checks the Frankenstein-managed PostgreSQL cluster, starts it if it is stopped, and verifies readiness before continuing. A healthy instance is reused. A stale PID file is removed automatically only after Frankenstein proves its PID is absent, its data-directory/port identity matches, and the port is free. Ambiguous states fail closed; Frankenstein never kills processes or launches a competing server. Installation, cluster initialization, credentials, and migrations remain separate. See [PostgreSQL activation](docs/operations/POSTGRESQL_ACTIVATION.md).
