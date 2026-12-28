@@ -270,16 +270,17 @@ class WindowsInferencePipeServer:
             if not self._cancel_requested:
                 raise
         finally:
-            self._active = False
-            with self._state_lock:
-                self._handle = None
-                self._streams.clear()
-            if handle is not None:
-                try:
-                    if connected:
-                        api.disconnect(handle)
-                finally:
-                    api.close(handle)
+            with self._write_lock:
+                self._active = False
+                with self._state_lock:
+                    self._handle = None
+                    self._streams.clear()
+                if handle is not None:
+                    try:
+                        if connected:
+                            api.disconnect(handle)
+                    finally:
+                        api.close(handle)
             self._server_thread_id = None
 
 
@@ -365,8 +366,10 @@ class WindowsInferencePipeClient:
 
     def close(self) -> None:
         self.cancel()
-        with self._state_lock:
-            handle = self._handle
-            self._handle = None
-        if handle is not None:
-            self._api.close(handle)
+        with self._read_lock:
+            with self._write_lock:
+                with self._state_lock:
+                    handle = self._handle
+                    self._handle = None
+                if handle is not None:
+                    self._api.close(handle)
