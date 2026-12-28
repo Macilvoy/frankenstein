@@ -315,3 +315,34 @@ def test_gateway_factory_rejects_unapproved_harness_without_resolving_key(tmp_pa
     with pytest.raises(LocalModelInferenceGatewayError, match="not permitted"):
         factory("task-123", "attempt-123", "codex", "execution-123")
     assert calls == []
+
+
+def test_gateway_factory_fails_closed_when_any_credential_policy_layer_denies(tmp_path):
+    source_policy = Path(__file__).resolve().parents[1] / "config" / "credential-authorization-policy.json"
+    policy_data = json.loads(source_policy.read_text(encoding="utf-8"))
+    for layer in policy_data["layers"].values():
+        layer["allow"] = [
+            rule for rule in layer["allow"]
+            if rule.get("credential_id") != LOCAL_MODEL_CREDENTIAL_ID
+        ]
+    denied_policy = tmp_path / "denied-policy.json"
+    denied_policy.write_text(json.dumps(policy_data), encoding="utf-8")
+    calls = []
+
+    class FakeProvider:
+        provider_id = "os_credential_store"
+
+        def resolve(self, _reference):
+            calls.append("resolve")
+            return CredentialValue("test-local-key")
+
+    factory = LocalModelInferenceHandlerFactory(
+        policy_path=denied_policy,
+        lifecycle_directory=tmp_path / "lifecycle",
+        audit_directory=tmp_path / "audit",
+        provider_factory=FakeProvider,
+    )
+
+    with pytest.raises(LocalModelInferenceGatewayError):
+        factory("task-123", "attempt-123", "hermes", "execution-123")
+    assert calls == []
