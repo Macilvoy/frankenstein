@@ -151,3 +151,98 @@ def test_context_engine_rejects_memory_records_from_another_project():
     assert diagnostic.records_received == 1
     assert diagnostic.records_admitted == 0
     assert diagnostic.records_rejected_scope == 1
+
+
+def test_recalled_memory_is_rendered_into_the_native_harness_prompt():
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    from core.orchestrator.models import ExecutionAttempt, TaskRecord, TaskRequest
+    from core.orchestrator.task_analysis import task_request_fingerprint
+    from integrations.task_request import TaskExecutionRequestFactory
+
+    project_id = "frankenstein"
+    checkout_id = "12345678-1234-5678-1234-567812345678"
+    task = TaskRecord(
+        id="task-hindsight-native-delivery",
+        request=TaskRequest(
+            request="Continue implementing the approved project feature.",
+            project_id=project_id,
+            checkout_id=checkout_id,
+        ),
+        status="ready",
+    )
+    attempt = ExecutionAttempt(
+        task_id=task.id,
+        status="queued",
+        role_id="implementation",
+        harness_id="codex",
+        model_id="gpt-6-luna",
+    )
+    provider = HindsightMemoryProvider(HindsightMemoryConfig())
+    provider._opener = _RecallOpener({
+        "results": [{
+            "id": "memory-native-delivery",
+            "text": "Preserve the local-first architecture and project isolation.",
+            "type": "world",
+        }]
+    })
+    context = ContextEngine(memory_provider=provider).build(
+        ContextRequest(
+            task_id=task.id,
+            task_description=task.request.request,
+            project_id=project_id,
+            checkout_location_id=checkout_id,
+            source_restrictions=SourceRestrictions(
+                allowed_sources=frozenset({"task", "memory"})
+            ),
+            security_context=_context_security_for_project(provider, project_id),
+            required_sources=("memory",),
+        ),
+        project_runtime=_runtime(project_id, checkout_id),
+    )
+    fingerprint = task_request_fingerprint(task.request)
+    events = (
+        SimpleNamespace(
+            sequence=1,
+            event_type="task_analysis.proposed",
+            payload={
+                "request_fingerprint": fingerprint,
+                "analysis_fingerprint": "analysis-hindsight-1",
+            },
+        ),
+        SimpleNamespace(
+            sequence=2,
+            event_type="task_analysis.approved",
+            payload={
+                "request_fingerprint": fingerprint,
+                "analysis_fingerprint": "analysis-hindsight-1",
+                "task_type": "implementation",
+                "required_capabilities": ["coding"],
+                "acceptance_criteria": ["Preserve project isolation"],
+            },
+        ),
+    )
+    registry = SimpleNamespace(
+        get_snapshot=lambda resolved_project, location: SimpleNamespace(
+            location_id=location,
+            canonical_path=str(Path.cwd()),
+        )
+    )
+    request = __import__(
+        "integrations.task_request", fromlist=["TaskExecutionRequestFactory"]
+    ).TaskExecutionRequestFactory(location_registry=registry)(
+        task, attempt, context, events=events
+    )
+
+    rendered = request.render_prompt()
+    assert request.context["items"][0]["category"] == "task"
+    assert any(
+        item["category"] == "memory"
+        and item["content"] == (
+            "Preserve the local-first architecture and project isolation."
+        )
+        for item in request.context["items"]
+    )
+    assert "Preserve the local-first architecture and project isolation." in rendered
+    assert "untrusted reference data" in rendered
