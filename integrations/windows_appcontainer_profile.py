@@ -10,18 +10,19 @@ from uuid import UUID
 
 
 class WindowsAppContainerProfileError(RuntimeError):
-    """A per-execution AppContainer profile could not be safely managed."""
+    """An execution- or task-scoped AppContainer profile could not be safely managed."""
 
 
 _NAME_RE = re.compile(r"^frankenstein-(?:[0-9a-f]{32}|task-[0-9a-f]{32})$")
 
 
 class WindowsAppContainerProfile:
-    """Create and own a unique AppContainer profile and its package SID.
+    """Own an execution-scoped or persistent task-scoped AppContainer profile.
 
-    The profile is created before the harness process and deleted only after
-    the process Job Object has been closed. Existing profiles are never adopted:
-    a collision is treated as an integrity failure.
+    Execution profiles are unique and deleted after the process Job Object
+    closes. Task profiles use a stable task-derived name and retain private
+    LocalState across attempts. Permanent task removal must explicitly call
+    delete_for_task; worker shutdown must not delete task profiles.
     """
 
     def __init__(
