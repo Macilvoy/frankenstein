@@ -144,12 +144,22 @@ def _run_one(
     errors: list[BaseException] = []
     listening = threading.Event()
     try:
+        from integrations.windows_appcontainer_runtime_access import (
+            WindowsAppContainerRuntimeAccess,
+        )
+
         child = WindowsAppContainerChildProcess.create_suspended(
             wrapper_command,
             cwd=working_directory,
             environment=environment,
             execution_id=execution_id,
             task_id=task_id,
+            runtime_access_factory=lambda package_sid: WindowsAppContainerRuntimeAccess(
+                package_sid,
+                harness_id=harness_id,
+                harness_executable=executable,
+                python_executable=python_executable,
+            ),
         )
 
         def on_frame(frame) -> None:
