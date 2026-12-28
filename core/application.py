@@ -59,6 +59,25 @@ class ContextBuildOutcome:
     metrics: ContextPreparationMetrics
 
 
+def _context_security_for_project(
+    memory_provider: Any,
+    project_id: str | None,
+) -> ContextSecurity:
+    """Grant read-only memory scope only for an explicitly mapped project bank."""
+    config = getattr(memory_provider, "config", None)
+    scope = getattr(config, "authorization_scope", None)
+    banks = getattr(config, "project_bank_ids", {})
+    if (
+        project_id is not None
+        and isinstance(banks, Mapping)
+        and project_id in banks
+        and isinstance(scope, str)
+        and scope.strip()
+    ):
+        return ContextSecurity(authorization_scopes=(scope,))
+    return ContextSecurity()
+
+
 def _context_budget_for_attempt(attempt: Any | None) -> tuple[int, dict[str, object]]:
     """Derive a bounded context allowance from the persisted model assignment."""
     metadata = getattr(attempt, "metadata", {}) if attempt is not None else {}
@@ -328,12 +347,19 @@ class ApplicationRuntime:
                 if task.request.checkout_id is not None
                 else None
             )
+            token_budget, model_constraints = _context_budget_for_attempt(None)
             return self._build_context_result(
                 ContextRequest(
                     task_id=str(task.id),
                     task_description=task.request.request,
                     project_id=task.request.project_id,
                     checkout_location_id=task.request.checkout_id,
+                    token_budget=token_budget,
+                    model_constraints=model_constraints,
+                    security_context=_context_security_for_project(
+                        getattr(self.context, "memory_provider", None),
+                        task.request.project_id,
+                    ),
                     task_resources=task.request.task_resources,
                 ),
                 location_id=location_id,
@@ -495,22 +521,10 @@ class ApplicationRuntime:
                 else None
             )
             token_budget, model_constraints = _context_budget_for_attempt(attempt)
-            memory_provider = getattr(self.context, "memory_provider", None)
-            memory_config = getattr(memory_provider, "config", None)
-            memory_scope = getattr(memory_config, "authorization_scope", None)
-            project_banks = getattr(memory_config, "project_bank_ids", {})
-            memory_scopes = ()
-            if (
-                task.request.project_id is not None
-                and isinstance(project_banks, Mapping)
-                and task.request.project_id in project_banks
-                and isinstance(memory_scope, str)
-                and memory_scope.strip()
-            ):
-                # A configured project-to-bank mapping is the explicit
-                # project boundary for read-only Hindsight recall. Do not
-                # grant memory access to unmapped projects.
-                memory_scopes = (memory_scope,)
+            memory_security = _context_security_for_project(
+                getattr(self.context, "memory_provider", None),
+                task.request.project_id,
+            )
             context_request = ContextRequest(
                 task_id=str(task.id),
                 task_description=task.request.request,
@@ -525,9 +539,7 @@ class ApplicationRuntime:
                 )),
                 token_budget=token_budget,
                 model_constraints=model_constraints,
-                security_context=ContextSecurity(
-                    authorization_scopes=memory_scopes,
-                ),
+                security_context=memory_security,
                 task_resources=task.request.task_resources,
             )
             return self._build_context_result(
