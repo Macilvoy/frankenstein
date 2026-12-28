@@ -475,7 +475,7 @@ class ContextEngine:
                 r"(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)(?![A-Za-z0-9_])|"
                 r"(?<![A-Za-z0-9_])([A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])|"
                 r"(?<![A-Za-z0-9_])([a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?![A-Za-z0-9_])|"
-                r"(?<![A-Za-z0-9_])([a-z_][A-Za-z0-9_]{2,})\\s*\\(",
+                r"(?<![A-Za-z0-9_])([a-z_][A-Za-z0-9_]{2,})\s*\(",
                 description,
             )
             ignored_calls = {"if", "for", "while", "switch", "catch", "return", "print"}
