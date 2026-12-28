@@ -1,4 +1,4 @@
-"""Short-lived Windows AppContainer profile ownership for one harness execution."""
+"""Manage execution-scoped and persistent task-scoped Windows AppContainer profiles."""
 from __future__ import annotations
 
 import ctypes
@@ -61,8 +61,16 @@ class WindowsAppContainerProfile:
 
     @classmethod
     def create_for_task(cls, task_id: str, *, api=None) -> "WindowsAppContainerProfile":
-        if not isinstance(task_id, str) or not task_id or len(task_id) > 256:
-            raise WindowsAppContainerProfileError("task_id must be a non-empty string.")
+        if (
+            not isinstance(task_id, str)
+            or not task_id
+            or len(task_id) > 256
+            or task_id in {".", ".."}
+            or "/" in task_id
+            or chr(92) in task_id
+            or any(ord(character) < 32 for character in task_id)
+        ):
+            raise WindowsAppContainerProfileError("task_id must be a safe, non-empty identifier.")
         name = "frankenstein-task-" + hashlib.sha256(
             task_id.encode("utf-8")
         ).hexdigest()[:32]
@@ -81,8 +89,16 @@ class WindowsAppContainerProfile:
 
     @classmethod
     def delete_for_task(cls, task_id: str, *, api=None) -> None:
-        if not isinstance(task_id, str) or not task_id or len(task_id) > 256:
-            raise WindowsAppContainerProfileError("task_id must be a non-empty string.")
+        if (
+            not isinstance(task_id, str)
+            or not task_id
+            or len(task_id) > 256
+            or task_id in {".", ".."}
+            or "/" in task_id
+            or chr(92) in task_id
+            or any(ord(character) < 32 for character in task_id)
+        ):
+            raise WindowsAppContainerProfileError("task_id must be a safe, non-empty identifier.")
         name = "frankenstein-task-" + hashlib.sha256(
             task_id.encode("utf-8")
         ).hexdigest()[:32]
