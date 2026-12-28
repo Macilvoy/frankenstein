@@ -2100,8 +2100,13 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
                 composition_holder["value"] = composition
                 return composition.harness_registry
 
+    worker_session = (
+        args is not None
+        and getattr(args, "command", None) == "worker"
+        and getattr(args, "worker_action", None) == "run"
+    )
     application = create_application(
-        auto_activate_integrations=True,
+        auto_activate_integrations=worker_session,
         database_bootstrap_config_root=(config_root if database_configured else None),
         harness_registry_factory=registry_factory,
     )
@@ -2110,7 +2115,9 @@ def _create_cli_application(args=None) -> ApplicationRuntime:
         application._windows_supervisor_startup_recovery = composition.startup_recovery
         application._windows_supervisor_recover_before_ready = True
     try:
-        application.start_required_services()
+        application.start_required_services(
+            start_context_providers=worker_session,
+        )
     except Exception:
         application.close()
         raise
