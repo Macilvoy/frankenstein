@@ -61,3 +61,7 @@ jobs:
           }
       - name: Run complete regression suite
         run: python -m pytest -q --tb=short
+      - name: Run native AppContainer inference acceptance
+        env:
+          FRANKENSTEIN_RUN_INFERENCE_IPC_ACCEPTANCE: "1"
+        run: python -m pytest -q --tb=short tests/test_windows_inference_ipc_native.py
