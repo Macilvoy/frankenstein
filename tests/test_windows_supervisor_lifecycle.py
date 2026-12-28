@@ -361,6 +361,7 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
             return 456
 
         def read_frame(self, handle):
+            factory_events.append("inference-read")
             self.cancelled.wait(5)
             raise WindowsInferenceIpcError("cancelled")
 
@@ -399,8 +400,8 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     assert "OPENAI_API_KEY" not in observed["environment"]
     assert "HINDSIGHT_API_LLM_API_KEY" not in observed["environment"]
     assert factory_events.index("handler-create") < factory_events.index("child-create")
-    assert factory_events.index("inference-pipe-create") < factory_factory_events.index("resume")
-    assert factory_events.index("inference-authenticate") < factory_events.index("resume")
+    assert factory_events.index("inference-pipe-create") < factory_events.index("resume")
+    assert factory_events.index("inference-authenticate") < factory_events.index("inference-read")
     assert factory_events.index("handler-close") > factory_events.index("resume")
     assert api.disconnected == [77]
     assert api.closed == [77]
