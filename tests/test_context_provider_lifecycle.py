@@ -6,7 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from core.application import ApplicationRuntime
 from core.context.engine import ContextEngine
-from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
+from core.context.hindsight import (
+    HindsightMemoryConfig,
+    HindsightMemoryProvider,
+    HindsightProviderError,
+)
 from core.context.openwiki import OpenWikiKnowledgeProvider
 
 
@@ -84,6 +88,40 @@ def test_hindsight_missing_executable_is_diagnostic_not_startup_failure(monkeypa
     diagnostic = provider.start()
 
     assert "hindsight-api was not found" in diagnostic
+    assert provider._process is None
+
+
+def test_hindsight_does_not_accept_ready_port_after_managed_child_exits(
+    monkeypatch, tmp_path
+):
+    class ExitedProcess:
+        returncode = 1
+
+        def poll(self):
+            return self.returncode
+
+    process = ExitedProcess()
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(
+        "core.context.hindsight.subprocess.Popen",
+        lambda *_args, **_kwargs: process,
+    )
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        executable="C:/owned/Scripts/hindsight-api.exe",
+        discover_executable_from_path=False,
+        reuse_existing_endpoint=False,
+    )
+    # Simulate an unrelated healthy listener already answering on the port.
+    monkeypatch.setattr(provider, "_ready", lambda **_kwargs: True)
+
+    try:
+        provider.start()
+    except HindsightProviderError as exc:
+        assert "exited during startup (exit code 1)" in str(exc)
+    else:
+        raise AssertionError("A dead managed child must not adopt an unrelated listener.")
+
     assert provider._process is None
 
 
