@@ -151,7 +151,7 @@ acceptance.
 `integrations/windows_inference_harness_wrapper.py` is the AppContainer-side
 HTTP adapter entrypoint. It opens `WindowsInferencePipeClient`, hosts
 `WindowsInferenceHttpBridge` inside the AppContainer, creates the
-task-scoped profile under the task AppContainer profile's private LocalState directory at
+task-scoped profile under the task AppContainer profile's private LocalAppData (AC) directory at
 `Frankenstein/harness-state/<harness>/<task-hash>`, and launches the
 harness as a sibling process. The profile persists across attempts for that
 task, preserving native session IDs; profiles are isolated by task and project.
