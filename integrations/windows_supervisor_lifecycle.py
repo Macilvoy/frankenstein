@@ -589,7 +589,7 @@ class WindowsSupervisorExecutionLifecycle:
                 if self._inference_error is not None:
                     raise WindowsSupervisorLifecycleError(
                         "Inference pipe failed during startup."
-                    ) from self._inference_error
+                    ) from None
             pump = WindowsSupervisorOutputPump(
                 (child.stdout, child.stderr), capture, cancel=child.cancel,
             )
@@ -604,7 +604,7 @@ class WindowsSupervisorExecutionLifecycle:
                 if self._inference_error is not None:
                     raise WindowsSupervisorLifecycleError(
                         "Inference pipe failed before harness resume."
-                    ) from self._inference_error
+                    ) from None
                 child.resume()
                 self._journal_store.append(
                     self.execution_id, sequence=2, state="running",
