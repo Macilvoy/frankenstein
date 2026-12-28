@@ -328,7 +328,11 @@ class LocalModelInferenceGatewayHandler:
             if method != "POST":
                 error_code = "route_not_allowed"
             content_type = normalized_headers.get("content-type", "application/json").strip()
-            if not content_type.casefold().startswith("application/json"):
+            normalized_content_type = content_type.casefold()
+            if (
+                normalized_content_type != "application/json"
+                and not normalized_content_type.startswith("application/json;")
+            ):
                 error_code = "invalid_request"
         elif path == "/v1/models":
             if method != "GET":
