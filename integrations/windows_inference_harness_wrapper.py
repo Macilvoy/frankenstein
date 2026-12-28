@@ -149,7 +149,8 @@ def run_wrapped_harness(
     working_directory = os.path.realpath(os.getcwd())
     resolved_state_root = os.path.realpath(state_root)
     try:
-        if os.path.commonpath((working_directory, resolved_state_root)) != working_directory:
+        common_root = os.path.commonpath((working_directory, resolved_state_root))
+        if os.path.normcase(common_root) != os.path.normcase(working_directory):
             raise WindowsInferenceHarnessWrapperError(
                 "Persistent harness state must remain inside the project working directory."
             )
