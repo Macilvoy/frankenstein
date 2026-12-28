@@ -104,11 +104,20 @@ cancellation, and terminal errors) and enforces aggregate request/response
 byte budgets in addition to per-frame limits. A transport dispatcher must
 create one validator per stream ID and apply it to every decoded frame.
 
-The framing and sequencing modules are protocol primitives only. They do not
-yet implement flow control, peer authentication, named-pipe I/O, HTTP
-translation, or supervisor lifecycle. Those must be implemented and tested
-before any harness can use the transport. The completed transport must also
-enforce concurrency limits, timeouts, and backpressure.
+The Windows transport implementation is
+`integrations/windows_inference_ipc.py`. It creates an execution-named,
+message-mode pipe with a DACL for the trusted user and per-execution package
+SID, authenticates the connected process token and Job Object membership
+before reading frames, and uses the separate inference frame protocol. It
+supports bounded multiplexed streams, request/response direction checks,
+aggregate byte budgets, cancellation, and full-duplex client I/O. Writes are
+synchronous and bounded by the pipe buffer, allowing the kernel pipe to apply
+backpressure rather than accumulating an unbounded application queue.
+
+This transport is not yet enabled by the supervisor and is not yet connected
+to an HTTP gateway or harness configuration overlay. The native Windows
+AppContainer acceptance tests, lifecycle ownership, upstream timeout policy,
+and end-to-end operational proof remain required before use.
 
 ## Gateway security contract
 
