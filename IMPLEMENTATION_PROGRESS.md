@@ -1591,7 +1591,7 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Documented and regression-tested the application activation contract: when PostgreSQL orchestration is configured, a stopped Frankenstein-managed cluster is started and readiness-checked; an already healthy cluster is reused without restart; failed readiness blocks activation.
 - PostgreSQL startup remains ownership-scoped to the managed runtime/data directory. A stale PID file is removed only after a Windows process-handle query proves the recorded PID is absent, the file identifies the exact managed data directory and configured port, and the port is free. Access-denied and other ambiguous process states fail closed. The probe uses `OpenProcess`/`GetExitCodeProcess`; it must never use `os.kill(pid, 0)` on Windows because that calls `TerminateProcess` for non-console signal values.
 - Added `docs/operations/POSTGRESQL_ACTIVATION.md` and linked it from the README. Installation, cluster initialization, credentials, connections, and migrations remain distinct from activation.
-- Added regression coverage for Windows process-handle probing, missing PIDs, access-denied handling, and the guarantee that no process is terminated during stale-PID verification. The initial test-double failures were corrected in commit `bc36a63b9ab2d44ae47aa81ee4bfab179a359b98`. The later exact-head full Windows CI run [#52215548177](https://github.com/Macilvoy/frankenstein/actions/runs/52215548177) passed on Python 3.12 and 3.13 (2,830 passed, 55 skipped on each). Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks against the user's PostgreSQL runtime remain required.
+- Added regression coverage for Windows process-handle probing, missing PIDs, access-denied handling, and the guarantee that no process is terminated during stale-PID verification. The initial test-double failures were corrected in commit `bc36a63b9ab2d44ae47aa81ee4bfab179a359b98`. The later exact-head full Windows CI run [#52216637040](https://github.com/Macilvoy/frankenstein/actions/runs/52216637040) passed on Python 3.12 and 3.13 (2,833 passed, 55 skipped on each). Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks against the user's PostgreSQL runtime remain required.
 
 
 ## M38.3 — Live PostgreSQL worker and real Hermes acceptance (target-Windows verified, 2026-12-28)
@@ -1635,8 +1635,9 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
   context builders, budget derivation and invalid budget handling, and
   automatic repository path/symbol retrieval.
 - **Verification status:** exact-head hosted Windows CI passed on Python 3.12
-  and 3.13: 2,830 passed and 55 skipped on each runtime; Windows acceptance-
-  script syntax validation also passed. Target-Windows checks against the
+  and 3.13: 2,833 passed and 55 skipped on each runtime in [run
+  #52216637040](https://github.com/Macilvoy/frankenstein/actions/runs/52216637040);
+  Windows acceptance-script syntax validation also passed. Target-Windows checks against the
   configured Hindsight bank and populated OpenWiki project remain pending.
   No local machine tests are claimed from this environment.
 
@@ -1648,9 +1649,11 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Hindsight is registered as an optional, explicitly installed Python integration in Frankenstein's isolated environment. When configured, the provider reuses a healthy local endpoint or starts the managed executable on a dedicated loopback endpoint and waits for API readiness.
 - Hindsight's managed process receives an isolated Windows profile/data home under the Frankenstein LocalAppData data directory; no other project's environment or data directory is used.
 - Automatic Hindsight startup uses only the Frankenstein-managed executable or an explicit override; it never searches ambient PATH.
+- Reuse of an existing Hindsight endpoint is opt-in and requires `FRANKENSTEIN_HINDSIGHT_URL`; the default loopback port is reserved for Frankenstein-managed startup.
 - Context Engine shutdown closes provider-owned processes. Existing user-owned Hindsight services are never stopped, and are reused only when `FRANKENSTEIN_HINDSIGHT_URL` explicitly configures the endpoint.
 - Added provider lifecycle regression tests and operator documentation in `docs/operations/LOCAL_CONTEXT_SERVICES.md`.
 - **Verification status:** exact-head hosted Windows CI passed on Python 3.12
-  and 3.13: 2,830 passed and 55 skipped on each runtime. Target-Windows
-  acceptance against the user's Hindsight bank and populated OpenWiki project
+  and 3.13: 2,833 passed and 55 skipped on each runtime in [run
+  #52216637040](https://github.com/Macilvoy/frankenstein/actions/runs/52216637040).
+  Target-Windows acceptance against the user's Hindsight bank and populated OpenWiki project
   remains pending. No local machine tests are claimed.
