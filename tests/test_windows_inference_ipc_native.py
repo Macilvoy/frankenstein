@@ -118,7 +118,6 @@ def test_native_appcontainer_streams_inference_frames_over_authenticated_pipe(tm
             ))
             server.send_frame(InferenceFrame(FrameKind.RESPONSE_END, frame.stream_id))
             response_sent.set()
-            server.cancel()
 
     server = WindowsInferencePipeServer(
         endpoint_id=execution_id,
