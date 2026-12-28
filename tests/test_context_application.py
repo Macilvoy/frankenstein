@@ -456,7 +456,7 @@ def test_create_application_discovers_local_context_providers_without_enable_fla
     )
     monkeypatch.setattr(
         "core.application.HindsightMemoryProvider",
-        lambda config, **kwargs: captured.setdefault("hindsight", FakeHindsight(config)),
+        lambda config, **kwargs: captured.setdefault("hindsight", FakeHindsight(config, **kwargs)),
     )
     monkeypatch.setattr(
         "core.application.OpenWikiKnowledgeProvider",
