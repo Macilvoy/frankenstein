@@ -130,13 +130,13 @@ class WindowsAppContainerRuntimeAccess:
                 f"{message} ({reason})."
             )
 
-    def _grant(self, path: Path, permission: str) -> None:
+    def _grant(self, path: Path, permission: str, target: str) -> None:
         # Record before invoking icacls: it may partially apply an ACL and then
         # return an error or time out. Rollback must still attempt revocation.
-        self._grants.append(path)
+        self._grants.append((path, target))
         self._run_icacls(
             [str(path), "/grant", f"*{self.package_sid}:{permission}"],
-            "Runtime read/execute access could not be prepared.",
+            f"Runtime ACL grant failed for {target}.",
         )
 
     def open(self) -> "WindowsAppContainerRuntimeAccess":
@@ -184,39 +184,59 @@ class WindowsAppContainerRuntimeAccess:
 
         try:
             for path in sorted(traversal_directories.values(), key=lambda item: len(str(item))):
-                self._grant(path, "(X)")
+                self._grant(path, "(X)", "harness parent-directory traversal")
             for path in sorted(readable_directories.values(), key=lambda item: len(str(item))):
-                self._grant(path, "(OI)(CI)(RX)")
+                target = (
+                    "Python wrapper runtime directory"
+                    if path == self.python_executable.parent
+                    else "harness runtime directory"
+                    if path == self.harness_executable.parent
+                    else "embedded harness runtime directory"
+                )
+                self._grant(path, "(OI)(CI)(RX)", target)
             for path in sorted(executable_files.values(), key=lambda item: len(str(item))):
-                self._grant(path, "(RX)")
+                self._grant(
+                    path, "(RX)",
+                    "Hermes executable" if self.harness_id == "hermes" else "OMP executable",
+                )
             for path in sorted(read_files.values(), key=lambda item: len(str(item))):
-                self._grant(path, "(R)")
+                self._grant(path, "(R)", "Hermes agent entry point")
         except BaseException as grant_error:
             try:
                 self.close()
             except BaseException as cleanup_error:
                 raise WindowsAppContainerRuntimeAccessError(
-                    "Runtime ACL setup failed and partial-grant rollback could not be confirmed."
-                ) from cleanup_error
+                    "Runtime ACL setup failed "
+                    f"({self._safe_stage_error(grant_error)}); "
+                    "partial-grant rollback failed "
+                    f"({self._safe_stage_error(cleanup_error)})."
+                ) from None
             raise grant_error
         return self
+
+    @staticmethod
+    def _safe_stage_error(error: BaseException) -> str:
+        if isinstance(error, WindowsAppContainerRuntimeAccessError):
+            return str(error)
+        return type(error).__name__
 
     def close(self) -> None:
         if self._closed:
             return
         errors: list[BaseException] = []
-        for path in reversed(self._grants):
+        for path, target in reversed(self._grants):
             try:
                 self._run_icacls(
                     [str(path), "/remove:g", f"*{self.package_sid}"],
-                    "Temporary runtime access could not be revoked.",
+                    f"Temporary runtime ACL revocation failed for {target}.",
                 )
             except BaseException as exc:
                 errors.append(exc)
         if errors:
             raise WindowsAppContainerRuntimeAccessError(
-                "One or more temporary runtime ACL grants remain."
-            ) from errors[0]
+                f"{len(errors)} temporary runtime ACL revocation(s) failed "
+                f"({self._safe_stage_error(errors[0])})."
+            ) from None
         self._grants.clear()
         self._closed = True
 
