@@ -94,8 +94,8 @@ AppContainer-local wrapper. The wrapper creates a persistent task-scoped profile
 the local bridge. The same profile is reused across attempts for that task,
 so native session IDs remain valid; different tasks and project checkouts use
 separate profile directories. It does not copy the user's global profile or
-any cloud credentials. Profile state is retained with the project task state
-until normal task-state cleanup.
+any cloud credentials. Profile state remains in the project checkout; automatic profile pruning is
+not yet implemented.
 
 Do not enable this option until the native acceptance command below passes on
 the target Windows machine and real Hermes/OMP inference has been verified.
