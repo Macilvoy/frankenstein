@@ -99,15 +99,16 @@ def _validated_context_engine_telemetry(
             return None
         result[name] = value
 
-    compression_ms = raw.get("compression_ms", 0.0)
-    if (
-        isinstance(compression_ms, bool)
-        or not isinstance(compression_ms, (int, float))
-        or not isfinite(compression_ms)
-        or compression_ms < 0
-    ):
-        return None
-    result["compression_ms"] = float(compression_ms)
+    for name in ("preparation_ms", "compression_ms", "optimization_ms"):
+        value = raw.get(name, 0.0)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not isfinite(value)
+            or value < 0
+        ):
+            return None
+        result[name] = float(value)
 
     budget_exceeded = raw.get("budget_exceeded", False)
     if not isinstance(budget_exceeded, bool):
@@ -126,13 +127,18 @@ def _validated_context_engine_telemetry(
         required = provider.get("required")
         received = provider.get("records_received")
         admitted = provider.get("records_admitted")
+        rejected_scope = provider.get("records_rejected_scope", 0)
+        rejected_invalid = provider.get("records_rejected_invalid", 0)
         if (
             not isinstance(category, str) or not category.strip() or len(category) > 64
             or not isinstance(status, str) or not status.strip() or len(status) > 64
             or not isinstance(required, bool)
             or isinstance(received, bool) or not isinstance(received, int) or received < 0
             or isinstance(admitted, bool) or not isinstance(admitted, int) or admitted < 0
+            or isinstance(rejected_scope, bool) or not isinstance(rejected_scope, int) or rejected_scope < 0
+            or isinstance(rejected_invalid, bool) or not isinstance(rejected_invalid, int) or rejected_invalid < 0
             or received > 2_147_483_647 or admitted > 2_147_483_647
+            or rejected_scope > 2_147_483_647 or rejected_invalid > 2_147_483_647
         ):
             return None
         normalized_providers.append({
@@ -141,6 +147,8 @@ def _validated_context_engine_telemetry(
             "required": required,
             "records_received": received,
             "records_admitted": admitted,
+            "records_rejected_scope": rejected_scope,
+            "records_rejected_invalid": rejected_invalid,
         })
     result["providers"] = normalized_providers
     return result
