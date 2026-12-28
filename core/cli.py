@@ -1433,7 +1433,7 @@ def _dispatch(
             return 2
         if application is None:
             raise RuntimeError("Worker hosting requires the application runtime.")
-        for diagnostic in application.diagnostics:
+        for diagnostic in getattr(application, "diagnostics", ()):
             if "Hindsight" in diagnostic or "OpenWiki" in diagnostic:
                 print(f"Context provider: {diagnostic}", flush=True)
         policy = JsonTaskAuthorizationPolicy.from_file(
@@ -1442,7 +1442,7 @@ def _dispatch(
         )
         application.authorization_evaluator = policy
         application.policy_context_provider = policy.policy_context
-        provider_diagnostic_start = len(application.diagnostics)
+        provider_diagnostic_start = len(getattr(application, "diagnostics", ()))
         service = application.create_worker_service(
             worker_id=args.worker_id,
             poll_interval_seconds=args.poll_interval,
@@ -1454,7 +1454,7 @@ def _dispatch(
             startup_recovery=getattr(application, "_windows_supervisor_startup_recovery", None),
             recover_before_ready=bool(getattr(application, "_windows_supervisor_recover_before_ready", False)),
         )
-        for diagnostic in application.diagnostics[provider_diagnostic_start:]:
+        for diagnostic in getattr(application, "diagnostics", ())[provider_diagnostic_start:]
             print(f"Context provider: {diagnostic}", flush=True)
 
         def _ready(snapshot):
