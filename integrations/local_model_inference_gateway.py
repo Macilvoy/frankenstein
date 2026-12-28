@@ -37,6 +37,11 @@ from core.credentials.resolver import CredentialResolver
 from core.credentials.scope import CredentialProviderRegistry, CredentialScopeResolver
 from core.credentials.state import CredentialIdentity, CredentialLifecycleStorage
 from core.credentials.policy_config import load_credential_policies
+from integrations.local_model_endpoint import (
+    LocalModelDiscoveryError,
+    LocalOpenAIModelDiscovery,
+)
+from integrations.contracts import ModelDescriptor
 from core.inference_ipc_protocol import (
     FrameKind,
     InferenceFrame,
@@ -162,6 +167,9 @@ class LocalModelInferenceGatewayHandler:
         upstream_port: int = DEFAULT_UPSTREAM_PORT,
         timeout_seconds: float = DEFAULT_UPSTREAM_TIMEOUT_SECONDS,
         max_request_body_bytes: int = MAX_REQUEST_BODY_BYTES,
+        model: ModelDescriptor | None = None,
+        model_discovery: LocalOpenAIModelDiscovery | None = None,
+        preferred_model_id: str | None = None,
     ) -> None:
         if not isinstance(lease, CredentialLease):
             raise LocalModelInferenceGatewayError("Inference credential lease is invalid.")
@@ -207,10 +215,26 @@ class LocalModelInferenceGatewayHandler:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
         self._timeout_seconds = float(timeout_seconds)
+        if model is not None and not isinstance(model, ModelDescriptor):
+            raise LocalModelInferenceGatewayError("Detected local model descriptor is invalid.")
+        self._model = model
+        self._model_discovery = model_discovery or LocalOpenAIModelDiscovery(
+            host=upstream_host, port=upstream_port, timeout_seconds=min(float(timeout_seconds), 10.0),
+        )
+        self._preferred_model_id = preferred_model_id
         self._max_request_body_bytes = max_request_body_bytes
         self._lock = threading.RLock()
         self._streams: dict[UUID, _GatewayStream] = {}
         self._closed = False
+
+    @property
+    def model(self) -> ModelDescriptor | None:
+        """Model detected from the endpoint catalog for this execution."""
+        return self._model
+
+    @property
+    def model_id(self) -> str | None:
+        return self._model.identifier if self._model is not None else None
 
     def handle_frame(
         self,
@@ -410,6 +434,18 @@ class LocalModelInferenceGatewayHandler:
             body = bytes(stream.body)
             if stream.method == "POST":
                 headers["Content-Type"] = "application/json"
+                # Re-resolve for every completion, not just task launch. If the
+                # operator swaps the model while a harness is running, the next
+                # request follows the newly served model automatically.
+                selection = self._model_discovery.discover(
+                    api_key,
+                    preferred_model_id=self._preferred_model_id,
+                )
+                request_payload = _strict_json_object(body)
+                request_payload["model"] = selection.descriptor.identifier
+                body = json.dumps(request_payload, separators=(",", ":")).encode("utf-8")
+                with self._lock:
+                    self._model = selection.descriptor
             connection.request(stream.method, stream.path, body=body, headers=headers)
             response = connection.getresponse()
             if stream.cancel_event.is_set():
@@ -438,6 +474,9 @@ class LocalModelInferenceGatewayHandler:
         except CredentialLeaseError:
             if not stream.cancel_event.is_set():
                 self._try_send_error(send_frame, stream.stream_id, "credential_unavailable")
+        except LocalModelDiscoveryError:
+            if not stream.cancel_event.is_set():
+                self._try_send_error(send_frame, stream.stream_id, "model_unavailable")
         except socket.timeout:
             if not stream.cancel_event.is_set():
                 self._try_send_error(send_frame, stream.stream_id, "upstream_timeout")
@@ -535,6 +574,8 @@ class LocalModelInferenceHandlerFactory:
         upstream_host: str = DEFAULT_UPSTREAM_HOST,
         upstream_port: int = DEFAULT_UPSTREAM_PORT,
         timeout_seconds: float = DEFAULT_UPSTREAM_TIMEOUT_SECONDS,
+        model_discovery: LocalOpenAIModelDiscovery | None = None,
+        preferred_model_id: str | None = None,
     ) -> None:
         self.policy_path = Path(policy_path)
         self.lifecycle_directory = Path(lifecycle_directory)
@@ -543,6 +584,10 @@ class LocalModelInferenceHandlerFactory:
         self.upstream_host = upstream_host
         self.upstream_port = upstream_port
         self.timeout_seconds = timeout_seconds
+        self.model_discovery = model_discovery or LocalOpenAIModelDiscovery(
+            host=upstream_host, port=upstream_port, timeout_seconds=min(timeout_seconds, 10.0),
+        )
+        self.preferred_model_id = preferred_model_id
 
     def __call__(
         self,
@@ -559,6 +604,7 @@ class LocalModelInferenceHandlerFactory:
             raise LocalModelInferenceGatewayError("Inference execution selectors are invalid.")
 
         lease: CredentialLease | None = None
+        lease_audited = False
         try:
             reference = local_model_credential_reference()
             provider = self.provider_factory()
@@ -668,6 +714,23 @@ class LocalModelInferenceHandlerFactory:
                 outcome="success",
                 reason_code="inference_gateway",
             )
+            lease_audited = True
+            api_key = lease.get(
+                LOCAL_MODEL_CREDENTIAL_ID,
+                execution_id=execution_id,
+                harness_id=LOCAL_MODEL_INTERNAL_HARNESS,
+            ).reveal()
+            try:
+                selection = self.model_discovery.discover(
+                    api_key,
+                    preferred_model_id=self.preferred_model_id,
+                )
+            except LocalModelDiscoveryError:
+                raise LocalModelInferenceGatewayError(
+                    "The active local model could not be detected from the endpoint."
+                ) from None
+            finally:
+                api_key = None
             return LocalModelInferenceGatewayHandler(
                 lease=lease,
                 audit_storage=audit_storage,
@@ -679,14 +742,39 @@ class LocalModelInferenceHandlerFactory:
                 upstream_host=self.upstream_host,
                 upstream_port=self.upstream_port,
                 timeout_seconds=self.timeout_seconds,
+                model=selection.descriptor,
+                model_discovery=self.model_discovery,
+                preferred_model_id=self.preferred_model_id,
             )
         except LocalModelInferenceGatewayError:
             if lease is not None:
                 lease.close()
+                if lease_audited:
+                    audit_storage.append(
+                        event_type="credential.lease_closed",
+                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
+                        actor_type="system",
+                        actor_id=LOCAL_MODEL_REQUESTER,
+                        execution_id=execution_id,
+                        harness_id=harness_id,
+                        outcome="success",
+                        reason_code="inference_gateway",
+                    )
             raise
         except Exception:
             if lease is not None:
                 lease.close()
+                if lease_audited:
+                    audit_storage.append(
+                        event_type="credential.lease_closed",
+                        credential_id=LOCAL_MODEL_CREDENTIAL_ID,
+                        actor_type="system",
+                        actor_id=LOCAL_MODEL_REQUESTER,
+                        execution_id=execution_id,
+                        harness_id=harness_id,
+                        outcome="success",
+                        reason_code="inference_gateway",
+                    )
             raise LocalModelInferenceGatewayError(
                 "Local-model inference gateway could not be initialized."
             ) from None
@@ -701,6 +789,8 @@ def create_local_model_inference_handler_factory(
     upstream_host: str = DEFAULT_UPSTREAM_HOST,
     upstream_port: int = DEFAULT_UPSTREAM_PORT,
     timeout_seconds: float = DEFAULT_UPSTREAM_TIMEOUT_SECONDS,
+    model_discovery: LocalOpenAIModelDiscovery | None = None,
+    preferred_model_id: str | None = None,
 ) -> LocalModelInferenceHandlerFactory:
     """Build the installed trusted handler factory from deployment-owned paths."""
     default_lifecycle, default_audit = default_local_model_credential_directories()
@@ -720,4 +810,10 @@ def create_local_model_inference_handler_factory(
         upstream_host=upstream_host,
         upstream_port=upstream_port,
         timeout_seconds=timeout_seconds,
+        model_discovery=model_discovery,
+        preferred_model_id=(
+            preferred_model_id
+            if preferred_model_id is not None
+            else os.environ.get("FRANKENSTEIN_LOCAL_MODEL_ID")
+        ),
     )

@@ -25,26 +25,24 @@ and Linux the provider uses their explicitly selected native keychain or
 Secret Service backends; there is no plaintext fallback.
 
 The Frankenstein-managed Hindsight child process receives this credential
-through a private child-only environment overlay. It is configured to use the
-local OpenAI-compatible endpoint `http://127.0.0.1:49994/v1` and model
-`unsloth/Qwen4-35B-A3B-GGUF`. The parent process environment, task records,
+through a private child-only environment overlay. It uses the local OpenAI-compatible endpoint at
+`http://127.0.0.1:49994/v1`. Frankenstein detects the model currently served
+by that endpoint instead of pinning a model ID in this document. The parent process environment, task records,
 configuration files, command lines, and logs do not receive the key. An
 explicitly reused external Hindsight endpoint does not receive the credential.
 
-Hermes and Oh My Pi remain disabled for automatic key delivery. Their
-supervised process adapters reject prepared credentials because model-facing
-agents can inspect their own environments. The approved design is an
-execution-scoped inference gateway that keeps the upstream key inside the
-trusted supervisor and gives each harness only an authenticated, per-execution
-local IPC endpoint; no upstream key or reusable proxy token is exposed.
+Hermes and Oh My Pi use the execution-scoped inference gateway rather
+than receiving the upstream key. Their wrapper exposes only a fresh,
+execution-scoped local capability; the trusted supervisor retains the stored
+credential and adds it to requests sent to the fixed loopback endpoint.
 
 The bounded streaming protocol, authenticated Windows named-pipe transport,
-optional supervisor lifecycle hook, and local-model HTTP gateway core are
-implemented. The gateway resolves the key through all four credential policy
-layers into an execution-bound lease, permits only `/v1/chat/completions` and
-`/v1/models` against the fixed loopback origin, streams response chunks, and
-does not log prompts or credentials. The supervisor gives the harness only
-the authenticated pipe endpoint; the key stays in the trusted gateway.
+AppContainer-local HTTP bridge, supervisor lifecycle integration, and private
+Hermes/OMP configuration overlays are implemented behind the explicit
+`enable_local_model_inference` option, which remains disabled by default.
+The gateway resolves the key through all four credential policy layers into
+an execution-bound lease, permits only `/v1/chat/completions` and
+`/v1/models`, streams responses, and does not log prompts or credentials.
 
 The installed Hermes/OMP worker composition does not yet configure the
 handler factory, and the harness-side HTTP-to-pipe adapter and private
@@ -55,8 +53,10 @@ execution. Automatic delivery remains disabled.
 Hindsight currently receives the key in its child environment at process
 startup. Rotating or revoking the stored value affects future starts, but does
 not erase a key already present in a running Hindsight process; stop that
-service to discard its launch-time copy. The future Hermes/OMP gateway uses
-lifecycle-checked leases for each inference request.
+service to discard its launch-time copy. Managed Hindsight re-discovers the
+active local model before each recall and restarts its own child when the model
+changes. Hermes/OMP requests re-discover the active model before each
+completion, so a model swap takes effect on the next request.
 See
 [Execution-scoped local inference gateway](../architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md)
 for the security contract and remaining implementation gates. Do not copy the
@@ -124,3 +124,19 @@ pass `--hermes-executable` / `--omp-executable` if the executable is not on
 This is the final target-machine compatibility gate. Do not enable
 `enable_local_model_inference` in the installed worker composition until
 both harnesses pass.
+
+
+### Automatic model detection
+
+Frankenstein reads the authenticated `GET /v1/models` catalog from the local
+endpoint using the existing OS credential. The detected model ID is supplied
+to Hindsight and to the private Hermes/OMP config overlays; advertised context
+and output limits are applied when available. The gateway refreshes discovery
+before every completion and rewrites the request's model field, so changing
+the loaded model in Unsloth does not require editing Frankenstein config or
+restarting an active Hermes/OMP task.
+
+`frank credentials local-model status` now reports the detected model while
+keeping the API key hidden. If the endpoint reports several models without
+identifying one as active, set `FRANKENSTEIN_LOCAL_MODEL_ID` to one of the
+advertised IDs; invalid or unavailable selections fail closed.

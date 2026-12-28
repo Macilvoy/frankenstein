@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from core.context.hindsight import HindsightMemoryConfig, HindsightMemoryProvider
 from core.credentials.providers import CredentialValue
@@ -11,6 +12,14 @@ class _CredentialProvider:
     def resolve(self, reference):
         assert reference.id == "local-model-api-key"
         return CredentialValue("stored-local-key")
+
+
+class _ModelDiscovery:
+    def discover(self, api_key, *, preferred_model_id=None):
+        assert api_key == "stored-local-key"
+        return SimpleNamespace(
+            descriptor=SimpleNamespace(identifier=preferred_model_id or "local/model-from-endpoint"),
+        )
 
 
 class _Process:
@@ -52,6 +61,7 @@ def test_hindsight_receives_stored_key_only_in_child_environment(monkeypatch, tm
             key="local-model-api-key",
             type="api_key",
         ),
+        local_model_discovery=_ModelDiscovery(),
     )
     monkeypatch.setattr(provider, "_ready", lambda timeout_seconds=2.0: True)
     with patch("core.context.hindsight.subprocess.Popen", side_effect=fake_popen):
@@ -61,7 +71,7 @@ def test_hindsight_receives_stored_key_only_in_child_environment(monkeypatch, tm
     assert captured["HINDSIGHT_API_LLM_API_KEY"] == "stored-local-key"
     assert captured["HINDSIGHT_API_LLM_PROVIDER"] == "openai"
     assert captured["HINDSIGHT_API_LLM_BASE_URL"] == "http://127.0.0.1:49994/v1"
-    assert captured["HINDSIGHT_API_LLM_MODEL"] == "unsloth/Qwen4-35B-A3B-GGUF"
+    assert captured["HINDSIGHT_API_LLM_MODEL"] == "local/model-from-endpoint"
     assert __import__("os").environ["HINDSIGHT_API_LLM_API_KEY"] == "inherited-untrusted-key"
     assert "HINDSIGHT_API_LLM_API_KEY" not in child_environment[0]
     provider.close()

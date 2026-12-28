@@ -505,6 +505,19 @@ class WindowsSupervisorExecutionLifecycle:
                 )
                 child_environment["FRANKENSTEIN_HARNESS_ID"] = self.spec.harness_id
                 child_environment["FRANKENSTEIN_TASK_ID"] = self.spec.task_id
+                selected_model = getattr(self._inference_handler, "model", None)
+                selected_model_id = getattr(selected_model, "identifier", None)
+                if not isinstance(selected_model_id, str) or not selected_model_id.strip():
+                    raise WindowsSupervisorLifecycleError(
+                        "The active local model was not detected before harness launch."
+                    )
+                child_environment["FRANKENSTEIN_LOCAL_MODEL_ID"] = selected_model_id
+                selected_context = getattr(selected_model, "context_window", None)
+                if isinstance(selected_context, int) and not isinstance(selected_context, bool):
+                    child_environment["FRANKENSTEIN_LOCAL_MODEL_CONTEXT_WINDOW"] = str(selected_context)
+                selected_output = getattr(selected_model, "max_output_tokens", None)
+                if isinstance(selected_output, int) and not isinstance(selected_output, bool):
+                    child_environment["FRANKENSTEIN_LOCAL_MODEL_MAX_OUTPUT_TOKENS"] = str(selected_output)
                 module_root = str(Path(__file__).resolve().parents[1])
                 python_paths = [module_root]
                 python_paths.extend(

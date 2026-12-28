@@ -11,12 +11,37 @@ from core.credentials.leases import CredentialLease, CredentialLeaseError
 from core.credentials.providers import CredentialValue
 from core.credentials.state import CredentialIdentity, CredentialLifecycleStorage
 from core.inference_ipc_protocol import FrameKind, InferenceFrame, decode_control
+from integrations.contracts import ModelDescriptor
+from integrations.local_model_endpoint import LocalModelSelection
 from integrations.local_model_inference_gateway import (
     LOCAL_MODEL_CREDENTIAL_ID,
     LocalModelInferenceGatewayError,
     LocalModelInferenceGatewayHandler,
     LocalModelInferenceHandlerFactory,
 )
+
+
+class FakeModelDiscovery:
+    def __init__(self, model_ids=None):
+        self.model_ids = list(model_ids or ["unsloth/Qwen4-32B-GGUF"])
+        self.calls = 0
+
+    def discover(self, api_key, *, preferred_model_id=None):
+        assert api_key == "test-local-key"
+        model_id = preferred_model_id or self.model_ids[min(self.calls, len(self.model_ids) - 1)]
+        self.calls += 1
+        return LocalModelSelection(
+            ModelDescriptor(
+                identifier=model_id,
+                provider="local-openai-compatible",
+                display_name=model_id,
+                context_window=32768,
+                max_output_tokens=4096,
+                local=True,
+            ),
+            "127.0.0.1",
+            49994,
+        )
 
 
 def _lease(execution_id="execution-123", value="test-local-key"):
@@ -28,7 +53,7 @@ def _lease(execution_id="execution-123", value="test-local-key"):
     )
 
 
-def _handler(tmp_path, *, lease=None, port=49994):
+def _handler(tmp_path, *, lease=None, port=49994, model_discovery=None):
     return LocalModelInferenceGatewayHandler(
         lease=lease or _lease(),
         audit_storage=CredentialAuditStorage(tmp_path / "audit", scope="user-global"),
@@ -38,6 +63,7 @@ def _handler(tmp_path, *, lease=None, port=49994):
         attempt_id="attempt-123",
         upstream_port=port,
         timeout_seconds=3,
+        model_discovery=model_discovery or FakeModelDiscovery(),
     )
 
 
@@ -69,7 +95,11 @@ def test_gateway_forwards_only_allowlisted_openai_request_and_streams_response(t
     stream_id = uuid4()
     frames = []
     completed = threading.Event()
-    body = json.dumps({"model": "local", "messages": [{"role": "user", "content": "hello"}]}).encode()
+    body = json.dumps({"model": "client-selected", "messages": [{"role": "user", "content": "hello"}]}).encode()
+    expected_body = json.dumps({
+        "model": "unsloth/Qwen4-32B-GGUF",
+        "messages": [{"role": "user", "content": "hello"}],
+    }, separators=(",", ":")).encode()
 
     def send_frame(frame):
         frames.append(frame)
@@ -101,7 +131,7 @@ def test_gateway_forwards_only_allowlisted_openai_request_and_streams_response(t
             "authorization": "Bearer test-local-key",
             "content_type": "application/json",
             "accept": "text/event-stream",
-            "body": body,
+            "body": expected_body,
         }
         assert frames[0].kind is FrameKind.RESPONSE_START
         assert frames[-1].kind is FrameKind.RESPONSE_END
@@ -120,6 +150,68 @@ def test_gateway_forwards_only_allowlisted_openai_request_and_streams_response(t
     assert audit_events[-1].event_type == "credential.lease_closed"
     assert "test-local-key" not in repr(audit_events)
 
+
+
+def test_gateway_tracks_model_swaps_between_requests_in_same_execution(tmp_path):
+    captured_models = []
+
+    class UpstreamHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            captured_models.append(payload["model"])
+            body = b'{"ok":true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), UpstreamHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    discovery = FakeModelDiscovery(["model/first", "model/second"])
+    handler = _handler(tmp_path, port=server.server_port, model_discovery=discovery)
+
+    try:
+        for index in range(2):
+            stream_id = uuid4()
+            frames = []
+            completed = threading.Event()
+
+            def send_frame(frame):
+                frames.append(frame)
+                if frame.kind is FrameKind.RESPONSE_END:
+                    completed.set()
+
+            metadata = {
+                "method": "POST",
+                "path": "/v1/chat/completions",
+                "headers": {"content-type": "application/json"},
+            }
+            handler.handle_frame(
+                InferenceFrame(FrameKind.REQUEST_START, stream_id, json.dumps(metadata).encode()),
+                send_frame,
+            )
+            handler.handle_frame(
+                InferenceFrame(
+                    FrameKind.REQUEST_DATA,
+                    stream_id,
+                    json.dumps({"model": "stale-config", "messages": []}).encode(),
+                ),
+                send_frame,
+            )
+            handler.handle_frame(InferenceFrame(FrameKind.REQUEST_END, stream_id), send_frame)
+            assert completed.wait(5)
+        assert captured_models == ["model/first", "model/second"]
+        assert handler.model_id == "model/second"
+    finally:
+        handler.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
 
 @pytest.mark.parametrize(
     ("metadata", "expected_code"),
@@ -220,9 +312,12 @@ def test_gateway_lease_factory_initializes_and_resolves_user_global_credential(t
         lifecycle_directory=tmp_path / "lifecycle",
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
 
     handler = factory("task-123", "attempt-123", "hermes", "execution-456")
+    assert handler.model_id == "unsloth/Qwen4-32B-GGUF"
+    assert handler.model.context_window == 32768
 
     try:
         value = handler._lease.get(
@@ -270,6 +365,7 @@ def test_gateway_factory_fails_closed_for_revoked_credential(tmp_path):
         lifecycle_directory=lifecycle_directory,
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
     handler = factory("task-123", "attempt-123", "omp", "execution-1")
     existing_lease = handler._lease
@@ -310,6 +406,7 @@ def test_gateway_factory_rejects_unapproved_harness_without_resolving_key(tmp_pa
         lifecycle_directory=tmp_path / "lifecycle",
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
 
     with pytest.raises(LocalModelInferenceGatewayError, match="not permitted"):
@@ -341,6 +438,7 @@ def test_gateway_factory_fails_closed_when_any_credential_policy_layer_denies(tm
         lifecycle_directory=tmp_path / "lifecycle",
         audit_directory=tmp_path / "audit",
         provider_factory=FakeProvider,
+        model_discovery=FakeModelDiscovery(),
     )
 
     with pytest.raises(LocalModelInferenceGatewayError):

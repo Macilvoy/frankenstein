@@ -22,8 +22,6 @@ from integrations.windows_appcontainer_child import WindowsAppContainerChildProc
 from integrations.windows_supervisor_deployment import current_process_user_sid
 from integrations.windows_inference_ipc import WindowsInferencePipeServer
 
-_LOCAL_MODEL_HERMES = "unsloth/Qwen4-35B-A3B-GGUF"
-_LOCAL_MODEL_OMP = "unsloth/unsloth/Qwen4-35B-A3B-GGUF"
 _ACCEPTANCE_PROMPT = "Reply with exactly the single word PONG. Do not use tools."
 
 
@@ -75,14 +73,14 @@ def _resolve_executable(name: str, explicit: str | None) -> str:
     return str(path)
 
 
-def _harness_command(harness_id: str, executable: str) -> tuple[str, ...]:
+def _harness_command(harness_id: str, executable: str, model_id: str) -> tuple[str, ...]:
     if harness_id == "hermes":
         return (
             executable,
             "chat",
             "--oneshot",
             "--model",
-            _LOCAL_MODEL_HERMES,
+            model_id,
             "-q",
             _ACCEPTANCE_PROMPT,
         )
@@ -90,7 +88,7 @@ def _harness_command(harness_id: str, executable: str) -> tuple[str, ...]:
         return (
             executable,
             "--model",
-            _LOCAL_MODEL_OMP,
+            model_id,
             "--max-time",
             "10m",
             "-p",
@@ -102,7 +100,7 @@ def _harness_command(harness_id: str, executable: str) -> tuple[str, ...]:
 def _run_one(
     *,
     harness_id: str,
-    command: Sequence[str],
+    executable: str,
     python_executable: Path,
     pythonpath: str,
     handler_factory,
@@ -112,6 +110,12 @@ def _run_one(
     task_id = f"local-inference-acceptance-{harness_id}"
     attempt_id = uuid.uuid4().hex
     handler = handler_factory(task_id, attempt_id, harness_id, execution_id)
+    selected_model = getattr(handler, "model", None)
+    model_id = getattr(selected_model, "identifier", None)
+    if not isinstance(model_id, str) or not model_id.strip():
+        handler.close()
+        raise LocalInferenceAcceptanceError("The active local model was not detected.")
+    command = _harness_command(harness_id, executable, model_id)
     token = secrets.token_urlsafe(36)
     pipe_name = rf"\\.\pipe\frankenstein-inference-{execution_id}"
     environment = _base_environment(pythonpath)
@@ -120,7 +124,12 @@ def _run_one(
         "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
         "FRANKENSTEIN_HARNESS_ID": harness_id,
         "FRANKENSTEIN_TASK_ID": task_id,
+        "FRANKENSTEIN_LOCAL_MODEL_ID": model_id,
     })
+    if isinstance(getattr(selected_model, "context_window", None), int):
+        environment["FRANKENSTEIN_LOCAL_MODEL_CONTEXT_WINDOW"] = str(selected_model.context_window)
+    if isinstance(getattr(selected_model, "max_output_tokens", None), int):
+        environment["FRANKENSTEIN_LOCAL_MODEL_MAX_OUTPUT_TOKENS"] = str(selected_model.max_output_tokens)
     wrapper_command = (
         str(python_executable),
         "-m",
@@ -239,7 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             _run_one(
                 harness_id=harness_id,
-                command=_harness_command(harness_id, executable),
+                executable=executable,
                 python_executable=python_executable,
                 pythonpath=pythonpath,
                 handler_factory=handler_factory,

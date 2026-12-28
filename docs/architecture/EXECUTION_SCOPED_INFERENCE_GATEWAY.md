@@ -96,8 +96,9 @@ transport, and an `apiKey` environment-variable reference. The wrapper writes
 a task-scoped `models.yml` under `PI_CODING_AGENT_DIR`; the profile root is
 stable across attempts for the same task, preserving OMP session data while
 keeping the user's global registry and credentials separate. The selected
-provider/model is `unsloth/unsloth/Qwen4-35B-A3B-GGUF`. The exact config schema
-and request behavior still need verification against installed OMP 19.8.6.
+provider/model entry is generated from the endpoint's current model catalog.
+The exact config schema and request behavior still need verification against
+installed OMP 19.8.6.
 
 ## Streaming frame protocol
 
@@ -290,3 +291,38 @@ implemented child-only environment delivery.
   `integrations/windows_broker_ipc.py`
 - Frankenstein bounded credential broker protocol:
   `core/credentials/broker_protocol.py`
+
+
+## Automatic local model selection
+
+`integrations/local_model_endpoint.py` is the shared source of truth for the
+model served by the local OpenAI-compatible endpoint. It performs an
+authenticated, bounded, read-only `GET /v1/models` request using the existing
+OS-stored credential. It never writes or logs the key.
+
+Selection rules are deliberately deterministic:
+
+1. Honor `FRANKENSTEIN_LOCAL_MODEL_ID` when set, but only if that exact model
+   appears in the endpoint catalog.
+2. Otherwise use the sole listed model, or the sole entry explicitly marked
+   active/loaded by the server.
+3. If the catalog contains multiple models without an active marker, fail
+   closed and ask for an explicit selection rather than guessing.
+
+The supervisor discovers the model before launching Hermes/OMP and passes only
+the non-secret model ID and any advertised context/output limits to the
+AppContainer wrapper. The wrapper writes those values into its private
+credential-free config overlay. The gateway independently refreshes model
+discovery for every completion and overwrites the request model field, so
+switching the loaded model while an agent is running affects its next request.
+
+Managed Hindsight uses the same discovery contract. Before each recall it
+rechecks the active model and restarts only its own Hindsight child when the
+selected model changed. Explicit `local_model_name` remains an operator pin;
+the default is automatic discovery.
+
+Inspect the selection without revealing the key:
+
+```powershell
+.\\.venv\\Scripts\\frank.exe credentials local-model status
+```

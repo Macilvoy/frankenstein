@@ -88,6 +88,9 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
         "FRANKENSTEIN_HARNESS_ID": harness_id,
         "FRANKENSTEIN_TASK_ID": "task-wrapper-test",
         "FRANKENSTEIN_HARNESS_STATE_ROOT": str(state_root),
+        "FRANKENSTEIN_LOCAL_MODEL_ID": "local/Qwen4-32B",
+        "FRANKENSTEIN_LOCAL_MODEL_CONTEXT_WINDOW": "32768",
+        "FRANKENSTEIN_LOCAL_MODEL_MAX_OUTPUT_TOKENS": "8192",
         "CAPTURE_PATH": str(output_path),
     })
     child_code = (
@@ -114,7 +117,15 @@ def test_wrapper_hosts_bridge_and_launches_harness_with_private_credential_free_
     assert "FRANKENSTEIN_INFERENCE_HTTP_TOKEN" not in environment
     assert "z" * 48 not in config
     assert "http://127.0.0.1:43210/v1" in config
-    assert "unsloth/Qwen4-35B-A3B-GGUF" in config
+    assert "local/Qwen4-32B" in config
+    assert "32768" in config
+    if harness_id == "omp":
+        assert "8192" in config
+    else:
+        assert "8192" not in config
+    assert "FRANKENSTEIN_LOCAL_MODEL_ID" not in environment
+    assert "FRANKENSTEIN_LOCAL_MODEL_CONTEXT_WINDOW" not in environment
+    assert "FRANKENSTEIN_LOCAL_MODEL_MAX_OUTPUT_TOKENS" not in environment
     if harness_id == "hermes":
         config_root = environment["HERMES_HOME"]
         assert 'provider: "custom"' in config
@@ -148,12 +159,18 @@ def test_private_harness_config_refreshes_existing_task_overlay(tmp_path, harnes
         trusted_root=trusted_root,
         harness_id=harness_id,
         base_url="http://127.0.0.1:43210/v1",
+        model_id="model/first",
+        context_window=65536,
+        max_output_tokens=8192,
     )
     wrapper.build_private_harness_config(
         config_root,
         trusted_root=trusted_root,
         harness_id=harness_id,
         base_url="http://127.0.0.1:54321/v1",
+        model_id="model/second",
+        context_window=32768,
+        max_output_tokens=4096,
     )
 
     config_path = (
@@ -164,6 +181,13 @@ def test_private_harness_config_refreshes_existing_task_overlay(tmp_path, harnes
     content = config_path.read_text(encoding="utf-8")
     assert "http://127.0.0.1:54321/v1" in content
     assert "http://127.0.0.1:43210/v1" not in content
+    assert "model/second" in content
+    assert "model/first" not in content
+    assert "32768" in content
+    if harness_id == "omp":
+        assert "4096" in content
+    else:
+        assert "4096" not in content
     assert not list(config_path.parent.glob(".frankenstein-config-*.tmp"))
 
 

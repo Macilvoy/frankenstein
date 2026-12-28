@@ -3595,3 +3595,27 @@ protocols; verify the private configuration schemas against those installed
 versions; and run the real-inference acceptance script against the local
 Unsloth endpoint with both harnesses. Automatic delivery remains disabled
 until those gates pass.
+
+
+## Automatic local model discovery and selection
+
+The local OpenAI-compatible endpoint's authenticated `/v1/models` catalog is
+the source of truth for the active local model. Frankenstein now has a shared,
+bounded discovery component; per-execution Hermes/OMP config overlays use its
+model identity and advertised limits; the inference gateway re-detects before
+each completion and rewrites the request model field so a model swap takes
+effect even while a harness remains running. Managed Hindsight re-checks on
+recall and restarts only its own child when the selected model changes.
+`frank credentials local-model status` reports the detected model without
+revealing the API key.
+
+If the endpoint exposes exactly one model, it is selected automatically. A
+single server-marked active/loaded model takes precedence when several are
+listed. An ambiguous multi-model catalog fails closed unless
+`FRANKENSTEIN_LOCAL_MODEL_ID` explicitly selects an advertised model. Context
+and output limits are applied only when the endpoint supplies them.
+
+**Validation still required:** Windows CI for parser, credential, lifecycle,
+gateway, wrapper, and Hindsight behavior; then target-machine acceptance with
+the installed Unsloth server, Hermes 1.0.2, and OMP 19.8.6. Automatic inference
+delivery remains opt-in until that acceptance passes.

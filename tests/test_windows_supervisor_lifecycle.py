@@ -331,6 +331,12 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
     observed = {}
 
     class Handler:
+        model = SimpleNamespace(
+            identifier="local/model-from-server",
+            context_window=32768,
+            max_output_tokens=4096,
+        )
+
         def handle_frame(self, frame, send_frame):
             factory_events.append("frame")
 
@@ -406,6 +412,9 @@ def test_lifecycle_owns_inference_pipe_and_closes_supervisor_only_handler(tmp_pa
 
     assert result.acknowledged is True
     assert observed["selectors"] == (TASK, ATTEMPT, "hermes", EXECUTION)
+    assert observed["environment"]["FRANKENSTEIN_LOCAL_MODEL_ID"] == "local/model-from-server"
+    assert observed["environment"]["FRANKENSTEIN_LOCAL_MODEL_CONTEXT_WINDOW"] == "32768"
+    assert observed["environment"]["FRANKENSTEIN_LOCAL_MODEL_MAX_OUTPUT_TOKENS"] == "4096"
     assert observed["environment"]["FRANKENSTEIN_INFERENCE_PIPE"] == (
         rf"\\.\pipe\frankenstein-inference-{'e' * 32}"
     )

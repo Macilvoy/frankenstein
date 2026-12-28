@@ -47,6 +47,7 @@ def _supervisor_python_environment(working_directory: Path) -> dict[str, str]:
     names = (
         "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LOCALAPPDATA",
         "APPDATA", "PROGRAMDATA", "USERPROFILE", "PATHEXT", "COMSPEC",
+        "FRANKENSTEIN_LOCAL_MODEL_ID",
     )
     environment = {
         name: value for name in names

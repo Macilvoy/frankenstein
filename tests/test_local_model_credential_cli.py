@@ -106,3 +106,27 @@ def test_local_model_cli_status_never_displays_credential_value(monkeypatch, tmp
     output = capsys.readouterr().out
     assert "configured" in output
     assert "private-local-key" not in output
+
+
+def test_local_model_status_reports_detected_model_without_exposing_key(monkeypatch, tmp_path, capsys):
+    provider = FakeNativeCredentialProvider()
+    _configure(monkeypatch, tmp_path, provider)
+    entered = iter(["private-local-key", "private-local-key"])
+    monkeypatch.setattr("core.credentials.cli.getpass", lambda _prompt: next(entered))
+
+    class FakeDiscovery:
+        def __init__(self, **_kwargs):
+            pass
+
+        def discover(self, api_key, *, preferred_model_id=None):
+            assert api_key == "private-local-key"
+            return type("Selection", (), {
+                "descriptor": type("Model", (), {"identifier": "local/Qwen4-latest"})()
+            })()
+
+    monkeypatch.setattr("core.credentials.cli.LocalOpenAIModelDiscovery", FakeDiscovery)
+    assert main(["local-model", "set"]) == 0
+    assert main(["local-model", "status"]) == 0
+    output = capsys.readouterr().out
+    assert "Active local model: local/Qwen4-latest" in output
+    assert "private-local-key" not in output

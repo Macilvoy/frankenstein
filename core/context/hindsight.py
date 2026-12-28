@@ -24,6 +24,7 @@ from core.context.models import ContextRequest
 from core.credentials.providers import CredentialProvider, CredentialProviderError
 from core.credentials.references import CredentialReference
 from core.context.providers import ProviderContextRecord
+from integrations.local_model_endpoint import LocalModelDiscoveryError, LocalOpenAIModelDiscovery
 
 
 _MAX_RESPONSE_BYTES = 1024 * 1024
@@ -148,7 +149,8 @@ class HindsightMemoryProvider:
         credential_provider: CredentialProvider | None = None,
         credential_reference: CredentialReference | None = None,
         local_model_base_url: str = "http://127.0.0.1:49994/v1",
-        local_model_name: str = "unsloth/Qwen4-35B-A3B-GGUF",
+        local_model_name: str | None = None,
+        local_model_discovery: LocalOpenAIModelDiscovery | None = None,
     ) -> None:
         if startup_timeout_seconds <= 0:
             raise ValueError("startup_timeout_seconds must be positive.")
@@ -170,12 +172,23 @@ class HindsightMemoryProvider:
             raise ValueError("Managed Hindsight credentials must use the native OS credential store.")
         if not isinstance(local_model_base_url, str) or not local_model_base_url.startswith(("http://127.0.0.1:", "http://localhost:")) or not local_model_base_url.endswith("/v1"):
             raise ValueError("Local model base URL must be a loopback OpenAI-compatible /v1 endpoint.")
-        if not isinstance(local_model_name, str) or not local_model_name.strip():
-            raise ValueError("Local model name must be a non-empty string.")
+        if local_model_name is not None and (
+            not isinstance(local_model_name, str) or not local_model_name.strip()
+        ):
+            raise ValueError("Local model name must be None or a non-empty string.")
         self.credential_provider = credential_provider
         self.credential_reference = credential_reference
         self.local_model_base_url = local_model_base_url
         self.local_model_name = local_model_name
+        parsed_model_url = urlsplit(local_model_base_url)
+        discovery_host = parsed_model_url.hostname or "127.0.0.1"
+        if discovery_host.casefold() == "localhost":
+            discovery_host = "127.0.0.1"
+        self.local_model_discovery = local_model_discovery or LocalOpenAIModelDiscovery(
+            host=discovery_host,
+            port=parsed_model_url.port or 49994,
+        )
+        self._active_local_model_name: str | None = None
         self._opener = build_opener(_RejectRedirects())
         self._process: subprocess.Popen | None = None
         self._log_handle = None
@@ -191,20 +204,16 @@ class HindsightMemoryProvider:
             return False
 
     def start(self) -> str:
-        """Start the managed API, or reuse an explicitly configured endpoint.
+        """Start Hindsight using the model currently served by the local endpoint.
 
-        The default endpoint is reserved for the Frankenstein-managed process;
-        an arbitrary listener on that port is never adopted. A configured
-        external/user-owned endpoint is reused only when the caller explicitly
-        enables reuse. Only a child process started here is stopped.
+        A managed Hindsight process is restarted when endpoint discovery
+        observes a different model. Explicit local_model_name remains an
+        operator pin; None means detect the active model from /v1/models.
         """
         with self._lifecycle_lock:
-            if self._process is not None and self._process.poll() is None:
-                if self._ready():
-                    return "Frankenstein-managed Hindsight API is already healthy."
-                self._stop_owned_process()
             if self.reuse_existing_endpoint and self._ready():
                 return "Explicitly configured Hindsight endpoint is healthy; existing service reused."
+
             parsed = urlsplit(self.config.base_url)
             hostname = parsed.hostname or ""
             try:
@@ -219,15 +228,10 @@ class HindsightMemoryProvider:
                     "Install it in a Frankenstein-owned environment or set "
                     "FRANKENSTEIN_HINDSIGHT_EXECUTABLE."
                 )
-            if self._process is not None and self._process.poll() is None:
-                return "Frankenstein-managed Hindsight process is already running."
 
-            port = parsed.port or 80
             environment = os.environ.copy()
-            # Never inherit a process-wide key into the managed service. When
-            # configured, resolve the shared local-model credential and pass it
-            # only to this child process at the Popen boundary.
             credential_value = None
+            selected_model_name = self.local_model_name
             if self.credential_provider is not None:
                 environment.pop("HINDSIGHT_API_LLM_API_KEY", None)
                 try:
@@ -236,18 +240,37 @@ class HindsightMemoryProvider:
                     raise HindsightProviderError(
                         "The shared local-model credential is unavailable; Hindsight was not started."
                     ) from exc
+                if selected_model_name is None:
+                    try:
+                        selection = self.local_model_discovery.discover(
+                            credential_value.reveal(),
+                            preferred_model_id=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_ID"),
+                        )
+                    except LocalModelDiscoveryError:
+                        credential_value = None
+                        raise HindsightProviderError(
+                            "The active local model could not be detected; Hindsight was not started."
+                        ) from None
+                    selected_model_name = selection.descriptor.identifier
+
+            if self._process is not None and self._process.poll() is None:
+                if self._active_local_model_name == selected_model_name and self._ready():
+                    credential_value = None
+                    return "Frankenstein-managed Hindsight API is already healthy."
+                self._stop_owned_process()
+
+            port = parsed.port or 80
+            if self.credential_provider is not None:
                 environment["HINDSIGHT_API_LLM_PROVIDER"] = "openai"
                 environment["HINDSIGHT_API_LLM_API_KEY"] = credential_value.reveal()
                 environment["HINDSIGHT_API_LLM_BASE_URL"] = self.local_model_base_url
-                environment["HINDSIGHT_API_LLM_MODEL"] = self.local_model_name
+                environment["HINDSIGHT_API_LLM_MODEL"] = selected_model_name
             environment["HINDSIGHT_API_HOST"] = hostname
             environment["HINDSIGHT_API_PORT"] = str(port)
             local_app_data = environment.get("LOCALAPPDATA")
             working_directory = None
             if os.name == "nt" and local_app_data:
-                hindsight_data_root = (
-                    Path(local_app_data) / "Frankenstein" / "data" / "hindsight"
-                )
+                hindsight_data_root = Path(local_app_data) / "Frankenstein" / "data" / "hindsight"
                 isolated_home = hindsight_data_root / "profile"
                 pg0_home = hindsight_data_root / "pg0"
                 working_directory = hindsight_data_root / "work"
@@ -257,14 +280,7 @@ class HindsightMemoryProvider:
                 environment["USERPROFILE"] = str(isolated_home)
                 environment["HOME"] = str(isolated_home)
                 environment["PG0_HOME"] = str(pg0_home)
-
-                # Hindsight 1.4.x loads a discovered .env file with override=True.
-                # Disable python-dotenv entirely so no file found in the caller's
-                # working-directory ancestry can replace managed configuration.
                 environment["PYTHON_DOTENV_DISABLED"] = "true"
-
-                # Its embedded pg0 database is also an explicit ownership boundary:
-                # never inherit a caller's external/read-replica database settings.
                 environment["HINDSIGHT_API_DATABASE_BACKEND"] = "postgresql"
                 environment["HINDSIGHT_API_DATABASE_URL"] = "pg0"
                 for name in (
@@ -303,30 +319,32 @@ class HindsightMemoryProvider:
             finally:
                 environment.pop("HINDSIGHT_API_LLM_API_KEY", None)
                 credential_value = None
+
             deadline = time.monotonic() + self.startup_timeout_seconds
             while time.monotonic() < deadline:
                 process = self._process
                 if process.poll() is not None:
                     code = process.returncode
                     self._process = None
+                    self._active_local_model_name = None
                     self._close_log_handle()
                     detail = f" Startup output: {self._log_path}." if self._log_path else ""
                     raise HindsightProviderError(
                         f"Hindsight exited during startup (exit code {code}).{detail}"
                     )
                 if self._ready(timeout_seconds=1.0):
-                    # Give the child time to surface a bind/startup failure
-                    # before accepting a healthy response from this port.
                     time.sleep(0.5)
                     if process.poll() is not None:
                         code = process.returncode
                         self._process = None
+                        self._active_local_model_name = None
                         self._close_log_handle()
                         detail = f" Startup output: {self._log_path}." if self._log_path else ""
                         raise HindsightProviderError(
                             f"Hindsight exited during startup (exit code {code}).{detail}"
                         )
                     if self._ready(timeout_seconds=1.0):
+                        self._active_local_model_name = selected_model_name
                         return "Frankenstein-managed Hindsight API is healthy."
                 time.sleep(0.25)
             self._stop_owned_process()
@@ -349,6 +367,7 @@ class HindsightMemoryProvider:
     def _stop_owned_process(self) -> None:
         process = self._process
         self._process = None
+        self._active_local_model_name = None
         if process is None or process.poll() is not None:
             self._close_log_handle()
             return
@@ -397,6 +416,15 @@ class HindsightMemoryProvider:
         query = self._build_query(request)
         if not query:
             return ()
+        if (
+            self.credential_provider is not None
+            and self.executable
+            and self._process is not None
+        ):
+            # Re-check the endpoint's active model before each recall only when
+            # this provider owns the Hindsight child. Never adopt or restart an
+            # unrelated listener as a side effect of retrieval.
+            self.start()
 
         url = (
             f"{self.config.base_url.rstrip('/')}/v1/default/banks/"
