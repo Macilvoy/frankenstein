@@ -1592,3 +1592,33 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - PostgreSQL startup remains ownership-scoped to the managed runtime/data directory. A stale PID file is removed only after a Windows process-handle query proves the recorded PID is absent, the file identifies the exact managed data directory and configured port, and the port is free. Access-denied and other ambiguous process states fail closed. The probe uses `OpenProcess`/`GetExitCodeProcess`; it must never use `os.kill(pid, 0)` on Windows because that calls `TerminateProcess` for non-console signal values.
 - Added `docs/operations/POSTGRESQL_ACTIVATION.md` and linked it from the README. Installation, cluster initialization, credentials, connections, and migrations remain distinct from activation.
 - Added regression coverage for Windows process-handle probing, missing PIDs, access-denied handling, and the guarantee that no process is terminated during stale-PID verification. The first exact-head CI run after the process-handle change found two failures in the test doubles (missing mocked `GetExitCodeProcess`/`CloseHandle` attributes), while 2,797 tests passed on each Python version. The test doubles were corrected in commit `bc36a63b9ab2d44ae47aa81ee4bfab179a359b98`; rerun exact-head Windows CI before merge. Target-Windows checks against the user's PostgreSQL runtime remain required.
+
+
+## M39 — Dispatch-time Context Engine activation (implementation added; CI and target-Windows provider acceptance pending)
+
+- Fixed the worker-to-context integration boundary: the worker supplies the
+  persisted execution attempt to context preparation while retaining
+  compatibility with existing custom context-builder signatures.
+- Normal worker and task-preparation requests now carry an execution role
+  (when assigned), model constraints, and an enforced context token budget.
+  The budget uses persisted model context-window metadata minus output and
+  harness reserves, or a configurable 16,000-token default when metadata is
+  unavailable.
+- Project retrieval now promotes safe backticked repository paths and
+  code-like symbol references from the task into bounded repository and local
+  code-intelligence retrieval. Ordinary prose does not trigger code indexing.
+- Hindsight configuration is discovered from the explicit project-bank map;
+  its read-only authorization scope is granted only to the mapped project.
+  OpenWiki is auto-discovered from local package/Node installation. Neither
+  needs a separate ENABLED flag. Unavailable local providers produce
+  diagnostics and do not block Frankenstein startup or task execution.
+- Harness request metadata now includes content-free context telemetry:
+  token budget and estimates, omission/compression counts, repository
+  retrieval counts/bytes, and provider status/admission counts.
+- Added regression tests for attempt propagation, backwards-compatible
+  context builders, budget derivation and invalid budget handling, and
+  automatic repository path/symbol retrieval.
+- **Verification status:** code and tests are committed to the feature branch;
+  hosted CI and target-Windows checks against the configured Hindsight bank
+  and populated OpenWiki project remain pending. No local machine tests are
+  claimed from this environment.
