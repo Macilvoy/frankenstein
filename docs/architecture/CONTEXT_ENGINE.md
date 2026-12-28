@@ -930,6 +930,33 @@ counts/bytes, and provider status/admission counts. It does not copy retrieved
 content into telemetry. Existing project/checkout checks and source admission
 remain in force.
 
+### Local provider configuration
+
+Hindsight uses the loopback default `http://127.0.0.1:8890` and requires an
+explicit JSON mapping from Frankenstein project IDs to Hindsight bank IDs.
+For example, in PowerShell:
+
+```powershell
+$env:FRANKENSTEIN_HINDSIGHT_PROJECT_BANKS = '{"frankenstein":"<existing-bank-id>"}'
+$env:FRANKENSTEIN_HINDSIGHT_URL = 'http://127.0.0.1:8890'
+```
+
+The bank ID is intentionally not guessed or discovered across projects.
+The mapping enables read-only recall only for the mapped project. Do not
+populate this value with a bank belonging to another project.
+
+OpenWiki is discovered from `FRANKENSTEIN_OPENWIKI_PACKAGE_ROOT` when set,
+or from the local Node/npm global installation. Set
+`FRANKENSTEIN_OPENWIKI_NODE` when Node is not on PATH. Both providers are
+retrieval-only from Frankenstein's perspective. Their local service/package
+availability does not become a hard application-start dependency.
+
+The legacy `FRANKENSTEIN_HINDSIGHT_ENABLED` and
+`FRANKENSTEIN_OPENWIKI_ENABLED` flags remain accepted for compatibility,
+but are no longer required when the corresponding local configuration or
+installation is present. Setting `auto_activate_integrations=False` when
+composing the application still disables automatic integration discovery.
+
 **Verification boundary:** regression tests cover attempt propagation,
 backward compatibility for custom context builders, model-aware budget
 calculation, automatic path/symbol targeting, and telemetry construction.
