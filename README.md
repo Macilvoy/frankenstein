@@ -110,9 +110,10 @@ The default Hermes and OMP adapters use one-shot native CLI processes; their nor
 
 The broader ecosystem includes RTK, Caveman, LLMLingua, Repomix, TokenSave,
 Hindsight, OpenWiki, BMAD-METHOD, Instructify, OpenSpec, and shared agent
-skills. Local Hindsight and OpenWiki providers are auto-discovered when
-configured/installed and are used for project-scoped context retrieval;
-unavailable providers are diagnostic rather than startup blockers. Their
+skills. Local Hindsight and OpenWiki providers are auto-discovered and used for
+project-scoped context retrieval. Hindsight resolves
+`project-<stable-project-id>` by default, with optional per-project bank
+overrides. Unavailable providers are diagnostic rather than startup blockers. Their
 roles, overlap, security boundaries, and validation status are documented
 separately.
 
