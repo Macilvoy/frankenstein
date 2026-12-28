@@ -3390,9 +3390,11 @@ The CLI application activation path invokes the required-service gate whenever P
   is discovered from its local package/Node installation without a separate
   enable flag. Provider outages remain diagnostics and do not block
   Frankenstein startup or task execution.
-- Harness dispatch metadata now carries content-free Context Engine telemetry:
-  budget/estimated tokens, omissions, compression, repository retrieval, and
-  provider status/admission counts.
+- The execution coordinator validates and persists content-free Context
+  Engine telemetry on the queued attempt before native dispatch: budget and
+  token estimates, omissions/compression, repository retrieval, cache metrics,
+  and provider status/admission counts. Unknown or malformed fields are
+  discarded; retrieved content is never persisted in telemetry.
 - Regression coverage was added for attempt propagation, custom-builder
   compatibility, model-aware budget calculation, and automatic code/path
   retrieval. CI and target-Windows validation are still required.
