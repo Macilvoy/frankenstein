@@ -965,6 +965,9 @@ def create_application(
                             else None
                         ),
                         discover_executable_from_path=False,
+                        reuse_existing_endpoint=bool(
+                            os.environ.get("FRANKENSTEIN_HINDSIGHT_URL", "").strip()
+                        ),
                     )
                     diagnostics.append(
                         "Local Hindsight read-only memory provider configured "
