@@ -3373,7 +3373,7 @@ change is part of this milestone.
 
 ## M38.2 — Start managed PostgreSQL during application activation
 
-The CLI application activation path invokes the required-service gate whenever PostgreSQL orchestration is configured. The Windows PostgreSQL adapter reuses a healthy managed cluster or starts an existing initialized cluster with `pg_ctl`, then verifies readiness before database-backed commands continue. Verified stale PID files are removed automatically only when the recorded PID is absent, the file identifies the exact managed data directory and port, and the port is free. Malformed/mismatched files, live PIDs, occupied ports, and ambiguous process states fail closed; no process is killed and no competing startup is attempted. Added activation and process-manager regression tests plus an operator guide. The stale-PID implementation was corrected during review to use non-terminating Windows process-handle inspection. Exact-head full Windows CI passed in run [#52215548177](https://github.com/Macilvoy/frankenstein/actions/runs/52215548177) on Python 3.12 and 3.13 (2,830 passed, 55 skipped on each). Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks remain to be performed on the user's machine. Installation, initialization, credential setup, and migrations remain separate operations.
+The CLI application activation path invokes the required-service gate whenever PostgreSQL orchestration is configured. The Windows PostgreSQL adapter reuses a healthy managed cluster or starts an existing initialized cluster with `pg_ctl`, then verifies readiness before database-backed commands continue. Verified stale PID files are removed automatically only when the recorded PID is absent, the file identifies the exact managed data directory and port, and the port is free. Malformed/mismatched files, live PIDs, occupied ports, and ambiguous process states fail closed; no process is killed and no competing startup is attempted. Added activation and process-manager regression tests plus an operator guide. The stale-PID implementation was corrected during review to use non-terminating Windows process-handle inspection. Exact-head full Windows CI passed in run [#52216637040](https://github.com/Macilvoy/frankenstein/actions/runs/52216637040) on Python 3.12 and 3.13 (2,833 passed, 55 skipped on each). Target-Windows clean-stop/start, already-running reuse, and stale-PID recovery checks remain to be performed on the user's machine. Installation, initialization, credential setup, and migrations remain separate operations.
 
 
 ## M38.3 — Live PostgreSQL worker and real Hermes acceptance (complete, 2026-12-28)
@@ -3420,12 +3420,13 @@ The detached-supervisor process-kill/replacement gate remains satisfied by the s
 - Regression coverage was added for attempt propagation, custom-builder
   compatibility, model-aware budget calculation, and automatic code/path
   retrieval. Exact-head hosted Windows CI passed on Python 3.12 and 3.13
-  (2,830 passed, 55 skipped on each); target-Windows provider acceptance
-  remains pending.
+  (2,833 passed, 55 skipped on each) in [run
+  #52216637040](https://github.com/Macilvoy/frankenstein/actions/runs/52216637040);
+  target-Windows provider acceptance remains pending.
 
 
 ### Local context provider lifecycle — implementation and hosted CI complete; target-Windows acceptance pending
 
 Worker startup now starts configured context providers after the required database gate. OpenWiki is a reusable application-session process rather than a per-retrieval subprocess. Hindsight can be installed into Frankenstein's isolated Python environment, then automatically started and health-checked on a dedicated loopback endpoint. Healthy user-owned Hindsight endpoints are reused and never stopped only when `FRANKENSTEIN_HINDSIGHT_URL` explicitly configures them; the default endpoint is reserved for the Frankenstein-managed process. Frankenstein-owned provider processes are closed when the application session ends. See [Local context provider lifecycle](docs/operations/LOCAL_CONTEXT_SERVICES.md).
 
-Exact-head hosted Windows CI passed on Python 3.12 and 3.13 (2,830 passed, 55 skipped on each). Target-Windows acceptance against the user's actual Hindsight bank and populated OpenWiki project remains pending.
+Exact-head hosted Windows CI passed on Python 3.12 and 3.13 (2,833 passed, 55 skipped on each) in [run #52216637040](https://github.com/Macilvoy/frankenstein/actions/runs/52216637040). Target-Windows acceptance against the user's actual Hindsight bank and populated OpenWiki project remains pending.
