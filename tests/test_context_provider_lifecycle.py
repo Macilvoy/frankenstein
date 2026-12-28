@@ -132,6 +132,9 @@ def test_openwiki_reuses_one_bridge_process_for_multiple_requests(monkeypatch, t
                 raise StopIteration
             return line
 
+        def close(self):
+            output.put(None)
+
     class Stdin:
         def write(self, _line):
             output.put(json.dumps({"status": "ok", "records": []}) + "\n")
