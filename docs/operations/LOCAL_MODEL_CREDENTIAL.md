@@ -95,3 +95,26 @@ credentials. The temporary config is removed after the harness exits.
 
 Do not enable this option until the native acceptance command below passes on
 the target Windows machine and real Hermes/OMP inference has been verified.
+
+
+### Real Hermes/OMP acceptance
+
+After syncing the branch and confirming the Unsloth endpoint is running on
+`127.0.0.1:49994`, run this from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\accept_m39_local_inference_windows.py --harness all
+```
+
+The runner resolves the existing `local-model-api-key` from Windows
+Credential Manager; it never prompts for or prints the key. It launches the
+installed Hermes and OMP binaries inside per-execution AppContainers, routes
+their actual requests through the named-pipe gateway, and verifies a minimal
+`PONG` response. It suppresses all prompt, completion, and raw process output.
+Use `--harness hermes` or `--harness omp` to isolate a failing harness, or
+pass `--hermes-executable` / `--omp-executable` if the executable is not on
+`PATH`.
+
+This is the final target-machine compatibility gate. Do not enable
+`enable_local_model_inference` in the installed worker composition until
+both harnesses pass.
