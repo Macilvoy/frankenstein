@@ -544,8 +544,19 @@ class WindowsSupervisorExecutionLifecycle:
                         if item and item not in python_paths
                     )
                 child_environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+                # Launch the base interpreter directly. The venv executable
+                # can be a redirector whose runtime files are not beside it;
+                # the AppContainer runtime lease grants access to this exact
+                # interpreter installation and its adjacent DLLs.
+                python_executable = Path(
+                    getattr(sys, "_base_executable", sys.executable)
+                ).resolve()
+                if not python_executable.is_file():
+                    raise WindowsSupervisorLifecycleError(
+                        "Base Python interpreter is unavailable for isolated inference."
+                    )
                 child_command = (
-                    sys.executable,
+                    str(python_executable),
                     "-m",
                     "integrations.windows_inference_harness_wrapper",
                     "--",
