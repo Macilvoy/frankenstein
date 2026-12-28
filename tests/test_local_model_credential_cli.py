@@ -56,7 +56,7 @@ def test_local_model_cli_set_initializes_and_rotates_lifecycle_record(monkeypatc
     assert main(["local-model", "set"]) == 0
     second_record = storage.get(identity)
     assert second_record.status == "active"
-    assert second_record.revision == 2
+    assert second_record.revision == 3
     assert second_record.last_operation == "rotated"
     assert provider.values["local-model-api-key"] == "second-local-key"
 
