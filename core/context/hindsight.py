@@ -229,14 +229,25 @@ class HindsightMemoryProvider:
             )
             deadline = time.monotonic() + self.startup_timeout_seconds
             while time.monotonic() < deadline:
-                if self._ready(timeout_seconds=1.0):
-                    return "Frankenstein-managed Hindsight API is healthy."
-                if self._process.poll() is not None:
-                    code = self._process.returncode
+                process = self._process
+                if process.poll() is not None:
+                    code = process.returncode
                     self._process = None
                     raise HindsightProviderError(
                         f"Hindsight exited during startup (exit code {code})."
                     )
+                if self._ready(timeout_seconds=1.0):
+                    # Give the child time to surface a bind/startup failure
+                    # before accepting a healthy response from this port.
+                    time.sleep(0.5)
+                    if process.poll() is not None:
+                        code = process.returncode
+                        self._process = None
+                        raise HindsightProviderError(
+                            f"Hindsight exited during startup (exit code {code})."
+                        )
+                    if self._ready(timeout_seconds=1.0):
+                        return "Frankenstein-managed Hindsight API is healthy."
                 time.sleep(0.25)
             self._stop_owned_process()
             raise HindsightProviderError(
