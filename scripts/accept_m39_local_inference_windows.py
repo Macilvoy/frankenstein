@@ -9,7 +9,6 @@ import argparse
 import os
 import secrets
 import shutil
-import subprocess
 import sys
 import threading
 import uuid
@@ -178,6 +177,8 @@ def _run_one(
         stderr = child.stderr.read().decode("utf-8", errors="replace")
         if exit_code != 0:
             raise LocalInferenceAcceptanceError("Harness exited unsuccessfully.")
+        if server.authenticated_client_pid != child.pid:
+            raise LocalInferenceAcceptanceError("Inference pipe authenticated an unexpected process.")
         if "PONG" not in stdout.upper():
             raise LocalInferenceAcceptanceError("Harness did not return the expected marker.")
         if token in stdout or token in stderr:
@@ -196,6 +197,12 @@ def _run_one(
                 pass
         if server_thread is not None:
             server_thread.join(timeout=15)
+            if server_thread.is_alive():
+                try:
+                    server.cancel()
+                except Exception:
+                    pass
+                server_thread.join(timeout=5)
         if child is not None:
             child.close()
         try:
