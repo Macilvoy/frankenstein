@@ -428,6 +428,10 @@ with urllib.request.urlopen(request, timeout=10) as response:
             ),
             "FRANKENSTEIN_INFERENCE_HTTP_TOKEN": token,
             "FRANKENSTEIN_HARNESS_ID": "hermes",
+            "FRANKENSTEIN_TASK_ID": "native-wrapper-test",
+            "FRANKENSTEIN_HARNESS_STATE_ROOT": str(
+                tmp_path / ".frankenstein" / "harness-state"
+            ),
         },
         execution_id=execution_id,
     )
