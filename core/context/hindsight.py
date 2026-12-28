@@ -410,6 +410,11 @@ class HindsightMemoryProvider:
         query = self._build_query(request)
         if not query:
             return ()
+        if self.credential_provider is not None and self.executable:
+            # Re-check the endpoint's active model before each managed recall.
+            # start() is a no-op when unchanged and restarts only our own child
+            # when the local model has been switched.
+            self.start()
 
         url = (
             f"{self.config.base_url.rstrip('/')}/v1/default/banks/"
