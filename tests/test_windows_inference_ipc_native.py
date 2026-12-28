@@ -215,3 +215,65 @@ def test_native_same_user_non_appcontainer_cannot_open_inference_stream(tmp_path
             server.cancel()
             thread.join(timeout=5)
         child.close()
+
+
+@pytest.mark.skipif(
+    not _NATIVE,
+    reason="requires explicit target-Windows inference IPC acceptance opt-in",
+)
+def test_native_appcontainer_from_another_execution_is_rejected(tmp_path):
+    execution_id = uuid.uuid4().hex
+    other_execution_id = uuid.uuid4().hex
+    user_sid = current_process_user_sid()
+    expected_child = WindowsAppContainerChildProcess.create_suspended(
+        [sys.executable, "-c", "pass"],
+        cwd=tmp_path,
+        environment=_environment(),
+        execution_id=execution_id,
+    )
+    client_child = WindowsAppContainerChildProcess.create_suspended(
+        [sys.executable, "-c", _NON_CONTAINER_CLIENT_SOURCE],
+        cwd=tmp_path,
+        environment={
+            **_environment(),
+            "FRANKENSTEIN_INFERENCE_PIPE": (
+                rf"\\.\pipe\frankenstein-inference-{execution_id}"
+            ),
+        },
+        execution_id=other_execution_id,
+    )
+    frames = []
+    errors = []
+    listening = threading.Event()
+    server = WindowsInferencePipeServer(
+        endpoint_id=execution_id,
+        user_sid=user_sid,
+        package_sid=expected_child.package_sid,
+        job_handle=expected_child.job_handle,
+        on_frame=frames.append,
+    )
+
+    def serve():
+        try:
+            server.serve(on_listening=listening.set)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        assert listening.wait(5), "inference named pipe did not become ready"
+        client_child.resume()
+        assert client_child.wait(15) != 0
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+        assert len(errors) == 1
+        assert isinstance(errors[0], WindowsBrokerIpcError)
+        assert "package identity mismatch" in str(errors[0])
+        assert frames == []
+    finally:
+        if thread.is_alive():
+            server.cancel()
+            thread.join(timeout=5)
+        client_child.close()
+        expected_child.close()
