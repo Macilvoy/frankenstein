@@ -44,7 +44,9 @@ The default API endpoint is `http://127.0.0.1:8890`, intentionally separate
 from Hindsight's conventional port so Frankenstein does not collide with an
 unrelated local Hindsight installation. Override it with
 `FRANKENSTEIN_HINDSIGHT_URL` or the executable with
-`FRANKENSTEIN_HINDSIGHT_EXECUTABLE`.
+`FRANKENSTEIN_HINDSIGHT_EXECUTABLE`. Automatic startup never searches the ambient
+PATH for a Hindsight executable; it uses only the executable installed in
+Frankenstein's managed runtime or an explicit override.
 
 When no healthy endpoint exists, Frankenstein starts the configured executable
 with a loopback-only bind and waits up to 90 seconds for
