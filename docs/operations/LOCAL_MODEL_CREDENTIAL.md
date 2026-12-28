@@ -30,9 +30,14 @@ Hermes and Oh My Pi remain disabled for automatic key delivery. Their
 supervised process adapters reject prepared credentials because model-facing
 agents can inspect their own environments. The approved design is an
 execution-scoped inference gateway that keeps the upstream key inside the
-trusted supervisor and gives each harness only a short-lived, inference-only
-proxy token. See
+trusted supervisor and gives each harness only an authenticated, per-execution
+local IPC endpoint; no upstream key or reusable proxy token is exposed.
+
+The bounded streaming protocol and Windows named-pipe transport primitives
+are implemented, including AppContainer/user/Job Object peer checks. They are
+not yet wired into supervisor lifecycle or Hermes/OMP configuration, and
+automatic delivery remains disabled. See
 [Execution-scoped local inference gateway](../architecture/EXECUTION_SCOPED_INFERENCE_GATEWAY.md)
-for the security contract and implementation gates. Do not copy the key into
-global environment variables, harness configuration files, task descriptions,
-or logs.
+for the security contract and remaining implementation gates. Do not copy the
+key into global environment variables, harness configuration files, task
+descriptions, or logs.
