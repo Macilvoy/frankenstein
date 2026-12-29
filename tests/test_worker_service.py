@@ -443,7 +443,8 @@ def test_partial_pre_readiness_recovery_is_preserved_across_start_retry():
     assert ready_snapshot["ready"] is True
     assert ready_snapshot["active_execution_count"] == 1
     assert ready_snapshot["recovered"] == 1
-    assert worker.recovery_calls == 4
+    # The retained session consumes one slot, so retry scans only one more item.
+    assert worker.recovery_calls == 3
     assert worker.polled == []
 
     service.run_once()
