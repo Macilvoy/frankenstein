@@ -299,7 +299,11 @@ class ProjectLocationStorage:
                 f"Cannot read registry file '{path}': {exc}"
             ) from exc
 
-        return raw, self._decode_and_validate(raw, path)
+        document = self._decode_and_validate(raw, path)
+        # JSON Schema cannot express registry-wide relationships. Validate
+        # those before a file can be trusted as either primary or backup.
+        self._from_document(document)
+        return raw, document
 
     def _atomic_write(self, destination: Path, content: bytes) -> None:
         """Write bytes through a temporary file in the destination directory."""
