@@ -2183,9 +2183,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     # Read-only environment operations must not bootstrap the orchestration
     # runtime or start PostgreSQL. Keep them independent of database config.
-    if args.command == "doctor" or (
-        args.command == "environment"
-        and args.environment_action in {"inspect", "plan"}
+    if (
+        args.command == "doctor"
+        or (
+            args.command == "services"
+            and args.service_action in {None, "list"}
+        )
+        or (
+            args.command == "environment"
+            and args.environment_action in {"inspect", "plan"}
+        )
     ):
         environment = None
         try:
