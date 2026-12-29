@@ -59,7 +59,7 @@ Registering another checkout requires:
 - An accessible directory.
 - A valid `.frankenstein/project.yaml`.
 - A matching project ID.
-- A path not already registered.
+- A canonical path not already registered anywhere in the registry, including under another logical project. Path comparison normalizes separators and relative segments and is case-insensitive on Windows.
 
 The user explicitly selects the active checkout. Active checkout selection is maintained per logical project.
 
@@ -132,9 +132,11 @@ Maintain a backup of the last valid registry. Validate the primary registry duri
 
 Recovery must:
 
-- Preserve malformed or unsupported registry files.
+- Validate both the registry schema and registry-wide domain invariants before trusting either the primary file or its backup. These invariants include unique location IDs and unique normalized canonical checkout paths across all projects.
+- Preserve malformed, unsupported, or domain-invalid registry files.
+- Never restore a schema-valid but domain-invalid backup over the primary file.
 - Never silently overwrite the only surviving copy of malformed data.
-- Restore from a validated backup only when the primary registry is invalid.
+- Restore from a fully validated backup only when the primary registry is invalid.
 - Report a clear error if neither the primary registry nor its backup is valid.
 
 Registry corruption must never silently result in an empty registry or loss of registrations.
