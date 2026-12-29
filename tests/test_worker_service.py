@@ -400,6 +400,55 @@ def test_pre_readiness_recovery_restores_sessions_before_service_is_ready():
     assert snapshot["recovered"] == 1
 
 
+
+def test_partial_pre_readiness_recovery_is_preserved_across_start_retry():
+    recovered = Session("task-before-failure", "attempt-before-failure")
+
+    class IntermittentRecoveryWorker(FakeWorker):
+        def __init__(self):
+            super().__init__()
+            self.recovery_calls = 0
+
+        def recover_next_execution(self):
+            self.recovery_calls += 1
+            if self.recovery_calls == 1:
+                return recovered
+            if self.recovery_calls == 2:
+                raise HarnessWorkerError("temporary supervisor reconnect failure")
+            return None
+
+    worker = IntermittentRecoveryWorker()
+    service = WorkerService(
+        worker,
+        recover_before_ready=True,
+        max_active_executions=2,
+        max_recoveries_per_cycle=2,
+    )
+
+    with pytest.raises(
+        HarnessWorkerError,
+        match="temporary supervisor reconnect failure",
+    ):
+        service.start()
+
+    failed_snapshot = service.snapshot()
+    assert failed_snapshot["state"] == "created"
+    assert failed_snapshot["ready"] is False
+    assert failed_snapshot["active_execution_count"] == 1
+    assert failed_snapshot["active_task_ids"] == ["task-before-failure"]
+    assert worker.polled == []
+
+    ready_snapshot = service.start()
+    assert ready_snapshot["state"] == "running"
+    assert ready_snapshot["ready"] is True
+    assert ready_snapshot["active_execution_count"] == 1
+    assert ready_snapshot["recovered"] == 1
+    assert worker.recovery_calls == 4
+    assert worker.polled == []
+
+    service.run_once()
+    assert worker.polled == [recovered]
+
 def test_pre_readiness_recovery_failure_keeps_service_unready():
     class FailingRecoveryWorker(FakeWorker):
         def recover_next_execution(self):
