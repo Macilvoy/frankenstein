@@ -135,7 +135,7 @@ elsewhere in the roadmap.
    - Establish quality, reliability, and efficiency baselines.
 
 4. **Complete shared platform and interface foundations.**
-   - Implement Environment/Runtime Manager lifecycle capabilities.
+   - Implement Environment/Runtime Manager lifecycle capabilities. Read-only `frank doctor`, `frank services list`, and environment inspect/plan use the lightweight Environment Manager path without bootstrapping the application runtime or starting PostgreSQL; M42's target-Windows smoke test confirms managed PostgreSQL is reported ready/healthy without restart.
    - Stabilize the shared Control API and make the CLI use shared
      application-service boundaries for essential operations.
    - The initial authenticated IPv4-loopback HTTP transport and dependency-free
