@@ -3540,9 +3540,7 @@ PR [#48](https://github.com/Macilvoy/frankenstein/pull/48) is merged.
 Windows regression run [#355](https://github.com/Macilvoy/frankenstein/actions/runs/52329142961)
 passed on Python 3.12 and 3.13.
 
-**Next:** validate the AppContainer wrapper on Windows, capture actual
-installed Hermes 1.0.2 and OMP 19.8.6 request behavior without storing prompts
-or credentials, and complete real local inference with both harnesses.
+**Operator-managed / deferred:** Hermes and OMP model/provider configuration is now performed manually by the operator. Frankenstein development does not schedule further local harness setup, protocol-capture, or real-inference acceptance work. Existing opt-in gateway code remains disabled by default.
 
 
 ## M39.4 — AppContainer-local HTTP bridge and opt-in Hermes/OMP wiring (implemented; runtime validation pending)
@@ -3589,12 +3587,7 @@ matching project/task profile. If operational testing requires non-secret
 user settings, add them through a narrow allowlist rather than copying whole
 user profiles.
 
-**Still pending:** PR #52 Windows CI; target-machine AppContainer IPC
-acceptance; capture the actual installed Hermes 1.0.2 and OMP 19.8.6 wire
-protocols; verify the private configuration schemas against those installed
-versions; and run the real-inference acceptance script against the local
-Unsloth endpoint with both harnesses. Automatic delivery remains disabled
-until those gates pass.
+**Operator-managed / deferred:** target-machine AppContainer IPC, installed harness protocol capture, private profile-schema validation, and real local inference acceptance are not active Frankenstein development gates. Automatic credential delivery remains disabled; no production harness integration is claimed.
 
 
 ## Automatic local model discovery and selection
@@ -3615,10 +3608,7 @@ listed. An ambiguous multi-model catalog fails closed unless
 `FRANKENSTEIN_LOCAL_MODEL_ID` explicitly selects an advertised model. Context
 and output limits are applied only when the endpoint supplies them.
 
-**Validation still required:** Windows CI for parser, credential, lifecycle,
-gateway, wrapper, and Hindsight behavior; then target-machine acceptance with
-the installed Unsloth server, Hermes 1.0.2, and OMP 19.8.6. Automatic inference
-delivery remains opt-in until that acceptance passes.
+**Validation status:** hosted Windows CI covers the parser, credential, lifecycle, gateway, wrapper, and Hindsight code. Target-machine Hermes/OMP model setup and inference acceptance are operator-managed and deferred; automatic inference delivery remains opt-in and disabled by default.
 
 
 ### Operational scope decision — local harness model setup (2026-12-29)
@@ -3650,7 +3640,5 @@ Unexpected exceptions during optional Context Engine provider activation are
 recorded as application diagnostics and do not prevent worker-service
 construction. Provider startup is attempted once per application session;
 partial startup is not repeated. A task that explicitly requires an unavailable
-provider still fails closed during retrieval. Focused regression coverage and
-the full Windows Python 3.12/3.13 matrix are required before this milestone is
-marked complete.
+provider still fails closed during retrieval. Focused regression coverage and the full Windows Python 3.12/3.13 matrix passed in [run #52412921743](https://github.com/Macilvoy/frankenstein/actions/runs/52412921743).
 
