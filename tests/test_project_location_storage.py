@@ -565,14 +565,19 @@ def test_storage_rejects_duplicate_location_uuids_across_projects(tmp_path):
         storage.load()
 
 
-
-def test_storage_rejects_duplicate_canonical_checkout_paths_across_projects(tmp_path):
+def test_storage_rejects_duplicate_canonical_checkout_paths_across_projects(
+    tmp_path,
+):
     import json
 
     storage = ProjectLocationStorage(tmp_path / "registry")
     shared_path = Path("C:/projects/shared")
-    first = make_data("project-one", path=shared_path).projects["project-one"]
-    second = make_data("project-two", path=shared_path).projects["project-two"]
+    first = make_data("project-one", path=shared_path).projects[
+        "project-one"
+    ]
+    second = make_data("project-two", path=shared_path).projects[
+        "project-two"
+    ]
     data = ProjectLocationRegistryData(
         schema_version=1,
         projects={"project-one": first, "project-two": second},
