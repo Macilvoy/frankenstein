@@ -1829,6 +1829,48 @@ def test_worker_stop_does_not_accept_process_exit_without_can_exit(monkeypatch, 
     assert "did not confirm a clean shutdown" in capsys.readouterr().err
 
 
+def test_services_list_does_not_bootstrap_application_or_start_postgresql(monkeypatch, capsys):
+    from core import cli
+
+    calls = []
+    closed = []
+
+    class ReadOnlyServices:
+        def list_services(self):
+            return (SimpleNamespace(identifier="postgresql"),)
+
+        def inspect(self, identifier):
+            calls.append(identifier)
+            return SimpleNamespace(
+                state="ready",
+                ownership="frankenstein_managed",
+                healthy=True,
+                diagnostic="Managed PostgreSQL cluster is running and ready.",
+            )
+
+    class ReadOnlyEnvironment:
+        services = ReadOnlyServices()
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(cli, "EnvironmentManager", ReadOnlyEnvironment)
+    monkeypatch.setattr(
+        cli,
+        "_create_cli_application",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("services list must not create the application runtime")
+        ),
+    )
+
+    assert cli.main(["services", "list"]) == 0
+    assert calls == ["postgresql"]
+    assert closed == [True]
+    output = capsys.readouterr().out
+    assert "postgresql: ready" in output
+    assert "Managed PostgreSQL cluster is running and ready." in output
+
+
 def test_doctor_does_not_bootstrap_application_or_start_postgresql(monkeypatch):
     from core import cli
 
