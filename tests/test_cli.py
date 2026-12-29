@@ -68,6 +68,83 @@ def test_worker_run_can_explicitly_request_persistent_mode():
     assert args.persistent is True
 
 
+def test_cli_parses_project_create_command(tmp_path):
+    args = _build_parser().parse_args([
+        "project", "create", str(tmp_path / "demo"),
+        "--id", "demo-project", "--name", "Demo Project",
+        "--type", "python", "--harness", "hermes",
+    ])
+    assert args.command == "project"
+    assert args.project_action == "create"
+    assert args.project_id == "demo-project"
+    assert args.project_type == "python"
+    assert args.harness == "hermes"
+
+
+def test_project_create_writes_metadata_and_registers_without_application_bootstrap(
+    monkeypatch, tmp_path, capsys
+):
+    from core import cli
+
+    calls = []
+    class StubRegistry:
+        def create_project(self, path, *, manifest, roles, resource_lock):
+            calls.append((Path(path), manifest, roles, resource_lock))
+            return SimpleNamespace(
+                display_path=Path(path),
+                location_id="location-123",
+            )
+
+    monkeypatch.setattr(cli, "ProjectLocationRegistry", StubRegistry)
+    monkeypatch.setattr(
+        cli, "_create_cli_application",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("project create must not start the application runtime")
+        ),
+    )
+
+    checkout = tmp_path / "new-project"
+    assert main([
+        "project", "create", str(checkout),
+        "--id", "new-project", "--name", "New Project",
+        "--type", "generic", "--harness", "hermes",
+    ]) == 0
+
+    assert checkout.is_dir()
+    assert len(calls) == 1
+    path, manifest, roles, resource_lock = calls[0]
+    assert path == checkout
+    assert manifest["id"] == "new-project"
+    assert manifest["name"] == "New Project"
+    assert roles["roles"]["executor"]["harnesses"][0]["name"] == "hermes"
+    assert resource_lock["resources"][0]["id"] == "core.safety-baseline"
+    output = capsys.readouterr().out
+    assert "Project created and checkout registered." in output
+    assert "Location ID: location-123" in output
+
+
+def test_project_create_preserves_existing_directory_contents_on_failure(
+    monkeypatch, tmp_path
+):
+    from core import cli
+    from core.projects.location_registry import ProjectLocationRegistryError
+
+    class FailingRegistry:
+        def create_project(self, *args, **kwargs):
+            raise ProjectLocationRegistryError("registration rejected")
+
+    monkeypatch.setattr(cli, "ProjectLocationRegistry", FailingRegistry)
+    checkout = tmp_path / "existing"
+    checkout.mkdir()
+    existing_file = checkout / "README.md"
+    existing_file.write_text("keep", encoding="utf-8")
+
+    assert main([
+        "project", "create", str(checkout), "--id", "demo-project",
+    ]) == 1
+    assert existing_file.read_text(encoding="utf-8") == "keep"
+
+
 def test_cli_parses_service_start_command():
     args = _build_parser().parse_args(["services", "start", "postgresql"])
     assert args.command == "services"
