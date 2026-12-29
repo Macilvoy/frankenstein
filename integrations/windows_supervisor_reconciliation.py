@@ -36,7 +36,8 @@ class PostgresSupervisorReconciliationStore:
     sequence to the terminal database state.
     """
 
-    _TERMINAL_TASKS = frozenset({"completed", "failed", "cancelled"})
+    # WAITING is terminal for this attempt even though the task may resume later.
+    _TERMINAL_TASKS = frozenset({"completed", "failed", "cancelled", "waiting"})
     _TERMINAL_ATTEMPTS = frozenset({"succeeded", "failed", "interrupted", "cancelled"})
     _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 

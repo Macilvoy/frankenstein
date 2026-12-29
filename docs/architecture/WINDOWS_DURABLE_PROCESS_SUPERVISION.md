@@ -130,6 +130,12 @@ acknowledged only after the execution result and task/attempt terminal state
 are durably persisted. The supervisor must not delete the spool before that
 acknowledgement.
 
+A task in `waiting` is terminal for its current execution attempt: the
+attempt result and captured output are durable and the detached supervisor may
+be acknowledged. The task itself is not terminal and may later transition back
+to `executing` for another attempt. Supervisor reconciliation therefore treats
+`waiting` as a valid finalized task/attempt pair for per-execution ACK evidence.
+
 ## Lifecycle and failure rules
 
 1. Prepare: persist dispatch intent and a pending supervisor identity before
