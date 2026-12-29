@@ -4,6 +4,7 @@ import argparse
 from uuid import uuid4
 
 from core.application import _context_security_for_project, create_application
+from core.cli import _default_global_resource_root
 from core.context.models import ContextRequest
 
 
@@ -22,7 +23,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    application = create_application(auto_activate_integrations=True)
+    application = create_application(
+        auto_activate_integrations=True,
+        global_resource_root=_default_global_resource_root(),
+    )
     try:
         application._start_context_providers()
         startup_diagnostics = application.diagnostics
