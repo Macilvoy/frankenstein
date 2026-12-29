@@ -30,7 +30,11 @@ an existing initialized managed cluster.
 ## Ownership boundary
 
 Automatic start/stop is restricted to the Frankenstein-managed PostgreSQL
-runtime and data directory. A healthy user-owned PostgreSQL service may be
+runtime and data directory. For registered Windows services, ownership is
+derived from the executable portion of the service's `ImagePath` (which may
+include quoted paths and trailing arguments) and checked as a path-component
+boundary beneath the managed runtime. A similarly prefixed sibling directory
+does not count as managed. A healthy user-owned PostgreSQL service may be
 observed/reused where supported, but Frankenstein will not start or modify a
 stopped user-owned service. This avoids taking lifecycle ownership of an
 unrelated database installation.

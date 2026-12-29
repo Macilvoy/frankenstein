@@ -126,10 +126,26 @@ class WindowsPostgreSQLAdapter:
             / "postgresql"
         )
 
-        normalized = os.path.normcase(os.path.abspath(image_path))
+        # Windows service ImagePath values commonly contain a quoted
+        # executable followed by arguments. Ownership is determined from the
+        # executable path only, never from the complete command line.
+        executable_match = re.match(
+            r'^\s*(?:"([^"]+)"|(\S+))',
+            image_path,
+        )
+        if executable_match is None:
+            return False
+        executable_path = executable_match.group(1) or executable_match.group(2)
+
+        normalized = os.path.normcase(os.path.abspath(executable_path))
         root = os.path.normcase(os.path.abspath(str(managed_root)))
 
-        return normalized.startswith(root)
+        try:
+            return os.path.commonpath((normalized, root)) == root
+        except ValueError:
+            # Different Windows drives (or otherwise incomparable paths)
+            # cannot establish ownership.
+            return False
 
     @staticmethod
     def _portable_installations() -> tuple[tuple[str, str | None], ...]:

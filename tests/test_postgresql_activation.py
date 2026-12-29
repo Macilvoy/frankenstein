@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from core.application import ApplicationRuntime
+from core.environment.postgresql import WindowsPostgreSQLAdapter
 from core.environment.services import (
     ManagedServiceSpec,
     ServiceInspection,
@@ -126,3 +129,35 @@ def test_application_activation_fails_closed_when_postgresql_cannot_start():
         raise AssertionError("Application activation must fail when PostgreSQL is unavailable.")
 
     assert adapter.start_calls == 1
+
+
+
+@pytest.mark.parametrize(
+    ("image_path", "expected"),
+    [
+        ("{managed}/18/bin/postgres.exe", True),
+        ('"{managed}/18/bin/postgres.exe" -D "{data}"', True),
+        ("{sibling}/18/bin/postgres.exe", False),
+        ("{outside}/postgres.exe", False),
+    ],
+)
+def test_postgresql_service_ownership_uses_executable_path_boundary(
+    tmp_path, monkeypatch, image_path, expected
+):
+    local_app_data = tmp_path / "LocalAppData"
+    managed = (
+        local_app_data / "Frankenstein" / "runtime" / "postgresql"
+    )
+    sibling = managed.with_name("postgresql-unrelated")
+    outside = tmp_path / "OtherRuntime"
+    data = local_app_data / "Frankenstein" / "data" / "postgresql" / "18"
+    monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
+
+    rendered = image_path.format(
+        managed=managed,
+        sibling=sibling,
+        outside=outside,
+        data=data,
+    )
+
+    assert WindowsPostgreSQLAdapter._is_managed(rendered) is expected
