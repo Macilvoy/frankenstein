@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from uuid import uuid4
 
 from core.application import _context_security_for_project, create_application
