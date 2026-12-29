@@ -25,7 +25,8 @@ def main() -> int:
 
     application = create_application(auto_activate_integrations=True)
     try:
-        startup_diagnostics = application._start_context_providers()
+        application._start_context_providers()
+        startup_diagnostics = application.diagnostics
         print("Context provider startup:")
         if startup_diagnostics:
             for message in startup_diagnostics:
