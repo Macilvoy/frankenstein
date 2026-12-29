@@ -170,7 +170,35 @@ class HindsightMemoryProvider:
             raise ValueError("Credential provider and reference must be configured together.")
         if credential_provider is not None and credential_reference.provider != "os_credential_store":
             raise ValueError("Managed Hindsight credentials must use the native OS credential store.")
-        if not isinstance(local_model_base_url, str) or not local_model_base_url.startswith(("http://127.0.0.1:", "http://localhost:")) or not local_model_base_url.endswith("/v1"):
+        if not isinstance(local_model_base_url, str):
+            raise ValueError("Local model base URL must be a loopback OpenAI-compatible /v1 endpoint.")
+        try:
+            parsed_model_url = urlsplit(local_model_base_url)
+            model_host = parsed_model_url.hostname
+            model_port = parsed_model_url.port
+            model_host_is_loopback = (
+                model_host is not None
+                and (
+                    model_host.casefold() == "localhost"
+                    or ipaddress.ip_address(model_host).is_loopback
+                )
+            )
+        except (AttributeError, ValueError):
+            model_host_is_loopback = False
+            model_host = None
+            model_port = None
+            parsed_model_url = None
+        if (
+            parsed_model_url is None
+            or parsed_model_url.scheme != "http"
+            or not model_host_is_loopback
+            or parsed_model_url.username is not None
+            or parsed_model_url.password is not None
+            or parsed_model_url.query
+            or parsed_model_url.fragment
+            or parsed_model_url.path != "/v1"
+            or (model_port is not None and not 1 <= model_port <= 65535)
+        ):
             raise ValueError("Local model base URL must be a loopback OpenAI-compatible /v1 endpoint.")
         if local_model_name is not None and (
             not isinstance(local_model_name, str) or not local_model_name.strip()
@@ -180,13 +208,12 @@ class HindsightMemoryProvider:
         self.credential_reference = credential_reference
         self.local_model_base_url = local_model_base_url
         self.local_model_name = local_model_name
-        parsed_model_url = urlsplit(local_model_base_url)
-        discovery_host = parsed_model_url.hostname or "127.0.0.1"
+        discovery_host = model_host or "127.0.0.1"
         if discovery_host.casefold() == "localhost":
             discovery_host = "127.0.0.1"
         self.local_model_discovery = local_model_discovery or LocalOpenAIModelDiscovery(
             host=discovery_host,
-            port=parsed_model_url.port or 8888,
+            port=model_port or 80,
         )
         self._active_local_model_name: str | None = None
         self._opener = build_opener(_RejectRedirects())
