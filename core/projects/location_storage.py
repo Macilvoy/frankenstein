@@ -172,6 +172,7 @@ class ProjectLocationStorage:
     ) -> None:
         """Validate relationships that JSON Schema cannot express."""
         seen_location_ids = set()
+        seen_canonical_paths = set()
 
         for project_id, project in data.projects.items():
             if project.project_id != project_id:
@@ -193,6 +194,16 @@ class ProjectLocationStorage:
 
                 seen_location_ids.add(location_id)
                 project_location_ids.add(location_id)
+
+                canonical_path_key = os.path.normcase(
+                    os.path.normpath(str(location.canonical_path))
+                )
+                if canonical_path_key in seen_canonical_paths:
+                    raise ProjectLocationStorageError(
+                        "Duplicate canonical checkout path across registry: "
+                        f"'{location.canonical_path}'."
+                    )
+                seen_canonical_paths.add(canonical_path_key)
 
             if (
                 project.active_location_id is not None
@@ -288,7 +299,11 @@ class ProjectLocationStorage:
                 f"Cannot read registry file '{path}': {exc}"
             ) from exc
 
-        return raw, self._decode_and_validate(raw, path)
+        document = self._decode_and_validate(raw, path)
+        # JSON Schema cannot express registry-wide relationships. Validate
+        # those before a file can be trusted as either primary or backup.
+        self._from_document(document)
+        return raw, document
 
     def _atomic_write(self, destination: Path, content: bytes) -> None:
         """Write bytes through a temporary file in the destination directory."""

@@ -321,9 +321,11 @@ def test_update_applies_change_under_storage_transaction(tmp_path):
 
     def update(current):
         projects = dict(current.projects)
-        projects["another-project"] = make_data(
-            "another-project"
-        ).projects["another-project"]
+        projects["another-project"] = RegisteredProject(
+            project_id="another-project",
+            locations=(),
+            active_location_id=None,
+        )
 
         return ProjectLocationRegistryData(
             schema_version=1,
@@ -563,3 +565,66 @@ def test_storage_rejects_duplicate_location_uuids_across_projects(tmp_path):
         match="Duplicate location UUID",
     ):
         storage.load()
+
+
+def test_storage_rejects_duplicate_canonical_checkout_paths_across_projects(
+    tmp_path,
+):
+    import json
+
+    storage = ProjectLocationStorage(tmp_path / "registry")
+    shared_path = Path("C:/projects/shared")
+    first = make_data("project-one", path=shared_path).projects[
+        "project-one"
+    ]
+    second = make_data("project-two", path=shared_path).projects[
+        "project-two"
+    ]
+    data = ProjectLocationRegistryData(
+        schema_version=1,
+        projects={"project-one": first, "project-two": second},
+    )
+    storage.registry_dir.mkdir(parents=True)
+    storage.registry_path.write_text(
+        json.dumps(storage._to_document(data)),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ProjectLocationStorageError,
+        match="Duplicate canonical checkout path",
+    ):
+        storage.load()
+
+
+def test_backup_with_duplicate_checkout_paths_is_not_restored(tmp_path):
+    import json
+
+    storage = ProjectLocationStorage(tmp_path / "registry")
+    shared_path = Path("C:/projects/shared")
+    first = make_data("project-one", path=shared_path).projects[
+        "project-one"
+    ]
+    second = make_data("project-two", path=shared_path).projects[
+        "project-two"
+    ]
+    invalid_backup = storage._to_document(
+        ProjectLocationRegistryData(
+            schema_version=1,
+            projects={"project-one": first, "project-two": second},
+        )
+    )
+    storage.registry_dir.mkdir(parents=True)
+    corrupt_primary = b"{invalid primary"
+    backup_bytes = (json.dumps(invalid_backup) + "\n").encode("utf-8")
+    storage.registry_path.write_bytes(corrupt_primary)
+    storage.backup_path.write_bytes(backup_bytes)
+
+    with pytest.raises(
+        ProjectLocationStorageError,
+        match="Neither the primary registry nor its backup is valid",
+    ):
+        storage.load()
+
+    assert storage.registry_path.read_bytes() == corrupt_primary
+    assert storage.backup_path.read_bytes() == backup_bytes
