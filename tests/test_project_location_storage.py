@@ -321,9 +321,11 @@ def test_update_applies_change_under_storage_transaction(tmp_path):
 
     def update(current):
         projects = dict(current.projects)
-        projects["another-project"] = make_data(
-            "another-project"
-        ).projects["another-project"]
+        projects["another-project"] = RegisteredProject(
+            project_id="another-project",
+            locations=(),
+            active_location_id=None,
+        )
 
         return ProjectLocationRegistryData(
             schema_version=1,
