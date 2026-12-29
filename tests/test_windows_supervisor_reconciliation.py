@@ -483,3 +483,23 @@ def test_supervisor_reconciliation_error_exposes_only_stable_reason_code():
     assert error.code == "task_attempt_missing"
     with pytest.raises(ValueError, match="Invalid supervisor reconciliation error code"):
         SupervisorReconciliationError("unsafe", code="arbitrary-detail")
+
+
+def test_has_terminal_ack_accepts_waiting_task_with_terminal_current_attempt():
+    store, state = make_store()
+    state["ack_identity"] = ("waiting", ATTEMPT, "succeeded", EXECUTION, TASK, ATTEMPT)
+
+    assert store.has_terminal_ack(
+        execution_id=EXECUTION, task_id=TASK, attempt_id=ATTEMPT,
+    ) is True
+
+
+def test_persist_terminal_ack_accepts_waiting_task_with_terminal_current_attempt():
+    store, state = make_store(
+        identity=("waiting", ATTEMPT, "succeeded", EXECUTION),
+    )
+
+    assert persist(store) is True
+    assert state["insert_params"] == (
+        EXECUTION, TASK, ATTEMPT, 4, DIGEST, 19
+    )
