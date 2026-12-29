@@ -210,7 +210,7 @@ Require explicit confirmation for destructive lifecycle operations.
 7. Integrate registry resolution with project runtime.
 8. Resolve and validate `source_root`.
 9. Integrate task checkout pinning with orchestration, context, and memory.
-10. Implement the project management interface.
+10. Implement the project management interface. The standalone CLI now provides `project create`, `project register`, and `project list`; creation uses the atomic registry operation. A dedicated dashboard project-management workflow remains future work.
 
 
 
