@@ -594,11 +594,11 @@ class ContextEngine:
             # credential values echoed by HTTP clients to reach task output.
             detail = " ".join(str(exc).split())[:240]
             detail = re.sub(
-                r"(?i)(api[_ -]?key|authorization|token|password)\\s*[:=]\\s*[^,;\\s]+",
-                r"\\1=[redacted]",
+                r"(?i)(api[_ -]?key|authorization|token|password)\s*[:=]\s*[^,;\s]+",
+                r"\1=[redacted]",
                 detail,
             )
-            detail = re.sub(r"(?i)bearer\\s+[^,;\\s]+", "Bearer [redacted]", detail)
+            detail = re.sub(r"(?i)bearer\s+[^,;\s]+", "Bearer [redacted]", detail)
             suffix = f": {detail}" if detail else ""
             report(
                 "unavailable",
