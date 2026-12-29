@@ -71,7 +71,8 @@ def main() -> int:
                 f"admitted={diagnostic.records_admitted}; "
                 f"scope_rejected={diagnostic.records_rejected_scope}; "
                 f"invalid_rejected={diagnostic.records_rejected_invalid}; "
-                f"required={diagnostic.required}"
+                f"required={diagnostic.required}; "
+                f"detail={diagnostic.message}"
             )
 
         print("\nAdmitted context records:")
