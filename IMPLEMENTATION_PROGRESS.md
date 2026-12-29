@@ -1706,3 +1706,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Both sources are marked required; the test confirms successful provider diagnostics and a satisfied required-provider contract.
 - This closes a gap in automated coverage between provider startup/lifecycle tests and Context Engine record admission. It uses deterministic provider doubles and does not claim live Hindsight API or installed OpenWiki acceptance.
 - Target-Windows live retrieval against the configured Hindsight service and the project's populated OpenWiki wiki remains pending.
+
+
+## M46 — Read-only target-machine context-provider acceptance tool (implementation added; live verification pending, 2026-12-29)
+
+- Added `scripts/accept_context_providers.py` and `docs/operations/CONTEXT_PROVIDER_ACCEPTANCE.md`.
+- The script activates the normal Context Engine providers, builds a request against a verified registered project checkout, and reports provider diagnostics plus the actual Hindsight/OpenWiki records admitted into context.
+- Hindsight uses the project's deterministic bank and read-only `memory:read` authorization. OpenWiki uses verified-checkout retrieval. The script performs no Hindsight writes, wiki generation, worker dispatch, or routing changes; it closes only processes started by the application.
+- A successful result requires at least one admitted record from each provider and satisfied required-source checks. This distinguishes useful retrieval from process readiness.
+- The script is designed for one target-machine run; Hindsight recall can still be slow depending on the local model endpoint. Live target-Windows execution remains pending.
