@@ -66,6 +66,7 @@ def test_hindsight_local_model_url_accepts_loopback_ipv4_ipv6_and_localhost():
     for url, expected_host, expected_port in (
         ("http://127.0.0.1:8888/v1", "127.0.0.1", 8888),
         ("http://localhost:9000/v1", "127.0.0.1", 9000),
+        ("http://localhost/v1", "127.0.0.1", 80),
         ("http://[::1]:8888/v1", "::1", 8888),
     ):
         provider = HindsightMemoryProvider(
