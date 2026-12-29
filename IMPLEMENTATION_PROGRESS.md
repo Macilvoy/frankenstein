@@ -1688,3 +1688,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Merged PR #69 as `42fc31c17d85c41d32dfc548224f5d404273d89c`.
 - Exact-head Windows CI run [#52562720522](https://github.com/Macilvoy/frankenstein/actions/runs/52562720522), attempt 2: Python 3.12 and 3.13 each passed **2,965 tests, 62 skipped**, and the native AppContainer profile-path acceptance passed on both. The first attempt had one non-reproducing Python 3.13 failure in the existing concurrent credential-audit append test; the failed job passed on rerun.
 - Target-machine smoke test reported by the user on 2026-12-29: `frank project create .\\my-project --id my-project --name "My Project" --type python --harness hermes` succeeded, returned checkout location ID `9369d5ec-afcc-4d32-bd8a-94be1f60d0d1`, and `frank project list` showed both the existing `frankenstein` checkout and the new `my-project` checkout. Automatic registration is therefore verified on the target Windows machine.
+
+
+## M44 — Target-Windows PostgreSQL startup idempotency (verified, 2026-12-29)
+
+- User-reported target-machine command: `\.venv\Scripts\frank.exe services start postgresql`.
+- Output: `postgresql: ready (healthy)` followed by `Service already healthy.`
+- This confirms the service-start operation recognizes and reuses the already healthy managed PostgreSQL instance instead of attempting a redundant restart.
+- Together with the prior `services list` smoke test, read-only health inspection and idempotent start against an already-running cluster are verified on the target Windows machine.
+- Clean stopped-cluster startup and stale-PID recovery remain separate acceptance cases; this test did not exercise either.
