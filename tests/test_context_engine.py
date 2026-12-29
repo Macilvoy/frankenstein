@@ -248,7 +248,27 @@ def test_local_context_provider_outage_is_non_fatal():
         "unavailable",
         "unavailable",
     ]
+    assert all("ConnectionError" in item.message for item in result.provider_diagnostics)
+    assert all("local service is stopped" in item.message for item in result.provider_diagnostics)
     assert result.required_providers_satisfied
+
+
+def test_provider_failure_diagnostics_redact_common_credentials():
+    class UnavailableProvider:
+        def retrieve(self, request):
+            raise RuntimeError("request failed: api_key=secret-value")
+
+    result = ContextEngine(memory_provider=UnavailableProvider()).build(
+        ContextRequest(
+            task_id="task-provider-redaction",
+            task_description="Check safe diagnostics",
+        )
+    )
+
+    message = result.provider_diagnostics[0].message
+    assert "RuntimeError" in message
+    assert "api_key=[redacted]" in message
+    assert "secret-value" not in message
 
 
 
