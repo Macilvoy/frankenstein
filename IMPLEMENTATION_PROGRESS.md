@@ -1677,3 +1677,14 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Exact-head Windows CI for PR #67 passed on Python 3.12 and 3.13; the change was merged to `main` as `aa75ba8ebfc231952bacc01d7d30fc38a3499f58`.
 - Target-Windows smoke test reported by the user on 2026-12-29: `frank services list` completed and reported `postgresql: ready [frankenstein_managed; healthy]`, with the managed-cluster readiness diagnostic. The existing PostgreSQL process was reused and was not restarted.
 - This verifies read-only service inspection and current-cluster health. It does not claim stopped-cluster activation, stale-PID recovery, or Hindsight/OpenWiki provider retrieval acceptance.
+
+
+## M43 — Project management CLI and automatic checkout registration (implementation complete; Windows CI passed, 2026-12-29)
+
+- Added `frank project create`: creates a project manifest, starter executor role, and safety-baseline resource lock, then calls `ProjectLocationRegistry.create_project()` so metadata creation and checkout registration are one rollback-safe operation.
+- Added `frank project register` for existing manifests and `frank project list` for local registry inspection. Project commands run without bootstrapping the full application or PostgreSQL.
+- New checkout directories are created only at the requested leaf path; existing checkout contents are preserved. A failed creation removes only metadata created by the registry operation and a newly created empty leaf directory.
+- Added CLI regression coverage and documented the command, options, defaults, and limitations in the README and `docs/operations/PROJECT_MANAGEMENT.md`.
+- Merged PR #69 as `42fc31c17d85c41d32dfc548224f5d404273d89c`.
+- Exact-head Windows CI run [#52562720522](https://github.com/Macilvoy/frankenstein/actions/runs/52562720522), attempt 2: Python 3.12 and 3.13 each passed **2,965 tests, 62 skipped**, and the native AppContainer profile-path acceptance passed on both. The first attempt had one non-reproducing Python 3.13 failure in the existing concurrent credential-audit append test; the failed job passed on rerun.
+- Target-machine execution of the new CLI commands remains to be confirmed after the user pulls the merged changes.
