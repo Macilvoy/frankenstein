@@ -41,6 +41,41 @@ def test_context_engine_starts_and_closes_session_providers():
     assert memory.closed == knowledge.closed == 1
 
 
+def test_hindsight_local_model_url_requires_a_parsed_loopback_origin():
+    import pytest
+
+    invalid_urls = (
+        "http://127.0.0.1:8888@attacker.example/v1",
+        "http://127.0.0.1:8888.attacker.example/v1",
+        "http://localhost:8888@attacker.example/v1",
+        "http://attacker.example/v1",
+        "https://127.0.0.1:8888/v1",
+        "http://127.0.0.1:8888/v1?redirect=https://attacker.example",
+        "http://127.0.0.1:8888/v1#fragment",
+        "http://127.0.0.1:8888/other",
+    )
+    for url in invalid_urls:
+        with pytest.raises(ValueError, match="loopback OpenAI-compatible"):
+            HindsightMemoryProvider(
+                HindsightMemoryConfig(),
+                local_model_base_url=url,
+            )
+
+
+def test_hindsight_local_model_url_accepts_loopback_ipv4_ipv6_and_localhost():
+    for url, expected_host, expected_port in (
+        ("http://127.0.0.1:8888/v1", "127.0.0.1", 8888),
+        ("http://localhost:9000/v1", "127.0.0.1", 9000),
+        ("http://[::1]:8888/v1", "::1", 8888),
+    ):
+        provider = HindsightMemoryProvider(
+            HindsightMemoryConfig(),
+            local_model_base_url=url,
+        )
+        assert provider.local_model_discovery.host == expected_host
+        assert provider.local_model_discovery.port == expected_port
+
+
 def test_hindsight_reuses_healthy_user_owned_endpoint_without_owning_it(monkeypatch):
     provider = HindsightMemoryProvider(
         HindsightMemoryConfig(),
