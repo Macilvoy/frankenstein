@@ -87,3 +87,39 @@ def test_hindsight_redetects_model_and_restarts_only_its_managed_child(monkeypat
     assert discovery.calls == 2
     assert "HINDSIGHT_API_LLM_API_KEY" not in __import__("os").environ
     provider.close()
+
+def test_hindsight_reports_safe_local_model_discovery_reason():
+    from integrations.local_model_endpoint import LocalModelDiscoveryError
+    from core.context.hindsight import HindsightProviderError
+
+    class FailingDiscovery:
+        def discover(self, api_key, *, preferred_model_id=None):
+            raise LocalModelDiscoveryError(
+                "Local model endpoint reports multiple models but does not identify the active model."
+            )
+
+    provider = HindsightMemoryProvider(
+        HindsightMemoryConfig(),
+        executable="hindsight-api",
+        credential_provider=_CredentialProvider(),
+        credential_reference=CredentialReference(
+            id="local-model-api-key",
+            scope="user-global",
+            provider="os_credential_store",
+            key="local-model-api-key",
+            type="api_key",
+        ),
+        local_model_discovery=FailingDiscovery(),
+    )
+
+    try:
+        try:
+            provider.start()
+        except HindsightProviderError as exc:
+            assert "multiple models" in str(exc)
+            assert "Hindsight was not started" in str(exc)
+        else:
+            raise AssertionError("Expected model discovery failure.")
+    finally:
+        provider.close()
+
