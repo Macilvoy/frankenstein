@@ -1668,3 +1668,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - Updated the local context operations guide with the optional-provider startup contract.
 - Exact-head Windows CI run [#52412921743](https://github.com/Macilvoy/frankenstein/actions/runs/52412921743) passed on Python 3.12 and 3.13.
 
+
+
+## M42 — Read-only managed-service inspection (implementation and target-Windows smoke test complete, 2026-12-29)
+
+- Routed `frank services list` through the lightweight read-only Environment Manager path, alongside `doctor` and environment inspect/plan. Listing services no longer constructs the full application runtime or activates PostgreSQL as a side effect.
+- Added a CLI regression test proving service listing inspects the service, closes the Environment Manager, reports ownership/readiness diagnostics, and never invokes application bootstrap.
+- Exact-head Windows CI for PR #67 passed on Python 3.12 and 3.13; the change was merged to `main` as `aa75ba8ebfc231952bacc01d7d30fc38a3499f58`.
+- Target-Windows smoke test reported by the user on 2026-12-29: `frank services list` completed and reported `postgresql: ready [frankenstein_managed; healthy]`, with the managed-cluster readiness diagnostic. The existing PostgreSQL process was reused and was not restarted.
+- This verifies read-only service inspection and current-cluster health. It does not claim stopped-cluster activation, stale-PID recovery, or Hindsight/OpenWiki provider retrieval acceptance.
