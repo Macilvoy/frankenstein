@@ -239,15 +239,29 @@ class ApplicationRuntime:
         return operation, inspection
 
     def _start_context_providers(self) -> None:
-        """Start configured context providers once for this application session."""
+        """Start optional context providers once without blocking worker startup."""
         if self._context_providers_started:
             return
+        # Mark the attempt before invoking provider code. A partially started
+        # provider must not be started a second time if another provider or a
+        # custom ContextEngine implementation fails during activation.
+        self._context_providers_started = True
         start = getattr(self.context, "start", None)
-        if callable(start):
-            for diagnostic in start():
+        if not callable(start):
+            return
+        try:
+            diagnostics = start()
+            for diagnostic in diagnostics or ():
                 if isinstance(diagnostic, str) and diagnostic.strip():
                     self.diagnostics.append(diagnostic)
-        self._context_providers_started = True
+        except Exception as exc:
+            # Context providers are optional at application startup. Preserve
+            # the failure as a type-only diagnostic; required-source requests
+            # still fail closed later in ContextEngine retrieval.
+            self.diagnostics.append(
+                "Context Engine provider startup unavailable: "
+                f"{type(exc).__name__}."
+            )
 
     def start_required_services(
         self,

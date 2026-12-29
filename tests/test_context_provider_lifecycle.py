@@ -320,6 +320,53 @@ def test_openwiki_reuses_one_bridge_process_for_multiple_requests(monkeypatch, t
     assert provider._process is None
 
 
+def test_context_provider_startup_exception_does_not_block_worker_creation():
+    calls = []
+
+    class BrokenContext:
+        def start(self):
+            calls.append("start")
+            raise RuntimeError("private provider configuration")
+
+        def close(self):
+            pass
+
+    class Worker:
+        def claim_and_dispatch(self):
+            return None
+
+        def recover_next_execution(self):
+            return None
+
+        def poll(self):
+            return None
+
+        def request_shutdown(self):
+            return None
+
+        def shutdown_snapshot(self):
+            return {}
+
+        def health_snapshot(self):
+            return {}
+
+    application = ApplicationRuntime(
+        environment=SimpleNamespace(services=object()),
+        context=BrokenContext(),
+    )
+    worker = Worker()
+    application.create_harness_worker = lambda **_kwargs: worker
+
+    service = application.create_worker_service(worker_id="worker-context-start")
+
+    assert service is not None
+    assert calls == ["start"]
+    assert application._context_providers_started is True
+    assert application.diagnostics == [
+        "Context Engine provider startup unavailable: RuntimeError."
+    ]
+
+
 def test_application_starts_context_providers_only_when_requested():
     provider = _LifecycleProvider()
     context = SimpleNamespace(start=lambda: (provider.start(),))
