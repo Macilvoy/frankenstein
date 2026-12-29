@@ -589,8 +589,21 @@ class ContextEngine:
                 records = project_retriever(request, project_runtime)
             else:
                 records = provider.retrieve(request)
-        except Exception:
-            report("unavailable", "Provider retrieval failed; no records were added.")
+        except Exception as exc:
+            # Preserve actionable local diagnostics without allowing common
+            # credential values echoed by HTTP clients to reach task output.
+            detail = " ".join(str(exc).split())[:240]
+            detail = re.sub(
+                r"(?i)(api[_ -]?key|authorization|token|password)\\s*[:=]\\s*[^,;\\s]+",
+                r"\\1=[redacted]",
+                detail,
+            )
+            detail = re.sub(r"(?i)bearer\\s+[^,;\\s]+", "Bearer [redacted]", detail)
+            suffix = f": {detail}" if detail else ""
+            report(
+                "unavailable",
+                f"Provider retrieval failed ({type(exc).__name__}){suffix}",
+            )
             return
 
         if not isinstance(records, (tuple, list)):
