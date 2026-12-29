@@ -19,6 +19,10 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from core.application import ApplicationRuntime, create_application
+from core.projects.location_registry import (
+    ProjectLocationRegistry,
+    ProjectLocationRegistryError,
+)
 from core.environment import EnvironmentManager
 from core.orchestrator.models import TaskRequest, TaskStatus
 from core.orchestrator.planning import RoutingCandidate, RoutingPolicy, assign_role, select_route
@@ -202,6 +206,34 @@ def _build_parser() -> argparse.ArgumentParser:
     recover_service = service_actions.add_parser("recover", help="Retry transient service startup failures safely.")
     recover_service.add_argument("identifier", help="Registered service identifier.")
     recover_service.add_argument("--attempts", type=int, choices=(1, 2, 3), default=2)
+
+    projects = commands.add_parser("project", help="Create and manage registered projects and checkouts.")
+    project_actions = projects.add_subparsers(dest="project_action", required=True)
+    project_create = project_actions.add_parser(
+        "create", help="Create project metadata and register its checkout atomically."
+    )
+    project_create.add_argument("path", type=Path, help="Existing or new checkout directory.")
+    project_create.add_argument("--id", dest="project_id", required=True, help="Stable lowercase project ID.")
+    project_create.add_argument("--name", help="Display name (defaults to the project ID).")
+    project_create.add_argument(
+        "--type", dest="project_type",
+        choices=("generic", "python", "python-ai", "web", "uefn-verse", "game-dev"),
+        default="generic",
+    )
+    project_create.add_argument("--description")
+    project_create.add_argument(
+        "--harness", choices=("codex", "hermes", "omp", "direct"), default="direct",
+        help="Initial executor harness (default: direct).",
+    )
+    project_register = project_actions.add_parser(
+        "register", help="Register an existing checkout with a valid .frankenstein/project.yaml."
+    )
+    project_register.add_argument("path", type=Path)
+    project_register.add_argument(
+        "--inactive", action="store_true",
+        help="Register without changing the project's active checkout.",
+    )
+    project_actions.add_parser("list", help="List registered projects and checkout locations.")
 
     workers = commands.add_parser("worker", help="Run an independent task worker.")
     worker_actions = workers.add_subparsers(dest="worker_action", required=True)
@@ -1079,6 +1111,100 @@ def _dispatch_control_operation(args: argparse.Namespace, application: Applicati
     }
     print(json.dumps(rendered, indent=2, sort_keys=True, default=str))
     return 0 if result.success else 1
+
+
+def _dispatch_project(args: argparse.Namespace) -> int:
+    """Run project-registry operations without starting the application runtime."""
+    registry = ProjectLocationRegistry()
+
+    if args.project_action == "create":
+        checkout = Path(args.path).expanduser()
+        created_directory = False
+        if checkout.exists():
+            if not checkout.is_dir():
+                raise ValueError(f"Project checkout path is not a directory: {checkout}")
+        else:
+            # Create only the requested leaf directory; never create or remove
+            # arbitrary parent paths as a side effect.
+            checkout.mkdir()
+            created_directory = True
+
+        manifest = {
+            "schema_version": 1,
+            "id": args.project_id,
+            "name": args.name or args.project_id,
+            "project_type": args.project_type,
+        }
+        if args.description:
+            manifest["description"] = args.description
+
+        roles = {
+            "schema_version": 2,
+            "roles": {
+                "executor": {
+                    "enabled": True,
+                    "harnesses": [{"name": args.harness, "priority": 100}],
+                }
+            },
+        }
+        resource_lock = {
+            "schema_version": 1,
+            "lock_version": 1,
+            "generated_by": "frank project create",
+            "resources": [
+                {
+                    "id": "core.safety-baseline",
+                    "type": "instruction",
+                    "version": "1.0.0",
+                    "source": "builtin",
+                }
+            ],
+        }
+
+        try:
+            location = registry.create_project(
+                checkout,
+                manifest=manifest,
+                roles=roles,
+                resource_lock=resource_lock,
+            )
+        except Exception:
+            if created_directory:
+                try:
+                    checkout.rmdir()
+                except OSError:
+                    pass
+            raise
+
+        print("Project created and checkout registered.")
+        print(f"Project: {args.project_id}")
+        print(f"Checkout: {location.display_path}")
+        print(f"Location ID: {location.location_id}")
+        return 0
+
+    if args.project_action == "register":
+        location = registry.register(
+            args.path,
+            make_active=not args.inactive,
+        )
+        print("Checkout registered.")
+        print(f"Checkout: {location.display_path}")
+        print(f"Location ID: {location.location_id}")
+        return 0
+
+    if args.project_action == "list":
+        projects = registry.list_projects()
+        if not projects:
+            print("No projects are registered.")
+            return 0
+        for project in projects:
+            print(f"{project.project_id}: {len(project.locations)} checkout(s)")
+            for location in project.locations:
+                active = "*" if location.location_id == project.active_location_id else " "
+                print(f"  {active} {location.display_path} [{location.location_id}]")
+        return 0
+
+    raise ValueError(f"Unsupported project action: {args.project_action}")
 
 
 def _dispatch(
@@ -2164,6 +2290,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return credentials_main(arguments[1:])
     parser = _build_parser()
     args = parser.parse_args(arguments)
+
+    if args.command == "project":
+        try:
+            return _dispatch_project(args)
+        except (ProjectLocationRegistryError, KeyError, OSError, PermissionError, TypeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     if args.command == "evaluation" and args.evaluation_group in {"fixtures", "routes"}:
         try:
