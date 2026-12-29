@@ -273,10 +273,11 @@ class HindsightMemoryProvider:
                             credential_value.reveal(),
                             preferred_model_id=os.environ.get("FRANKENSTEIN_LOCAL_MODEL_ID"),
                         )
-                    except LocalModelDiscoveryError:
+                    except LocalModelDiscoveryError as exc:
                         credential_value = None
                         raise HindsightProviderError(
-                            "The active local model could not be detected; Hindsight was not started."
+                            "The active local model could not be detected "
+                            f"({exc}); Hindsight was not started."
                         ) from None
                     selected_model_name = selection.descriptor.identifier
 
