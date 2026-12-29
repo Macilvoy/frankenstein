@@ -1659,12 +1659,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
   remains pending. No local machine tests are claimed.
 
 
-## M41 — Optional Context Engine startup isolation (implementation added; hosted CI pending, 2026-12-29)
+## M41 — Optional Context Engine startup isolation (complete; Windows CI passed, 2026-12-29)
 
 - Hardened the application boundary around Context Engine provider activation. Unexpected startup exceptions from built-in or injected Context Engine implementations are converted into a type-only application diagnostic instead of aborting worker creation.
 - The one-time startup-attempt flag is set before provider code runs, preventing a partial provider activation from being repeated after a later provider fails.
 - Required context sources remain fail-closed at task retrieval; this change only prevents optional provider startup from blocking unrelated worker work.
 - Added a regression test that injects a failing Context Engine startup hook and verifies worker-service construction still succeeds, the provider is not started twice, and exception text is not exposed.
 - Updated the local context operations guide with the optional-provider startup contract.
-- Exact-head Windows CI validation is pending.
+- Exact-head Windows CI run [#52412921743](https://github.com/Macilvoy/frankenstein/actions/runs/52412921743) passed on Python 3.12 and 3.13.
 
