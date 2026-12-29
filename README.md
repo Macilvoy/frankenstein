@@ -69,6 +69,7 @@ See the architecture documents:
 - `docs/architecture/WORKFLOW_EVALUATION_AND_EXPERIMENTATION.md`
 - `docs/operations/HARNESS_REQUEST_DELIVERY.md`
 - `docs/operations/LOCAL_MODEL_CREDENTIAL.md`
+- `docs/operations/PROJECT_MANAGEMENT.md`
 
 
 ## Core principles
@@ -151,6 +152,9 @@ frank status
 frank doctor
 frank services list
 frank services start postgresql
+frank project create .\my-project --id my-project --name "My Project" --type python --harness hermes
+frank project list
+frank project register .\existing-project
 frank control operations list
 frank control operations get OPERATION_ID
 frank control operations events OPERATION_ID --after-sequence 0
