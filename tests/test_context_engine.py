@@ -10,6 +10,8 @@ from core.context import (
     ContextRequest,
     SourceRestrictions,
 )
+from core.context.models import ContextSecurity
+from core.context.providers import ProviderContextRecord
 
 
 def make_runtime(
@@ -246,4 +248,72 @@ def test_local_context_provider_outage_is_non_fatal():
         "unavailable",
         "unavailable",
     ]
+    assert result.required_providers_satisfied
+
+
+
+def test_memory_and_openwiki_records_are_retrieved_and_admitted_into_project_context():
+    project_id = "project-alpha"
+    checkout_id = "12345678-1234-5678-1234-567812345678"
+
+    class MemoryProvider:
+        def retrieve(self, request):
+            assert request.project_id == project_id
+            return (
+                ProviderContextRecord(
+                    record_id="hindsight-record-1",
+                    title="Remembered architecture decision",
+                    content="The project uses a local-first Context Engine.",
+                    source_name="hindsight:project-project-alpha",
+                    project_id=project_id,
+                    required_authorization_scopes=("memory:read",),
+                ),
+            )
+
+    class OpenWikiProvider:
+        def retrieve(self, request):
+            raise AssertionError("Project OpenWiki retrieval must use the verified runtime.")
+
+        def retrieve_for_project(self, request, project_runtime):
+            assert project_runtime.id == project_id
+            return (
+                ProviderContextRecord(
+                    record_id="openwiki-record-1",
+                    title="Project wiki: Context Engine — Provider retrieval",
+                    content="OpenWiki searches the verified checkout's repository wiki.",
+                    source_name="openwiki",
+                    project_id=project_id,
+                    checkout_location_id=str(project_runtime.location_snapshot.location_id),
+                    content_path="openwiki/context-engine.md#provider-retrieval",
+                ),
+            )
+
+    request = ContextRequest(
+        task_id="task-live-provider-admission",
+        task_description="Explain the project's context-provider architecture.",
+        project_id=project_id,
+        checkout_location_id=checkout_id,
+        security_context=ContextSecurity(
+            authorization_scopes=("memory:read",),
+        ),
+        required_sources=("memory", "knowledge"),
+    )
+    engine = ContextEngine(
+        memory_provider=MemoryProvider(),
+        knowledge_provider=OpenWikiProvider(),
+    )
+
+    result = engine.build(request, project_runtime=make_runtime())
+
+    memory_item = next(item for item in result.items if item.category == "memory")
+    knowledge_item = next(item for item in result.items if item.category == "knowledge")
+    assert memory_item.content == "The project uses a local-first Context Engine."
+    assert memory_item.provenance.external_record_id == "hindsight-record-1"
+    assert knowledge_item.content == "OpenWiki searches the verified checkout's repository wiki."
+    assert knowledge_item.provenance.external_record_id == "openwiki-record-1"
+    assert knowledge_item.provenance.checkout_location_id == checkout_id
+    assert {item.category: item.status for item in result.provider_diagnostics} == {
+        "memory": "available",
+        "knowledge": "available",
+    }
     assert result.required_providers_satisfied
