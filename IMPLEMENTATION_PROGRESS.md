@@ -1697,3 +1697,12 @@ HTTP transport and the optional dashboard are deferred by explicit scope decisio
 - This confirms the service-start operation recognizes and reuses the already healthy managed PostgreSQL instance instead of attempting a redundant restart.
 - Together with the prior `services list` smoke test, read-only health inspection and idempotent start against an already-running cluster are verified on the target Windows machine.
 - Clean stopped-cluster startup and stale-PID recovery remain separate acceptance cases; this test did not exercise either.
+
+
+## M45 — Context-provider retrieval admission coverage (implementation added; target-Windows acceptance pending, 2026-12-29)
+
+- Added an end-to-end Context Engine unit test with source-grounded Hindsight and OpenWiki provider records.
+- The test verifies that memory retrieval is authorized by the project's read-only `memory:read` scope, OpenWiki retrieval uses the verified project runtime (not the generic provider method), and both records are admitted with their external-record and checkout provenance intact.
+- Both sources are marked required; the test confirms successful provider diagnostics and a satisfied required-provider contract.
+- This closes a gap in automated coverage between provider startup/lifecycle tests and Context Engine record admission. It uses deterministic provider doubles and does not claim live Hindsight API or installed OpenWiki acceptance.
+- Target-Windows live retrieval against the configured Hindsight service and the project's populated OpenWiki wiki remains pending.
