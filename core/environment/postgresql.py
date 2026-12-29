@@ -130,7 +130,7 @@ class WindowsPostgreSQLAdapter:
         # executable followed by arguments. Ownership is determined from the
         # executable path only, never from the complete command line.
         executable_match = re.match(
-            r'^\\s*(?:"([^"]+)"|(\\S+))',
+            r'^\s*(?:"([^"]+)"|(\S+))',
             image_path,
         )
         if executable_match is None:

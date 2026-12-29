@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from core.application import ApplicationRuntime
 from core.environment.postgresql import WindowsPostgreSQLAdapter
 from core.environment.services import (
