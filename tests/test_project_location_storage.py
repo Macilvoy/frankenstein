@@ -595,7 +595,6 @@ def test_storage_rejects_duplicate_canonical_checkout_paths_across_projects(
         storage.load()
 
 
-
 def test_backup_with_duplicate_checkout_paths_is_not_restored(tmp_path):
     import json
 
@@ -615,7 +614,7 @@ def test_backup_with_duplicate_checkout_paths_is_not_restored(tmp_path):
     )
     storage.registry_dir.mkdir(parents=True)
     corrupt_primary = b"{invalid primary"
-    backup_bytes = (json.dumps(invalid_backup) + "\\n").encode("utf-8")
+    backup_bytes = (json.dumps(invalid_backup) + "\n").encode("utf-8")
     storage.registry_path.write_bytes(corrupt_primary)
     storage.backup_path.write_bytes(backup_bytes)
 
